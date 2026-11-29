@@ -153,6 +153,7 @@ def test_the_api_lists_the_real_funds_with_their_defaults_and_the_pea_scope(clie
     before = client.get("/api/fund/real").json()
 
     assert [(f["kind"], f["strategy_id"]) for f in before["funds"]] == [("PEA", None), ("CTO", None)]
+    assert len(before["range"]) == 24 and {f["name"] for f in before["range"]} >= {"PEA Robustes 1-3 j", "CTO Significatifs 15-30 j"}
     assert before["defaults"]["capital"] == 5_000 and before["defaults"]["fee_flat"] == 1.0 and before["defaults"]["tier"] == "auc"
     assert ".PA" in before["pea"]["euro_suffixes"] and ".ST" in before["pea"]["non_euro_suffixes"] and "Actions Allemagne" in before["pea"]["groups"]
 

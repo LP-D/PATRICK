@@ -123,6 +123,7 @@
       <li>{{ t('fund_real_rule_cto') }}</li>
       <li>{{ t('fund_real_rule_fees', fee=(real_defaults.fee_flat | eur)) }}</li>
       <li>{{ t('fund_real_rule_signals', min=(real_defaults.min_position | eur(0))) }}</li>
+      <li>{{ t('fund_real_rule_range') }}</li>
       <li>{{ t('fund_real_rule_heuristic') }}</li>
     </ul>
     <p class="hint" data-keep><strong>{{ t('fund_real_pea_scope') }}</strong> {{ pea_groups | join(' · ') }}</p>
@@ -135,6 +136,7 @@
         <label>{{ t('fund_real_capital') }} <input type="number" name="capital" min="100" max="150000" step="100" value="{{ real_defaults.capital | int }}" data-real-field></label>
         <label>{{ t('fund_real_fee') }} <input type="number" name="fee_flat" min="0" max="100" step="0.1" value="{{ real_defaults.fee_flat }}" data-real-field></label>
         <label>{{ t('fund_real_min') }} <input type="number" name="min_position" min="1" step="10" value="{{ real_defaults.min_position | int }}" data-real-field></label>
+        <label class="fund-check"><input type="checkbox" name="full_range" data-real-field> {{ t('fund_real_full_range') }}</label>
         <label class="fund-check"><input type="checkbox" name="run" data-real-field checked> {{ t('fund_cls_run_now') }}</label>
       </div>
       <div class="fund-actions">

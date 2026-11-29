@@ -10,6 +10,12 @@ plus une AUC de direction du holdout strictement au-dessus de `auc_floor` (0,5 =
 preuve exigée. Chaque modèle retenu porte alors `evidence` : `tested` s'il passe en plus la correction de Benjamini-Hochberg ET le test de
 Diebold-Mariano, `auc` sinon ; les modèles testés passent devant (ils prennent les premières places quand le capital n'en laisse pas pour tous). Spécification : `docs/superpowers/specs/2026-10-16-fonds-pilote-automatique-design.md`.
 
+Gamme des fonds réels (ADR 0033) : `proof` ajoute une preuve exigée au niveau `auc` (`dm` : le test de Diebold-Mariano conclut ; `tested` :
+il conclut ET la cible survit à la correction de Benjamini-Hochberg) ; `rank="score"` classe par le facteur de `fund.signal_score` (avantage
+net attendu après frais) au lieu des preuves puis de la p ; `one_per_target` ne garde qu'un horizon par cible (le mieux classé) ; `admit`
+(passé par le pilote) écarte AVANT le plafond `max_models` ce que l'enveloppe ne peut pas détenir, pour que le plafond ne soit pas rempli
+de cellules inutilisables.
+
 Ce module ne regarde ni les cotations ni l'instrument : ce qui rend une cellule négociable (cotation disponible,
 instrument possible dans l'enveloppe) se vérifie dans `fund.autopilot`, qui ajoute ses propres motifs d'exclusion.
 """
@@ -18,13 +24,14 @@ from __future__ import annotations
 import datetime as dt
 import math
 import sqlite3
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.config.target_label import is_alpha_label, is_value_label, split_run_label
 from patrick.core.clock import utc_today
-from patrick.fund import store
+from patrick.fund import signal_score, store
 from patrick.simulate import engine as sim_engine
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
@@ -34,10 +41,13 @@ from patrick.validation import suspicion
 from patrick.validation.diebold_mariano import one_sided_better_p
 
 TIERS = ("strict", "large", "dm", "bh", "auc")
+PROOFS = ("none", "dm", "tested")      # preuve exigée en plus (niveau `auc`, fonds réels) : aucune, Diebold-Mariano, Diebold-Mariano et Benjamini-Hochberg
+RANKS = ("evidence", "score")          # classement : preuves puis p de Diebold-Mariano, ou facteur `fund.signal_score`
 BH_TIERS = ("strict", "bh")            # niveaux qui exigent la correction de Benjamini-Hochberg (cible)
 DM_TIERS = ("strict", "dm")            # niveaux qui exigent le test de Diebold-Mariano (cellule)
 AUC_TIERS = ("auc",)                   # niveaux qui exigent une AUC de direction au-dessus du hasard (holdout) ; la preuve statistique ne sert qu'à classer
 EVIDENCE_TESTED, EVIDENCE_AUC = "tested", "auc"
+PRIOR_MIN_CELLS = 30                   # cellules d'un horizon sous lesquelles la loi a priori du score se lit sur tous les horizons du périmètre
 _CHUNK = 500
 
 LABELS = {
@@ -54,6 +64,8 @@ LABELS = {
     "bh": "cible écartée par la correction pour tests multiples (Benjamini-Hochberg)",
     "dm": "test de Diebold-Mariano non concluant",
     "cap": "au-delà du nombre maximal de modèles",
+    "duplicate": "cible déjà tenue sur un horizon mieux classé (une position par actif)",
+    "flat": "signal qui ne change presque jamais de sens sur le holdout (rien à suivre sans vente à découvert)",
 }
 
 
@@ -69,6 +81,9 @@ class Policy:
     groups: tuple[str, ...] | None = None            # périmètre : seulement ces groupes de l'univers (classes d'actifs)
     live_gate: bool = True                           # écarte un modèle dont le réel est nettement sous le hasard (`tracking/live_record.py`)
     auc_floor: float = 0.5                           # niveau `auc` : AUC de direction (holdout) strictement au-dessus de ce seuil
+    proof: str = "none"                              # preuve exigée en plus : `none`, `dm` (Diebold-Mariano) ou `tested` (Diebold-Mariano + Benjamini-Hochberg)
+    rank: str = "evidence"                           # `evidence` (preuves puis p de Diebold-Mariano) ou `score` (`fund.signal_score`)
+    one_per_target: bool = False                     # un seul horizon par cible : le mieux classé
 
     @classmethod
     def from_dict(cls, raw: dict | None) -> Policy:
@@ -79,6 +94,11 @@ class Policy:
         tier = raw.get("tier", base.tier)
         if tier not in TIERS:
             raise store.FundError(f"tier inconnu : {tier!r} ({', '.join(TIERS)})")
+        proof, rank = raw.get("proof", base.proof), raw.get("rank", base.rank)
+        if proof not in PROOFS:
+            raise store.FundError(f"proof inconnu : {proof!r} ({', '.join(PROOFS)})")
+        if rank not in RANKS:
+            raise store.FundError(f"rank inconnu : {rank!r} ({', '.join(RANKS)})")
         return cls(tier=tier,
                    alpha_dm=_probability(raw.get("alpha_dm", base.alpha_dm), "alpha_dm"),
                    alpha_bh=_probability(raw.get("alpha_bh", base.alpha_bh), "alpha_bh"),
@@ -87,7 +107,8 @@ class Policy:
                                else _count(raw.get("max_models", base.max_models), "max_models", 5000)),
                    horizons=_scope(raw.get("horizons"), "horizons", int), groups=_scope(raw.get("groups"), "groups", str),
                    live_gate=_flag(raw.get("live_gate", base.live_gate), "live_gate"),
-                   auc_floor=_auc_floor(raw.get("auc_floor", base.auc_floor)))
+                   auc_floor=_auc_floor(raw.get("auc_floor", base.auc_floor)), proof=proof, rank=rank,
+                   one_per_target=_flag(raw.get("one_per_target", base.one_per_target), "one_per_target"))
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -179,11 +200,15 @@ def _dm_results(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, dict]
     return out
 
 
-def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today: dt.date | None = None) -> dict:
+def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today: dt.date | None = None, *,
+                  admit: Callable[[str], tuple[str, str] | None] | None = None, trade_cost: float = 0.0) -> dict:
     """Les modèles à trader selon `policy`.
 
-    Renvoie `selected` (classés par p de Diebold-Mariano croissant, puis signal le plus récent), `excluded` (par motif :
-    `code`, `label`, `n`), `excluded_cells` (chaque cellule exclue avec son `detail`) et `n_cells` (champions examinés)."""
+    Renvoie `selected` (classés par p de Diebold-Mariano croissant, puis signal le plus récent ; par score décroissant avec
+    `rank="score"`), `excluded` (par motif : `code`, `label`, `n`), `excluded_cells` (chaque cellule exclue avec son `detail`) et
+    `n_cells` (champions examinés). `admit(cible)` : None si l'enveloppe peut détenir la cible, sinon `(code, libellé)` du motif ;
+    appliqué après le classement et avant le plafond. `trade_cost` : frais d'un aller-retour en unités du risque quotidien d'une
+    position (`signal_score.trade_cost`), pour `rank="score"`."""
     policy = policy or Policy()
     today = today or utc_today()
     champions = conn.execute(
@@ -205,12 +230,14 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
     realised = live_record.records(conn, [c[3] for c in champions]) if policy.live_gate else {}
     legacy_alignment = trackdb.alignment_reasons(conn, run_ids)
     dm = _dm_results(conn, run_ids)
-    fdr = trackstats.fdr_across_targets(conn, alpha=policy.alpha_bh)["results"] if policy.tier in (*BH_TIERS, *AUC_TIERS) else {}
+    fdr = (trackstats.fdr_across_targets(conn, alpha=policy.alpha_bh)["results"]
+           if policy.tier in (*BH_TIERS, *AUC_TIERS) or policy.proof == "tested" else {})
     fred = _fred_symbols()
     freshest = (today - dt.timedelta(days=policy.fresh_days)).isoformat()
 
     selected: list[dict] = []
     excluded_cells: list[dict] = []
+    reached: list[tuple[float, int, int]] = []          # (AUC, essai, horizon) des cellules arrivées au critère d'AUC : la loi a priori du score
 
     def reject(target: str, horizon: int, code: str, detail: str | None = None) -> None:
         excluded_cells.append({"target": target, "horizon": horizon, "code": code, "label": LABELS[code],
@@ -240,6 +267,8 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
                 judged, hits = realised[trial_id]
                 reject(target, horizon, "live", f"{hits} bonne(s) direction(s) sur {judged} prédictions réelles jugées "
                                                  f"({hits / judged:.0%})".replace(".", ","))
+            elif auc is not None and _reach(reached, auc, trial_id, horizon):
+                pass                                                          # `_reach` note la cellule et rend False : on continue
             elif policy.tier in AUC_TIERS and auc is None:
                 reject(target, horizon, "no_auc")
             elif policy.tier in AUC_TIERS and auc is not None and auc <= policy.auc_floor:
@@ -249,10 +278,10 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
                 dm_row = dm.get(run_id)
                 tested = (bool(evidence.get("significant")) and dm_row is not None and dm_row["p_value"] is not None
                           and dm_row["p_value"] < policy.alpha_dm)
-                if policy.tier in BH_TIERS and not evidence.get("significant"):
+                if (policy.tier in BH_TIERS or policy.proof == "tested") and not evidence.get("significant"):
                     reject(target, horizon, "bh", f"p corrigé de la cible : {_p(evidence.get('p_value'))}")
-                elif policy.tier in DM_TIERS and (dm_row is None or dm_row["p_value"] is None
-                                                  or dm_row["p_value"] >= policy.alpha_dm):
+                elif (policy.tier in DM_TIERS or policy.proof in ("dm", "tested")) and (
+                        dm_row is None or dm_row["p_value"] is None or dm_row["p_value"] >= policy.alpha_dm):
                     reject(target, horizon, "dm", "pas de test de Diebold-Mariano" if dm_row is None
                            else dm_row["reason"] or f"test de Diebold-Mariano non concluant (p = {_p(dm_row['p_value'])})")
                 else:
@@ -263,23 +292,84 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
                                      "bh_p": evidence.get("p_value"), "bh_significant": evidence.get("significant"),
                                      "auc_dir": scores.get("holdout", {}).get("AUC_dir"),
                                      "evidence": (EVIDENCE_TESTED if tested else EVIDENCE_AUC) if policy.tier in AUC_TIERS else None,
-                                     "live_hit_rate": None, "live_n": None})
+                                     "live_hit_rate": None, "live_n": None, "score": None, "score_detail": None})
 
-    selected.sort(key=lambda m: (m["target"], m["horizon"]))                    # trois tris stables : le dernier prime
-    selected.sort(key=lambda m: m["last_signal"]["ts"], reverse=True)
-    selected.sort(key=lambda m: 1.0 if m["dm_p"] is None else m["dm_p"])
-    if policy.tier in AUC_TIERS:
-        selected.sort(key=lambda m: m["evidence"] != EVIDENCE_TESTED)         # les modèles qui passent les tests d'abord, puis le classement ci-dessus
+    selected.sort(key=lambda m: (m["target"], m["horizon"]))                    # tris stables : le dernier prime
+    if policy.rank == "score":
+        kept = []
+        for model in _score(conn, selected, reached, trade_cost):
+            detail = model["score_detail"]
+            if detail is not None and detail["flat"]:
+                reject(model["target"], model["horizon"], "flat", f"{detail['up_share'] * 100:.0f} % des séances du holdout à la hausse")
+            else:
+                kept.append(model)
+        selected = sorted(kept, key=lambda m: -m["score"] if m["score"] is not None else math.inf)
+    else:
+        selected.sort(key=lambda m: m["last_signal"]["ts"], reverse=True)
+        selected.sort(key=lambda m: 1.0 if m["dm_p"] is None else m["dm_p"])
+        if policy.tier in AUC_TIERS:
+            selected.sort(key=lambda m: m["evidence"] != EVIDENCE_TESTED)     # les modèles qui passent les tests d'abord, puis le classement ci-dessus
+    if admit is not None:
+        kept = []
+        for model in selected:
+            why = admit(model["target"])
+            if why is None:
+                kept.append(model)
+            else:
+                excluded_cells.append({"target": model["target"], "horizon": model["horizon"], "code": why[0], "label": why[1],
+                                       "detail": why[1]})
+        selected = kept
+    if policy.one_per_target:
+        best: dict[str, int] = {}
+        kept = []
+        for model in selected:
+            if model["target"] in best:
+                reject(model["target"], model["horizon"], "duplicate",
+                       f"{model['target']} déjà tenu sur l'horizon {best[model['target']]} j, mieux classé (une position par actif)")
+            else:
+                best[model["target"]] = model["horizon"]
+                kept.append(model)
+        selected = kept
     if policy.max_models is not None:
         for over in selected[policy.max_models:]:
             reject(over["target"], over["horizon"], "cap", f"au-delà de {policy.max_models} modèles")
         selected = selected[:policy.max_models]
     _describe(conn, selected, latest_live)
     counts: dict[str, int] = {}
+    labels: dict[str, str] = {}
     for cell in excluded_cells:
         counts[cell["code"]] = counts.get(cell["code"], 0) + 1
+        labels.setdefault(cell["code"], cell["label"])
     return {"selected": selected, "n_cells": len(champions), "n_total": total, "excluded_cells": excluded_cells,
-            "excluded": [{"code": code, "label": LABELS[code], "n": n} for code, n in counts.items()]}
+            "excluded": [{"code": code, "label": labels[code], "n": n} for code, n in counts.items()]}
+
+
+def _reach(reached: list[tuple[float, int, int]], auc: float, trial_id: int, horizon: int) -> bool:
+    """Note une cellule arrivée au critère d'AUC (la loi a priori du score se lit sur elles, retenues ou non) ; rend False."""
+    reached.append((auc, trial_id, horizon))
+    return False
+
+
+def _score(conn: sqlite3.Connection, selected: list[dict], reached: list[tuple[float, int, int]], trade_cost: float) -> list[dict]:
+    """Pose `score` (None sans holdout lisible) et `score_detail` (avec `flat`) sur chaque modèle retenu (`fund.signal_score`) et les
+    rend. La loi a priori des compétences se lit, horizon par horizon, sur toutes les cellules du périmètre arrivées au critère d'AUC,
+    retenues ou non (sur toutes à la fois pour un horizon qui en a moins de `PRIOR_MIN_CELLS`) : un même modèle garde ainsi le même score
+    dans un fonds de tous horizons et dans celui de sa bande."""
+    if not selected:
+        return selected
+    found = signal_score.profiles(conn, sorted({trial for _, trial, _ in reached} | {m["trial_id"] for m in selected}))
+    cells = [(auc, found[trial], h) for auc, trial, h in reached if trial in found]
+    pooled = signal_score.prior_variance(cells)
+    by_horizon: dict[int, list] = {}
+    for cell in cells:
+        by_horizon.setdefault(cell[2], []).append(cell)
+    tau2 = {h: signal_score.prior_variance(c) if len(c) >= PRIOR_MIN_CELLS else pooled for h, c in by_horizon.items()}
+    for model in selected:
+        profile, auc = found.get(model["trial_id"]), model["auc_dir"]
+        if profile is not None and auc is not None:
+            detail = signal_score.score(auc, model["horizon"], profile, tau2.get(model["horizon"], pooled), trade_cost)
+            model["score"], model["score_detail"] = detail["score"], {**detail, "flat": signal_score.flat(profile)}
+    return selected
 
 
 def _p(value) -> str:

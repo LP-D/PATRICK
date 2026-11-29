@@ -6,6 +6,7 @@
     <thead>
       <tr>
         <th>{{ t('fund_auto_col_model') }}</th>
+        {% if plan.settings.rank == 'score' %}<th class="num pk-mono">{{ t('fund_auto_col_score') }}</th>{% endif %}
         {% if plan.settings.tier == 'auc' %}<th class="num pk-mono">{{ t('fund_auto_col_auc') }}</th><th>{{ t('fund_auto_col_evidence') }}</th>{% endif %}
         <th class="num pk-mono">{{ t('fund_auto_col_dm') }}</th><th class="num pk-mono">{{ t('fund_auto_col_bh') }}</th>
         <th>{{ t('fund_auto_col_signal') }}</th><th class="num pk-mono">{{ t('fund_auto_col_hit') }}</th>
@@ -17,6 +18,7 @@
       {% for m in plan.selected %}
       <tr data-model="{{ m.target }} {{ m.horizon }}">
         <td class="pk-mono"><span title="{{ m.target }}">{{ m.target | iname }}</span> h{{ m.horizon }} · {{ m.algo }}</td>
+        {% if plan.settings.rank == 'score' %}{% set d = m.score_detail %}<td class="num pk-mono"{% if d %} title="{{ t('fund_auto_score_tip', edge='%+.3f' | format(d.edge), up=((d.up_share * 100) | round(0) | int) ~ ' %', entries=d.entries_per_year | round(0) | int, gross='%.2f' | format(d.gross), fees='%.2f' | format(d.fees)) }}"{% endif %}>{{ '%+.2f' | format(m.score) if m.score is not none else '—' }}</td>{% endif %}
         {% if plan.settings.tier == 'auc' %}<td class="num pk-mono">{{ '%.3f' | format(m.auc_dir) if m.auc_dir is not none else '—' }}</td>
         <td><span class="tag">{{ t('fund_auto_evidence_' ~ m.evidence) if m.evidence else '—' }}</span></td>{% endif %}
         <td class="num pk-mono">{{ '%.3f' | format(m.dm_p) if m.dm_p is not none else '—' }}</td>
