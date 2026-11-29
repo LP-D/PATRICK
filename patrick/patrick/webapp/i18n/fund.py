@@ -592,13 +592,17 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_real_rule_pea": _s(
         "PEA : seulement des actions de l'UE/EEE cotées en euro, au comptant et à l'achat. Exclus : matières premières, crypto, devises, indices, futures, CFD, ETF, actions américaines, asiatiques, britanniques et suisses, actions cotées hors euro (Suède, Danemark, Norvège, Pologne...), vente à découvert et levier.",
         "PEA: only EU/EEA shares listed in euro, cash and long only. Excluded: commodities, crypto, currencies, indices, futures, CFDs, ETFs, US, Asian, UK and Swiss shares, shares listed in other currencies (Sweden, Denmark, Norway, Poland...), short selling and leverage."),
-    "fund_real_rule_cto": _s("CTO : tout l'univers, à l'achat seulement (actions et ETF au comptant, le reste en CFD à l'achat).",
-                             "CTO: the whole universe, long only (shares and ETFs in cash, the rest through long CFDs)."),
+    "fund_real_rule_cto": _s("CTO : actions et ETF au comptant des places américaines et européennes, à l'achat seulement (ce qu'un courtier grand public propose : ni CFD, ni indice, ni devise, ni matière première, ni crypto, ni place asiatique).",
+                             "CTO: shares and ETFs in cash from US and European venues, long only (what a retail broker offers: no CFD, index, currency, commodity, crypto or Asian venue)."),
     "fund_real_rule_fees": _s("Frais : {fee} par ordre, tout compris (ni spread ni frais de change modélisés : un coût réel serait plus élevé).",
                               "Fees: {fee} per order, all-in (no spread or currency fee modelled: a real cost would be higher)."),
     "fund_real_rule_signals": _s(
-        "Signaux : tous les modèles dont l'AUC de direction du holdout dépasse le hasard ; ceux qui passent aussi la correction pour tests multiples et le test de Diebold-Mariano prennent les premières places. Un fonds de cette taille ne finance pas tous les signaux : position minimale {min}, les mieux classés d'abord.",
-        "Signals: every model whose holdout direction AUC beats chance; the ones that also pass the multiple-testing correction and the Diebold-Mariano test take the first slots. A fund this size cannot fund every signal: minimum position {min}, best-ranked first."),
+        "Signaux : les modèles dont l'AUC de direction du holdout dépasse le hasard, classés par l'avantage net attendu après frais (AUC rétrécie selon sa précision, nombre de paris, part du temps acheté, frais des allers-retours) ; une position par actif. Un fonds de cette taille ne finance pas tous les signaux : position minimale {min}, une action entière au moins, les mieux classés d'abord.",
+        "Signals: models whose holdout direction AUC beats chance, ranked by the expected net edge after fees (AUC shrunk by its precision, number of bets, share of time long, round-trip fees); one position per asset. A fund this size cannot fund every signal: minimum position {min}, at least one whole share, best-ranked first."),
+    "fund_real_rule_range": _s(
+        "Gamme : pour chaque enveloppe, trois niveaux de preuve (Tous signaux : AUC seule ; Significatifs : + Diebold-Mariano p < 0,05 ; Robustes : + correction de Benjamini-Hochberg) croisés avec tous les horizons, 1-3 j, 5-10 j et 15-30 j.",
+        "Range: for each envelope, three evidence levels (Every signal: AUC only; Significant: + Diebold-Mariano p < 0.05; Robust: + Benjamini-Hochberg correction) crossed with all horizons, 1-3 d, 5-10 d and 15-30 d."),
+    "fund_real_full_range": _s("Toute la gamme (24 fonds)", "The whole range (24 funds)"),
     "fund_real_rule_heuristic": _s(
         "L'éligibilité au PEA se juge sur le symbole (place de cotation), pas sur le siège de l'émetteur : à vérifier avant tout vrai ordre. Simulation, pas un conseil.",
         "PEA eligibility is judged on the symbol (listing venue), not on the issuer's registered office: check before any real order. Simulation, not advice."),
@@ -651,6 +655,16 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_auto_code_pea_zone": _s("PEA : hors UE/EEE", "PEA: outside the EU/EEA"),
     "fund_auto_code_pea_devise": _s("PEA : cotée hors euro", "PEA: not listed in euro"),
     "fund_auto_code_min_size": _s("Sous la position minimale", "Below the minimum position"),
+    "fund_auto_code_share_price": _s("Une action coûte plus que sa part du capital", "One share costs more than its slice of capital"),
+    "fund_auto_code_cash_only": _s("CTO reproductible : ni CFD, ni indice, ni place asiatique", "Reproducible CTO: no CFD, index or Asian venue"),
+    "fund_auto_code_duplicate": _s("Actif déjà tenu sur un meilleur horizon", "Asset already held on a better horizon"),
+    "fund_auto_code_flat": _s("Signal qui ne change presque jamais de sens", "Signal that almost never changes side"),
+    "fund_auto_col_score": _s("Score", "Score"),
+    "fund_auto_score_tip": _s(
+        "Avantage net attendu après frais, par an, en unités de risque (fund/signal_score.py) : AUC rétrécie selon sa précision {edge}, "
+        "part du temps acheté {up}, {entries} entrées par an ; gain {gross}, frais {fees}.",
+        "Expected net edge after fees, per year, in risk units (fund/signal_score.py): AUC shrunk by its precision {edge}, "
+        "share of time long {up}, {entries} entries a year; gain {gross}, fees {fees}."),
 
 }
 

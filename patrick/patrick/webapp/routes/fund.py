@@ -218,7 +218,7 @@ def register(app: FastAPI, templates, context) -> None:
         """Le cadre seul (titre, panneau, listes sans cotations) : la valeur de chaque stratégie se calcule en 3 à 5 s sur la vraie
         base ; elle arrive par `/fragments/fund-overview` après l'affichage. Seules les stratégies archivées, une lecture de table,
         se lisent ici."""
-        every_signal = {real_funds.fund_name(k) for k in real_funds.KINDS}
+        every_signal = real_funds.all_names()
         combo_names = {v["name"] for v in combo.VARIANTS.values()}
 
         def run(conn):
@@ -712,23 +712,28 @@ def register(app: FastAPI, templates, context) -> None:
     # ------------------------------------------------- fonds réels : un PEA et un CTO fictifs, 5 000 €, 1 € par ordre (ADR 0026)
 
     def _real_options(raw: dict) -> dict:
-        """Réglages d'une création des fonds réels (`only`, `capital`, `fee_flat`, `tier`, `gross`, `max_models`, `min_position`, `run`, `dry_run`),
+        """Réglages d'une création des fonds réels (`only`, `capital`, `fee_flat`, `tier`, `gross`, `max_models`, `min_position`, `full_range`, `run`, `dry_run`),
         les absents prenant `real_funds.DEFAULTS`. La validation fine (capital, plafond du PEA, réglages du pilote) est celle de `real_funds.setup`."""
-        merged = {**real_funds.DEFAULTS, **{k: v for k, v in raw.items() if k in (*real_funds.DEFAULTS, "only", "run", "dry_run")}}
+        merged = {**real_funds.DEFAULTS, **{k: v for k, v in raw.items() if k in (*real_funds.DEFAULTS, "only", "full_range", "run", "dry_run")}}
         only = merged.get("only")
         if only is not None and (not isinstance(only, list) or not all(isinstance(k, str) for k in only)):
             raise store.FundError("only invalide : liste de fonds (PEA, CTO) attendue")
         return {"only": only, "capital": merged["capital"], "fee_flat": merged["fee_flat"], "tier": merged["tier"], "gross": merged["gross"],
-                "max_models": merged["max_models"], "min_position": merged["min_position"], "run": bool(merged.get("run")),
+                "max_models": merged["max_models"], "min_position": merged["min_position"], "full_range": bool(merged.get("full_range")),
+                "run": bool(merged.get("run")),
                 "dry_run": bool(merged.get("dry_run"))}
 
     @app.get("/api/fund/real")
     def api_real_funds():
-        """Les deux fonds réels (créés ou non), leurs réglages par défaut et ce que le PEA exclut."""
+        """Les deux fonds réels d'origine (`funds`) et toute la gamme (`range`, ADR 0033), créés ou non, leurs réglages par défaut et ce que
+        le PEA exclut."""
         def run(conn):
             existing = {s["name"]: s["strategy_id"] for s in store.list_strategies(conn) if s["category"] == "real"}
-            return [{"kind": k, "name": real_funds.fund_name(k), "strategy_id": existing.get(real_funds.fund_name(k))} for k in real_funds.KINDS]
-        return {"funds": _call(run), "defaults": real_funds.DEFAULTS,
+            return [{"kind": k, "proof": proof, "band": band, "name": real_funds.fund_name(k, proof, band),
+                     "strategy_id": existing.get(real_funds.fund_name(k, proof, band))}
+                    for proof, band in real_funds.variants(full_range=True) for k in real_funds.KINDS]
+        every = _call(run)
+        return {"funds": [f for f in every if (f["proof"], f["band"]) == ("none", "all")], "range": every, "defaults": real_funds.DEFAULTS,
                 "pea": {"groups": list(envelopes.PEA_GROUPS), "euro_suffixes": list(envelopes.PEA_EURO_SUFFIXES),
                         "non_euro_suffixes": list(envelopes.PEA_NON_EURO_SUFFIXES)}}
 

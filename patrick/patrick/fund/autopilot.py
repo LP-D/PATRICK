@@ -11,6 +11,12 @@ n'est pas réécrite : elle est retirée (elle ne prend plus de signal après la
 échéance) et une règle neuve prend la suite. Quand c'est le MODÈLE d'une cellule qui change (nouveau champion), la règle de
 l'ancien modèle est supprimée avec ses ordres (`_purge_previous_models`) : son P&L sort du fonds, celui des autres cellules
 reste. Les règles saisies à la main ne sont jamais touchées.
+
+Fonds réels (ADR 0033) : `cash_only` borne un CTO à ce qu'un courtier grand public européen propose (actions et ETF au comptant des places
+américaines et européennes : ni CFD, ni indice, ni devise, ni matière première, ni crypto, ni place asiatique) ; ce filtre et celui du PEA
+s'appliquent AVANT le plafond de la sélection. Les tailles minimales (`min_position`, et le prix d'une action entière pour un titre au comptant)
+retirent le modèle qui n'y atteint pas (le moins bien classé d'entre eux), jamais le dernier du classement à sa place, et la place libérée
+revient au suivant.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ from patrick.fund import (
     prices,
     selection,
     service,
+    signal_score,
     store,
     systematic,
 )
@@ -61,7 +68,12 @@ LABELS = {
     "no_quotes": "cotation indisponible",
     "too_small": "budget trop petit pour une position",
     "min_size": "capital insuffisant pour une position d'au moins la taille minimale (les frais forfaitaires la rongeraient)",
+    "share_price": "une action coûte plus que la part du capital qui revient à ce modèle (ordres en actions entières)",
+    "cash_only": "CTO reproductible : seulement des actions et ETF au comptant des places américaines et européennes "
+                 "(ni CFD, ni indice, ni devise, ni matière première, ni crypto, ni place asiatique)",
 }
+# Places qu'un courtier grand public européen propose au comptant (`cash_only`) : classes de `data/session_calendar.classify_asset_class`.
+RETAIL_CLASSES = ("equities_us", "equities_europe")
 
 
 # --------------------------------------------------------------------------- réglages
@@ -78,6 +90,7 @@ class Settings:
     combo: dict | None = None                        # fonds de test combiné (`fund/combo.py`) : {rl, vol, cost_multiple} ; None = signal de direction brut
     vol_model: str = "trailing"                      # volatilité qui dimensionne : « trailing » (60 séances) ou « har » (prévision HAR, A1)
     weighting: str = "inverse_vol"                   # « inverse_vol » (corrélations ignorées) ou « risk_parity » (contributions égales, A30)
+    cash_only: bool = False                          # CTO reproductible : actions et ETF au comptant des places américaines et européennes seulement
 
     @classmethod
     def from_dict(cls, raw: dict | None) -> Settings:
@@ -113,14 +126,18 @@ class Settings:
         weighting = raw.get("weighting", base.weighting)
         if weighting not in WEIGHTINGS:
             raise store.FundError(f"weighting invalide : {', '.join(WEIGHTINGS)} attendu")
+        cash_only = raw.get("cash_only", base.cash_only)
+        if not isinstance(cash_only, bool):
+            raise store.FundError("cash_only invalide : booléen attendu")
         return cls(selection=selection.Policy.from_dict(raw), gross=gross, allow_short=allow_short,
                    min_confidence=confidence, max_class_share=share, max_drawdown=drawdown, min_position=minimum,
-                   combo=combo_mod.check_settings(raw.get("combo")), vol_model=vol_model, weighting=weighting)
+                   combo=combo_mod.check_settings(raw.get("combo")), vol_model=vol_model, weighting=weighting, cash_only=cash_only)
 
     def to_dict(self) -> dict:
         return {**self.selection.to_dict(), "gross": self.gross, "allow_short": self.allow_short,
                 "min_confidence": self.min_confidence, "max_class_share": self.max_class_share, "max_drawdown": self.max_drawdown,
-                "min_position": self.min_position, "combo": self.combo, "vol_model": self.vol_model, "weighting": self.weighting}
+                "min_position": self.min_position, "combo": self.combo, "vol_model": self.vol_model, "weighting": self.weighting,
+                "cash_only": self.cash_only}
 
 
 def _number(value, name: str) -> float:
@@ -195,7 +212,8 @@ def _enabled(conn: sqlite3.Connection, strategy_id: str) -> tuple[dict, dict, Se
 def _instrument_for(symbol: str, wrapper: str, settings: Settings, groups: dict[str, str]) -> tuple[dict | None, bool, str | None]:
     """`(instrument, allow_short, code du motif d'exclusion)`. Comptant (action ou ETF, achat seulement) quand c'est possible et
     que la vente à découvert n'est pas demandée, sinon CFD ; en PEA, seulement des actions de l'UE/EEE en euro, au comptant et à l'achat
-    (`envelopes.pea_eligibility` rend le motif de chaque exclusion)."""
+    (`envelopes.pea_eligibility` rend le motif de chaque exclusion) ; `cash_only` : seulement des actions et ETF au comptant des places
+    américaines et européennes (`RETAIL_CLASSES`), à l'achat."""
     sym = symbol.upper()
     cash_ok = instruments.classify_cfd_underlying(sym) == "equity" and not sym.endswith(".NYB")
     kind = "etf" if "ETF" in groups.get(symbol, "") else "equity"
@@ -203,6 +221,10 @@ def _instrument_for(symbol: str, wrapper: str, settings: Settings, groups: dict[
         why = envelopes.pea_eligibility(symbol, groups)
         if why is not None:
             return None, False, why
+        return {"kind": kind, "symbol": sym, "spec": {}}, False, None
+    if settings.cash_only:
+        if not cash_ok or classify_asset_class(sym) not in RETAIL_CLASSES:
+            return None, False, "cash_only"
         return {"kind": kind, "symbol": sym, "spec": {}}, False, None
     if cash_ok and not settings.allow_short:
         return {"kind": kind, "symbol": sym, "spec": {}}, False, None
@@ -226,9 +248,10 @@ def _volatility(conn: sqlite3.Connection, symbol: str, today: dt.date, model: st
     return vol if math.isfinite(vol) and vol > 0 else None
 
 
-def _unit_notional(conn: sqlite3.Connection, strategy_id: str, symbol: str, today: dt.date) -> float | None:
-    """Valeur, en devise de la stratégie, d'une unité de CFD au dernier cours connu (cotation de sonde : rien n'est placé)."""
-    quote = service.quote(conn, {"strategy_id": strategy_id, "action": "open", "instrument_kind": "cfd", "symbol": symbol,
+def _unit_notional(conn: sqlite3.Connection, strategy_id: str, symbol: str, today: dt.date, kind: str = "cfd") -> float | None:
+    """Valeur, en devise de la stratégie, d'une unité (CFD, ou action / part d'ETF pour `kind` au comptant) au dernier cours connu
+    (cotation de sonde : rien n'est placé)."""
+    quote = service.quote(conn, {"strategy_id": strategy_id, "action": "open", "instrument_kind": kind, "symbol": symbol,
                                  "side": "long", "quantity": 1}, today)
     preview = quote.get("preview")
     value = preview.get("notional_base") if preview else None
@@ -283,14 +306,60 @@ def _weights(priced: list[dict], settings: Settings, returns: pd.DataFrame | Non
     return {id(m): weights[id(m)] * scale[classes[id(m)]] for m in priced}
 
 
+def _fit_minimums(priced: list[dict], settings: Settings, returns: pd.DataFrame | None, budget: float,
+                  excluded: list[dict]) -> tuple[list[dict], dict[int, float]]:
+    """Les modèles financés et leurs poids, chacun au-dessus de sa taille minimale : `min_position` (frais forfaitaires par ordre : un fonds de
+    quelques milliers d'euros ne peut pas suivre tous les signaux) et, pour un titre au comptant, le prix d'une action entière frais compris
+    (`share_floor`). D'abord le plafond arithmétique (budget / minimum) ; puis, tant qu'un modèle n'atteint pas son minimum, le moins bien
+    classé de CEUX-LÀ est retiré (jamais un modèle mieux dimensionné à sa place) et la place revient au suivant de la file. L'ordre de
+    `priced` est celui de la sélection. Une position seule sous `min_position` reste financée (un budget plus petit que le minimum) ; une
+    action plus chère que tout le budget, non."""
+    weights = _weights(priced, settings, returns)
+    if not priced or (settings.min_position is None and not any(m["share_floor"] for m in priced)):
+        return priced, weights
+    limit = max(1, int(budget // settings.min_position)) if settings.min_position else len(priced)
+    pool, queue = priced[:limit], priced[limit:]
+    while pool:
+        weights = _weights(pool, settings, returns)
+        short: list[tuple[dict, str, str]] = []
+        for model in pool:
+            amount = budget * weights[id(model)]
+            if model["share_floor"] and amount < model["share_floor"]:
+                short.append((model, "share_price", f"une action coûte {model['share_floor']:,.0f} € frais compris, la part de ce modèle "
+                                                    f"n'est que de {amount:,.0f} €".replace(",", " ")))
+            elif settings.min_position and amount < settings.min_position and len(pool) > 1:
+                short.append((model, "min_size", f"poids trop faible : {amount:,.0f} € pour ce modèle, sous le minimum de "
+                                                 f"{settings.min_position:g} € (budget {budget:,.0f} €)".replace(",", " ")))
+        if not short:
+            break
+        model, code, detail = short[-1]
+        pool.remove(model)
+        _reject(excluded, model, code, detail)
+        if queue and len(pool) < limit:
+            pool.append(queue.pop(0))
+    for model in queue:
+        _reject(excluded, model, "min_size", f"{limit} position(s) au plus de {settings.min_position:g} € au moins avec {budget:,.0f} €".replace(",", " "))
+    return pool, (weights if pool else {})
+
+
 def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, today: dt.date) -> dict:
     """Sélection, instruments, volatilités et tailles : tout ce que le cycle appliquera, sans rien écrire (hors cache des
     cotations). `selected` : modèles retenus avec `instrument`, `allow_short`, `sizing`, `notional`, `weight`, `vol` ;
     `excluded` : toutes les cellules écartées (sélection puis pilote) avec leur motif."""
-    chosen = selection.select_models(conn, settings.selection, today)
-    excluded = list(chosen["excluded_cells"])
     groups = {sym: group for group, items in UX.all_target_groups().items() for sym, _ in items}
     capital = float(strategy["initial_capital"])
+    budget = settings.gross * capital
+    fee = float(strategy.get("fee_flat") or 0.0)
+
+    def admit(target: str) -> tuple[str, str] | None:
+        why = _instrument_for(target, strategy["wrapper"], settings, groups)[2]
+        return None if why is None else (why, LABELS[why])
+
+    # Taille de référence d'une position pour le coût d'un aller-retour du score : la taille minimale (prudent), sinon le budget partagé.
+    reference = settings.min_position or budget / max(1, settings.selection.max_models or 25)
+    chosen = selection.select_models(conn, settings.selection, today, admit=admit,
+                                     trade_cost=signal_score.trade_cost(strategy.get("fee_flat"), reference))
+    excluded = list(chosen["excluded_cells"])
     priced: list[dict] = []
     for model in chosen["selected"]:
         instrument, allow_short, why = _instrument_for(model["target"], strategy["wrapper"], settings, groups)
@@ -298,27 +367,15 @@ def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, tod
             _reject(excluded, model, why)
             continue
         vol = _volatility(conn, model["target"], today, settings.vol_model)
-        unit = _unit_notional(conn, strategy["strategy_id"], instrument["symbol"], today) if instrument["kind"] == "cfd" else None
+        unit = _unit_notional(conn, strategy["strategy_id"], instrument["symbol"], today, instrument["kind"])
         if vol is None or (instrument["kind"] == "cfd" and unit is None):
             _reject(excluded, model, "no_quotes")
             continue
-        priced.append({**model, "instrument": instrument, "allow_short": allow_short, "vol": vol, "unit_notional": unit})
+        share = unit + fee if instrument["kind"] != "cfd" and unit else 0.0      # une action entière, frais compris
+        priced.append({**model, "instrument": instrument, "allow_short": allow_short, "vol": vol, "unit_notional": unit, "share_floor": share})
     returns = (_returns_matrix(conn, sorted({m["target"] for m in priced}), today)
                if settings.weighting == "risk_parity" and len({m["target"] for m in priced}) > 1 else None)
-    weights = _weights(priced, settings, returns)
-    if settings.min_position is not None and priced:
-        # Taille minimale d'une position (frais forfaitaires par ordre : un fonds de quelques milliers d'euros ne peut pas suivre tous les signaux).
-        # D'abord le plafond arithmétique (budget / minimum), puis, les poids n'étant pas égaux, on retire le modèle le moins bien classé
-        # tant qu'une position reste sous le minimum. L'ordre de `priced` est celui de la sélection : preuves d'abord, p de Diebold-Mariano croissante.
-        budget = settings.gross * capital
-        keep = max(1, int(budget // settings.min_position))
-        for model in priced[keep:]:
-            _reject(excluded, model, "min_size", f"{keep} position(s) au plus de {settings.min_position:g} € au moins avec {budget:,.0f} €".replace(",", " "))
-        priced = priced[:keep]
-        weights = _weights(priced, settings, returns)
-        while len(priced) > 1 and any(budget * w < settings.min_position for w in weights.values()):
-            _reject(excluded, priced.pop(), "min_size", f"poids trop faible pour atteindre {settings.min_position:g} € (budget {budget:,.0f} €)".replace(",", " "))
-            weights = _weights(priced, settings, returns)
+    priced, weights = _fit_minimums(priced, settings, returns, budget, excluded)
     selected = []
     for model in priced:
         weight = weights[id(model)]
@@ -331,7 +388,7 @@ def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, tod
                 continue
         else:
             sizing = {"amount": round(notional, 2)}
-        selected.append({**{k: v for k, v in model.items() if k != "unit_notional"}, "weight": weight,
+        selected.append({**{k: v for k, v in model.items() if k not in ("unit_notional", "share_floor")}, "weight": weight,
                          "notional": notional, "sizing": sizing})
     combo_summary = None
     if settings.combo and selected:
