@@ -12,6 +12,13 @@ def test_the_quote_currency_comes_from_the_symbol(symbol, ccy):
     assert currency_of(symbol) == ccy
 
 
+@pytest.mark.parametrize(("symbol", "ccy"), [("FR001400BKZ3", "EUR"), ("DE0001102580", "EUR"), ("EU000A3K4DY4", "EUR"),
+                                             ("US0231351067", "?"), ("XS2244941063", "?"), ("AXS-EUR", "EUR"), ("ETH-GBP", "GBP")])
+def test_a_line_kept_under_its_isin_or_a_crypto_pair_is_not_taken_for_dollars(symbol, ccy):
+    # Une OAT reste sous son ISIN (absente de Yahoo) : elle était comptée en dollars (« Coté hors euro 71 % » le 28/11).
+    assert currency_of(symbol) == ccy
+
+
 def test_exposure_counts_cash_in_euro_and_leaves_unknown_lines_out_of_the_foreign_share():
     out = exposure([{"symbol": "AAPL", "value": 3000}, {"symbol": "CW8.PA", "value": 5000}, {"symbol": "GC=F", "value": 1000}], cash=1000)
     shares = {r["currency"]: r["share"] for r in out["rows"]}
