@@ -548,11 +548,9 @@ def rule_summaries(conn: sqlite3.Connection, strategy_id: str) -> list[dict]:
 
 
 def p_up_segments(conn: sqlite3.Connection, trial_id: int) -> dict[str, int]:
-    """Segments d'un essai dont TOUTES les lignes portent une P(hausse) : les seuls qu'une règle peut rejouer."""
-    rows = conn.execute(
-        "SELECT split, COUNT(*), SUM(p_up IS NOT NULL) FROM prediction WHERE trial_id = ? AND y_proba IS NOT NULL "
-        "AND split IN ('test', 'holdout', 'live') GROUP BY split", (trial_id,)).fetchall()
-    complete = {split: int(n) for split, n, with_p in rows if n and n == with_p}
+    """Segments d'un essai dont TOUTES les lignes portent une P(hausse) : les seuls qu'une règle peut rejouer. Même requête que
+    `_signal_segments`, sur l'index de la clé primaire pour la même raison."""
+    complete = {split: n for split, (n, with_p) in _signal_segments(conn, [trial_id]).get(trial_id, {}).items() if n and n == with_p}
     return {seg: complete[seg] for seg in ("test", "holdout", "live") if seg in complete}
 
 
