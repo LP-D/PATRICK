@@ -111,6 +111,22 @@ def test_only_symbol_shaped_strings_are_looked_up_online(text, ok):
     assert bool(instruments._SYMBOL_SHAPE.match(text)) is ok
 
 
+def test_synthetic_targets_are_never_sent_to_yahoo(monkeypatch):
+    # Les cibles de valeur exacte (`EL.PA__VAL`) partaient chez Yahoo à chaque recalcul des vues : ~25 erreurs 404 par passe de nuit (30/11).
+    monkeypatch.setenv("PATRICK_INSTRUMENT_LOOKUP", "1")
+    monkeypatch.setattr(instruments, "_loaded", True)
+    monkeypatch.setattr(instruments, "_learned", {})
+    monkeypatch.setattr(instruments, "_tried", set())
+    monkeypatch.setattr(instruments, "_pending", set())
+    monkeypatch.setattr(instruments, "_worker", None)
+    started = []
+    monkeypatch.setattr(instruments.threading, "Thread", lambda *a, **k: started.append(k) or type("T", (), {"start": lambda self: None})())
+    instruments.request_names(["EL.PA__VAL", "MC.PA__val", "AAPL__alpha_^GSPC"])
+    assert instruments._pending == set() and started == []
+    instruments.request_names(["ZZZ.UNKNOWN"])
+    assert instruments._pending == {"ZZZ.UNKNOWN"}
+
+
 # ---------------------------------------------------------------------------------------------------------------- pages
 def test_pages_ship_the_names_before_any_page_script():
     html = TestClient(app).get("/ml").text

@@ -175,7 +175,11 @@ def stop_server(port: int) -> int:
 
 
 def start_server(port: int) -> subprocess.Popen:
+    from patrick.system.logfiles import rotate_if_large
+
     log = log_dir() / "serve-stable.log"
+    for path in (log, Path(f"{log}.err")):          # 272 Mo et 93 Mo au 30/11 : jamais tournés jusque-là
+        rotate_if_large(path)
     with open(log, "ab") as out, open(f"{log}.err", "ab") as err:
         return subprocess.Popen([console_python(), "-m", "patrick.cli", "serve", "--port", str(port)],
                                 cwd=project_dir(), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -183,11 +187,9 @@ def start_server(port: int) -> subprocess.Popen:
 
 
 def server_error_tail(lines: int = 8) -> str:
-    path = log_dir() / "serve-stable.log.err"
-    try:
-        return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
-    except OSError:
-        return ""
+    from patrick.system.logfiles import tail_text
+
+    return tail_text(log_dir() / "serve-stable.log.err", lines)     # la fin seulement : le fichier entier faisait 93 Mo
 
 
 def worker_running() -> bool:
@@ -199,6 +201,14 @@ def worker_running() -> bool:
 
 
 NIGHTLY_MARKERS = ("daily_predict.py", "nightly_run.ps1")
+
+
+def backup_running() -> bool:
+    """Une sauvegarde de la base (`scripts/backup_db.py` : tâche de nuit, Réglages, mise à jour) tourne-t-elle ?"""
+    for proc in psutil.process_iter(["cmdline"]):
+        if any("backup_db.py" in arg for arg in proc.info.get("cmdline") or []):
+            return True
+    return False
 
 
 def nightly_running() -> bool:

@@ -1,5 +1,5 @@
-"""Mise à jour de la version installée depuis GitHub, avec sauvegarde de la base avant et retour en arrière si
-l'installation des composants échoue.
+"""Mise à jour de la version installée depuis GitHub, avec sauvegarde de la base avant une migration (une mise à jour sans
+migration ne touche pas la base : la sauvegarde de nuit suffit) et retour en arrière si l'installation des composants échoue.
 
 On suit la branche `stable`, que la CI avance sur un commit de `main` seulement quand toutes ses vérifications sont vertes
 (`.github/workflows/tests.yml`, job `promote`) : un `main` cassé ne casse plus l'application des deux PC (audit externe du
@@ -193,19 +193,41 @@ def _pip_install(project_dir: Path) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
+MIGRATIONS_PATH = "patrick/patrick/tracking/migrations"     # seul endroit d'où une mise à jour change la base (`tracking/db.py`)
+BACKUP_TIMEOUT_S = 900
+# Débit de copie le plus lent mesuré sur la vraie base (71 Go en 4 227 s le 24/11 : ~17 Mo/s), avec une marge. Une base plus grosse que
+# ce que ce débit copie dans `BACKUP_TIMEOUT_S` ne se sauvegarde pas pendant un lancement : la copie était tuée au bout de 15 min et
+# laissait un `.part` de plusieurs dizaines de Go (26/11 et 30/11 : « la sauvegarde de la base a échoué (délai dépassé) »).
+BACKUP_BYTES_PER_S = 15_000_000
+
+
+def _schema_changes(git: _Git, local: str, remote: str) -> bool:
+    """La mise à jour apporte-t-elle une migration de la base ? En cas de doute (git en échec), oui."""
+    proc = git("diff", "--name-only", local, remote, "--", MIGRATIONS_PATH)
+    return proc.returncode != 0 or bool(proc.stdout.strip())
+
+
 def _backup_database(project_dir: Path) -> tuple[int, str]:
     from patrick.tracking import backup as trackbackup
     from patrick.tracking import db as trackdb
 
-    if not os.path.exists(trackdb.default_db_path()):
+    db_path = trackdb.default_db_path()
+    if not os.path.exists(db_path):
         return 0, "pas de base à sauvegarder"
     age = trackbackup.latest_backup_age()
     if age is not None and age < timedelta(hours=trackbackup.RECENT_BACKUP_HOURS):
         hours = max(0, int(age.total_seconds() // 3600))
         return 0, f"sauvegarde récente (il y a {hours} h) : pas de nouvelle copie"
+    if runtime.backup_running():
+        # Le 30/11, la sauvegarde de rattrapage (13 h 30) tournait déjà : le lancement en a démarré une seconde, de la même base.
+        return 1, "une sauvegarde est déjà en cours ; la mise à jour se fera au prochain lancement"
+    size = os.path.getsize(db_path)
+    if size > BACKUP_BYTES_PER_S * BACKUP_TIMEOUT_S:
+        return 1, (f"la base ({size / 1e9:.0f} Go) est trop grosse pour être copiée pendant le lancement ; la mise à jour se fera "
+                   f"après la prochaine sauvegarde (celle de la nuit, ou Réglages > Sauvegarder maintenant)")
     proc = runtime.run_hidden(
         [runtime.console_python(), str(project_dir / "scripts" / "backup_db.py"), "--log-file",
-         str(runtime.log_dir() / "backup.log")], cwd=project_dir, timeout=900)
+         str(runtime.log_dir() / "backup.log")], cwd=project_dir, timeout=BACKUP_TIMEOUT_S)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -240,9 +262,11 @@ def apply(*, repo: Path | None = None, progress: Progress | None = None,
     say("Mise à jour de PATRICK…")
     if stop_server:
         stop_server()
-    code, detail = backup(project)
-    if code != 0:
-        return {"status": "skipped", "message": f"Mise à jour annulée : la sauvegarde de la base a échoué ({detail})."}
+    # Seule une migration modifie la base : sans elle, la sauvegarde de nuit suffit, et une copie de 71 Go ne bloque plus le lancement.
+    if _schema_changes(git, local, remote):
+        code, detail = backup(project)
+        if code != 0:
+            return {"status": "skipped", "message": f"Mise à jour reportée (sauvegarde préalable de la base impossible) : {detail}."}
     merged = git("merge", "--ff-only", f"origin/{RELEASE_REF}", timeout=60)
     if merged.returncode != 0:
         return {"status": "failed", "message": f"Mise à jour annulée : {(merged.stderr or merged.stdout).strip()}"}

@@ -29,6 +29,8 @@ import sqlite3
 import sys
 import time
 
+from patrick.system.keep_awake import keep_awake
+from patrick.system.logfiles import rotate_if_large
 from patrick.tracking.backup import (
     DEFAULT_KEEP_COUNT,
     DEFAULT_RETENTION_DAYS,
@@ -77,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     if args.log_file:
         os.makedirs(os.path.dirname(args.log_file) or ".", exist_ok=True)
+        rotate_if_large(args.log_file)
         handlers.append(logging.FileHandler(args.log_file, encoding="utf-8"))
     logging.basicConfig(
         level=logging.INFO,
@@ -87,10 +90,13 @@ def main(argv: list[str] | None = None) -> int:
 
     t0 = time.perf_counter()
     try:
-        dest_path = backup_database(
-            args.source, args.backup_dir, pages=args.pages, sleep_s=args.sleep,
-            retention_days=args.retention_days, keep=args.keep,
-        )
+        # La copie de la vraie base dure 40 à 70 min : une mise en veille pour inactivité au milieu la laisse inachevée (`.part` de
+        # dizaines de Go). N'empêche ni l'écran de s'éteindre, ni la fermeture du capot, ni un arrêt demandé.
+        with keep_awake():
+            dest_path = backup_database(
+                args.source, args.backup_dir, pages=args.pages, sleep_s=args.sleep,
+                retention_days=args.retention_days, keep=args.keep,
+            )
     except FileNotFoundError as exc:
         logger.error("Sauvegarde annulee : %s", exc)
         return 1

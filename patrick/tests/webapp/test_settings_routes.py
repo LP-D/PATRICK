@@ -37,6 +37,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(settings_routes, "open_in_explorer", lambda path: recorded["open"].append(path))
     monkeypatch.setattr(settings_routes.shortcuts, "create", lambda: recorded["shortcuts"].append(True) or 0)
     monkeypatch.setattr(runtime, "worker_running", lambda: False)
+    monkeypatch.setattr(runtime, "backup_running", lambda: False)     # jamais la vraie liste des processus (la sauvegarde de nuit peut tourner)
     return recorded
 
 
@@ -278,6 +279,13 @@ def test_backup_now_requires_a_database(client, calls):
     assert client.post("/api/app/backup-now").status_code == 400
     Path(settings_routes._db_path()).write_bytes(b"x")
     assert client.post("/api/app/backup-now").json() == {"ok": True} and calls["backup"] == [True]
+
+
+def test_backup_now_refuses_a_second_copy_while_one_runs(client, calls, monkeypatch):
+    Path(settings_routes._db_path()).write_bytes(b"x")
+    monkeypatch.setattr(runtime, "backup_running", lambda: True)
+    res = client.post("/api/app/backup-now")
+    assert res.status_code == 409 and "en cours" in res.json()["error"] and calls["backup"] == []
 
 
 def test_shortcuts_endpoint(client, calls):

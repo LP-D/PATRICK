@@ -300,6 +300,7 @@ def test_manual_and_pre_update_backups_log_in_the_logs_folder(monkeypatch, tmp_p
     monkeypatch.setenv("PATRICK_DB_PATH", str(db))
     ran: list[list[str]] = []
     monkeypatch.setattr(runtime, "run_hidden", lambda args, **kw: ran.append(args) or SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(runtime, "backup_running", lambda: False)      # jamais la vraie liste des processus (la sauvegarde de nuit peut tourner)
     update._backup_database(tmp_path)
 
     expected = str(runtime.log_dir() / "backup.log")

@@ -69,6 +69,8 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     trim_feature_cache,
     write_weekly_report,
 )
+from patrick.system.keep_awake import keep_awake
+from patrick.system.logfiles import rotate_if_large
 from patrick.tracking import db as trackdb
 
 logger = logging.getLogger("patrick.scripts.daily_predict")
@@ -133,6 +135,7 @@ def print_summary(summary: RunSummary) -> None:
 def _configure_logging(log_file: str | None) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     if log_file:
+        rotate_if_large(log_file)
         handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s",
                         handlers=handlers, force=True)
@@ -215,9 +218,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Aucun (ticker, horizon) exploitable trouvé -- rien à faire.")
         return 0
 
-    code = _predict_and_report(args, candidates)
-    refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
-    trim_feature_cache()                                  # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
+    # Le 29/11, PATRICK fermé (donc aucun worker pour tenir le PC éveillé), Windows s'est mis en veille à 21 h 26 au milieu de cette tâche :
+    # ni cycle des fonds, ni dérive, ni vues ce soir-là, et la sauvegarde de 22 h 30 est partie le lendemain à 13 h 30.
+    with keep_awake():
+        code = _predict_and_report(args, candidates)
+        refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
+        trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code
 
 
