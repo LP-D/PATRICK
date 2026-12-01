@@ -199,6 +199,7 @@ def update_env(tmp_path, source, monkeypatch):
     monkeypatch.setattr(update.runtime, "run_hidden", lambda cmd, **kw: calls.append(cmd) or Done())
     monkeypatch.setattr(update.runtime, "console_python", lambda: "python")
     monkeypatch.setattr(update.runtime, "log_dir", lambda: tmp_path / "logs")
+    monkeypatch.setattr(update.runtime, "backup_running", lambda: False)   # jamais la vraie liste des processus : la sauvegarde de nuit peut tourner
     return dest, calls
 
 

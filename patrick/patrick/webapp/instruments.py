@@ -130,8 +130,10 @@ def request_names(symbols) -> None:
         return
     _load()
     with _lock:
+        # `__` = cible synthétique (`X__alpha_Y`, valeur exacte `X__val`, ADR 0029) : Yahoo ne la connaît pas. Les `__val` partaient chez
+        # Yahoo à chaque recalcul des vues, dans chaque processus : ~25 erreurs 404 par passe dans `daily_predict.log` (constat du 30/11).
         todo = {s for s in symbols if s and s not in INSTRUMENTS and s not in _learned and s not in _tried
-                and "__alpha_" not in s and not _CONTRACT_RE.match(s) and _SYMBOL_SHAPE.match(s)}
+                and "__" not in s and not _CONTRACT_RE.match(s) and _SYMBOL_SHAPE.match(s)}
         if not todo:
             return
         _tried.update(todo)

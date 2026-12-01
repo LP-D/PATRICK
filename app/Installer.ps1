@@ -127,14 +127,15 @@ Write-Step '4/5  Icône PATRICK et sauvegarde quotidienne'
 Invoke-Checked 'création des raccourcis' $venvPy @('-m', 'patrick.desktop', 'shortcuts') $project
 $pythonw = Join-Path $venv 'Scripts\pythonw.exe'
 $backupScript = Join-Path $project 'scripts\backup_db.py'
-$backupLog = Join-Path $env:USERPROFILE '.patrick\backups\backup.log'
+# Même journal que les sauvegardes lancées par l'appli (Réglages, avant une mise à jour) : `runtime.log_dir()`.
+$backupLog = Join-Path $env:USERPROFILE '.patrick\logs\backup.log'
 New-Item -ItemType Directory -Force -Path (Split-Path $backupLog) | Out-Null
 $task = "`"$pythonw`" `"$backupScript`" --log-file `"$backupLog`""
 if ($NoBackupTask) { $global:LASTEXITCODE = 1 } else { & schtasks /Create /TN 'PATRICK-SauvegardeBase' /TR $task /SC DAILY /ST 23:30 /F | Out-Null }
 if ($LASTEXITCODE -eq 0) {
     # sur batterie et rattrapage si le PC était éteint à 23h30
     & powershell -NoProfile -Command "Set-ScheduledTask -TaskName 'PATRICK-SauvegardeBase' -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null"
-    Write-Ok 'Sauvegarde de la base chaque jour à 23h30 (conservée 30 jours).'
+    Write-Ok 'Sauvegarde de la base chaque jour à 23h30 (les 3 plus récentes sont conservées).'
 } else {
     Write-Host '   Sauvegarde quotidienne non planifiée.' -ForegroundColor Yellow
 }

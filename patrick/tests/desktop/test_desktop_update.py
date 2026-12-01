@@ -98,13 +98,49 @@ def test_check_reports_news_without_touching_the_checkout(world):
     assert git(world.stable, "rev-parse", "HEAD") == before
 
 
+MIGRATION = "patrick/patrick/tracking/migrations/0999_test.sql"
+
+
 def test_update_backs_up_first_stops_the_server_and_fast_forwards(world):
-    world.publish("a.txt", "1", "feat: x")
+    world.publish(MIGRATION, "SELECT 1;", "feat: nouvelle migration")
     result, calls = _apply(world)
     assert result["status"] == "updated" and result["deps"] is False
     assert calls == {"pip": 0, "backup": 1, "stop": 1}
-    assert (world.stable / "a.txt").read_text(encoding="utf-8") == "1"
+    assert (world.stable / MIGRATION).read_text(encoding="utf-8") == "SELECT 1;"
     assert update.load_state()["last_update"]["to"] == git(world.author, "rev-parse", "HEAD")
+
+
+def test_an_update_without_migration_does_not_copy_the_database(world):
+    # 26/11 et 30/11 : une copie de 71 Go tuée au bout de 15 min bloquait une mise à jour qui ne touchait pas la base.
+    world.publish("a.txt", "1", "feat: code seulement")
+    result, calls = _apply(world, backup=lambda _p: (1, "ne doit pas être appelée"))
+    assert result["status"] == "updated" and calls["stop"] == 1
+    assert (world.stable / "a.txt").read_text(encoding="utf-8") == "1"
+
+
+def test_the_pre_update_backup_never_starts_a_second_copy_or_one_it_cannot_finish(monkeypatch, tmp_path):
+    from patrick.tracking import backup as trackbackup
+    from patrick.tracking import db as trackdb
+
+    db = tmp_path / "patrick.db"
+    db.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(trackdb, "default_db_path", lambda: str(db))
+    monkeypatch.setattr(trackbackup, "latest_backup_age", lambda *a, **k: None)
+    launched = []
+    monkeypatch.setattr(update.runtime, "run_hidden", lambda *a, **k: launched.append(a) or type("P", (), {
+        "returncode": 0, "stdout": "", "stderr": ""})())
+
+    monkeypatch.setattr(update.runtime, "backup_running", lambda: True)
+    code, detail = update._backup_database(tmp_path)
+    assert code == 1 and "déjà en cours" in detail and launched == []
+
+    monkeypatch.setattr(update.runtime, "backup_running", lambda: False)
+    monkeypatch.setattr(update, "BACKUP_BYTES_PER_S", 1)            # 1 000 octets à 1 o/s : plus que les 900 s permises
+    code, detail = update._backup_database(tmp_path)
+    assert code == 1 and "trop grosse" in detail and launched == []
+
+    monkeypatch.setattr(update, "BACKUP_BYTES_PER_S", 15_000_000)
+    assert update._backup_database(tmp_path)[0] == 0 and len(launched) == 1
 
 
 def test_components_are_reinstalled_only_when_pyproject_changed(world):
@@ -124,7 +160,7 @@ def test_failed_pip_rolls_back_to_the_previous_version(world):
 
 def test_failed_backup_cancels_the_update(world):
     before = git(world.stable, "rev-parse", "HEAD")
-    world.publish("a.txt", "1", "feat: x")
+    world.publish(MIGRATION, "SELECT 1;", "feat: x")
     result, _ = _apply(world, backup=lambda _p: (1, "disque plein"))
     assert result["status"] == "skipped" and "sauvegarde" in result["message"]
     assert git(world.stable, "rev-parse", "HEAD") == before
@@ -229,7 +265,7 @@ def test_during_training_the_update_waits_unless_asked_to_stop_the_worker(world)
 
 
 def test_now_stops_the_worker_updates_and_says_the_run_resumes(world):
-    world.publish("a.txt", "1", "feat: x")
+    world.publish(MIGRATION, "SELECT 1;", "feat: x")
     state = {"running": True, "stopped": 0}
 
     def stop_workers():
@@ -240,7 +276,7 @@ def test_now_stops_the_worker_updates_and_says_the_run_resumes(world):
     result, calls = _apply(world, worker_running=lambda: state["running"], stop_worker=True, stop=stop_workers)
     assert result["status"] == "updated" and result["interrupted"] is True and state["stopped"] == 1
     assert "reprend où il en était" in result["message"] and calls["backup"] == 1
-    assert (world.stable / "a.txt").read_text(encoding="utf-8") == "1"
+    assert (world.stable / MIGRATION).exists()
 
 
 def test_now_gives_up_if_the_worker_cannot_be_stopped(world):

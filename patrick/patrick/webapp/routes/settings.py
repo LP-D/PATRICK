@@ -257,5 +257,7 @@ def register(app: FastAPI, templates, context) -> None:
     async def backup_now(request: Request):
         if not await run_in_threadpool(os.path.exists, _db_path()):
             return JSONResponse({"error": "Pas de base à sauvegarder."}, status_code=400)
+        if await run_in_threadpool(runtime.backup_running):      # deux copies de 71 Go en même temps : double durée, double disque
+            return JSONResponse({"error": "Une sauvegarde est déjà en cours."}, status_code=409)
         spawn_backup()
         return {"ok": True}
