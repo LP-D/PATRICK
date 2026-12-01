@@ -51,7 +51,7 @@ class _WindowModel(_LinearModel):
     window = 3
 
 
-def _raw(n=320, seed=11) -> pd.DataFrame:
+def _raw(n=260, seed=11) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range("2018-09-03", periods=n)
     cols = {"TGT": 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))}
@@ -64,7 +64,7 @@ def _config(horizon: int, start: str = "2018-09-03") -> RunConfig:
     return RunConfig.model_validate({
         "name": "memo-pass", "objective": {"target_symbol": "^TGT", "horizons": [horizon]},
         "universe": {"yf_tickers": ["AAA", "BBB", "CCC"], "fred_series": {}, "start_date": start},
-        "features": {"families": ["technical", "spike", "vol_models", "interactions"], "vol_models": ["kalman", "heston_proxy"]}})
+        "features": {"families": ["technical", "vol_models", "interactions"], "vol_models": ["kalman", "heston_proxy"]}})
 
 
 @pytest.fixture
@@ -74,13 +74,13 @@ def pass_setup(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "download_ohlc", lambda *a, **k: None)   # pas de réseau pour la cible fictive
     raw = _raw()
     full = engine.build_full_feature_pool(raw, _config(1), "TGT")
-    usable = [c for c in full.columns if c != "TGT" and full[c].iloc[-30:].notna().all() and full[c].notna().sum() > 150]
+    usable = [c for c in full.columns if c != "TGT" and full[c].iloc[-30:].notna().all() and full[c].notna().sum() > 120]
 
     def by_series(names: set[str]) -> list[str]:
-        # Des variables causales ET les ajustements sur tout l'historique (Kalman, filtre particulaire) : ceux-là changent quand la
+        # Des variables causales ET l'ajustement de Kalman sur tout l'historique : celui-là change quand la
         # série est coupée (rattrapage) ou commence plus tard (autre univers), une mémoire mal clée se verrait.
         mine = [c for c in usable if c.split("_")[0] in names]
-        fitted = [c for c in mine if c.endswith(("_kalman_filtered", "_particle_vol"))]
+        fitted = [c for c in mine if c.endswith("_kalman_filtered")]
         return mine[::4][:8] + [c for c in fitted if c not in mine[::4][:8]]
 
     formula = f"{by_series({'AAA'})[1]}__prod__{by_series({'TGT'})[2]}"

@@ -99,6 +99,12 @@ Ce qui change :
 - **données brutes bornées** (`predict.RawCache`, 8 téléchargements) : le dictionnaire d'avant gardait les données de toutes les cibles
   jusqu'à la fin (5,6 Go de mémoire privée pour la tâche à mi-passe, sur un PC de 16 Go à 0,6 Go libre).
 
+Mesure (01/12/2026, 45 champions de 5 cibles copiés de la vraie base, données figées, base et caches isolés, ancien et nouveau code en
+alternance, pendant que la passe de nuit tournait) : **2 241 s → 1 169 s, 49,8 → 26,0 s par modèle (× 1,9)** ; × 1,2 à 1,4 pour une cible
+sans rattrapage (HE=F, MSFT), × 1,9 à 2,5 avec trois jours à rattraper (XLF, SAF.PA). Les 1 824 lignes `prediction` écrites sont
+identiques au bit près. Estimation pour une passe complète (3 386 modèles à 38 s) : **~36 h → ~19 h**, davantage les jours où le
+rattrapage s'accumule, et une passe plus courte en laisse moins au lendemain.
+
 Le cache disque garde exactement la même clé et le même contenu. Preuve que rien ne change dans les résultats :
 `tests/live/test_predict_pass_memo.py` rejoue une passe (quatre champions, rattrapage, univers différents) avec et sans la mémoire et
 compare toutes les colonnes de toutes les lignes `prediction`, au bit près ; `tests/features/test_column_memo.py` fait de même pour les pools.
