@@ -224,10 +224,15 @@ SCORE_WARNING = ("Ce modèle n'a pas de P(hausse) enregistrée (essai antérieur
 
 
 def available_segments(conn: sqlite3.Connection, trial_id: int) -> dict[str, int]:
-    """Number of simulable predictions (with a confidence) per segment."""
+    """Number of simulable predictions (with a confidence) per segment.
+
+    `INDEXED BY` the primary key (trial_id, ts, path_id): left to itself, SQLite picks `idx_pred_split` for this
+    `split IN (...) GROUP BY split` query and walks every test/holdout/live row of every trial (58 million rows,
+    50 GB read and more than 10 minutes on the real database on 2026-11-30) instead of the few thousand rows of one trial.
+    `fund.systematic.create_rule` calls it for each rule the fund autopilot creates: the nightly cycle took over 2 hours."""
     rows = conn.execute(
-        "SELECT split, COUNT(*) FROM prediction WHERE trial_id = ? AND y_proba IS NOT NULL "
-        "AND split IN ('test', 'holdout', 'live') GROUP BY split", (trial_id,)).fetchall()
+        "SELECT split, COUNT(*) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? "
+        "AND y_proba IS NOT NULL AND split IN ('test', 'holdout', 'live') GROUP BY split", (trial_id,)).fetchall()
     counts = dict(rows)
     return {seg: int(counts[seg]) for seg in ("test", "holdout", "live") if counts.get(seg)}
 
