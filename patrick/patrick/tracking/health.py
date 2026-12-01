@@ -70,11 +70,23 @@ def scheduled_tasks(run=None) -> list[dict]:
     return out
 
 
+TASK_OK_CODES = ("0", "267009", "267011")     # 0 = réussi ; 267009 = en cours ; 267011 = jamais lancée
+
+
+def _is_recurring(task: dict) -> bool:
+    """Une tâche a une prochaine exécution prévue (une date) : une tâche sans prochaine exécution (« N/A » : lancée une fois, désactivée)
+    n'est pas suivie. Le 01/12/2026, deux tâches de diagnostic d'août (`PATRICK_EVZ_instrumented`, code 1, jamais reprogrammées) tenaient le
+    contrôle « à surveiller » à elles seules."""
+    return any(ch.isdigit() for ch in task.get("next_run") or "")
+
+
 def _tasks(run) -> dict:
     tasks = scheduled_tasks(run)
     if not tasks:
         return _check("tasks", "unknown", 0, [])
-    failed = [t for t in tasks if t["last_result"] not in ("0", "267009", "267011")]      # 0 = réussi ; 267009 = en cours ; 267011 = jamais lancée
+    for t in tasks:
+        t["followed"] = _is_recurring(t)
+    failed = [t for t in tasks if t["followed"] and t["last_result"] not in TASK_OK_CODES]
     return _check("tasks", "warning" if failed else "ok", len(tasks), tasks)
 
 
@@ -103,7 +115,8 @@ def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
 
 
 def _live_failures(conn: sqlite3.Connection) -> dict:
-    n = conn.execute("SELECT COUNT(*) FROM live_failure WHERE last_at >= datetime('now', '-2 days')").fetchone()[0]
+    # les notes des modèles supprimés depuis (champion remplacé pendant la passe) ne comptent plus : 46 des 55 « échecs » du 01/12/2026
+    n = relaunch_stats.recent_failure_count(conn)
     lost = relaunch_stats.lost_series(conn)
     return _check("live_failures", "ok" if not n else ("error" if lost else "warning"), int(n), lost[:5])
 
@@ -137,7 +150,8 @@ def _worker(conn: sqlite3.Connection, now: datetime) -> dict:
     busy = conn.execute("SELECT COUNT(*) FROM job WHERE status IN ('queued', 'running')").fetchone()[0]
     row = conn.execute("SELECT updated_at FROM worker_heartbeat WHERE id = 1").fetchone()
     hours = _hours_since(row[0], now) if row else None
-    minutes = None if hours is None else round(hours * 60, 1)
+    # `now` est pris au début de la page : un battement écrit pendant les autres contrôles est plus récent que lui (« il y a -0,4 min »)
+    minutes = None if hours is None else max(0.0, round(hours * 60, 1))
     if not busy:
         return _check("worker", "ok", minutes, 0)
     alive = minutes is not None and minutes < HEARTBEAT_WARN_MINUTES

@@ -14,7 +14,7 @@ import typer
 
 from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
-from patrick.core import paths
+from patrick.core import noise, paths
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore
 from patrick.live import predict as predict_module
@@ -24,6 +24,8 @@ from patrick.system import worker as worker_module
 from patrick.system.keep_awake import keep_awake
 from patrick.tracking import db as trackdb
 from patrick.tracking import report as report_module
+
+noise.install()                 # serveur, worker, nuit : plus de 600 000 avertissements de bibliothèques par jour dans les journaux
 
 app = typer.Typer(help="PATRICK — pipeline ML/DL multi-actifs autonome.")
 audit_app = typer.Typer(help="Diagnostics d'audit -- lecture/mesure, n'entraînent jamais un modèle de production.")

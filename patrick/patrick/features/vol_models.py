@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -127,9 +128,18 @@ def egarch_conditional_vol(series: pd.Series, p: int = 1, o: int = 1, q: int = 1
     ret = (safe_pct_change(series).dropna() * 100)
     cutoff = _fit_cutoff_date(series, fit_end_idx)
     fit_ret = ret[ret.index < cutoff] if cutoff is not None else ret
+    if fit_ret.empty:
+        # Série qui commence après la fin du train du pli (ou sans aucune valeur) : rien à estimer, la variable vaut NaN comme avant. `arch`
+        # le disait par une exception (« first_obs and last_obs produce an empty array ») imprimée en [WARN] 5 fois par pli dans le journal
+        # technique de chaque run (constat du 01/12/2026, FCHI_11) : un cas attendu, pas un incident.
+        return pd.Series(np.nan, index=series.index, name="egarch_vol")
     try:
-        am_fit = arch_model(fit_ret, vol="EGARCH", p=p, o=o, q=q, dist="normal")
-        res = am_fit.fit(disp="off")
+        with warnings.catch_warnings():
+            # échelle des données et convergence de l'optimiseur : `arch` les signale à chaque série (1 400 lignes par passe), le résultat
+            # est le même avec ou sans eux
+            warnings.simplefilter("ignore")
+            am_fit = arch_model(fit_ret, vol="EGARCH", p=p, o=o, q=q, dist="normal")
+            res = am_fit.fit(disp="off")
         if cutoff is None:
             cv = res.conditional_volatility / 100
             return cv.reindex(series.index).rename("egarch_vol")
@@ -138,8 +148,10 @@ def egarch_conditional_vol(series: pd.Series, p: int = 1, o: int = 1, q: int = 1
         if test_end_idx is not None:
             test_end_date = series.index[min(test_end_idx, len(series) - 1)]
             ret_for_fix = ret[ret.index <= test_end_date]
-        am_full = arch_model(ret_for_fix, vol="EGARCH", p=p, o=o, q=q, dist="normal")
-        fixed = am_full.fix(res.params)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            am_full = arch_model(ret_for_fix, vol="EGARCH", p=p, o=o, q=q, dist="normal")
+            fixed = am_full.fix(res.params)
         cv = fixed.conditional_volatility.copy()
         cv.loc[res.conditional_volatility.index] = res.conditional_volatility.values
         cv = cv / 100

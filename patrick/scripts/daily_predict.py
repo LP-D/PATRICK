@@ -151,6 +151,9 @@ _FAULT_LOG = None
 
 
 def main(argv: list[str] | None = None) -> int:
+    from patrick.core import noise
+
+    noise.install()             # joblib, arch... : des centaines de milliers d'avertissements sans action possible par passe
     parser = argparse.ArgumentParser(description=__doc__,
                                       formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db-path", default=None,

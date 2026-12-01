@@ -104,13 +104,34 @@ def _elapsed_s(job: dict) -> float:
     return (end - start).total_seconds()
 
 
-def _estimated_remaining_s(elapsed_s: float, progress_done: int, progress_total: int) -> int | None:
-    """Estimate remaining time from scan progress once a useful sample exists."""
+# Lignes d'évaluation du pipeline (`engine.py` : « h= 1d fold1: 11 cumulative rows [745s] ») : le nombre fait l'avancement, les secondes
+# (depuis le début du run) disent QUAND la dernière évaluation est tombée.
+_EVAL_SECONDS_RE = re.compile(r"cumulative rows \[(\d+(?:\.\d+)?)s\]")
+
+
+def _seconds_at_last_evaluation(log_tail) -> float | None:
+    for line in reversed(log_tail or []):
+        m = _EVAL_SECONDS_RE.search(str(line))
+        if m:
+            return float(m.group(1))
+    return None
+
+
+def _estimated_remaining_s(elapsed_s: float, progress_done: int, progress_total: int, at_last: float | None = None) -> int | None:
+    """Estimate remaining time from scan progress once a useful sample exists.
+
+    Avec `at_last` (secondes du run à la dernière évaluation) : le rythme est celui des évaluations faites, et le temps passé depuis la
+    dernière se retranche du reste. Le reste fond alors seconde après seconde entre deux évaluations, et `écoulé / (écoulé + reste)` avance
+    au même pas que l'horloge. Sans lui (`écoulé / faites × restantes`), le reste grandissait avec le temps écoulé tant qu'aucune évaluation
+    ne tombait : la jauge tirée du temps restait figée sur la part des évaluations, puis sautait (constaté le 01/12/2026)."""
     if elapsed_s <= 0 or progress_total <= 0 or progress_done <= 0 or progress_done >= progress_total:
         return None
     min_sample = max(2, (progress_total + 9) // 10)
     if progress_done < min_sample:
         return None
+    if at_last is not None and 0 < at_last <= elapsed_s + 60:
+        rate = at_last / progress_done
+        return max(round(0.05 * rate), round(rate * (progress_total - progress_done) - max(0.0, elapsed_s - at_last)))
     return max(0, round(elapsed_s / progress_done * (progress_total - progress_done)))
 
 
@@ -206,11 +227,15 @@ def _job_view(job: dict, queue_position: int | None, conn=None, ctx: tuple | Non
         progress_done = min(progress_done, progress_total)
     timing = _timing(job, conn, ctx)
     elapsed_s = timing["elapsed_s"]
-    if timing["estimated_remaining_s"] is None and job["status"] == "running":
-        timing["estimated_remaining_s"] = _estimated_remaining_s(elapsed_s, progress_done, progress_total)
-        timing["eta_confidence"] = _eta_confidence(progress_done, progress_total)
-        if timing["estimated_remaining_s"] is not None:
-            timing["eta_basis"] = "progress"
+    if job["status"] == "running":
+        # L'extrapolation sur le balayage remplace l'historique quand celui-ci est faible : moyenne de toute la famille (des runs aux réglages
+        # sans rapport) ou déjà dépassée. Constat du 01/12/2026 : FCHI_11, 13 min écoulées, « 2 min restantes » (moyenne de 2 436 runs ML)
+        # alors que 11 évaluations sur 78 seulement étaient faites.
+        from_progress = _estimated_remaining_s(elapsed_s, progress_done, progress_total, _seconds_at_last_evaluation(job["log_tail"]))
+        weak = timing["eta_basis"] in (None, "family") or timing["eta_overdue"] or timing["estimated_remaining_s"] is None
+        if from_progress is not None and weak:
+            timing.update(estimated_remaining_s=from_progress, eta_basis="progress", eta_overdue=False,
+                          eta_confidence=_eta_confidence(progress_done, progress_total))
     return {
         "id": job["job_id"],
         "name": name,
@@ -223,8 +248,32 @@ def _job_view(job: dict, queue_position: int | None, conn=None, ctx: tuple | Non
         "log_tail": job["log_tail"],
         "error": job["error"],
         **timing,
+        **progress_percent(job["status"], elapsed_s, timing["estimated_remaining_s"], progress_done, progress_total),
         "queue_position": queue_position,
     }
+
+
+# Plafond de la jauge tant que le run tourne : « 100 % » ne s'affiche qu'à la fin réelle, jamais sur une estimation.
+PROGRESS_RUNNING_CAP = 99.0
+
+
+def progress_percent(status: str, elapsed_s: float | None, remaining_s: float | None, done: int, total: int) -> dict:
+    """Pourcentage de la jauge « Avancement » : `{"progress_pct", "progress_basis"}`.
+
+    Tiré du TEMPS dès qu'un reste est estimé (`écoulé / (écoulé + reste)`) : la jauge avance au même rythme que le compte à rebours affiché à
+    côté, au lieu de sauter d'un pli à l'autre (le balayage compte des évaluations de durées très inégales, et rien après lui : la jauge restait
+    à 100 % pendant le réglage et l'export). À défaut d'estimation, la part des évaluations faites ; `None` quand rien ne se mesure encore
+    (ingestion, variables : la page fait alors balayer la jauge). Plafonné à `PROGRESS_RUNNING_CAP` tant que le run tourne."""
+    if status == "done":
+        return {"progress_pct": 100.0, "progress_basis": "done"}
+    if status not in ("running", "paused"):
+        return {"progress_pct": None, "progress_basis": None}
+    if remaining_s is not None and elapsed_s is not None and elapsed_s + remaining_s > 0:
+        pct = 100.0 * max(0.0, elapsed_s) / (max(0.0, elapsed_s) + max(0.0, remaining_s))
+        return {"progress_pct": round(min(PROGRESS_RUNNING_CAP, pct), 2), "progress_basis": "time"}
+    if total > 0 and done > 0:
+        return {"progress_pct": round(min(PROGRESS_RUNNING_CAP, 100.0 * done / total), 2), "progress_basis": "evaluations"}
+    return {"progress_pct": None, "progress_basis": None}
 
 
 def start_run(config: RunConfig) -> dict:
@@ -480,7 +529,12 @@ def recover_interrupted_runs(force: bool = False) -> dict:
     conn = _connect()
     try:
         out = jobs_db.recover_interrupted_jobs(conn)
-        trackdb.reap_orphaned_runs(conn)
+        try:
+            trackdb.reap_orphaned_runs(conn)
+        except sqlite3.OperationalError:
+            # base verrouillée par le worker ou les prédictions du jour : le ménage attend le prochain passage (5 s). Avant, l'erreur remontait
+            # et faisait échouer `/api/run-state`, donc la carte de la file (journal du serveur, 01/12/2026).
+            conn.rollback()
         has_work = bool(jobs_db.list_queued_job_ids(conn))
     finally:
         conn.close()

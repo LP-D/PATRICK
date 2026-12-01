@@ -59,6 +59,10 @@ PROFILES: tuple[TrainingProfile, ...] = (
 
 BY_KEY: dict[str, TrainingProfile] = {p.key: p for p in PROFILES}
 
+# Galerie de la page /dl (01/12/2026) : les mêmes paliers qu'en machine learning (`training_profiles.GALLERY`) ; le DL n'a pas de profil par
+# régime, sa « recherche approfondie » est `dl_wide_search`. Les autres profils restent définis (anciens liens, runs passés).
+GALLERY: tuple[str, ...] = ("dl_quick", "dl_standard", "dl_wide_search", "dl_max", "dl_value_quick", "dl_value_max")
+
 
 def get(key: str) -> TrainingProfile | None:
     return BY_KEY.get(key)

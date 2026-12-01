@@ -265,6 +265,34 @@
         fill.style.transform = target;
     }
 
+    // Jauge tirée du temps (01/12/2026) : le serveur donne `progress_pct` = écoulé / (écoulé + reste estimé) ; entre deux interrogations la
+    // jauge continue d'avancer à l'horloge locale (le reste fond d'autant), et elle ne recule jamais pour un même run : une estimation revue à
+    // la hausse la fige le temps que le temps la rattrape, au lieu de la faire reculer. Plafond 99 % tant que le run n'est pas fini.
+    let gauge = { runId: null, pct: 0, elapsed: null, remaining: null, at: 0 };
+    let gaugeTimer = null;
+    function gaugeShow(pct) {
+        if (pct > gauge.pct) gauge.pct = Math.min(99, pct);
+        setProgress(gauge.pct, false);
+        return gauge.pct;
+    }
+    function gaugeTick() {
+        if (document.hidden || gauge.elapsed === null || gauge.remaining === null) return;
+        const dt = (performance.now() - gauge.at) / 1000;
+        const elapsed = gauge.elapsed + dt;
+        const remaining = Math.max(0, gauge.remaining - dt);
+        if (elapsed + remaining > 0) gaugeShow(100 * elapsed / (elapsed + remaining));
+    }
+    function gaugeFollow(data) {
+        if (gauge.runId !== data.id) gauge = { runId: data.id, pct: 0, elapsed: null, remaining: null, at: 0 };
+        const timed = data.status === "running" && data.progress_basis === "time"
+            && Number.isFinite(data.elapsed_s) && Number.isFinite(data.estimated_remaining_s);
+        gauge.elapsed = timed ? data.elapsed_s : null;
+        gauge.remaining = timed ? data.estimated_remaining_s : null;
+        gauge.at = performance.now();
+        if (timed && !gaugeTimer) gaugeTimer = setInterval(gaugeTick, 1000);
+        if (!timed && gaugeTimer) { clearInterval(gaugeTimer); gaugeTimer = null; }
+    }
+
     // --- bandeau d'erreurs de validation (soumission AJAX) ---
 
     // AM25 (25/11) : une erreur qui nomme un champ (« Libellé » : …, forme des messages de webapp/forms.py) s'affiche aussi SOUS ce champ,
@@ -393,6 +421,7 @@
         if (runNameLine) runNameLine.textContent = data.name || "";
 
         if (data.status === "queued") {
+            gaugeFollow(data);
             setProgress(0, false);
             logTail.textContent = "";
             renderSteps([], false);
@@ -412,8 +441,16 @@
                 since: Date.now(), warned: false,
             };
         }
-        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-        setProgress(pct, data.status === "running" && done === 0);
+        gaugeFollow(data);
+        let pct = 0;
+        if (Number.isFinite(data.progress_pct)) {
+            pct = Math.floor(gaugeShow(data.progress_pct));
+        } else if (data.status === "running") {
+            setProgress(0, true);           // rien de mesurable encore (ingestion, variables) : la jauge balaie
+        } else {
+            pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+            setProgress(pct, false);
+        }
         logTail.textContent = data.log_tail.join("\n");
         logTail.scrollTop = logTail.scrollHeight;
         renderSteps(data.steps, data.status === "running");
@@ -467,6 +504,7 @@
             clearInterval(detailPollTimer);
         } else if (data.status === "done") {
             statusLine.textContent = fmtStr(tr("status_done", "Done in {elapsed}."), { elapsed: fmtDuration(data.elapsed_s) });
+            gauge.pct = 100;
             setProgress(100, false);
             clearInterval(detailPollTimer);
             if (!resultsLoaded) {

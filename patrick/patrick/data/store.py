@@ -39,20 +39,22 @@ def _default_store_dir() -> str:
     return str(paths.store_dir())
 
 
-_LOCK_RETRIES = 12
+_LOCK_RETRIES = 40
+_LOCK_MAX_SLEEP_S = 0.5
 
 
 def _retry_locked(action):
     """Rejoue `action` quand Windows refuse l'accès (`PermissionError`) : un fichier ouvert une fraction de seconde par un autre processus ne peut ni être lu ni
-    être remplacé. Le 07/11/2026 ce refus, non rejoué, faisait échouer `POST /runs` en 500 (lecture de `_index.json` pendant que le worker le réécrivait) ;
-    l'attente cumulée est d'environ 2 s, bien plus que la durée d'un remplacement."""
+    être remplacé. Le 07/11/2026 ce refus, non rejoué, faisait échouer `POST /runs` en 500 (lecture de `_index.json` pendant que le worker le réécrivait).
+    Attente cumulée d'environ 15 s (2 s avant le 01/12/2026) : le magasin est sur un disque mécanique (D:) que lisent en même temps le serveur, le worker et
+    les prédictions du jour ; le journal du serveur comptait 8 remplacements de `_index.json` refusés au bout des 2 s en une journée."""
     for attempt in range(_LOCK_RETRIES):
         try:
             return action()
         except PermissionError:
             if attempt == _LOCK_RETRIES - 1:
                 raise
-            time.sleep(min(0.4, 0.03 * (attempt + 1)))
+            time.sleep(min(_LOCK_MAX_SLEEP_S, 0.03 * (attempt + 1)))
 
 
 def _read_json(path: str) -> dict:

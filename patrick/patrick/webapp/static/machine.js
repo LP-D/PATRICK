@@ -47,8 +47,10 @@
     var baseTitle = document.title;
     function liveTitle(active) {
         var p = active && active.progress;
-        if (active && active.status === "running" && p && p.total > 0) {
-            document.title = Math.floor(100 * p.done / p.total) + " % · " + (active.target || active.name || "run") + " — " + baseTitle;
+        // même pourcentage que la jauge « Avancement » (tiré du temps restant estimé, `run_manager.progress_percent`)
+        var pct = active && Number.isFinite(active.progress_pct) ? active.progress_pct : (p && p.total > 0 ? 100 * p.done / p.total : null);
+        if (active && active.status === "running" && pct !== null) {
+            document.title = Math.floor(pct) + " % · " + (active.target || active.name || "run") + " — " + baseTitle;
         } else if (active && active.status === "paused") {
             document.title = "⏸ " + (active.target || active.name || "run") + " — " + baseTitle;
         } else {

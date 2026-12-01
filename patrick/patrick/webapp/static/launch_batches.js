@@ -96,7 +96,8 @@
             if (!res.ok) throw new Error((plan.errors || [res.status]).join(" · "));
             if (!plan.n) { say(I18N.batch_js_rec_none); return; }
             var yes = await window.patrickDialog.confirm(
-                fmt(I18N.batch_js_rec_confirm, { n: plan.n, costs: plan.costs, lines: plan.lines }), fmt(I18N.batch_js_rec_launch, { n: plan.n }));
+                fmt(I18N.batch_js_rec_confirm, { n: plan.n, total: plan.total || plan.n, worst: plan.worst || 0, repeat: plan.repeat || 0,
+                    costs: plan.costs, lines: plan.lines }), fmt(I18N.batch_js_rec_launch, { n: plan.n }));
             if (!yes) { say(""); return; }
             say(fmt(I18N.batch_js_rec_queueing, { n: plan.n }));          // reconstruire chaque configuration prend environ une minute
             var post = await fetch("/api/launch-batches/recommended", {

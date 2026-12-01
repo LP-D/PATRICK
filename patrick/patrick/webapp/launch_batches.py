@@ -6,7 +6,8 @@ Trois lots, en plus des profils d'entraînement :
   le compte dit combien n'ont encore aucun run de la famille (RL : aucun run RL) ;
 - **horizons jamais lancés** : pour les cibles déjà entraînées, les horizons par défaut sans run (couple cible × horizon) ;
 - **runs conseillés** (ML) : pour chaque cible, le meilleur réentraînement proposé par le conseiller
-  (`tracking/retrain_advisor.py`), appliqué à la configuration de son dernier run terminé.
+  (`tracking/retrain_advisor.py`), appliqué à la configuration de son dernier run terminé ; `BATCH_SIZE` cibles par clic, dans l'ordre
+  d'une liste roulante (jamais relancées d'abord, pires résultats deux fois plus souvent).
 
 Deux objectifs (ADR 0029, 0032) : la direction (classes) et la valeur exacte (rendement prévu, étiquette `symbole__val`, champions à
 part). Chaque lot se compte pour UN objectif : un run de valeur exacte ne « fait » pas la direction de sa cible, et inversement (avant le
@@ -186,12 +187,19 @@ def pending_targets(conn: sqlite3.Connection, family: str, task: str = "directio
     return out
 
 
-def best_suggestion(advice: dict | None, key: str | None = None):
+# Propositions jamais lancées par le lot (01/12/2026) : `confirm_cpcv` passe le run en validation combinatoire, que le duel ne sait pas comparer à
+# un champion walk-forward : ses 12 relances du 24/11 sont toutes sorties « not_compared », du calcul qui ne pouvait rien remplacer. Elle reste
+# proposée sur la page du run, à lancer à la main pour mesurer le sur-ajustement.
+NOT_IN_BATCH = frozenset({"confirm_cpcv"})
+
+
+def best_suggestion(advice: dict | None, key: str | None = None, exclude: Iterable[str] = ()):
     """La proposition du conseiller qu'un lot peut lancer seule : disponible et applicable par le formulaire (ni action manuelle, ni
     levier absent) ; son patch peut être vide : « garde anti-fuite » relance avec les réglages d'aujourd'hui. `key` : celle-là
-    précisément ; sinon la mieux classée."""
+    précisément ; sinon la mieux classée hors `exclude`."""
+    skip = set(exclude)
     for s in (advice or {}).get("suggestions", []):
-        if s.available and not s.manual and (key is None or s.key == key):
+        if s.available and not s.manual and (s.key == key if key is not None else s.key not in skip):
             return s
     return None
 
@@ -305,10 +313,58 @@ def _warm_advice(conn: sqlite3.Connection, run_ids: list[str], history: dict, wo
         list(pool.map(work, run_ids))
 
 
+BATCH_SIZE = 50                 # runs mis en file par clic (01/12/2026 : le lot entier faisait 150 à 500 runs d'un coup, plus de 300 h de calcul)
+WORST_SHARE = 0.20              # part des cibles aux pires résultats (AUC holdout, sinon de test), relancées deux fois plus souvent
+WORST_MAX_AUC = 0.53            # … seulement sous ce seuil (le hasard vaut 0,50) : quand tout le lot a un signal, personne n'est « pire »
+
+
+def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
+    """`{cible: {"n", "last_key", "last_lost", "last_at"}}` des relances déjà faites depuis une proposition du conseiller (lot ou page du run,
+    table `relaunch_log`) : `n` relances, la proposition de la dernière, et si celle-ci a perdu tous ses duels tranchés (le champion est resté)."""
+    try:
+        rows = conn.execute(
+            "SELECT l.job_id, COALESCE(r.target, json_extract(j.config_json, '$.objective.target_symbol')), l.suggestion_key, l.created_at "
+            "FROM relaunch_log l LEFT JOIN run r ON r.run_id = l.parent_run_id LEFT JOIN job j ON j.job_id = l.job_id "
+            "ORDER BY l.created_at, l.rowid").fetchall()
+        duels = conn.execute("SELECT job_id, decision FROM duel_outcome WHERE job_id IS NOT NULL "
+                             "AND decision IN ('challenger_wins', 'champion_wins')").fetchall()
+    except sqlite3.Error:
+        return {}
+    decided: dict[str, set[str]] = {}
+    for job_id, decision in duels:
+        decided.setdefault(job_id, set()).add(decision)
+    out: dict[str, dict] = {}
+    for job_id, target, key, created_at in rows:
+        if not target:
+            continue
+        entry = out.setdefault(target, {"n": 0, "last_key": None, "last_lost": False, "last_at": None})
+        entry["n"] += 1
+        entry.update(last_key=key, last_at=created_at, last_lost=decided.get(job_id) == {"champion_wins"})
+    return out
+
+
+def mark_worst(items: list[dict], share: float = WORST_SHARE, max_auc: float = WORST_MAX_AUC) -> None:
+    """Pose `worst` sur les candidats aux pires résultats : le quintile le plus bas de `result`, et seulement sous `max_auc`."""
+    scored = sorted((i for i in items if i.get("result") is not None), key=lambda i: i["result"])
+    cut = max(1, round(len(scored) * share)) if scored else 0
+    worst = {id(i) for i in scored[:cut] if i["result"] < max_auc}
+    for item in items:
+        item["worst"] = id(item) in worst
+
+
+def rolling_order(item: dict) -> tuple:
+    """Ordre de la liste roulante : d'abord les cibles relancées le moins de fois (jamais relancées en tête), puis la valeur attendue. Une
+    cible aux pires résultats compte pour moitié : elle repasse deux fois par tour au lieu d'une (« s'attarder dessus »)."""
+    rounds = item.get("relaunched", 0) // 2 if item.get("worst") else item.get("relaunched", 0)
+    return (rounds, -item["value"], -item["score"], item["target"])
+
+
 def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1) -> list[dict]:
     """Lot « runs conseillés » (ML) : par cible, le meilleur réentraînement proposé pour son dernier run terminé. Une ligne par
-    cible : `run_id`, `target`, `horizons` (ceux du lancement d'origine), `key`, `score`, `cost`, `est_minutes`, `signal`, `value` ;
-    classées par valeur attendue pour le temps de calcul (`expected_value`), plus par score seul. Les cibles déjà en
+    cible : `run_id`, `target`, `horizons` (ceux du lancement d'origine), `key`, `score`, `cost`, `est_minutes`, `signal`, `value`,
+    `relaunched` (relances déjà faites depuis le conseiller), `result` (AUC holdout, sinon de test) et `worst` ; dans l'ordre de la LISTE
+    ROULANTE (`rolling_order`) : la page en met en file `BATCH_SIZE` à la fois, les suivants au clic suivant. Une proposition qui vient de
+    perdre son duel sur la cible n'est pas reprise telle quelle (la suivante du conseiller la remplace). Les cibles déjà en
     file sont écartées, comme celles dont la configuration refaite serait refusée par le formulaire (cible retirée de l'univers,
     ex. `^EVZ` ; historique devenu trop court…) : un seul refus annulant tout le lot à la mise en file, aucun run conseillé ne
     partirait. Le calcul (~0,07 s par run) se fait à la demande, pas au chargement de la page."""
@@ -330,20 +386,28 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1) -> li
             _warm_advice(conn, [run_id for target, (run_id, _) in latest.items() if target not in busy], history, workers)
         finally:
             _progress["running"] = False
+    past = relaunch_history(conn)
     for target, (run_id, horizon) in latest.items():
         if target in busy:
             continue
-        suggestion = best_suggestion(_advice(conn, run_id, history))
+        advice = _advice(conn, run_id, history)
+        before = past.get(target) or {}
+        failed_idea = {before["last_key"]} if before.get("last_lost") and before.get("last_key") else set()
+        suggestion = best_suggestion(advice, exclude=NOT_IN_BATCH | failed_idea)
         if suggestion is None:
             continue
         config, _ = _ml_run_config(conn, run_id)
         if config is None or _refit(config, suggestion, name="validation")[0] is None:
             continue
         signal = signals.get(target)
+        diag = (advice or {}).get("diagnosis")
+        result = None if diag is None else (diag.auc_holdout if diag.auc_holdout is not None else diag.auc_test)
         out.append({"run_id": run_id, "target": target, "horizon": horizon, "key": suggestion.key, "score": round(suggestion.score),
                     "cost": suggestion.cost, "est_minutes": suggestion.est_minutes, "signal": signal,
-                    "value": round(expected_value(suggestion.score, suggestion.est_minutes, signal), 1)})
-    return sorted(out, key=lambda r: (-r["value"], -r["score"], r["target"]))
+                    "value": round(expected_value(suggestion.score, suggestion.est_minutes, signal), 1),
+                    "relaunched": int(before.get("n") or 0), "result": None if result is None else round(float(result), 4)})
+    mark_worst(out)
+    return sorted(out, key=rolling_order)
 
 
 SIGNAL_BOOST = {True: 1.25, False: 0.8, None: 1.0}      # cible à signal regroupé significatif / mesurée sans signal / jamais mesurée
@@ -401,13 +465,15 @@ def target_signals(conn: sqlite3.Connection) -> dict[str, bool]:
 
 
 def summarize(items: list[dict]) -> dict:
-    """Répartition d'un lot par proposition et par coût, pour la confirmation."""
+    """Répartition d'un lot par proposition et par coût, pour la confirmation ; `worst` : cibles aux pires résultats, `repeat` : cibles déjà
+    relancées au moins une fois."""
     by_key: dict[str, int] = {}
     by_cost: dict[str, int] = {}
     for item in items:
         by_key[item["key"]] = by_key.get(item["key"], 0) + 1
         by_cost[item["cost"]] = by_cost.get(item["cost"], 0) + 1
-    return {"n": len(items), "by_key": by_key, "by_cost": by_cost}
+    return {"n": len(items), "by_key": by_key, "by_cost": by_cost, "worst": sum(1 for i in items if i.get("worst")),
+            "repeat": sum(1 for i in items if i.get("relaunched"))}
 
 
 def build_recommended_config(conn: sqlite3.Connection, run_id: str, key: str, history: dict):

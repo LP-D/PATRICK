@@ -142,7 +142,9 @@ def download_fred_universe(series_map: dict[str, str], start: str,
                 issue = check_fred_missing(name, s)
                 if issue is not None:
                     issues.append(issue)
-        frame = pd.concat(cols, axis=1) if cols else pd.DataFrame()
+        # `sort=True` explicite : le tri des dates qu'appliquait pandas par défaut (pandas 3 l'annonce retiré, avec un avertissement à chaque
+        # appel dans le journal technique) ; même résultat qu'avant.
+        frame = pd.concat(cols, axis=1, sort=True) if cols else pd.DataFrame()
         frame.attrs["point_in_time"] = True
         frame.attrs["alfred_modes"] = modes
         frame.attrs["last_obs"] = last_obs

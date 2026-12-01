@@ -65,6 +65,7 @@ class PredictOutcome:
     error: str | None = None
     started_at: str = ""
     finished_at: str = ""
+    skipped: bool = False            # le modèle a disparu pendant la passe (champion remplacé, run supprimé) : ni réussite, ni échec
 
 
 @dataclass
@@ -80,7 +81,7 @@ class RunSummary:
 
     @property
     def failures(self) -> list[PredictOutcome]:
-        return [o for o in self.outcomes if not o.ok]
+        return [o for o in self.outcomes if not o.ok and not o.skipped]
 
     def add(self, outcome: PredictOutcome) -> None:
         self.outcomes.append(outcome)
@@ -233,6 +234,11 @@ def _open_failure_tracker(db_path: str | None):
         return None
 
 
+def _vanished(exc: BaseException) -> bool:
+    """Le run à prédire n'existe plus (`predict_live` : « Run not found »)."""
+    return isinstance(exc, ValueError) and str(exc).startswith("Run not found:")
+
+
 def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=None,
                            db_path: str | None = None, on_item=None, track_failures: bool | None = None,
                            free_bytes_fn=None, check_every: int = DISK_CHECK_EVERY, pace=None) -> RunSummary:
@@ -295,6 +301,18 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
         except Exception as exc:
             finished_at = datetime.now(UTC).isoformat()
+            if _vanished(exc):
+                # La liste des candidats est lue au début d'une passe de plusieurs heures ; un duel gagné entre-temps remplace le champion et
+                # supprime l'ancien run. Ce n'est pas un échec du modèle : le 01/12/2026, 46 des 55 « modèles en échec » de /sante étaient ces runs.
+                logger.info("SKIP  target=%s horizon=%s run_id=%s (remplacé pendant la passe)", candidate.target, candidate.horizon,
+                            candidate.run_id)
+                if tracker is not None:
+                    relaunch_stats.clear_live_failure(tracker, candidate.run_id)
+                summary.add(PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at, finished_at=finished_at,
+                                           skipped=True))
+                if on_item is not None:
+                    on_item(summary.outcomes[-1])
+                continue
             disk_full = _is_disk_full(exc)
             remaining = len(candidates) - index - 1
             if disk_full:
@@ -638,7 +656,7 @@ def _refresh_once(db_path: str | None = None) -> None:
         detail = outcome.detail or {}
         with _state_lock:
             _state["done"] += 1
-            _state["failed"] += 0 if outcome.ok else 1
+            _state["failed"] += 0 if outcome.ok or outcome.skipped else 1
             _state["judged"] += int(detail.get("n_outcomes_updated") or 0)
             _state["judged_right"] += int(detail.get("n_outcomes_right") or 0)
 

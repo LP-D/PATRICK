@@ -116,6 +116,23 @@ def _replace_suspect_champion(st, target: str, horizon: int, run_id: str, trial_
             "champion_f1_dir": champ_f1, "pruned_run": champion["run_id"]}
 
 
+def _replace_mute_champion(st, target: str, horizon: int, run_id: str, trial_id: int, champion: dict, chal_f1: float | None,
+                           mute: dict) -> dict:
+    """Le titulaire ne sait plus prédire depuis `relaunch_stats.MIN_FAILURES` jours ou plus : une série dont son modèle dépend est écartée par
+    les portes de qualité du jour (`live_failure`). Le duel rejoue sa RECETTE sur les données d'aujourd'hui, qui sait se passer de la série ;
+    son modèle enregistré, lui, ne le sait pas. Gagner ce duel le laissait muet en titre : 8 champions (GF=F, KE=F, OJ=F) le 01/12/2026, faute
+    de LE=F, HE=F, ZO=F ou PL=F. Le challenger sain et évaluable lui succède sans duel."""
+    duel = {"rule": "champion muet (une série d'entrée de son modèle est écartée, voir tracking/relaunch_stats.py) : remplacé sans duel",
+            "reason": f"{mute['n']} jour(s) sans prédiction, colonnes absentes : {', '.join(mute.get('missing') or [])[:200]}",
+            "challenger": {"run_id": run_id, "trial_id": trial_id, "f1_dir": chal_f1},
+            "champion": {"run_id": champion["run_id"], "trial_id": champion["trial_id"]},
+            "winner": "challenger"}
+    champions.promote(st.conn, target, horizon, run_id, trial_id, reason="replaced_mute_champion", holdout_f1_dir=chal_f1)
+    champions.archive(st.conn, champion["run_id"], role="replaced_champion", duel=duel)
+    champions.prune_run(st.conn, champion["run_id"])
+    return {"decision": "challenger_wins", "why": "mute champion", "challenger_f1_dir": chal_f1, "pruned_run": champion["run_id"]}
+
+
 def _read_holdout(purpose: str, run_id: str, *args, **kwargs):
     """`engine._evaluate_holdout` -- the only function that reads the holdout -- with the registry's `purpose` and
     `run_id` (`holdout_access`). A worker started before the update keeps the old `engine` in memory but loads this
@@ -181,6 +198,9 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
     if not _evaluable(chal_eval):
         return {"decision": "not_compared", "why": "challenger not evaluable on the holdout",
                 "champion": champion["run_id"]}
+    mute = relaunch_stats.live_failure(st.conn, champion["run_id"])
+    if mute is not None:
+        return _replace_mute_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, mute)
 
     champ_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode = _champion_setup(st, champion, horizon)
     champ_eval = _read_holdout(

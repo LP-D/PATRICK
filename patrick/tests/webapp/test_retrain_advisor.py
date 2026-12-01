@@ -322,7 +322,9 @@ def client(tmp_path, monkeypatch):
 
 def test_the_launch_page_shows_the_profile_gallery(client):
     html = client.get("/ml").text
-    assert 'id="profile-gallery"' in html and html.count('class="profile-card') == len(profiles.PROFILES)
+    # la galerie montre les paliers retenus (01/12/2026) : rapide, standard, régimes, approfondie, max, puis la valeur exacte
+    assert 'id="profile-gallery"' in html and html.count('class="profile-card') == len(profiles.GALLERY)
+    assert "Contrôle de graine" not in html and "par horizon" in html
     assert "Exploration rapide" in html and "Recherche approfondie" in html
 
 

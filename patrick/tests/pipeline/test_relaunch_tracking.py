@@ -38,8 +38,8 @@ def test_stats_count_only_decided_duels_of_jobs_launched_from_a_suggestion(conn)
 
 
 def test_the_factor_stays_neutral_until_the_measure_is_solid():
-    thin = {"total": {"n": 500, "wins": 250}, "by_key": {"overfit": {"n": 29, "wins": 0, "win_rate": 0.0}}}
-    assert relaunch_stats.suggestion_factor(thin, "overfit") == 1.0           # 29 duels < 30 pour cette clé
+    thin = {"total": {"n": 500, "wins": 250}, "by_key": {"overfit": {"n": 14, "wins": 0, "win_rate": 0.0}}}
+    assert relaunch_stats.suggestion_factor(thin, "overfit") == 1.0           # 14 duels < 15 pour cette clé
     few = {"total": {"n": 99, "wins": 50}, "by_key": {"overfit": {"n": 99, "wins": 0, "win_rate": 0.0}}}
     assert relaunch_stats.suggestion_factor(few, "overfit") == 1.0            # 99 duels < 100 au total
     assert relaunch_stats.suggestion_factor(None, "overfit") == 1.0

@@ -96,7 +96,8 @@ PROFILES: tuple[TrainingProfile, ...] = (
     TrainingProfile("short_history", "low", {
         "n_wf_folds": 3, "holdout_months": 12, "min_train_frac": 0.5, "n_features_grid": "5,6,7,8", "n_trials": 40,
         "min_history_years": 4}, icon="clock"),
-    TrainingProfile("regimes", "high", {"regimes": "GLOBAL,CALM,NORMAL,STRESS"}, icon="activity"),
+    # « medium » depuis le 01/12/2026 : sur ce PC, les régimes coûtent à peine plus qu'un seul modèle (3,4 min par horizon contre 4,1 en réglage rapide)
+    TrainingProfile("regimes", "medium", {"regimes": "GLOBAL,CALM,NORMAL,STRESS"}, icon="activity"),
     TrainingProfile("ensemble", "high", {
         "algos": ALL_ALGOS, "stacking": True, "calibration": True, "n_trials": 120, "top_k": 2}, icon="layers"),
     TrainingProfile("clustered", "medium", {"reduction_corr_threshold": 0.85, "n_features_grid": "5,6,7,8,9,10,11,12"}, icon="layers"),
@@ -129,6 +130,18 @@ PROFILES: tuple[TrainingProfile, ...] = (
 )
 
 BY_KEY: dict[str, TrainingProfile] = {p.key: p for p in PROFILES}
+
+# Profils montrés dans la galerie de la page (01/12/2026, demande de Léon : « le plus rapide, le normal, le régime de marché, la recherche
+# approfondie et celui avec les réglages au max »), dans cet ordre, du plus court au plus long ; la valeur exacte garde les mêmes paliers
+# (sans régimes). Les autres restent définis : ils reconnaissent les runs passés (`identify`, durées de `tracking/launch_advice.py`) et
+# les anciens liens `?profile=` continuent de pré-remplir le formulaire.
+GALLERY: tuple[str, ...] = ("quick", "standard", "regimes", "deep", "max", "value_quick", "value_standard", "value_deep", "value_max")
+
+
+def gallery(profiles: tuple[TrainingProfile, ...] = PROFILES, keys: tuple[str, ...] = GALLERY) -> list[TrainingProfile]:
+    """Les profils de `keys` présents dans `profiles`, dans l'ordre de `keys`."""
+    by_key = {p.key: p for p in profiles}
+    return [by_key[k] for k in keys if k in by_key]
 
 
 def get(key: str) -> TrainingProfile | None:

@@ -275,18 +275,26 @@ def register(app: FastAPI, templates, context) -> None:
         return JSONResponse(await run_in_threadpool(_cached, "guardrails_summary", work))
 
     def _health_page(request: Request, name: str | None = None):
-        conn = trackdb.connect()
-        try:
-            items = health.checks(conn)
-        finally:
-            conn.close()
+        """Le cadre de /sante s'affiche tout de suite ; les contrôles (planificateur Windows ~3 s, base) arrivent par `/fragments/health-checks`.
+        Avant, la page attendait tous les contrôles : 6 à 26 s quand le worker et les prédictions du jour tournaient (mesuré le 01/12/2026)."""
         text = weekly_report.read(name) if name else None
         if name and text is None:
             raise HTTPException(status_code=404, detail="Rapport introuvable")
         from patrick.system import night_status
         return templates.TemplateResponse(request, "sante.html", {
-            **context(request), "checks": items, "overall": health.overall(items), "reports": weekly_report.list_reports(),
+            **context(request), "reports": weekly_report.list_reports(),
             "report_name": name, "report_text": text, "night": night_status.night_status()})
+
+    @app.get("/fragments/health-checks")
+    async def health_checks_fragment(request: Request):
+        def work():
+            conn = trackdb.connect()
+            try:
+                return health.checks(conn)
+            finally:
+                conn.close()
+        items = await run_in_threadpool(work)
+        return templates.TemplateResponse(request, "_health_checks.html", {**context(request), "checks": items, "overall": health.overall(items)})
 
     @app.get("/fragments/night-history")
     def night_history_fragment(request: Request):

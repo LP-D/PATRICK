@@ -521,7 +521,8 @@ def _profile_gallery(family: str = "ml") -> list[dict]:
     réglages qu'ils changent par rapport à la configuration de départ de la famille."""
     base = forms.to_view(forms.default_config_dict(family))
     out = []
-    for p in (dl_profiles.PROFILES if family == "dl" else training_profiles.PROFILES):
+    module = dl_profiles if family == "dl" else training_profiles
+    for p in training_profiles.gallery(module.PROFILES, module.GALLERY):
         patch = p.resolved_patch()
         out.append({"key": p.key, "cost": p.cost, "needs": p.needs, "task": p.task,
                     "n_changes": sum(1 for k, v in patch.items() if base.get(k) != v)})
@@ -651,11 +652,12 @@ async def launch_batches_recommended(request: Request):
     def analyse() -> dict:
         conn = trackdb.connect()
         try:
-            items = launch_batches.recommended(conn, data_health.history_depths(), workers=launch_batches.ADVICE_WORKERS)
+            ranked = launch_batches.recommended(conn, data_health.history_depths(), workers=launch_batches.ADVICE_WORKERS)
         finally:
             conn.close()
+        items = ranked[:launch_batches.BATCH_SIZE]       # liste roulante : les suivants au prochain clic (`launch_batches.rolling_order`)
         summary = launch_batches.summarize(items)
-        return {"items": items, "n": summary["n"],
+        return {"items": items, "n": summary["n"], "total": len(ranked), "worst": summary["worst"], "repeat": summary["repeat"],
                 "lines": " ; ".join(f"{t(f'adv_{key}_title')} ({n})" for key, n in sorted(summary["by_key"].items(), key=lambda kv: -kv[1])),
                 "costs": ", ".join(f"{t(f'adv_cost_{cost}')} {n}" for cost, n in summary["by_cost"].items())}
     return await run_in_threadpool(analyse)
