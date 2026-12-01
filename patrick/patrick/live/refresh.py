@@ -17,6 +17,10 @@ nouvelle barre n'est à écrire). L'app et la tâche de nuit en faisaient chacun
 serveur à 90 % du processeur, la base disputée par deux écrivains). Un marqueur partagé (`live_pass.json`, dossier maison) dit qui a
 fini une passe et quand, ou qui en fait une : une autre passe complète terminée depuis moins de `PATRICK_LIVE_REFRESH_MIN_GAP_H` heures
 (12 par défaut, 0 = toujours refaire), ou en cours dans un processus vivant, dispense de refaire les prédictions.
+
+Depuis le 01/12/2026, une passe garde en mémoire les variables de chaque série déjà calculées (`features/column_memo.py`) : les horizons
+d'une même cible, et leurs barres de rattrapage du même jour, ne refont plus les mêmes ajustements (Kalman, Hurst, filtre particulaire).
+Les données brutes partagées sont bornées (`predict.RawCache`) au lieu de s'accumuler toute la passe.
 """
 from __future__ import annotations
 
@@ -274,8 +278,25 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
             predict as predict_module,  # chargé ici : tire sklearn / xgboost / le pipeline (~1 s)
         )
 
-        predict_live_fn = partial(predict_module.predict_live, raw_cache={})
+        # Téléchargement partagé entre les horizons d'une cible, borné : les candidats arrivent cible par cible.
+        predict_live_fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache())
 
+    from patrick.features import (
+        column_memo,  # variables d'une série calculées une fois pour tous les horizons de la passe
+    )
+
+    with column_memo.activate() as memo:
+        summary = _predict_candidates(candidates, predict_live_fn, db_path, on_item, track_failures, guard, free_bytes_fn,
+                                      floor, check_every, pace)
+    if memo.hits or memo.misses:
+        logger.info("variables par série : %d relues, %d calculées (%d gardées, %.0f Mo)", memo.hits, memo.misses, len(memo),
+                    memo.bytes / 1e6)
+    return summary
+
+
+def _predict_candidates(candidates: list[PredictCandidate], predict_live_fn, db_path: str | None, on_item, track_failures: bool,
+                        guard: bool, free_bytes_fn, floor: int, check_every: int, pace) -> RunSummary:
+    """La boucle de `run_daily_predictions`, un candidat après l'autre."""
     summary = RunSummary()
     tracker = _open_failure_tracker(db_path) if track_failures else None
     for index, candidate in enumerate(candidates):

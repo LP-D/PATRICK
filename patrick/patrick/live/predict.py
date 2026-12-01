@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections import OrderedDict
 
 import joblib
 import numpy as np
@@ -55,6 +56,32 @@ logger = logging.getLogger(__name__)
 # Les signaux jugés depuis moins de 30 jours sont recalculés à chaque passage sur les données fraîches : un cours figé ou
 # une dernière barre partielle d'une mauvaise journée de la source ne doit pas rester gravé dans le suivi.
 RECHECK_DAYS = 30
+
+RAW_CACHE_ITEMS = 8
+
+
+class RawCache(OrderedDict):
+    """`raw_cache` borné d'une passe : les `max_items` téléchargements servis le plus récemment, les autres oubliés.
+
+    Les candidats arrivent cible par cible (`find_predictable_candidates` les trie), et les horizons d'une même cible n'ont pas
+    toujours le même univers (mesuré le 01/12/2026 : 8 jeux bruts distincts pour 3 cibles). Le simple dictionnaire d'avant gardait
+    les données brutes de TOUTES les cibles jusqu'à la fin de la passe : 5,6 Go de mémoire privée pour la tâche de nuit à mi-passe,
+    sur un PC de 16 Go qui n'avait plus que 0,6 Go libre."""
+
+    def __init__(self, max_items: int = RAW_CACHE_ITEMS):
+        super().__init__()
+        self.max_items = max(1, int(max_items))
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self.move_to_end(key)
+        return value
+
+    def __setitem__(self, key, value) -> None:
+        super().__setitem__(key, value)
+        self.move_to_end(key)
+        while len(self) > self.max_items:
+            self.popitem(last=False)
 
 
 def _find_best_trial(conn: sqlite3.Connection, run_id: str) -> dict | None:
@@ -283,6 +310,11 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         n_written = 0
         new_signal = False
         for t, is_backfill in _bars_to_record(full_pool, already, model_date, max_backfill):
+            if is_backfill and getattr(model, "needs_history", False) and not getattr(model, "is_value_model", False):
+                # Réseau à fenêtre : ses barres de rattrapage sont sautées plus bas, sans rien écrire. Le pool « à la date t » était pourtant
+                # reconstruit avant (une dizaine de secondes par barre), à chaque passe puisque la barre restait non écrite. Seul un modèle de
+                # valeur garde l'ancien chemin : il règle ses bornes sur chaque barre parcourue, et la suivante peut en dépendre.
+                continue
             if is_backfill:
                 pool_t = _pool_as_of(model_raw, config, target_col, interaction_formulas, t)
                 if t not in pool_t.index or any(c not in pool_t.columns for c in feature_names):

@@ -63,6 +63,7 @@ from patrick.data.session_calendar import (
 from patrick.data.sources.yfinance_source import clean_symbol, download_ohlc
 from patrick.data.store import DataStore
 from patrick.features import (
+    column_memo,
     equity_context,
     equity_fundamentals,
     guida,
@@ -188,6 +189,12 @@ def build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: st
                              lambda: _build_base_feature_pool(raw, config, target_col))
 
 
+def _column_settings_key(config: RunConfig) -> str:
+    """Tout ce qui règle les variables d'une série (familles, fenêtres, modèles de vol...) : la part « réglages » de la clé de
+    `column_memo`, la même que celle du cache disque."""
+    return json.dumps(_features_payload(config), sort_keys=True, default=str)
+
+
 def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: str) -> pd.DataFrame:
     families = config.features.families
     guida_on = config.features.enable_guida_features
@@ -205,22 +212,34 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
     rolling_vol_windows = _sanitize_lookback_windows(lb.rolling_vol_windows, 1, "rolling_vol_windows")
     ohlc_vol_windows = _sanitize_lookback_windows(lb.ohlc_vol_windows, 2, "ohlc_vol_windows")
 
-    for col in raw.columns:
-        if col in D.MACRO_ONLY_COLUMNS:
-            continue    # extended FRED data: "macro" family only, built below
-        s = raw[col]
+    def column_parts(s: pd.Series, col: str) -> list[pd.DataFrame]:
+        out: list[pd.DataFrame] = []
         if "technical" in families:
-            parts.append(technical.build_technical_features(
+            out.append(technical.build_technical_features(
                 s, prefix=col, guida_windows=guida_windows,
                 returns_windows=returns_windows, zscore_windows=zscore_windows,
                 ma_ratio_windows=ma_ratio_windows, rolling_vol_windows=rolling_vol_windows))
         if "spike" in families:
-            parts.append(spike.build_spike_features_base(s, prefix=col, guida_windows=guida_windows))
+            out.append(spike.build_spike_features_base(s, prefix=col, guida_windows=guida_windows))
         if "vol_models" in families:
-            parts.append(vol_models.build_vol_model_features_base(
+            out.append(vol_models.build_vol_model_features_base(
                 s, prefix=col, models=config.features.vol_models, guida_windows=guida_windows))
         if "long_cycle" in families:
-            parts.append(long_cycle.build_long_cycle_features(s, prefix=col))
+            out.append(long_cycle.build_long_cycle_features(s, prefix=col))
+        return out
+
+    # Passe de prédictions : les morceaux d'une série déjà vue par un autre horizon sont relus (`features/column_memo.py`).
+    memo = column_memo.active()
+    settings_key = _column_settings_key(config) if memo is not None else None
+    for col in raw.columns:
+        if col in D.MACRO_ONLY_COLUMNS:
+            continue    # extended FRED data: "macro" family only, built below
+        s = raw[col]
+        if memo is None:
+            parts.extend(column_parts(s, col))
+        else:
+            parts.extend(memo.parts(("base", col, column_memo.series_digest(s), settings_key),
+                                    lambda s=s, col=col: column_parts(s, col)))
 
     if "macro" in families and config.universe.fred_series:
         macro_cols = list(config.universe.fred_series.keys())
@@ -306,21 +325,46 @@ def _build_parametric_pool(raw: pd.DataFrame, config: RunConfig, fit_end_idx: in
 
     n_jobs = parametric_parallel.resolve_jobs(
         len(raw.columns), int(raw.memory_usage(deep=True).sum()))
-    if n_jobs > 1:
+
+    def column_parts(s: pd.Series, col: str) -> list[pd.DataFrame]:
+        out: list[pd.DataFrame] = []
+        if "vol_models" in families:
+            out.append(vol_models.build_vol_model_features_parametric(
+                s, prefix=col, models=config.features.vol_models,
+                fit_end_idx=fit_end_idx, test_end_idx=test_end_idx,
+                conn=conn, snapshot_id=snapshot_id))
+        if "spike" in families:
+            out.append(spike.build_spike_features_parametric(s, prefix=col, fit_end_idx=fit_end_idx))
+        return out
+
+    # Passe de prédictions (`features/column_memo.py`) : l'ajustement d'une série déjà faite par un autre horizon est relu. Jamais avec
+    # le cache SQLite des modèles de vol (`conn`), dont les lectures et écritures restent celles d'avant. La clé dit aussi où le calcul a
+    # lieu (processus ou workers, décidé comme avant sur le cadre entier) : un morceau relu vient toujours du même chemin de calcul.
+    memo = column_memo.active() if conn is None else None
+    if memo is not None and len(raw.columns):
+        settings_key = (_column_settings_key(config), fit_end_idx, test_end_idx, n_jobs > 1)
+        keys = {col: ("parametric", col, column_memo.series_digest(raw[col]), settings_key) for col in raw.columns}
+        found = {col: memo.get(key) for col, key in keys.items()}
+        missing = [col for col in raw.columns if found[col] is None]
+        if missing:
+            if n_jobs > 1:
+                computed = parametric_parallel.build_column_parts(raw[missing], families, config.features.vol_models, fit_end_idx,
+                                                                  test_end_idx, conn, snapshot_id, n_jobs)
+            else:
+                computed = [column_parts(raw[col], col) for col in missing]
+            for col, col_parts in zip(missing, computed, strict=True):
+                memo.put(keys[col], col_parts)
+                found[col] = col_parts
+        for col in raw.columns:
+            parts.extend(found[col])
+    elif n_jobs > 1:
         # Sprint 2 (exact): same parts, same order, computed by worker processes
         # (`PATRICK_PARAMETRIC_JOBS`, default 1 = the sequential loop below).
         parts = parametric_parallel.build_parts(raw, families, config.features.vol_models, fit_end_idx,
                                                 test_end_idx, conn, snapshot_id, n_jobs)
     else:
         for col in raw.columns:
-            s = raw[col]
-            if "vol_models" in families:
-                parts.append(vol_models.build_vol_model_features_parametric(
-                    s, prefix=col, models=config.features.vol_models,
-                    fit_end_idx=fit_end_idx, test_end_idx=test_end_idx,
-                    conn=conn, snapshot_id=snapshot_id))
-            if "spike" in families:
-                parts.append(spike.build_spike_features_parametric(s, prefix=col, fit_end_idx=fit_end_idx))
+            parts.extend(column_parts(raw[col], col))
 
     if not parts:
         return pd.DataFrame(index=raw.index)
