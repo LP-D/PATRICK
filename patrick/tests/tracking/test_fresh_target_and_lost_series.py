@@ -60,8 +60,18 @@ def test_a_fresh_request_applies_once_to_the_next_download_with_the_usual_signat
     assert len(yfinance_source.download_target("^TEST", "2025-01-01")) == 102 and provider.calls == 2     # la demande est consommée
 
 
-def _fail(conn, run_id: str, columns: list[str]) -> None:
+def _fail(conn, run_id: str, columns: list[str], exists: bool = True) -> None:
+    if exists:
+        _run_row(conn, run_id)
     relaunch_stats.record_live_failure(conn, run_id, f"Training pool columns missing from the fresh data: {columns} -- the config may have changed")
+
+
+def _run_row(conn, run_id: str) -> None:
+    """Le modèle existe : une note d'échec d'un run supprimé depuis (champion remplacé) ne compte plus."""
+    from patrick.tracking import db as trackdb
+
+    trackdb.upsert_snapshot(conn, "snap", "h", 0, 0, "api")
+    trackdb.create_run(conn, run_id, target="OJ=F", horizon=1, snapshot_id="snap", config_json="{}", config_hash="h", git_sha="s", seed=1)
 
 
 def test_lost_series_are_counted_per_model_from_the_first_day(conn):
@@ -69,9 +79,12 @@ def test_lost_series_are_counted_per_model_from_the_first_day(conn):
     _fail(conn, "r2", ["OJ=F_vol_10d"])
     _fail(conn, "r3", ["USD_CHF_vol_10d", "T10Y3M_Spread_ret_5d"])
     relaunch_stats.record_live_failure(conn, "r4", "HTTPSConnectionPool: Max retries exceeded")      # autre panne : pas une série perdue
+    _fail(conn, "gone", ["OJ=F_vol_20d"], exists=False)                # champion remplacé pendant la passe : son run n'existe plus
 
     assert relaunch_stats.lost_series(conn) == [{"series": "OJ=F", "n_models": 2}, {"series": "T10Y3M_Spread", "n_models": 1},
                                                 {"series": "USD_CHF", "n_models": 1}]
+    _run_row(conn, "r4")
+    assert relaunch_stats.recent_failure_count(conn) == 4                # r1, r2, r3, r4 ; pas « gone »
     conn.execute("UPDATE live_failure SET last_at = datetime('now', '-5 days')")
     conn.commit()
     assert relaunch_stats.lost_series(conn) == []                                          # réglé depuis : plus d'alerte

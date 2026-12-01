@@ -71,6 +71,7 @@ from patrick.data.ingest import ingest
 from patrick.data.store import DataStore
 from patrick.features.pool_cache import FEATURE_CODE_HASH
 from patrick.features.sanitize import finite_features, finite_scaled
+from patrick.live import drift_measure
 from patrick.pipeline.engine import build_full_feature_pool
 from patrick.selection import universe_reduction
 from patrick.selection.universe_reduction import restrict_to_required_series
@@ -375,22 +376,10 @@ def compute_drift_for_ticker_horizon(target: str, horizon: int, db_path: str | N
         if missing:
             return None
 
-        recent = full_pool[feature_names].dropna()
-        if len(recent) < recent_window:
+        psi_values = drift_measure.psi_of_pool(conn, target, horizon, full_pool, feature_names, recent_window)    # même calcul que la prédiction du jour
+        if not psi_values:
             return None
-        recent = recent.tail(recent_window)
-
-        results = {}
-        psi_values = {}
-        for feature in feature_names:
-            reference = trackdb.get_drift_reference(conn, target, horizon, feature)
-            if reference is None:
-                continue
-            psi = drift.psi_from_reference(reference, recent[feature].to_numpy())
-            status = drift.data_drift_status(psi)
-            psi_values[feature] = psi
-            results[feature] = {"psi": psi, "status": status}
         trackdb.record_drift_psi_batch(conn, target, horizon, psi_values)
-        return results or None
+        return {feature: {"psi": psi, "status": drift.data_drift_status(psi)} for feature, psi in psi_values.items()}
     finally:
         conn.close()

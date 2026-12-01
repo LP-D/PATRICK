@@ -43,6 +43,7 @@ from patrick.data.store import DataStore
 from patrick.features import alpha_target
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.features.target import classify_return, live_class_thresholds, spec_for
+from patrick.live import drift_measure
 from patrick.models import calibration as calibration_lib
 from patrick.pipeline.engine import build_full_feature_pool
 from patrick.selection.universe_reduction import restrict_to_required_series
@@ -262,6 +263,12 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                 f"{'...' if len(missing) > 5 else ''} -- the config may have changed since export.")
 
         horizon = int(run["horizon"])
+        try:
+            # Dérive des données mesurée sur le pool qu'on vient de construire, au plus une fois par semaine et par cellule (`live/drift_measure.py`) :
+            # la mesure de nuit, qui reconstruit le pool, ne couvrait que 10 cellules sur 3 400 par nuit. Jamais bloquant pour la prédiction.
+            drift_measure.record_if_due(conn, run["target"], horizon, full_pool, feature_names)
+        except Exception:               # mesure annexe : une erreur ne doit jamais empêcher le signal du jour
+            logger.exception("drift measurement during the live prediction failed for %s", run_id)
         last_ts = full_pool.index[-1]
         already = trackdb.live_prediction_timestamps(conn, best["trial_id"])
         model_date_raw = run.get("finished_at") or run.get("started_at")

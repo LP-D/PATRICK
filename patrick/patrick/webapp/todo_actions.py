@@ -32,7 +32,8 @@ KEYS = ("failures", "suspect", "fx_legacy", "queue")
 # absente n'a pas de relance automatique : « historique insuffisant » demande un autre seuil ou une autre cible, une cause inconnue se lit.
 FAILURE_PATCH: dict[str, dict] = {
     "staged_cpcv": {"staged_screening": False},
-    "store_locked": {}, "float32_overflow": {}, "class_missing": {}, "db_locked": {}, "orphaned": {}, "fetch": {},
+    "store_locked": {}, "float32_overflow": {}, "class_missing": {}, "db_locked": {}, "orphaned": {}, "fetch": {}, "memory": {},
+    "negative_price": {},
 }
 # Propositions du conseiller qui répondent à un score trop beau (`retrain_advisor._rule_fix_leak`).
 LEAK_SUGGESTIONS = ("fix_leak", "derived_target")
@@ -89,8 +90,25 @@ def _replaced_since(conn: sqlite3.Connection, label: str, horizons, since: str) 
                      (label, h, since)).fetchone() for h in horizons)
 
 
+def _merge_same_launch(items: list[dict]) -> list[dict]:
+    """Deux lignes « à relancer » d'un groupe qui referaient la même cible sur les mêmes horizons n'en font qu'une : le 01/12/2026, deux anciens
+    lancements de BSX (mêmes dix horizons) ont donné deux jobs identiques, neuf doublons en tout dans un seul réentraînement des runs suspects."""
+    out: list[dict] = []
+    first: dict[tuple, dict] = {}
+    for item in items:
+        key = (item["target"], tuple(item["horizons"]))
+        if item["state"] == "todo" and item["horizons"] and key in first:
+            first[key]["n_runs"] += item["n_runs"]
+            continue
+        if item["state"] == "todo":
+            first.setdefault(key, item)
+        out.append(item)
+    return out
+
+
 def _group(gid: str, items: list[dict], retrain: bool) -> dict:
     """Un groupe : ses lignes, ce qui se relance (`n_todo`), la modification des réglages (celle de ses lignes à relancer) et son coût relatif."""
+    items = _merge_same_launch(items)
     todo = [i for i in items if i["state"] == "todo"]
     factor = round(statistics.median(i["factor"] for i in todo), 2) if todo else None
     return {"id": gid, "kind": "retrain" if retrain else "inspect", "lines": items, "n": len(items),

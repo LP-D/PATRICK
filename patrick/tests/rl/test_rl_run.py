@@ -102,12 +102,21 @@ def test_a_target_with_too_little_history_is_refused_before_any_training(tmp_pat
         rl_run.run_rl(_config(tmp_path), store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
 
 
-def test_a_non_positive_price_is_refused(tmp_path, monkeypatch):
+def test_a_non_positive_price_is_refused_when_too_little_history_follows_it(tmp_path, monkeypatch):
     raw = _raw()
-    raw.iloc[100, 0] = -1.0
+    raw.iloc[1200, 0] = -1.0                                   # 299 cours après : moins que RL_MIN_ROWS
     monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: raw)
     with pytest.raises(rl_data.RLDataError, match="négatif"):
         rl_run.run_rl(_config(tmp_path), store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
+
+
+def test_negative_adjusted_prices_at_the_start_are_cut_off_with_a_warning(tmp_path):
+    # AF.PA, ITX.MC, UCG.MI (01/12/2026) : cours ajustés des dividendes négatifs au début de l'historique, positifs ensuite
+    raw = _raw()
+    raw.iloc[:200, 0] = -raw.iloc[:200, 0]
+    data = rl_data.build_rl_data(raw, _config(tmp_path), "IDX_TEST", base_pool_builder=lambda r, c, t: r.pct_change().add_suffix("_ret"))
+    assert data.price.index[0] >= raw.index[200] and bool((data.price > 0).all())
+    assert any("Historique coupé" in w for w in data.warnings)
 
 
 def test_raw_price_levels_are_never_part_of_the_state(tmp_path):

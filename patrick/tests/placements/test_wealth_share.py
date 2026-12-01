@@ -166,6 +166,21 @@ def test_the_same_statement_imported_on_both_pcs_is_counted_once(pair):
     assert _quiet(a.merge(b)) and _quiet(b.merge(a))
 
 
+def test_a_statement_imported_a_second_apart_on_each_pc_is_still_a_duplicate(pair):
+    """La date de saisie est à la seconde : deux imports de part et d'autre d'un changement de seconde ne sont pas une modification (échec
+    intermittent de la CI du 01/12/2026, rendu ici systématique)."""
+    a, b, acc = pair
+    for pc in (a, b):
+        pc.deposit(acc, "2026-02-10", 200.0, note="Versement LCL")
+    b.conn.execute("UPDATE wealth_movement SET created_at = datetime(created_at, '+1 second') WHERE note = 'Versement LCL'")
+    b.conn.commit()
+
+    res = a.merge(b)
+
+    assert res["duplicates"] == 1 and res["movements_added"] == 0
+    assert res["movements_updated"] == 0 and res["backup"] is None
+
+
 def test_a_deleted_account_disappears_with_its_movements(pair):
     a, b, acc = pair
     ledger.delete_account(a.conn, acc)

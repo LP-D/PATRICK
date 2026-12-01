@@ -342,8 +342,6 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     # Lots prêts à lancer (`launch_batches.py`, `_launch_batches.html`, `launch_batches.js`) : en plus des profils, sur /ml, /dl et /rl.
     "batch_title": _s("Lots prêts à lancer", "Ready-made batches"),
     "batch_loading": _s("Calcul des lots…", "Working out the batches…"),
-    "batch_class_desc": _s("Sélectionne d'un clic toutes les cibles de cette classe d'actifs dans le formulaire.",
-                           "Selects every target of this asset class in the form with one click."),
     "batch_class_count": _s("{n} cible(s) · {never} jamais lancée(s)", "{n} target(s) · {never} never run"),
     "batch_missing_name": _s("Horizons jamais lancés", "Never-run horizons"),
     "batch_missing_desc": _s("Pour les cibles déjà entraînées, seulement les horizons par défaut qui n'ont encore aucun run.",
@@ -355,16 +353,14 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
                          "campaign, deep learning or long tuning, rather than the whole universe."),
     "batch_top_meta": _s("{n} cible(s)", "{n} target(s)"),
     "batch_rec_name": _s("Runs conseillés", "Recommended runs"),
-    "batch_rec_desc": _s("Le meilleur réentraînement proposé par le conseiller, pour chaque cible déjà entraînée.",
-                         "The best retraining the advisor proposes, for every target already trained."),
+    "batch_rec_desc": _s("Le meilleur réentraînement du conseiller, 50 cibles par clic : jamais relancées d'abord, pires résultats deux fois plus souvent.",
+                         "The advisor's best retraining, 50 targets per click: never relaunched first, worst results twice as often."),
     "batch_n_targets": _s("{n} cible(s)", "{n} target(s)"),
     "batch_n_pairs": _s("{pairs} couple(s) cible × horizon · {n} cible(s)", "{pairs} target × horizon pair(s) · {n} target(s)"),
     "batch_rec_meta": _s("Analyse à la demande", "Analysed on demand"),
     "batch_nothing": _s("Rien à lancer", "Nothing to launch"),
     # Lots de la valeur exacte (ADR 0032) : mêmes mécaniques, comptés pour cet objectif ; un clic bascule le formulaire sur « valeur exacte ».
     "batch_value_title": _s("Valeur exacte", "Exact value"),
-    "batch_value_sub": _s("modèles qui prédisent le rendement lui-même ; un clic bascule l'objectif du formulaire",
-                          "models that predict the return itself; one click switches the form's objective"),
     "batch_value_signal_name": _s("Là où la direction a un signal", "Where direction has a signal"),
     "batch_value_signal_desc": _s("Les cibles dont la direction se prévoit déjà (signal regroupé, paires significatives d'abord) et qui n'ont encore "
                                   "aucun modèle de valeur exacte : prédire l'amplitude n'a de chance que là.",
@@ -398,9 +394,11 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
                             "Analysing the finished runs: {done} / {total} targets. A few minutes the first time, then instant."),
     "batch_js_rec_none": _s("Aucun run conseillé pour le moment.", "No recommended run for now."),
     "batch_js_rec_confirm": _s(
-        "Mettre en file {n} runs conseillés ? Chacun reprend la configuration du dernier run de sa cible avec le réentraînement proposé. "
-        "Durées : {costs}. Propositions : {lines}.",
-        "Queue {n} recommended runs? Each reuses its target's latest run configuration with the proposed retraining. "
+        "Mettre en file les {n} runs conseillés suivants (liste roulante de {total} cibles : jamais relancées d'abord ; {worst} parmi les pires "
+        "résultats, qui repassent deux fois plus souvent ; {repeat} déjà relancées) ? Chacun reprend la configuration du dernier run de sa cible "
+        "avec le réentraînement proposé. Durées : {costs}. Propositions : {lines}.",
+        "Queue the next {n} recommended runs (rolling list of {total} targets: never relaunched first; {worst} among the worst results, which "
+        "come back twice as often; {repeat} already relaunched)? Each reuses its target's latest run configuration with the proposed retraining. "
         "Durations: {costs}. Proposals: {lines}."),
     "batch_js_rec_launch": _s("Lancer {n} runs", "Launch {n} runs"),
     "batch_js_rec_queueing": _s("Mise en file de {n} runs : chaque configuration est reconstruite, environ une minute…",

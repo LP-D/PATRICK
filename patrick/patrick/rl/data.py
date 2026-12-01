@@ -69,12 +69,20 @@ def build_rl_data(raw: pd.DataFrame, config: RLRunConfig, target_col: str, base_
     price = price[~price.index.duplicated(keep="last")].sort_index()
     if len(price) < D.RL_MIN_ROWS:
         raise RLDataError(f"Historique de la cible trop court : {len(price)} cours, il en faut au moins {D.RL_MIN_ROWS}.")
+    warnings: list[str] = []
     if bool((price <= 0).any()):
-        raise RLDataError("Cours nul ou négatif : le rendement d'une position n'est pas défini sur cette série.")
+        # Cours ajustés des dividendes négatifs au DÉBUT de l'historique (Yahoo, grosses distributions : AF.PA avant juillet 2004, ITX.MC avant
+        # 2001, UCG.MI avant 2000) : six runs RL en échec du 18 au 23/11/2026. Seule la suite après le dernier cours non positif est utilisable.
+        last_bad = price.index[price <= 0].max()
+        tail = price.loc[price.index > last_bad]
+        if len(tail) < D.RL_MIN_ROWS:
+            raise RLDataError("Cours nul ou négatif : le rendement d'une position n'est pas défini sur cette série.")
+        warnings.append(f"Historique coupé au {tail.index[0].date():%d/%m/%Y} : les cours ajustés précédents sont nuls ou négatifs "
+                        "(ajustement des dividendes du fournisseur), le rendement d'une position n'y est pas défini.")
+        price = tail
     if base_pool_builder is None:
         from patrick.pipeline.engine import build_base_feature_pool as base_pool_builder
     pool = base_pool_builder(raw, config.to_run_config(), target_col)
-    warnings: list[str] = []
     untradable = untradable_warning(config.objective.target_symbol, config.objective.target_source)
     if untradable:
         warnings.append(untradable)

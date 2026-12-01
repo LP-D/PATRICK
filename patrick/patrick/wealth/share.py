@@ -168,9 +168,15 @@ def _wins(theirs: dict, mine: dict) -> bool:
     return a > b if a != b else _digest(theirs) > _digest(mine)
 
 
+# Dates qui disent QUAND une ligne a été saisie ou modifiée sur un PC, pas ce qu'elle contient.
+_STAMP_COLUMNS = {"updated_at": None, "created_at": None}
+
+
 def _same_content(theirs: dict, mine: dict) -> bool:
-    """Même ligne à la date de modification près (le même relevé importé sur les deux PC) : pas une modification."""
-    return {**theirs, "updated_at": None} == {**mine, "updated_at": None}
+    """Même ligne aux dates de saisie et de modification près (le même relevé importé sur les deux PC) : pas une modification. La date de
+    saisie (`created_at`, à la seconde) ignorée depuis le 01/12/2026 : deux imports de part et d'autre d'un changement de seconde passaient pour
+    une modification, avec sauvegarde des versions « écartées » (échec intermittent de la CI, `test_the_same_statement_imported_on_both_pcs…`)."""
+    return {**theirs, **_STAMP_COLUMNS} == {**mine, **_STAMP_COLUMNS}
 
 
 def _apply(conn, table: str, key: str, theirs: dict, mine: dict, lost: list, why: str, label: str) -> bool:

@@ -5,7 +5,8 @@ colonne coupable (même profil que le change avant la règle d'alignement 2). To
 ADR 0008) : les mêmes réglages sur le holdout avec TOUTES les variables retardées d'un jour de plus ; un signal qui s'effondre repose sur le jour
 même. Ici : un petit panel de runs légers (Asie, avec l'Europe et les États-Unis en témoins) pour que ce placebo existe, et son rapport.
 
-Ne remplace aucun run, n'écrit pas dans `champion` : c'est une mesure. Les runs passent par la file ordinaire."""
+Les runs passent par la file ordinaire et, comme tout run, jouent le duel des champions : 26 d'entre eux étaient champions en titre le
+01/12/2026 (des modèles légers ordinaires, sur données réelles ; « placebo » désigne la mesure de décalage qu'ils portent)."""
 from __future__ import annotations
 
 import sqlite3

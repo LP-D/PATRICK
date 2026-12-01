@@ -355,6 +355,30 @@ def test_a_suspect_champion_is_replaced_by_a_sane_challenger_even_if_it_scores_l
     assert [(a["run_id"], a["role"]) for a in champions.list_archive(setup.conn)] == [("champ_run", "replaced_champion")]
 
 
+def test_a_champion_that_cannot_predict_anymore_gives_way_to_a_sane_challenger(setup):
+    """01/12/2026 : le duel rejoue la RECETTE du champion, qui sait se passer d'une série écartée ; son modèle enregistré ne le sait pas. Un
+    champion muet depuis plusieurs jours (`live_failure`, colonnes absentes) cède le titre à un challenger évaluable, même moins bien noté."""
+    from patrick.tracking import relaunch_stats
+
+    relaunch_stats.record_live_failure(setup.conn, "champ_run", "Training pool columns missing from the fresh data: ['LE=F_vs_ma50'] -- x")
+    setup.conn.execute("UPDATE live_failure SET n = ? WHERE run_id = 'champ_run'", (relaunch_stats.MIN_FAILURES,))
+    setup.conn.commit()
+    setup.scores["ChalAlgo"] = 0.50
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["why"] == "mute champion"
+    cur = champions.current(setup.conn, "^TEST", H)
+    assert (cur["run_id"], cur["reason"]) == ("chal_run", "replaced_mute_champion")
+    assert not _run_exists(setup.conn, "champ_run")
+
+
+def test_a_single_day_without_prediction_does_not_cost_the_title(setup):
+    from patrick.tracking import relaunch_stats
+
+    relaunch_stats.record_live_failure(setup.conn, "champ_run", "Training pool columns missing from the fresh data: ['LE=F_vs_ma50'] -- x")
+    setup.scores["ChalAlgo"] = 0.50
+    assert _duel(setup)["decision"] == "champion_wins"              # une panne d'un jour (fournisseur) n'est pas un modèle muet
+
+
 def test_a_champion_whose_auc_alone_is_implausible_is_replaced_too(setup):
     """Le challenger était jugé sur F1 ET AUC (`suspect_reason`), le champion rejoué sur le seul F1 : une AUC de 0,95 avec un F1 ordinaire
     (fuite qui classe sans trancher) gardait le titre. Même règle des deux côtés depuis le 24/11."""

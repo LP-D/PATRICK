@@ -52,7 +52,10 @@ def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
 def test_checks_see_stale_signals_lost_series_and_a_dead_worker(conn, monkeypatch, tmp_path):
     world = World(conn, monkeypatch)
     world.cell("AAPL", 1, live=("2026-11-13", 3, 0.6))                     # vendredi : normal un lundi matin
+    trackdb.upsert_snapshot(conn, "snap_r1", "h", 0, 0, "api")
+    trackdb.create_run(conn, "r1", target="OJ=F", horizon=1, snapshot_id="snap_r1", config_json="{}", config_hash="h", git_sha="s", seed=1)
     relaunch_stats.record_live_failure(conn, "r1", "Training pool columns missing from the fresh data: ['OJ=F_vol_10d'] -- x")
+    relaunch_stats.record_live_failure(conn, "r_gone", "Run not found: r_gone")          # modèle supprimé depuis : ne compte pas
     conn.execute("INSERT INTO job (job_id, config_json, status) VALUES ('j1', '{}', 'queued')")
     conn.commit()
 
@@ -60,6 +63,7 @@ def test_checks_see_stale_signals_lost_series_and_a_dead_worker(conn, monkeypatc
 
     assert items["signals"]["status"] == "ok" and items["signals"]["value"] == "2026-11-13"
     assert items["live_failures"]["status"] == "error" and items["live_failures"]["detail"] == [{"series": "OJ=F", "n_models": 1}]
+    assert items["live_failures"]["value"] == 1
     assert items["worker"]["status"] == "error" and items["worker"]["detail"] == 1          # un job en file, aucun worker vivant
     assert health.overall(list(items.values())) == "error"
     late = _by_key(health.checks(conn, datetime(2026, 11, 25, tzinfo=UTC), _fake_run(""), db_file=str(tmp_path / "patrick.db")))
@@ -120,7 +124,10 @@ def test_the_health_page_renders_with_its_reports(tmp_path, monkeypatch):
     client = TestClient(app)
 
     page = client.get("/sante")
-    assert page.status_code == 200 and "Santé de la plateforme" in page.text and "Patrick-DailyPredict" in page.text
+    # le cadre s'affiche sans attendre les contrôles (planificateur Windows, base) : ils arrivent par leur fragment
+    assert page.status_code == 200 and "Santé de la plateforme" in page.text and "/fragments/health-checks" in page.text
+    checks = client.get("/fragments/health-checks")
+    assert checks.status_code == 200 and "Patrick-DailyPredict" in checks.text
     assert "Aucun rapport pour" in page.text and 'href="/sante"' in page.text
 
     conn = trackdb.connect(str(tmp_path / "patrick.db"))

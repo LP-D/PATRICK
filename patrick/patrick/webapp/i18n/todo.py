@@ -99,6 +99,14 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
     "td_g_orphaned_why": _s("Le worker a disparu (fermeture de l'application, veille, plantage) : pas un défaut de données. Relancer tel quel, de préférence depuis "
                             "un PowerShell ouvert par vous.",
                             "The worker disappeared (app closed, sleep, crash): not a data defect. Relaunch as is, preferably from a PowerShell you opened."),
+    "td_g_memory_title": _s("Mémoire insuffisante", "Out of memory"),
+    "td_g_memory_why": _s("Le PC a manqué de mémoire vive pendant le run (plusieurs calculs lourds en même temps). Passager : relancer tel quel.",
+                          "The PC ran out of RAM during the run (several heavy computations at once). Transient: relaunch as is."),
+    "td_g_negative_price_title": _s("Cours ajustés négatifs", "Negative adjusted prices"),
+    "td_g_negative_price_why": _s("Le renforcement refusait une série dont les cours ajustés du fournisseur sont négatifs au début de l'historique. "
+                                  "Corrigé le 2026-12-01 : l'historique est coupé après le dernier cours non positif. Relancer depuis la page RL.",
+                                  "Reinforcement learning refused a series whose provider-adjusted prices are negative at the start of its history. "
+                                  "Fixed on 2026-12-01: the history is cut after the last non-positive price. Relaunch from the RL page."),
     "td_g_fetch_title": _s("Récupération impossible", "Fetch failed"),
     "td_g_fetch_why": _s("La source (Yahoo Finance, FRED) n'a pas répondu. Passager : relancer tel quel.",
                          "The source (Yahoo Finance, FRED) did not answer. Transient: relaunch as is."),

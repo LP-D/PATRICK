@@ -5,15 +5,18 @@ Tout est lu sans réseau et sans calcul de modèle ; aucun nombre n'est mis en c
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import timedelta
 
 from patrick.config import defaults as D
+from patrick.config.target_label import run_label, split_run_label
+from patrick.config.targets import is_macro_target
 from patrick.core.clock import utc_now
 from patrick.data.store import DataStore
 from patrick.tracking import class_overview, data_health, relaunch_stats
 from patrick.tracking import db as trackdb
-from patrick.validation import metric_panel
+from patrick.validation import metric_panel, suspicion
 
 RECENT_DAYS = 14
 
@@ -40,6 +43,96 @@ def recent_failures(failures: list[dict]) -> list[dict]:
     return [f for f in failures if (f["at"] or "") >= since and f["kind"] not in ("stopped",)]
 
 
+# -- ce qui demande encore une action (01/12/2026) ------------------------------------------------------------------------------------------
+# Les lignes « À faire » comptaient tout l'historique : 29 échecs dont 22 déjà refaits depuis, 583 runs suspects dont 362 sur des cibles macro
+# retirées (rien à relancer) et 65 déjà remplacés par un run sain. Une ligne ne compte plus que ce qui attend vraiment une action ; les pages
+# `/a-faire/...` gardent la liste complète, avec l'état de chaque ligne.
+
+def _cfg(raw: str | None) -> dict:
+    try:
+        cfg = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _job_label(cfg: dict) -> str:
+    obj = cfg.get("objective") or {}
+    return run_label(obj.get("target_symbol") or "", obj.get("target_kind") or "raw", obj.get("benchmark"), obj.get("task") or "direction")
+
+
+def pending_work(conn: sqlite3.Connection) -> dict[str, set]:
+    """`{"pairs": {(étiquette, horizon)}, "rl": {symbole}}` des jobs en file ou en cours : ce qui est déjà relancé."""
+    pairs: set[tuple[str, int]] = set()
+    rl: set[str] = set()
+    for (raw,) in conn.execute("SELECT config_json FROM job WHERE status IN ('queued', 'running')"):
+        cfg = _cfg(raw)
+        if cfg.get("kind") == "rl":
+            rl.add((cfg.get("objective") or {}).get("target_symbol") or "")
+            continue
+        label = _job_label(cfg)
+        pairs.update((label, int(h)) for h in (cfg.get("objective") or {}).get("horizons") or [])
+    return {"pairs": pairs, "rl": rl}
+
+
+def _redone_after(conn: sqlite3.Connection, label: str, horizons, since: str) -> bool:
+    """Un run terminé ou en cours, commencé après `since`, couvre chaque horizon de `label`."""
+    horizons = [int(h) for h in horizons]
+    return bool(horizons) and all(conn.execute(
+        "SELECT 1 FROM run WHERE target = ? AND horizon = ? AND status IN ('done', 'running') AND started_at > ? LIMIT 1",
+        (label, h, since)).fetchone() for h in horizons)
+
+
+def unresolved_failures(conn: sqlite3.Connection, failures: list[dict], pending: dict | None = None) -> list[dict]:
+    """Les échecs qui attendent encore une action : ni refaits depuis (un run plus récent couvre la même cible et les mêmes horizons ; en
+    renforcement, un run RL de la même cible terminé depuis), ni déjà relancés (job en file ou en cours sur la même cible et les mêmes horizons)."""
+    pending = pending if pending is not None else pending_work(conn)
+    out = []
+    for f in failures:
+        run = conn.execute("SELECT target, horizon FROM run WHERE run_id = ?", (f["id"],)).fetchone()
+        if run is not None:
+            label, horizons = run[0], [int(run[1])]
+        else:
+            job = conn.execute("SELECT config_json FROM job WHERE job_id = ?", (f["id"],)).fetchone()
+            cfg = _cfg(job[0] if job else None)
+            if cfg.get("kind") == "rl":
+                symbol = (cfg.get("objective") or {}).get("target_symbol") or f["target"]
+                redone = conn.execute(
+                    "SELECT 1 FROM job WHERE status = 'done' AND finished_at > ? AND json_extract(config_json, '$.kind') = 'rl' "
+                    "AND json_extract(config_json, '$.objective.target_symbol') = ? LIMIT 1", (f["at"], symbol)).fetchone()
+                if not redone and symbol not in pending["rl"]:
+                    out.append(f)
+                continue
+            label, horizons = _job_label(cfg) or f["target"], (cfg.get("objective") or {}).get("horizons") or []
+        if horizons and _redone_after(conn, label, horizons, f["at"]):
+            continue
+        if horizons and all((label, int(h)) in pending["pairs"] for h in horizons):
+            continue
+        out.append(f)
+    return out
+
+
+def actionable_suspects(runs: list[dict], pending: dict) -> list[dict]:
+    """Runs suspects qui attendent encore une action : pas sur une cible macro retirée (rien à relancer), pas remplacés depuis par un run sain
+    sur la même cible et le même horizon, pas déjà relancés."""
+    sane_latest: dict[tuple[str, int], str] = {}
+    for r in runs:
+        if r["status"] == "done" and not r.get("suspect"):
+            key = (r["target"], int(r["horizon"] or 0))
+            sane_latest[key] = max(sane_latest.get(key, ""), r.get("started_at") or "")
+    out = []
+    for r in runs:
+        if r["status"] != "done" or not r.get("suspect"):
+            continue
+        if r["suspect"] == suspicion.MACRO_TARGET_REASON or is_macro_target(split_run_label(r["target"])[0]):
+            continue
+        key = (r["target"], int(r["horizon"] or 0))
+        if sane_latest.get(key, "") > (r.get("started_at") or "") or key in pending["pairs"]:
+            continue
+        out.append(r)
+    return out
+
+
 def action_items(conn: sqlite3.Connection, n_recent_failures: int, n_suspect: int) -> list[dict]:
     """Ce qui demande une action maintenant, une ligne par sujet, avec la page où agir (ADR 0010) : échecs récents, runs suspects, file d'attente,
     champions de change d'avant la correction d'alignement. Une ligne sans objet n'apparaît pas."""
@@ -52,7 +145,9 @@ def action_items(conn: sqlite3.Connection, n_recent_failures: int, n_suspect: in
     running = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
     if queued or running:
         items.append({"key": "queue", "n": queued, "running": running, "href": "/a-faire/queue", "level": "neutral"})
-    legacy = len(trackdb.legacy_alignment_champions(conn))      # devises (règle 1) et Asie (séries FRED du jour)
+    pending = pending_work(conn)
+    # devises (règle 1) et Asie (séries FRED du jour) ; un champion dont la relance est en file ou en cours n'attend plus d'action
+    legacy = sum(1 for target, horizon, _run, _why in trackdb.legacy_alignment_champions(conn) if (target, int(horizon)) not in pending["pairs"])
     if legacy:
         items.append({"key": "fx_legacy", "n": legacy, "href": "/a-faire/fx_legacy", "level": "warning"})
     lost = relaunch_stats.lost_series(conn)
@@ -77,7 +172,9 @@ def home_summary(conn: sqlite3.Connection, groups: dict[str, list[tuple[str, str
     kinds["value"]["value_panel"] = panel_median((r for r in sane if r["kind"] == "value"), "value_panel", metric_panel.VALUE_PANEL_KEYS)
 
     failures = data_health.failures(conn)
-    recent = recent_failures(failures)
+    pending = pending_work(conn)
+    recent = unresolved_failures(conn, recent_failures(failures), pending)
+    actionable = actionable_suspects(runs, pending)
     classes = class_overview.all_classes_summary(conn, groups, min_years, store, runs=runs)
     n_champions = conn.execute("SELECT COUNT(*) FROM champion").fetchone()[0]
     from patrick.tracking import pooled_signal
@@ -89,5 +186,6 @@ def home_summary(conn: sqlite3.Connection, groups: dict[str, list[tuple[str, str
         "n_failures": len(failures), "n_recent_failures": len(recent), "recent_days": RECENT_DAYS,
         "n_short": sum(c["n_short"] for c in classes), "n_targets": sum(c["n_targets"] for c in classes),
         "classes": classes, "min_years": min_years,
-        "actions": action_items(conn, len(recent), len(done) - len(sane)),
+        "n_actionable_suspect": len(actionable),
+        "actions": action_items(conn, len(recent), len(actionable)),
     }

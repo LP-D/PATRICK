@@ -40,7 +40,8 @@ ERROR_KINDS: list[tuple[str, str, str, str, str]] = [
      ("Windows a refusé de renommer un fichier d'index du magasin (un autre processus le tenait : un autre run, OneDrive ou un "
       "antivirus)."),
      "Corrigé le 2026-10-30 (`fix(cache)` : écriture atomique des métadonnées). Relancer."),
-    ("orphaned", r"orphaned", "Processus perdu",
+    # « interrupted: the worker died… » (reprise des runs interrompus) : 22 des 29 échecs du 01/12/2026 tombaient dans « autre erreur »
+    ("orphaned", r"orphaned|interrupted: the worker died", "Processus perdu",
      ("Le worker qui exécutait ce run a disparu (fermeture de l'application, mise en veille, plantage) : le run n'a "
       "jamais pu se terminer."),
      ("Pas un défaut de données. Lancer les entraînements longs depuis un PowerShell ouvert par vous, hors de "
@@ -59,6 +60,13 @@ ERROR_KINDS: list[tuple[str, str, str, str, str]] = [
      "Baisser le seuil ou choisir une autre cible : la page Lancer grise désormais ces cibles."),
     ("fetch", r"Could not fetch|ConnectionError|HTTPError|Timeout|timed out", "Récupération impossible",
      "La source (Yahoo Finance, FRED) n'a pas répondu ou a refusé la requête.", "Réessayer plus tard."),
+    ("memory", r"MemoryError|Unable to allocate", "Mémoire insuffisante",
+     "Le PC a manqué de mémoire vive pendant le run (plusieurs calculs lourds en même temps : prédictions du jour, autre application).",
+     "Passager : relancer."),
+    ("negative_price", r"Cours nul ou négatif", "Cours ajustés négatifs",
+     ("Le renforcement refusait toute la série quand les cours ajustés des dividendes du fournisseur étaient négatifs au début de "
+      "l'historique (AF.PA avant 2004, ITX.MC avant 2001, UCG.MI avant 2000)."),
+     "Corrigé le 2026-12-01 (`rl/data.py`) : l'historique est coupé après le dernier cours non positif. Relancer depuis la page RL."),
 ]
 _OTHER = ("other", "Autre erreur", "Cause non classée : voir le message complet.", "À examiner.")
 

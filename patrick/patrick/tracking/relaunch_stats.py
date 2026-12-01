@@ -15,7 +15,10 @@ import sqlite3
 from datetime import UTC, datetime
 
 DECIDED = ("challenger_wins", "champion_wins")
-MIN_DUELS_PER_KEY = 30
+# 15 duels par proposition (30 avant le 01/12/2026) : sur les 259 duels tranchés des relances conseillées, seules `derived_target` (121) et
+# `overfit` (42) atteignaient 30 ; `class_balance` (11 victoires sur 16), `overconfident` (13 sur 27), `seed_check` (9 sur 23) et
+# `unstable_features` (5 sur 10) restaient sans effet sur le score. Le rappel vers le taux global (`PRIOR_WEIGHT`) protège des petits échantillons.
+MIN_DUELS_PER_KEY = 15
 MIN_DUELS_TOTAL = 100
 PRIOR_WEIGHT = 20.0
 FACTOR_MIN, FACTOR_MAX = 0.7, 1.3
@@ -119,12 +122,25 @@ def clear_live_failure(conn: sqlite3.Connection, run_id: str) -> bool:
         return False
 
 
+# Une note d'échec ne compte que si son modèle existe encore : un champion remplacé (run supprimé) n'a plus rien à prédire, sa note est caduque.
+LIVE_MODEL_EXISTS = "EXISTS (SELECT 1 FROM run r WHERE r.run_id = lf.run_id)"
+
+
+def recent_failure_count(conn: sqlite3.Connection, days: int = 2) -> int:
+    """Modèles encore existants dont la prédiction quotidienne a échoué ces `days` derniers jours (contrôle « Prédictions en échec » de /sante)."""
+    try:
+        return int(conn.execute(f"SELECT COUNT(*) FROM live_failure lf WHERE last_at >= datetime('now', ?) AND {LIVE_MODEL_EXISTS}",
+                                (f"-{int(days)} days",)).fetchone()[0])
+    except sqlite3.Error:
+        return 0
+
+
 def lost_series(conn: sqlite3.Connection, days: int = 2) -> list[dict]:
     """Séries d'entrée qui manquent aux prédictions quotidiennes de ces `days` derniers jours : `[{"series", "n_models"}]`, la plus
     répandue d'abord. Dès le premier jour (la suggestion `inputs_lost`, elle, attend `MIN_FAILURES` jours) : une seule série perdue peut
     arrêter des centaines de modèles (`OJ=F`, 300 modèles, 2026-11-12)."""
     try:
-        rows = conn.execute("SELECT detail FROM live_failure WHERE reason = 'missing_columns' AND last_at >= datetime('now', ?)",
+        rows = conn.execute(f"SELECT detail FROM live_failure lf WHERE reason = 'missing_columns' AND last_at >= datetime('now', ?) AND {LIVE_MODEL_EXISTS}",
                             (f"-{int(days)} days",)).fetchall()
     except sqlite3.Error:
         return []
