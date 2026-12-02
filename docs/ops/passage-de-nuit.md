@@ -74,6 +74,41 @@ Réglage : `PATRICK_LIVE_REFRESH_MIN_GAP_H` (12 par défaut ; `0` = toujours ref
 `--funds-only` / `--skip-funds` de la tâche `Patrick-Nightly` ne marquent pas de passe complète ; un PC qui utilise ce découpage garde la passe
 de l'app au lancement.
 
+## Chaque série calculée une fois par passe (01/12/2026)
+
+Constat : la tâche lancée le 30/11 à 23 h tournait encore le 01/12 à 16 h (2 105 modèles en 22,3 h, 38 s par modèle en moyenne). Le
+profil d'un `predict_live` : 99 % du temps passe à reconstruire les pools de variables, et ce coût est **par série** (filtre de Kalman
+≈ 3 s, exposant de Hurst glissant ≈ 2 s, filtre particulaire ≈ 0,7 s, pour chaque série et chaque pool). Or :
+
+- chaque horizon d'une cible lit son propre jeu de séries (10 jeux distincts sur 10 modèles, pour chacune des trois cibles mesurées) : le
+  cache disque, dont la clé est le cadre entier, ne servait jamais d'un horizon à l'autre, alors que la plupart des séries se répètent
+  (XLF : 76 séries lues au total, 42 distinctes) ;
+- chaque barre de rattrapage (1 500 à 2 000 certains jours, une passe plus longue qu'une journée en laisse derrière elle) reconstruit un
+  pool complet « à sa date », pour chaque horizon, alors que tous les horizons de la cible rattrapent les mêmes jours.
+
+Ce qui change :
+
+- **mémoire par série** (`features/column_memo.py`), active seulement pendant `run_daily_predictions` : les morceaux de pool d'une série
+  (techniques, pics, vol, cycles longs, modèles paramétriques) sont gardés et relus par les autres horizons et par leurs barres de rattrapage
+  du même jour. La clé contient les octets exacts de la série (valeurs, index, type, nom), tous les réglages de variables, et pour les
+  modèles paramétriques les bornes d'ajustement et le chemin de calcul (processus ou workers) : un morceau relu est celui que le calcul
+  aurait redonné. Les variables qui croisent plusieurs séries (macro, Guida, contexte actions, texte, OHLC) sont toujours recalculées.
+  Bornée à 1 Go (`PATRICK_PREDICT_MEMO_MB`), le moins récemment servi part d'abord ; le journal finit par
+  `variables par série : N relues, M calculées` ;
+- **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe ;
+- **données brutes bornées** (`predict.RawCache`, 8 téléchargements) : le dictionnaire d'avant gardait les données de toutes les cibles
+  jusqu'à la fin (5,6 Go de mémoire privée pour la tâche à mi-passe, sur un PC de 16 Go à 0,6 Go libre).
+
+Mesure (01/12/2026, 45 champions de 5 cibles copiés de la vraie base, données figées, base et caches isolés, ancien et nouveau code en
+alternance, pendant que la passe de nuit tournait) : **2 241 s → 1 169 s, 49,8 → 26,0 s par modèle (× 1,9)** ; × 1,2 à 1,4 pour une cible
+sans rattrapage (HE=F, MSFT), × 1,9 à 2,5 avec trois jours à rattraper (XLF, SAF.PA). Les 1 824 lignes `prediction` écrites sont
+identiques au bit près. Estimation pour une passe complète (3 386 modèles à 38 s) : **~36 h → ~19 h**, davantage les jours où le
+rattrapage s'accumule, et une passe plus courte en laisse moins au lendemain.
+
+Le cache disque garde exactement la même clé et le même contenu. Preuve que rien ne change dans les résultats :
+`tests/live/test_predict_pass_memo.py` rejoue une passe (quatre champions, rattrapage, univers différents) avec et sans la mémoire et
+compare toutes les colonnes de toutes les lignes `prediction`, au bit près ; `tests/features/test_column_memo.py` fait de même pour les pools.
+
 ## Ce que Windows peut et ne peut pas faire
 
 | Fin choisie (`-End`) | Le PC se rallume tout seul demain ? |

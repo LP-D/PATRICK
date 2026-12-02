@@ -79,6 +79,13 @@ def _column_task(series: pd.Series, col: str, models: list[str], run_vol: bool, 
 def build_parts(raw: pd.DataFrame, families: list[str], models: list[str], fit_end_idx: int | None,
                 test_end_idx: int | None, conn, snapshot_id: str | None, n_jobs: int) -> list[pd.DataFrame]:
     """Liste de morceaux, dans l'ordre exact de la boucle séquentielle."""
+    return [part for col_parts in build_column_parts(raw, families, models, fit_end_idx, test_end_idx, conn, snapshot_id, n_jobs)
+            for part in col_parts]
+
+
+def build_column_parts(raw: pd.DataFrame, families: list[str], models: list[str], fit_end_idx: int | None,
+                       test_end_idx: int | None, conn, snapshot_id: str | None, n_jobs: int) -> list[list[pd.DataFrame]]:
+    """Les morceaux de chaque colonne de `raw`, une liste par colonne dans l'ordre des colonnes (`build_parts` les met bout à bout)."""
     run_vol = "vol_models" in families
     run_spike = "spike" in families
     use_cache = conn is not None and snapshot_id is not None
@@ -96,12 +103,12 @@ def build_parts(raw: pd.DataFrame, families: list[str], models: list[str], fit_e
         delayed(_column_task)(raw[col], col, models, run_vol, run_spike, fit_end_idx, test_end_idx,
                               cached_by_col[col]) for col in raw.columns)
 
-    parts: list[pd.DataFrame] = []
+    per_column: list[list[pd.DataFrame]] = []
     for col, (col_parts, fresh) in zip(raw.columns, results, strict=True):
         if use_cache:
             for m in selected:     # mêmes écritures, même ordre
                 if m in fresh:
                     vol_models.store_cached_parametric_model(conn, snapshot_id, col, m, raw[col],
                                                              fit_end_idx, test_end_idx, fresh[m])
-        parts.extend(col_parts)
-    return parts
+        per_column.append(col_parts)
+    return per_column
