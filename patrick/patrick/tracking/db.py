@@ -1052,7 +1052,10 @@ def get_placebo(conn: sqlite3.Connection, run_id: str) -> dict[str, dict[str, fl
     return out
 
 
-HOLDOUT_PURPOSES = ("final_eval", "diagnostic", "champion_duel_challenger", "champion_duel_champion")
+HOLDOUT_PURPOSES = ("final_eval", "diagnostic", "champion_duel_challenger", "champion_duel_champion",
+                    "champion_duel_reuse", "simulation")
+# Les lectures qui servent à CHOISIR un modèle (`trackstats.holdout_reads`, `analysis.guardrails`).
+SELECTING_HOLDOUT_PURPOSES = ("champion_duel_challenger", "champion_duel_champion", "champion_duel_reuse")
 
 
 def record_holdout_access(conn: sqlite3.Connection, target: str, horizon: int, purpose: str, *,
@@ -1060,7 +1063,7 @@ def record_holdout_access(conn: sqlite3.Connection, target: str, horizon: int, p
                           holdout_end: str | None = None, n_rows: int | None = None,
                           detail: str | None = None) -> None:
     """Appends one read of the terminal holdout to `holdout_access` (migration 0038). Append-only, never updated or
-    deleted -- see the migration header. `purpose` is one of `HOLDOUT_PURPOSES` (refused by the table otherwise)."""
+    deleted -- see the headers of migrations 0038 and 0063. `purpose` is one of `HOLDOUT_PURPOSES` (refused by the table otherwise)."""
     with conn:
         conn.execute(
             "INSERT INTO holdout_access (target, horizon, purpose, run_id, holdout_start, holdout_end, n_rows, detail) "

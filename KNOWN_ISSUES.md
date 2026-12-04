@@ -317,6 +317,13 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   choisi sur du bruit coûte de la variance face à sa baseline. Probabilité de >= 3 rejets sur 12 mondes à 5,5 % : ~2,7 %.
 - **Faible puissance du DM** : sur les 3 mondes à signal, aucune p-value « meilleur » < 5 % malgré un Sharpe holdout de 2 à 9 (240
   lignes, perte 0/1 à 4 classes, baseline de persistance). Le DM seul ne reconnaîtrait pas un vrai signal modeste.
+  **Mesuré le 2026-12-04 pour le DM sur score continu** (`dm_brier`, `dm_logloss`, diagnostics hors famille BH depuis l'ADR 0010),
+  même protocole, 20 mondes nuls et 6 à signal, p unilatérale « meilleur » à 5 % : 0/1 = 0/20 nuls, 1/6 signal ; Brier = 0/20 nuls,
+  3/6 signal ; log-loss = 0/20 nuls, 2/6 signal. Monte Carlo isolé du pipeline (1 500 tirages par cas, 240 lignes, h = 5) : taille
+  du Brier 4,6 % (0/1 : 2,7 %), puissance 81 % contre 62 % au signal de ce monde, égale aux signaux faibles. Dans 14 mondes nuls
+  sur 20, le Brier dit le modèle significativement PIRE que le taux de hausse : P(hausse) trop confiante sur du bruit, ce que la
+  perte 0/1 ne voit pas. Réserve : la baseline du Brier (taux de hausse constant) est plus faible que celle du 0/1 (meilleure
+  baseline de la classe d'actif) ; « bat le taux de base » est une affirmation plus faible que « bat la persistance ».
 - **Un signal par le rendement de la veille d'une autre série est écarté, à raison** : le garde anti-fuite d'alignement
   (`data/alignment.py`, corrélation de rang > 0,30) retarde une telle série. Le monde à signal passe donc par un niveau lent.
 - **Effectif** : 12 mondes, un tirage chacun ; le PBO à 6 blocs a un écart-type élevé (~0,3 sur un tirage). Les bornes des tests
@@ -331,8 +338,11 @@ fixture du CSV de courtier, test de validité sur marches aléatoires, mise à j
 Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle de parcimonie « une erreur-type » (activée par défaut), tests de mutation (exécutés sur GitHub). Restent :
 
 - **Duel champion / challenger = sélection sur le holdout** (`pipeline/champion_duel.py`) : la performance holdout affichée d'un
-  champion est celle d'un gagnant. Le registre `holdout_access` le rend visible (page d'un run), il ne le supprime pas. Le simulateur,
-  qui relit des prédictions holdout déjà stockées, n'est pas encore compté dans ce registre.
+  champion est celle d'un gagnant. Le registre `holdout_access` le rend visible (page d'un run), il ne le supprime pas. Depuis le
+  2026-12-04 (migration 0063) il compte aussi chaque simulation du segment holdout (`simulation`) et le réemploi par le duel de la
+  lecture `final_eval` (`champion_duel_reuse`, compté dans « pour choisir »). Restent hors registre : les règles du fonds sur le
+  segment holdout (`fund/systematic.py`, `fund/combo.py`), qui relisent ces prédictions par `_load_predictions` sans passer par
+  `simulate`.
 - **CPCV, deux approximations documentées** : variables paramétriques (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique ;
   seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run

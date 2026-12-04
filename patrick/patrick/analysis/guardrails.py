@@ -21,10 +21,11 @@ from datetime import UTC, datetime
 from scipy import stats as sps
 
 from patrick.analysis import stats_core as sc
+from patrick.tracking import db as trackdb
 
 DEFAULT_HOLDOUT_ROWS = 280
 TOO_GOOD = 0.70            # exactitude holdout au-delà de laquelle on soupçonne d'abord une fuite (comme la lecture guidée)
-SELECTING_PURPOSES = ("champion_duel_challenger", "champion_duel_champion")
+SELECTING_PURPOSES = trackdb.SELECTING_HOLDOUT_PURPOSES
 LOG_LIMIT = 300
 
 

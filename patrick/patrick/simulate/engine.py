@@ -392,6 +392,14 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
             return {"ok": False, "message": f"Not enough predictions in segment '{segment}' to simulate "
                                              f"(found {len(pred_df)}, minimum 10).",
                     "params": params.to_dict(), "segment": segment, "available_segments": segments}
+        if segment == "holdout":
+            # Relire les prédictions holdout est une lecture du holdout (registre `holdout_access`, migration 0063) : des règles
+            # de position essayées l'une après l'autre sur ce segment font une sélection à la main. Comptée avant le calcul, comme
+            # dans `engine._evaluate_holdout` : une simulation qui échoue ensuite a déjà vu les signaux.
+            trackdb.record_holdout_access(
+                conn, run["target"], int(run["horizon"]), "simulation", run_id=run["run_id"],
+                holdout_start=str(pred_df["ts"].min().date()), holdout_end=str(pred_df["ts"].max().date()),
+                n_rows=len(pred_df), detail=f"trial {trial_id} · {params.position_mode}")
 
         store = DataStore(root=store_root) if store_root else DataStore()
         raw = store.load(f"raw_{run['target']}", snapshot_id=run["snapshot_id"])

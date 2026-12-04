@@ -12,6 +12,7 @@ import pandas as pd
 from patrick.config.defaults import DESCRIPTIVE_HORIZONS
 from patrick.config.target_label import is_alpha_label
 from patrick.core.numeric import is_nan
+from patrick.tracking import db as trackdb
 from patrick.validation.diebold_mariano import one_sided_better_p
 from patrick.validation.fdr import benjamini_hochberg
 from patrick.validation.pbo import compute_pbo
@@ -48,7 +49,7 @@ def count_cumulative_trials(conn: sqlite3.Connection, target: str, horizon: int 
     return count_registered_trials(conn, target, horizon)
 
 
-_SELECTING_PURPOSES = ("champion_duel_challenger", "champion_duel_champion")
+_SELECTING_PURPOSES = trackdb.SELECTING_HOLDOUT_PURPOSES
 
 
 def holdout_reads(conn: sqlite3.Connection, target: str, horizon: int | None = None, *,

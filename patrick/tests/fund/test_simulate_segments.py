@@ -98,3 +98,33 @@ def test_unknown_segment_is_rejected(tmp_path):
     db_path, store_root, tid, _ = _fixture(tmp_path)
     with pytest.raises(ValueError):
         sim.simulate(tid, sim.SimParams(), db_path=db_path, store_root=store_root, segment="all")
+
+
+def _holdout_reads(db_path):
+    conn = trackdb.connect(db_path)
+    try:
+        return conn.execute("SELECT purpose, run_id, horizon, holdout_start, holdout_end, n_rows, detail "
+                            "FROM holdout_access").fetchall()
+    finally:
+        conn.close()
+
+
+def test_a_holdout_simulation_is_registered_as_a_read_of_the_holdout(tmp_path):
+    """Migration 0063 : le simulateur relit les prédictions holdout stockées ; chaque simulation de ce segment est une
+    lecture du holdout (`holdout_access`, finalité `simulation`), avec la fenêtre réellement lue."""
+    db_path, store_root, tid, idx = _fixture(tmp_path)
+    sim.simulate(tid, sim.SimParams(), db_path=db_path, store_root=store_root, segment="holdout")
+    sim.simulate(tid, sim.SimParams(position_mode="proportional"), db_path=db_path, store_root=store_root)  # défaut : holdout
+    rows = _holdout_reads(db_path)
+    assert len(rows) == 2
+    purpose, run_id, horizon, start, end, n_rows, detail = rows[0]
+    assert (purpose, run_id, horizon, n_rows) == ("simulation", "r", H, 26)
+    assert (start, end) == (str(idx[320].date()), str(idx[445].date()))
+    assert f"trial {tid}" in detail
+
+
+@pytest.mark.parametrize("segment", ["test", "live"])
+def test_other_segments_are_not_holdout_reads(tmp_path, segment):
+    db_path, store_root, tid, _ = _fixture(tmp_path)
+    sim.simulate(tid, sim.SimParams(), db_path=db_path, store_root=store_root, segment=segment)
+    assert _holdout_reads(db_path) == []

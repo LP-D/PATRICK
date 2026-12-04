@@ -27,6 +27,7 @@ from __future__ import annotations
 import inspect
 import logging
 import math
+import sqlite3
 import time
 import traceback
 
@@ -144,6 +145,19 @@ def _read_holdout(purpose: str, run_id: str, *args, **kwargs):
     return read(*args, **kwargs)
 
 
+def _note_reuse(st, horizon: int, run_id: str, known_eval: dict) -> None:
+    """Le challenger de l'horizon principal est jugé sur la lecture `final_eval` déjà faite par le run : pas de nouvelle lecture des
+    données, mais la même lecture sert désormais à CHOISIR. Inscrite comme `champion_duel_reuse` (migration 0063), comptée dans
+    `selecting`. Une base pas encore migrée refuse la finalité : le duel se joue quand même."""
+    try:
+        trackdb.record_holdout_access(
+            st.conn, st.config.objective.run_label(), horizon, "champion_duel_reuse", run_id=run_id,
+            holdout_start=str(st.all_dates_full[st.n_wf].date()), holdout_end=str(st.all_dates_full[-1].date()),
+            n_rows=known_eval.get("n_test"), detail="réemploi de la lecture final_eval")
+    except sqlite3.IntegrityError:
+        traceback.print_exc()
+
+
 RULE_LIVE = ("champion clearly below chance on its judged live predictions (tracking/live_record.failing): the title goes to an "
              "evaluable, non-suspect challenger whatever the holdout scores")
 
@@ -171,6 +185,8 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
             return {"decision": "promoted_first", "run_id": run_id}
         return {"decision": "not_compared", "why": "no holdout for this run", "champion": champion["run_id"]}
 
+    if known_eval is not None:
+        _note_reuse(st, horizon, run_id, known_eval)
     chal_eval = known_eval if known_eval is not None else _read_holdout(
         "champion_duel_challenger", run_id,
         st.conn, st.snapshot_id, st.pool_builder, st.target_col, st.feature_pool, st.config,
