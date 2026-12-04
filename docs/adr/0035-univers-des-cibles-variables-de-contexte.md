@@ -91,5 +91,7 @@ Règles communes :
   (XLRE, ^VVIX, ^VXD, ^SKEW, 9 détentions).
 - **Suites.**
   - Contrôle de fraîcheur de la cible au lancement.
+  - Contrôle de qualité de la cible elle-même : la porte « cours figés » ne vérifie que les variables. STLAP.PA, ALI=F et HRC=F
+    entraînent sur des cours largement figés (audit, constat 3) ; leur sort attend la décision de Léon.
   - Table historique des réunions du FOMC.
 - **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).

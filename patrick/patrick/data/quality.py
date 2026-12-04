@@ -56,7 +56,7 @@ DEFAULT_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
 # margin over the worst measured delay and still catches an 8-month hole (~196 business days).
 LOW_FREQUENCY_MIN_GAP_BDAYS = 130
 # Cours figés, règle adaptative (ADR 0035, runs neufs, fenêtre de 10 ans). MESURÉ sur le cache réel (2026-12-04) : la règle
-# fixe « 4 clôtures identiques » écartait SHY (5 clôtures en août 2021, 7,7 % de séances inchangées sur l'historique) et
+# fixe « 4 clôtures identiques » écartait SHY (5 clôtures en août 2021, 7,7 % de séances inchangées sur 10 ans) et
 # ^IRX (7 à 0,05 en octobre 2021, taux nuls, 12 %) alors que ces séries cotaient normalement, et elle écartait HYG, ^SKEW
 # et ^VXN pour un seul accroc Yahoo de 4 à 7 jours en 10 ans (1,2 %, 2,7 % et 0,7 % de séances inchangées), qui ne pèse
 # presque rien sur les variables. Une suite de k clôtures identiques se juge donc sur la part p0 de séances inchangées

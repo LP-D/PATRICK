@@ -82,9 +82,21 @@ presque rien sur les variables. Les runs neufs utilisent une porte adaptative (`
 - un gel écarte la série s'il la termine, ou si les gels cumulés dépassent 1 % de la fenêtre ;
 - 10 clôtures identiques ou plus (le seuil des trous de cotation) écartent toujours la série, même peu liquide.
 
-Sur les 509 séries Yahoo du cache (cibles et variables), l'ancienne règle en écartait 32 sur 10 ans, la nouvelle 4 : HRC=F (acier,
-14 clôtures identiques), ALI=F (aluminium, jusqu'à 90), CNY=X (10) et STLAP.PA (cotation arrêtée). Elle ne fait que relâcher l'ancienne
-règle. **Les 26 variables écartées reviennent toutes.**
+Sur les 509 séries Yahoo du cache (cibles et variables), l'ancienne règle en signalait 32 sur 10 ans, la nouvelle 4 : HRC=F, ALI=F,
+CNY=X et STLAP.PA. Elle ne fait que relâcher l'ancienne règle. **Les 26 variables écartées reviennent toutes.**
+
+Ces 4 séries sont des **cibles**, et la porte ne contrôle que les variables : la cible d'un run n'est jamais vérifiée. Trois d'entre
+elles entraînent donc leurs modèles sur des cours largement figés (cache Yahoo, base en lecture seule, 2026-12-04) :
+
+| Cible | Ce que montrent les cours | Runs / champions | Stratégies qui la détiennent |
+|---|---|---|---|
+| STLAP.PA | 1 600 clôtures identiques (3,31 €) d'octobre 2014 à janvier 2021 : l'historique d'avant la cotation de Stellantis n'est pas le sien ; propre depuis | 8 / 8 | 0 |
+| ALI=F | aluminium COMEX : 96 % de séances inchangées en 2018, 53 % en 2019 (jusqu'à 90 clôtures identiques) ; propre depuis 2020 | 15 / 8 | 3 |
+| HRC=F | acier, contrat peu liquide : 20 à 38 % de séances inchangées chaque année, 2026 compris ; un pari directionnel y est souvent nul | 17 / 10 | 1 |
+| CNY=X | un seul accroc de 10 clôtures identiques (mai-juin 2025), 5,7 % de séances inchangées : rien d'anormal pour une cible | 15 / 6 | 2 |
+
+À décider par Léon (les fonds sont touchés) : retirer STLAP.PA, ALI=F et HRC=F des cibles, ou faire démarrer leur historique après la
+partie figée. Le code ne sait pas encore fixer un début d'historique par actif.
 
 Les rendements aberrants restent cherchés sur tout l'historique.
 
@@ -197,6 +209,7 @@ découverte d'interactions (`features/interactions.py`) construit déjà rapport
 
 ## Pistes non faites
 
+- **Contrôle de qualité de la cible elle-même** (cours figés, constat 3) : STLAP.PA, ALI=F et HRC=F, décision de Léon en attente.
 - **Contrôle de fraîcheur de la cible** au lancement (constat 2).
 - **Calendrier des réunions du FOMC**, la réunion de politique monétaire de la Fed : FRED n'en publie pas l'historique, et la base ne
   connaît les décisions que depuis mai 2026 (`data/econ_calendar.py`). Une table écrite à la main depuis le site de la Fed rendrait la
