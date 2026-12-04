@@ -97,7 +97,11 @@ Règles communes :
   vraie base : 7 règles et 4 ordres d'ouverture du 03/12, environ 671 € de frais. Les autres règles et les ordres manuels ne bougent
   pas. Rejouée à chaque cycle, la purge retire aussi ce qu'un autre PC encore à l'ancienne version rapporterait par le partage.
 - **Suites.**
-  - Contrôle de fraîcheur de la cible au lancement.
+  - Contrôle de fraîcheur de la cible au lancement. **Fait** (branche `feat/fraicheur-cibles`) : `ingest()` note la vraie dernière
+    cotation de la cible (`attrs["target_last_obs"]`). Un nouveau run, ML ou RL, refuse une cible Yahoo dont la dernière cotation date
+    de plus de `max_gap_bdays` jours ouvrés, après un retéléchargement si sa dernière cotation enregistrée était ancienne. La passe live saute ces
+    cibles. Les lots de lancement les écartent : leur dernière cotation précède de plus de deux semaines leur dernier téléchargement
+    (`checked_at`).
   - Contrôle de qualité de la cible elle-même au lancement : la porte « cours figés » ne vérifie que les variables (les trois cas
     connus sont retirés à la main).
   - Table historique des réunions du FOMC.

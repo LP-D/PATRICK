@@ -263,7 +263,11 @@ class DataStore:
         """`last_dates`: {original symbol / FRED id: ISO date of its last
         published observation}. Keeps the latest date ever seen per series
         (an ingestion from an older start date or a stale cache never moves
-        it backwards). Atomic write, like `_index.json`."""
+        it backwards). Atomic write, like `_index.json`.
+
+        `checked_at` moves on EVERY call, `recorded_at` only when `date_max` advances: a series that stopped quoting keeps an old
+        `date_max` while `checked_at` keeps moving -- the gap between the two is what flags it (`tracking/data_health.stale_targets`).
+        Without it, a target that is simply not re-downloaded would look as dead as one that is."""
         if not last_dates:
             return
         idx = self._read_series_index()
@@ -274,7 +278,8 @@ class DataStore:
             date_max = str(pd.Timestamp(date_max).date())
             entry = idx.get(symbol)
             if entry is None or entry.get("date_max", "") < date_max:
-                idx[symbol] = {"date_max": date_max, "source": source, "recorded_at": now}
+                entry = {"date_max": date_max, "source": source, "recorded_at": now}
+            idx[symbol] = {**entry, "checked_at": now}
         fd, tmp_path = tempfile.mkstemp(prefix="_series_observations.", suffix=".json.tmp", dir=self.root)
         try:
             with os.fdopen(fd, "w") as f:

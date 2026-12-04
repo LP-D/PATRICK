@@ -38,7 +38,7 @@ import pandas as pd
 from patrick.config.schema import RunConfig
 from patrick.core.clock import utc_now
 from patrick.data import alignment, session_calendar
-from patrick.data.ingest import ingest
+from patrick.data.ingest import check_target_fresh, ingest
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.features import alpha_target
@@ -277,6 +277,9 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
             raw = ingest(config.objective, config.universe, store, force=True, data_quality=config.data_quality)
             if raw_cache is not None:
                 raw_cache[cache_key] = raw
+        # Cible Yahoo arrêtée : le tableau joint la prolonge par report jusqu'à la dernière séance de l'univers, et le modèle écrirait
+        # chaque jour un signal (et jugerait des issues) sur un cours figé. La passe live la saute (`live/refresh.py`).
+        check_target_fresh(raw, config.objective, config.data_quality)
 
         # Same look-ahead alignment as at training time (`data/alignment.py`); empty for runs that predate it.
         raw = alignment.apply_spec(raw, config.objective.alignment)

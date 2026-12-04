@@ -12,6 +12,7 @@ import pytest
 from conftest import OLD_ENOUGH_START
 
 from patrick.audit import degradation as audit_module
+from patrick.data import freshness
 from patrick.data.sources import fred_source, yfinance_source
 from patrick.data.store import DataStore
 
@@ -83,6 +84,9 @@ def test_audit_degradation_fails_explicitly_without_fred_api_key(tmp_path, monke
 @pytest.mark.slow  # pipeline réel x 4 configurations, cf. rapport de correction D1/C7
 def test_audit_degradation_runs_all_four_configurations_and_exports(tmp_path, monkeypatch):
     monkeypatch.setenv(fred_source.FRED_API_KEY_ENV, "test-key-1234567890")
+    # Le monde synthétique finit ~27 ans avant aujourd'hui : « aujourd'hui » y est sa dernière séance, sinon la porte de fraîcheur des
+    # nouveaux runs (`data/ingest.ensure_fresh_target`) refuserait la cible comme une série arrêtée.
+    monkeypatch.setattr(freshness, "utc_today", lambda: pd.bdate_range(START, periods=N_DAYS)[-1].date())
     db_path = str(tmp_path / "patrick.db")
     store = DataStore(root=str(tmp_path / "store"))
 

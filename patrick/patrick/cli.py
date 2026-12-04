@@ -1741,7 +1741,8 @@ def fund_rl_live_cmd(
     finally:
         conn.close()
     labels = {"ok": "à jour", "gated": "replié sur acheter-garder (pas d'avis)", "drift": "écart avec le run d'origine : ignoré",
-              "error": "erreur", "no_models": "modèles introuvables", "missing": "run introuvable ou supprimé"}
+              "error": "erreur", "no_models": "modèles introuvables", "missing": "run introuvable ou supprimé",
+              "stale_target": "cible sans cotation récente : sautée"}
     for d in done:
         detail = f" ({d['detail']})" if d.get("detail") else ""
         typer.echo(f"  {d['job_id']} : {labels.get(d['status'], d['status'])}, {d.get('written', 0)} position(s) écrite(s){detail}")

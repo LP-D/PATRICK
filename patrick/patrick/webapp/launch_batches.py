@@ -20,7 +20,9 @@ ML et DL montrent les lots de la direction, puis ceux de la valeur exacte (carte
 
 Un run « fait » = terminé ou en cours (table `run`), ou déjà en file / en cours (table `job`) : un lot n'en double jamais un autre.
 Un run échoué ne compte pas, il peut être relancé. Les cibles à historique trop court (< `min_history_years`) sont écartées, comme
-le formulaire les grise. Rien n'est lancé ici : les lots 1 et 2 pré-remplissent le formulaire, le lot 3 demande une confirmation.
+le formulaire les grise ; de même les cibles Yahoo sans cotation récente (`data_health.stale_targets` : série arrêtée chez le
+fournisseur, comme MTF=F), qu'un nouveau run refuserait (`data/ingest.ensure_fresh_target`), listées à part sous les cartes.
+Rien n'est lancé ici : les lots 1 et 2 pré-remplissent le formulaire, le lot 3 demande une confirmation.
 """
 from __future__ import annotations
 
@@ -138,12 +140,16 @@ def by_asset_class(candidates: Iterable[str], never: Iterable[str], sources: dic
 
 def overview(conn: sqlite3.Connection, family: str, symbols: Iterable[str], first_dates: dict[str, str], today: date,
              min_years: float = D.DEFAULT_MIN_HISTORY_YEARS, horizons: Iterable[int] = D.DEFAULT_HORIZONS,
-             sources: dict[str, str] | None = None, evidence: dict[str, dict] | None = None, task: str = "direction") -> dict:
+             sources: dict[str, str] | None = None, evidence: dict[str, dict] | None = None, task: str = "direction",
+             stale: dict[str, dict] | None = None) -> dict:
     """`{"never": [cibles], "missing": {cible: [horizons]}}` pour `family` (`ml`, `dl` ou `rl`) et l'objectif `task` ; `symbols` =
     cibles proposables. Pas d'horizon pour le RL : `missing` y est toujours vide. Avec `sources`, ajoute `"by_class"` (`by_asset_class`).
     Valeur exacte (`task="value"`) : ajoute `"cross"`, les cibles déjà modélisées en valeur exacte dans l'AUTRE famille (réseaux / arbres)
-    mais jamais dans celle-ci."""
-    candidates = [s for s in dict.fromkeys(symbols) if _long_enough(s, first_dates, today, min_history_years_for(s, int(min_years)))]
+    mais jamais dans celle-ci. `stale` (`data_health.stale_targets`) : cibles sans cotation récente, retirées des lots et rendues à
+    part dans `"stale"` (`[{"symbol", "last", "checked", "late"}]`, clé présente seulement quand `stale` est donné)."""
+    left_out = stale or {}
+    candidates = [s for s in dict.fromkeys(symbols)
+                  if s not in left_out and _long_enough(s, first_dates, today, min_history_years_for(s, int(min_years)))]
     if family == "rl":
         done = rl_executed_targets(conn)
         out = {"never": [s for s in candidates if s not in done], "missing": {}}
@@ -157,6 +163,8 @@ def overview(conn: sqlite3.Connection, family: str, symbols: Iterable[str], firs
             out["cross"] = [s for s in out["never"] if s in other]
     if sources is not None:
         out["by_class"] = by_asset_class(candidates, out["never"], sources, evidence)
+    if stale is not None:
+        out["stale"] = [{"symbol": s, **stale[s]} for s in dict.fromkeys(symbols) if s in stale]
     return out
 
 
@@ -360,7 +368,7 @@ def rolling_order(item: dict) -> tuple:
     return (rounds, -item["value"], -item["score"], item["target"])
 
 
-def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1) -> list[dict]:
+def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1, stale: dict | None = None) -> list[dict]:
     """Lot « runs conseillés » (ML) : par cible, le meilleur réentraînement proposé pour son dernier run terminé. Une ligne par
     cible : `run_id`, `target`, `horizons` (ceux du lancement d'origine), `key`, `score`, `cost`, `est_minutes`, `signal`, `value`,
     `relaunched` (relances déjà faites depuis le conseiller), `result` (AUC holdout, sinon de test) et `worst` ; dans l'ordre de la LISTE
@@ -368,14 +376,18 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1) -> li
     perdre son duel sur la cible n'est pas reprise telle quelle (la suivante du conseiller la remplace). Les cibles déjà en
     file sont écartées, comme celles dont la configuration refaite serait refusée par le formulaire (cible retirée de l'univers,
     ex. `^EVZ` ; historique devenu trop court…) : un seul refus annulant tout le lot à la mise en file, aucun run conseillé ne
-    partirait. Le calcul (~0,07 s par run) se fait à la demande, pas au chargement de la page."""
+    partirait. Le calcul (~0,07 s par run) se fait à la demande, pas au chargement de la page. Une cible sans cotation récente
+    (`stale`, par défaut lu dans le magasin : `data_health.stale_targets`) n'est jamais conseillée : le run serait refusé."""
+    from patrick.tracking import data_health
     from patrick.webapp import forms
+
+    stale = data_health.stale_targets() if stale is None else stale
 
     latest: dict[str, tuple[str, int]] = {}
     for run_id, target, horizon, raw in conn.execute(
             "SELECT run_id, target, horizon, config_json FROM run WHERE status = 'done' ORDER BY started_at DESC, rowid DESC"):
         if ("__alpha_" not in target and target not in latest and target in forms.TARGET_SOURCE_BY_SYMBOL
-                and is_launchable(target) and config_family(_loads(raw)) == "ml"):
+                and is_launchable(target) and target not in stale and config_family(_loads(raw)) == "ml"):
             latest[target] = (run_id, int(horizon))
     busy = pending_targets(conn, "ml")
     signals = target_signals(conn)

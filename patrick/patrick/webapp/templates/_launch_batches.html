@@ -1,6 +1,7 @@
 {# Fragment des lots (`/fragments/launch-batches?family=ml|dl|rl`) : `by_class` = [{key, symbols, never}] (une carte par classe d'actifs), `missing` = {cible: [horizons sans run]}.
    Les cartes ressemblent à celles des profils ; le clic est géré par `static/launch_batches.js`. `data-task` dit l'objectif que la carte prépare :
-   le formulaire bascule sur la direction ou la valeur exacte (ADR 0032). `value` (ML et DL) : les mêmes lots comptés pour la valeur exacte. #}
+   le formulaire bascule sur la direction ou la valeur exacte (ADR 0032). `value` (ML et DL) : les mêmes lots comptés pour la valeur exacte.
+   `stale` = [{symbol, last}] : cibles sans cotation récente, retirées de tous les lots (un nouveau run serait refusé), listées en bas. #}
 <div class="profile-grid batch-grid">
     {% for c in by_class %}
     <div class="profile-card batch-card" data-help-host>
@@ -76,4 +77,8 @@
     </div>
     {% endfor %}
 </div>
+{% endif %}
+{% if stale %}
+<p class="hint batch-stale">{{ t('batch_stale_note', n=stale | length) }}
+{% for s in stale %}<span title="{{ s.symbol }}">{{ s.symbol | iname }}</span> <span class="pk-mono">({{ t('batch_stale_since', date=s.last) }})</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}

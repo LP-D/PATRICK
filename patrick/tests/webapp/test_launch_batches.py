@@ -601,3 +601,31 @@ def test_the_ml_fragment_prewarms_the_analysis_once_and_the_switch_turns_it_off(
     client.get("/fragments/launch-batches?family=ml")
     assert started == ["advice-prewarm"]                                   # une seule fois par durée de validité
     monkeypatch.setattr(launch_batches, "_prewarm_at", None)
+
+
+# --------------------------------------------------------------------------- cibles sans cotation récente (porte de fraîcheur)
+
+STALE = {"GC=F": {"last": "2025-12-26", "checked": "2026-12-03", "late": 245}}
+
+
+def test_a_target_no_longer_quoted_leaves_every_batch_and_is_listed_apart(conn):
+    out = launch_batches.overview(conn, "ml", ["^GSPC", "GC=F"], {}, TODAY, sources=forms.TARGET_SOURCE_BY_SYMBOL, stale=STALE)
+    assert out["never"] == ["^GSPC"]
+    assert all("GC=F" not in c["symbols"] for c in out["by_class"])
+    assert out["stale"] == [{"symbol": "GC=F", **STALE["GC=F"]}]
+
+
+def test_a_target_no_longer_quoted_is_not_recommended(conn):
+    _suspect_run(conn, "r1", "^VIX")
+    assert [i["target"] for i in launch_batches.recommended(conn, {}, stale={})] == ["^VIX"]
+    assert launch_batches.recommended(conn, {}, stale={"^VIX": STALE["GC=F"]}) == []
+
+
+def test_the_fragment_names_the_targets_left_out(client, conn, monkeypatch):
+    from patrick.tracking import data_health
+
+    monkeypatch.setattr(data_health, "stale_targets", lambda *a, **k: STALE)
+    ml = client.get("/fragments/launch-batches?family=ml").text
+    cards = [json.loads(chunk.split("'")[0]) for chunk in ml.split("data-symbols='")[1:]]
+    assert cards and all("GC=F" not in symbols for symbols in cards)
+    assert "sans cotation récente" in ml and "dernière cotation 2025-12-26" in ml
