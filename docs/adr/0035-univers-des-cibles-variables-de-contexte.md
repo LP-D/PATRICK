@@ -1,0 +1,89 @@
+# ADR 0035 — Univers des cibles : portes de qualité sur 10 ans, non-cibles cohérentes, cryptos étendues, variables de contexte
+
+Date : 2026-12-04. Statut : acceptée, sauf la liste des rétrogradations (`D.DEMOTED_TARGETS`, vide) qui attend la validation de Léon.
+Analyse : [`docs/audits/univers-des-cibles-2026-12-04.md`](../audits/univers-des-cibles-2026-12-04.md).
+
+Code :
+
+| Partie | Fichiers |
+|---|---|
+| Portes de qualité | `config/schema.py` (`DataQualityConfig.window_years`, `FeaturesConfig.enable_crypto_context_features`, `enable_cross_market_features`, `enable_calendar_features`), `data/ingest.py` (`quality_window_start`, `quality_window_tag`, `trades_weekends`), `data/sources/yfinance_source.py` (`_business_day_coverage`) |
+| Non-cibles et univers | `config/targets.py` (`non_target_reason`, `is_withdrawn_target`, `withdrawn_symbols`, `min_history_years_for`), `config/defaults.py` (`DEMOTED_TARGETS`, `DEAD_TARGETS`, `MIN_HISTORY_YEARS_BY_CLASS`), `config/universe_extension.py` (`_ADDED_2026_12_04`), `config/crypto_context.py` |
+| Nouvelles variables | `features/crypto_context.py`, `features/cross_market.py`, `features/calendar.py`, `selection/universe_reduction.py` (résolveurs de dépendances), `pipeline/identity.py` (`_inert_feature_flags`) |
+| Pages | `webapp/app.py` (fiche d'un actif, tableau des prédictions, page /crypto), `tracking/history.py` (Synthèse) |
+
+Tests : `tests/data/test_quality_window.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
+
+## Contexte
+
+Léon demande quelles cibles ont le plus de sens à modéliser, d'étoffer les catégories minces (crypto d'abord) sans jamais retirer de
+données d'entraînement, d'ajouter des variables, et de vérifier que les pages restent cohérentes pour ce qui n'est plus une cible.
+L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
+
+1. Les portes de couverture et de trous de cotation étaient mesurées depuis 2000. 27 des 70 variables Yahoo étaient écartées de presque
+   tous les runs, dont Bitcoin, Ether, l'or, EUR/USD et USD/JPY.
+2. MTF=F n'est plus publié depuis le 26/12/2025, mais un run l'a entraîné le 29/10/2026. La porte « fin figée » se mesure par rapport à
+   la dernière date de la cible elle-même.
+3. La classe crypto comptait 14 cibles, et un seuil de 10 ans d'historique bloquait la moitié des cryptos majeures.
+4. Les séries macro (plus des cibles depuis le 31/10) gardaient des boutons de lancement, des signaux et des verdicts. Le tableau des
+   prédictions mêlait les modèles de valeur exacte aux paris directionnels.
+5. Aucune variable ne situait une crypto face à son marché, et le pipeline ne mesurait ni la structure du VIX, ni la prime de variance,
+   ni le calendrier.
+
+## Décision
+
+**Portes de qualité sur une fenêtre récente.**
+- `window_years` (10 pour tout run neuf, `None` sinon) restreint la couverture, les cours figés et les trous de cotation aux 10
+  dernières années.
+- Les rendements aberrants et la fin figée restent mesurés sur toute la série.
+- L'étiquette `:qw10` entre dans la version point-in-time de l'instantané de données : un instantané construit autrement n'est jamais
+  resservi.
+- Une cible cotée en semaine ne garde que ses jours ouvrés : une crypto admise comme variable n'ajoute plus de lignes de week-end.
+
+**Un seul vocabulaire pour les non-cibles** (`config/targets.py`).
+
+| Catégorie | Ce que c'est | Liste |
+|---|---|---|
+| `macro` | séries FRED | — |
+| `dead` | série que le fournisseur ne publie plus : ni cible ni variable | `D.DEAD_TARGETS` (MTF=F) |
+| `demoted` | actif retiré des cibles, ajouté à l'univers de variables de chaque autre run | `D.DEMOTED_TARGETS` |
+| `retired` | hors du catalogue, avec d'anciens runs | — |
+
+Pour toutes ces catégories :
+- la fiche garde l'historique, sans lancement ni signal ;
+- la Synthèse garde les p-values dans la famille de Benjamini-Hochberg, sans verdict ;
+- le tableau des prédictions et les fonds ne les lisent plus (`is_withdrawn_target`).
+
+Une cible hors catalogue avec des runs a sa page au lieu d'une erreur 404.
+
+**Cryptos.**
+- 14 majeures de plus, et un groupe « produits cotés & actions » : futures CME, GBTC, Coinbase, Strategy, MARA, Riot.
+- Seuil d'historique de 5 ans pour la classe crypto (`MIN_HISTORY_YEARS_BY_CLASS`), quand le seuil demandé est le défaut.
+
+**Trois familles de variables**, chacune derrière son drapeau :
+- **contexte crypto** `<cible>_cctx_*` : Bitcoin, Ether, Nasdaq calculé sur les jours ouvrés, rapport Ether/Bitcoin ;
+- **tension croisée** `<cible>_xmkt_*` : log(VIX 9 jours / VIX), prime de variance, écart HY − IG ;
+- **calendrier** `<cible>_cal_*`.
+
+Règles communes :
+- Les drapeaux sont faux dans le schéma, vrais dans le formulaire.
+- Un drapeau inactif sort de l'empreinte de configuration et de la clé du cache de variables (`_inert_feature_flags`). C'est aussi le
+  cas du contexte crypto pour une cible hors classe crypto.
+- Chaque colonne porte la cible en préfixe et a son résolveur de dépendances : la prédiction du jour reconstruit le pool avec les bonnes
+  séries (incident « Training pool columns missing » du 07/11/2026).
+
+## Conséquences
+
+- **Runs existants.** Ils gardent leur empreinte, leurs instantanés et leur cache de variables. Tout run neuf change d'empreinte et
+  recalcule ses variables une fois.
+- **Golden master.** Inchangé, car il construit sa configuration depuis le schéma.
+- **Pool plus riche.** Les runs neufs voient 21 variables de plus sur les 26 jusque-là écartées. Les cryptos et les produits cotés
+  peuvent être lancés dès 5 ans d'historique.
+- **MTF=F.** Ses 6 champions ne produisent plus de signal suivi. Aucun fonds ne la détenait.
+- **Rétrogradations.** Elles changent le comportement des fonds simulés : 9 rétrogradations sont proposées dans l'analyse, la liste
+  reste vide jusqu'à validation.
+- **Suites.**
+  - Contrôle de fraîcheur de la cible au lancement.
+  - Porte « cours figés » adaptée aux taux proches de zéro (^IRX).
+  - Table historique des réunions du FOMC.
+- **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).

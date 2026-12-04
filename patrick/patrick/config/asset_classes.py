@@ -32,7 +32,7 @@ ASSET_CLASSES: tuple[AssetClass, ...] = (
     AssetClass("rates", "/rates", ("Taux US (indices CBOE)", "Taux US (futures)", "Obligataire & taux (ETFs)"), 60, "asset_rates"),
     AssetClass("commodities", "/commodities", ("Matières premières (futures)", "Matières premières (compléments)"), 70,
                "asset_commodity"),
-    AssetClass("etfs", "/etfs", ("ETFs sectoriels & thématiques", "International (ETFs pays)", "ETFs larges & style",
+    AssetClass("etfs", "/etfs", ("ETFs sectoriels & thématiques", "International (ETFs pays)",
                "Matières premières & devises (ETFs)"), 80,
                "asset_etf"),
     AssetClass("macro", "/macro", ("Macro (FRED)",), 90, "training_only"),
