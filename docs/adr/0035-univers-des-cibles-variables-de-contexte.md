@@ -20,11 +20,11 @@ Léon demande quelles cibles ont le plus de sens à modéliser, d'étoffer les c
 données d'entraînement, d'ajouter des variables, et de vérifier que les pages restent cohérentes pour ce qui n'est plus une cible.
 L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
 
-1. Les portes de couverture et de trous de cotation étaient mesurées depuis 2000. 27 des 70 variables Yahoo étaient écartées de presque
-   tous les runs, dont Bitcoin, Ether, l'or, EUR/USD et USD/JPY.
+1. Les portes de couverture et de trous de cotation étaient mesurées depuis 2000. 26 des 70 variables Yahoo étaient écartées de presque
+   tous les instantanés où ces portes tournaient (83 à 94 sur 94 depuis le 01/11), dont Bitcoin, Ether, l'or, EUR/USD et USD/JPY.
 2. MTF=F n'est plus publié depuis le 26/12/2025, mais un run l'a entraîné le 29/10/2026. La porte « fin figée » se mesure par rapport à
    la dernière date de la cible elle-même.
-3. La classe crypto comptait 14 cibles, et un seuil de 10 ans d'historique bloquait la moitié des cryptos majeures.
+3. La classe crypto comptait 14 cibles, et un seuil de 10 ans d'historique bloquait 12 des 13 cryptos majeures.
 4. Les séries macro (plus des cibles depuis le 31/10) gardaient des boutons de lancement, des signaux et des verdicts. Le tableau des
    prédictions mêlait les modèles de valeur exacte aux paris directionnels.
 5. Aucune variable ne situait une crypto face à son marché, et le pipeline ne mesurait ni la structure du VIX, ni la prime de variance,
@@ -77,8 +77,9 @@ Règles communes :
 - **Runs existants.** Ils gardent leur empreinte, leurs instantanés et leur cache de variables. Tout run neuf change d'empreinte et
   recalcule ses variables une fois.
 - **Golden master.** Inchangé, car il construit sa configuration depuis le schéma.
-- **Pool plus riche.** Les runs neufs voient 21 variables de plus sur les 26 jusque-là écartées. Les cryptos et les produits cotés
-  peuvent être lancés dès 5 ans d'historique.
+- **Pool plus riche.** Les runs neufs voient 21 variables de plus sur les 26 jusque-là écartées. C'est vrai aussi des relances du
+  conseiller et des lots, qui passent par le chemin du formulaire (`launch_batches.refit`). Les cryptos et les produits cotés peuvent
+  être lancés dès 5 ans d'historique.
 - **MTF=F.** Ses 6 champions ne produisent plus de signal suivi. Aucun fonds ne la détenait.
 - **Rétrogradations.** Elles changent le comportement des fonds simulés : 9 rétrogradations sont proposées dans l'analyse, la liste
   reste vide jusqu'à validation.

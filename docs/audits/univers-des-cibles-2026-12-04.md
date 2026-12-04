@@ -12,7 +12,7 @@ Ce document classe des séries pour la modélisation. Ce n'est pas un conseil d'
   plus récent l'emporte). Une première passe ne lisait que le fichier le plus ancien : ^GSPC y paraissait arrêté en 1999. Corrigé avant
   toute conclusion.
 - **Usage** : base `~/.patrick/patrick.db` ouverte en lecture seule le 2026-12-03 (runs terminés, champions, problèmes de qualité depuis
-  le 01/11, positions nettes des fonds simulés non archivés).
+  le 01/11, positions des 56 stratégies de fonds simulés actives).
 - **Vérification fournisseur** : Yahoo interrogé le 2026-12-04 pour MTF=F et MSTR.
 - **Critères**, dans cet ordre :
   1. *négociable* : un instrument qu'un particulier peut acheter (action, ETF, future) plutôt qu'un indice calculé ;
@@ -58,8 +58,8 @@ fraîcheur de la cible au lancement, en comparant sa dernière cotation à la da
 ### 3. Les portes de qualité écartaient les variables récentes
 
 Mesurées sur tout l'historique depuis 2000, la couverture et les trous de cotation écartaient du pool de variables toute série commencée
-après ~2004, ou ayant connu un trou ancien. Sur les 786 instantanés de données créés depuis le 01/11, 27 des 70 variables Yahoo de
-l'univers étaient écartées dans presque chacun, dont BTC-USD, ETH-USD, GLD, EUR/USD, USD/JPY, Brent et l'Euro Stoxx 50.
+après ~2004, ou ayant connu un trou ancien. Depuis le 01/11, les portes Yahoo ont tourné dans 94 instantanés de données : 26 des 70
+variables Yahoo de l'univers y ont été écartées 83 à 94 fois, dont BTC-USD, ETH-USD, GLD, EUR/USD, USD/JPY, Brent et l'Euro Stoxx 50.
 
 Avec une fenêtre de 10 ans (`DataQualityConfig.window_years`, runs neufs seulement) :
 
@@ -100,7 +100,8 @@ Avant ce changement : 14 cibles, dont 11 jamais lancées. Ajouts vérifiés chez
 | ETF au comptant de 2024, moins de 750 séances | IBIT, FBTC, ETHA |
 | Future à coût de roulement | BITO |
 
-Le seuil d'historique de la classe crypto passe à 5 ans : à 10 ans, 12 des 27 cryptos majeures ne pouvaient pas être lancées.
+Le seuil d'historique de la classe crypto passe à 5 ans. À 10 ans, 12 des 13 cryptos majeures déjà au catalogue ne pouvaient pas être
+lancées, ni aucune des 14 ajoutées (la plus ancienne commence en novembre 2017).
 
 ### 5. Ce qui n'est plus une cible restait visible comme une cible
 
@@ -121,19 +122,22 @@ Rétrograder un actif le retire des cibles sans le retirer des données. Il quit
 et entre dans l'univers de variables de **chaque** run (`webapp/forms.universe_excluding`). La liste `D.DEMOTED_TARGETS` reste vide tant
 que Léon ne l'a pas validée, parce que les fonds simulés tradent ces actifs.
 
-À redondance égale, on garde l'instrument négociable, puis le plus long historique, puis celui que les fonds tradent déjà.
+À redondance égale, on garde l'instrument négociable, puis le plus long historique. La dernière colonne mesure ce que coûterait le
+changement : sur les 56 stratégies de fonds actives, combien détiennent l'actif aujourd'hui et combien l'ont déjà tradé.
 
-| Rétrogradé | Gardé | Corrélation 5 ans | Raison | Position nette des fonds sur le rétrogradé |
+| Rétrogradé | Gardé | Corrélation 5 ans | Raison | Stratégies : le détiennent / l'ont tradé |
 |---|---|---|---|---|
-| AGG | BND | 0,996 | même indice obligataire américain ; BND a plus de 10 ans et porte les positions | 0 |
-| ^BSESN | ^NSEI | 0,993 | le Nifty 50 est la référence des futures et des ETF indiens | 2 215 |
-| ^IXIC | ^NDX | 0,992 | le Nasdaq-100 se traite (QQQ, futures NQ), le Composite non ; reste variable et référence du contexte crypto | −31 |
-| XLRE | VNQ | 0,992 | même immobilier coté américain ; VNQ a 22 ans d'historique contre 11 | −9 049 |
-| ^SOX | SMH | 0,991 | l'ETF se traite, l'indice non ; reste variable | −2 |
-| ^VIX9D | ^VIX | 0,93 | même indice sur 9 jours au lieu de 30, non négociable ; reste variable et sert la structure du VIX | −2 398 |
-| ^VVIX | — | 0,89 avec ^VIX3M | volatilité de la volatilité, aucun produit | 36 522 |
-| ^VXD | ^VIX | 0,64 | volatilité du Dow Jones, aucun produit, cours figés jusqu'à 5 séances | 107 135 |
-| ^SKEW | — | 0,12 | risque de queue, aucun produit, série bruitée ; reste variable | 319 |
+| BND | AGG | 0,996 | même indice obligataire américain ; AGG a 4 ans d'historique de plus (2003 contre 2007) | 0 / 1 |
+| ^BSESN | ^NSEI | 0,993 | le Nifty 50 est la référence des futures et des ETF indiens | 0 / 4 |
+| ^IXIC | ^NDX | 0,992 | le Nasdaq-100 se traite (QQQ, futures NQ), le Composite non ; reste variable et référence du contexte crypto | 0 / 1 |
+| XLRE | VNQ | 0,992 | même immobilier coté américain ; VNQ a 22 ans d'historique contre 11 | 3 / 3 |
+| ^SOX | SMH | 0,991 | l'ETF se traite, l'indice non ; reste variable | 0 / 1 |
+| ^VIX9D | ^VIX | 0,93 | même indice sur 9 jours au lieu de 30, non négociable ; reste variable et sert la structure du VIX | 0 / 1 |
+| ^VVIX | — | 0,89 avec ^VIX3M | volatilité de la volatilité, aucun produit | 3 / 3 |
+| ^VXD | ^VIX | 0,64 | volatilité du Dow Jones, aucun produit, cours figés jusqu'à 5 séances | 2 / 3 |
+| ^SKEW | — | 0,12 | risque de queue, aucun produit, série bruitée ; reste variable | 1 / 3 |
+
+Au total, 4 de ces actifs sont détenus aujourd'hui (XLRE, ^VVIX, ^VXD, ^SKEW), pour 9 détentions : une stratégie peut en détenir plusieurs.
 
 Non proposés après vérification :
 
