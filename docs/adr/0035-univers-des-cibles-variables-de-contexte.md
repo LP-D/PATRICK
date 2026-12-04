@@ -10,6 +10,7 @@ Code :
 | Portes de qualité | `data/quality.py` (`check_frozen_prices_adaptive`), `config/schema.py` (`DataQualityConfig.window_years`, `FeaturesConfig.enable_crypto_context_features`, `enable_cross_market_features`, `enable_calendar_features`), `data/ingest.py` (`quality_window_start`, `quality_window_tag`, `trades_weekends`), `data/sources/yfinance_source.py` (`_business_day_coverage`) |
 | Non-cibles et univers | `config/targets.py` (`non_target_reason`, `is_withdrawn_target`, `withdrawn_symbols`, `min_history_years_for`), `config/defaults.py` (`DEMOTED_TARGETS`, `DEAD_TARGETS`, `MIN_HISTORY_YEARS_BY_CLASS`), `config/universe_extension.py` (`_ADDED_2026_12_04`), `config/crypto_context.py` |
 | Nouvelles variables | `features/crypto_context.py`, `features/cross_market.py`, `features/calendar.py`, `selection/universe_reduction.py` (résolveurs de dépendances), `pipeline/identity.py` (`_inert_feature_flags`) |
+| Fonds | `fund/selection.py` (motif `withdrawn`), `fund/autopilot.py` (`purge_dead_target_rules`), `fund/insight.py` (journal) |
 | Pages | `webapp/app.py` (fiche d'un actif, tableau des prédictions, page /crypto), `tracking/history.py` (Synthèse) |
 
 Tests : `tests/data/test_quality_window.py`, `tests/data/test_frozen_adaptive.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
@@ -50,7 +51,7 @@ L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
 | Catégorie | Ce que c'est | Liste |
 |---|---|---|
 | `macro` | séries FRED | — |
-| `dead` | série que le fournisseur ne publie plus : ni cible ni variable | `D.DEAD_TARGETS` (MTF=F) |
+| `dead` | série inexploitable (plus publiée, ou historique largement figé) : ni cible ni variable | `D.DEAD_TARGETS` (MTF=F, STLAP.PA, ALI=F, HRC=F) |
 | `demoted` | actif retiré des cibles, ajouté à l'univers de variables de chaque autre run | `D.DEMOTED_TARGETS` (BND, ^BSESN, ^IXIC, XLRE, ^SOX, ^VIX9D, ^VVIX, ^VXD, ^SKEW) |
 | `retired` | hors du catalogue, avec d'anciens runs | — |
 
@@ -86,12 +87,18 @@ Règles communes :
   conseiller et des lots, qui passent par le chemin du formulaire (`launch_batches.refit`). Les cryptos et les produits cotés peuvent
   être lancés dès 5 ans d'historique.
 - **MTF=F.** Ses 6 champions ne produisent plus de signal suivi. Aucun fonds ne la détenait.
-- **Rétrogradations.** Elles changent le comportement des fonds simulés. Les 9 actifs ne sont plus proposés au pilote automatique, qui
-  retire à la passe de nuit suivante les règles qui les tradaient ; leurs positions se ferment le lendemain. 4 actifs étaient détenus
-  (XLRE, ^VVIX, ^VXD, ^SKEW, 9 détentions).
+- **Rétrogradations.** Elles changent le comportement des fonds simulés. La sélection du pilote automatique écarte désormais toute
+  non-cible (motif `withdrawn`) ; avant, seules les séries FRED l'étaient, et un actif rétrogradé n'aurait quitté les fonds qu'une fois
+  ses signaux périmés. Le pilote retire au cycle suivant les règles qui tradaient les 9 actifs ; leurs positions se ferment à
+  l'échéance et leur P&L reste (des cours réels). 4 actifs étaient détenus (XLRE, ^VVIX, ^VXD, ^SKEW, 9 détentions).
+- **Séries inexploitables.** STLAP.PA, ALI=F et HRC=F rejoignent MTF=F (décision de Léon, 2026-12-04) : leurs modèles ont appris sur
+  des cours largement figés. À chaque cycle, le pilote supprime leurs règles avec leurs ordres (`autopilot.purge_dead_target_rules`) :
+  leur P&L et leurs frais sortent du fonds, comme pour un modèle remplacé, et le journal du fonds le note sans successeur. Sur la
+  vraie base : 7 règles et 4 ordres d'ouverture du 03/12, environ 671 € de frais. Les autres règles et les ordres manuels ne bougent
+  pas. Rejouée à chaque cycle, la purge retire aussi ce qu'un autre PC encore à l'ancienne version rapporterait par le partage.
 - **Suites.**
   - Contrôle de fraîcheur de la cible au lancement.
-  - Contrôle de qualité de la cible elle-même : la porte « cours figés » ne vérifie que les variables. STLAP.PA, ALI=F et HRC=F
-    entraînent sur des cours largement figés (audit, constat 3) ; leur sort attend la décision de Léon.
+  - Contrôle de qualité de la cible elle-même au lancement : la porte « cours figés » ne vérifie que les variables (les trois cas
+    connus sont retirés à la main).
   - Table historique des réunions du FOMC.
 - **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).
