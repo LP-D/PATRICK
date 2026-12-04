@@ -497,10 +497,16 @@ DEMOTED_TARGETS: dict[str, str] = {
     "^SKEW": "risque de queue, aucun produit négociable",
 }
 DEMOTED_TARGET_MESSAGE = ("{symbol} n'est plus une cible ({reason}) : il reste une variable d'entraînement. Choisis un autre actif.")
-# Séries que le fournisseur ne publie plus : ni cible ni variable (une série figée serait écartée par les portes de qualité). Mêmes effets
-# qu'une rétrogradation pour les pages et les fonds ; vérifié chez Yahoo le 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`).
+# Séries inexploitables : plus publiées, ou dont l'historique est largement figé. Ni cible ni variable (une série figée est écartée par
+# les portes de qualité). Mêmes effets qu'une rétrogradation pour les pages, mais dans les fonds le pilote automatique SUPPRIME les règles
+# de ces cibles avec leurs ordres (`fund/autopilot.purge_dead_target_rules`) : des modèles entraînés sur des cours figés n'ont rien
+# gagné ni perdu de réel, leur P&L et leurs frais sortent du fonds (décision de Léon, 2026-12-04). Vérifié sur le cache Yahoo le
+# 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`).
 DEAD_TARGETS: dict[str, str] = {
     "MTF=F": "plus de cotation chez Yahoo depuis le 26/12/2025",
+    "STLAP.PA": "1 600 clôtures identiques d'octobre 2014 à janvier 2021 : l'historique d'avant Stellantis n'est pas le sien",
+    "ALI=F": "aluminium COMEX figé : 96 % de séances inchangées en 2018, jusqu'à 90 clôtures identiques",
+    "HRC=F": "acier, contrat peu liquide : 20 à 38 % de séances inchangées chaque année",
 }
 DEAD_TARGET_MESSAGE = "{symbol} n'est plus une cible ({reason}). Choisis un autre actif."
 

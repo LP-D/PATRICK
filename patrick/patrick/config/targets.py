@@ -4,7 +4,7 @@
 - Un actif coté peut être rétrogradé en variable d'entraînement (`D.DEMOTED_TARGETS`, ADR 0035) : il reste dans les groupes du
   catalogue (sa page, son historique) et entre dans l'univers de variables de chaque run (`webapp/forms.universe_excluding`), mais ne
   s'offre plus au lancement.
-- Une série que le fournisseur ne publie plus (`D.DEAD_TARGETS`) n'est plus ni une cible ni une variable.
+- Une série inexploitable (`D.DEAD_TARGETS` : plus publiée, ou historique largement figé) n'est plus ni une cible ni une variable.
 - Une cible sortie du catalogue (plus servie par Yahoo, retirée de l'univers) garde ses anciens runs en base.
 
 Un seul prédicat par question : `is_withdrawn_target` (une étiquette de run dont on ne suit plus les signaux : macro, rétrogradée, morte),
@@ -50,7 +50,7 @@ def withdrawn_message(symbol: str) -> str | None:
 
 
 def non_target_reason(symbol: str) -> str | None:
-    """Pourquoi `symbol` (symbole nu) n'est pas une cible : `macro` (série FRED), `dead` (plus publiée), `demoted` (actif coté gardé
+    """Pourquoi `symbol` (symbole nu) n'est pas une cible : `macro` (série FRED), `dead` (inexploitable), `demoted` (actif coté gardé
     comme variable), `retired` (hors du catalogue) ; None pour une cible qu'on peut lancer."""
     if symbol in macro_symbols():
         return "macro"

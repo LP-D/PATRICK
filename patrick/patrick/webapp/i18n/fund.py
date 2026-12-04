@@ -461,9 +461,9 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_wit_long": _s("Toujours acheteur", "Always long"),
     "fund_wit_coin": _s("Pile ou face", "Coin flip"),
     "fund_wit_gap": _s("écart de la stratégie : {gap}", "strategy's gap: {gap}"),
-    "fund_repl_title": _s("Modèles remplacés", "Replaced models"),
-    "fund_repl_hint": _s("Quand un meilleur modèle prend une cellule, les ordres de l'ancien sont supprimés : son P&L sort du fonds. Cette liste en garde la trace.",
-                         "When a better model takes a cell, the old one's orders are deleted: its P&L leaves the fund. This list keeps the trace."),
+    "fund_repl_title": _s("Modèles remplacés ou retirés", "Replaced or removed models"),
+    "fund_repl_hint": _s("Quand un meilleur modèle prend une cellule, ou que la série d'une cible se révèle inexploitable, les ordres du modèle sont supprimés : son P&L et ses frais sortent du fonds. Cette liste en garde la trace.",
+                         "When a better model takes a cell, or a target's series turns out to be unusable, the model's orders are deleted: its P&L and fees leave the fund. This list keeps the trace."),
     "fund_repl_total": _s("P&L affiché sans les modèles remplacés : {pnl} retirés au total ({n} remplacement(s), {orders} ordre(s) supprimé(s)). "
                           "Avec eux, le P&L du fonds serait d'autant différent.",
                           "Displayed P&L without the replaced models: {pnl} removed in total ({n} replacement(s), {orders} order(s) deleted). "
@@ -476,6 +476,7 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_repl_col_orders": _s("Ordres supprimés", "Orders deleted"),
     "fund_repl_col_pnl": _s("P&L retiré", "P&L removed"),
     "fund_repl_models": _s("essai {old} → essai {new}", "trial {old} → trial {new}"),
+    "fund_repl_models_removed": _s("essai {old} → retiré (série inexploitable)", "trial {old} → removed (unusable series)"),
     "fund_auto_short": _s("Vente à découvert (CFD)", "Short selling (CFD)"),
     "fund_auto_preview": _s("Prévisualiser", "Preview"),
     "fund_auto_enable": _s("Activer", "Enable"),
@@ -534,6 +535,7 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_auto_dir_up": _s("hausse", "up"),
     "fund_auto_dir_down": _s("baisse", "down"),
     "fund_auto_code_fred": _s("Série FRED (non négociable)", "FRED series (not tradable)"),
+    "fund_auto_code_withdrawn": _s("Plus une cible (rétrogradée ou série inexploitable)", "No longer a target (demoted or unusable series)"),
     "fund_auto_code_alpha": _s("Modèle d'alpha (paire couverte non gérée)", "Alpha model (hedged pair not supported)"),
     "fund_auto_code_descriptive": _s("Horizon descriptif", "Descriptive horizon"),
     "fund_auto_code_suspect": _s("Score suspect (fuite probable)", "Suspect score (likely leak)"),

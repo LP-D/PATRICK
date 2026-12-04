@@ -134,8 +134,9 @@ def current_drawdown(conn: sqlite3.Connection, strategy: dict, today: dt.date | 
     return max(0.0, 1.0 - float(nav.iloc[-1]) / peak) if peak > 0 else None
 
 
-def log_replacement(conn: sqlite3.Connection, rule: dict, new_trial_id: int, n_orders: int, pnl_removed: float | None) -> bool:
-    """Une ligne de journal pour le remplacement du modèle de `rule` (déjà supprimée avec ses ordres). Jamais bloquant : une base pas
+def log_replacement(conn: sqlite3.Connection, rule: dict, new_trial_id: int | None, n_orders: int, pnl_removed: float | None) -> bool:
+    """Une ligne de journal pour le remplacement du modèle de `rule` (déjà supprimée avec ses ordres) ; `new_trial_id=None` : règle
+    supprimée sans successeur (cible devenue une série inexploitable, `autopilot.purge_dead_target_rules`). Jamais bloquant : une base pas
     encore migrée (worker démarré avant la mise à jour) laisse le remplacement se faire sans trace."""
     cfg = rule["config"]
     cell = conn.execute("SELECT run.target, run.horizon FROM trial JOIN run ON run.run_id = trial.run_id WHERE trial.trial_id = ?",

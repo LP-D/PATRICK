@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.data.session_calendar import classify_asset_class
 from patrick.fund import (
@@ -491,6 +492,27 @@ def drop_duplicate_rules(conn: sqlite3.Connection, strategy_id: str) -> list[dic
     return out
 
 
+def purge_dead_target_rules(conn: sqlite3.Connection, strategy_id: str, today: dt.date | None = None) -> list[dict]:
+    """Supprime avec leurs ordres les règles du pilote (actives ou retirées) dont la cible est une série inexploitable
+    (`D.DEAD_TARGETS`) : des modèles entraînés sur des cours figés n'ont rien gagné ni perdu de réel, leur P&L et leurs frais
+    sortent du fonds, comme pour un modèle remplacé (décision de Léon, 2026-12-04). Les autres règles et les ordres manuels ne
+    bougent pas. Chaque suppression est notée au journal des remplacements, sans nouveau modèle. Idempotent : rejoué à chaque
+    cycle, il retire aussi ce qu'un autre PC encore à l'ancienne version aurait rapporté par le partage des fonds."""
+    out: list[dict] = []
+    for rule in managed_rules(conn, strategy_id):
+        meta = rule["config"]["managed"]
+        if meta["target"] not in D.DEAD_TARGETS:
+            continue
+        pnl = insight.rule_pnl(conn, strategy_id, rule["rule_id"], today)
+        orders = systematic.purge_rule(conn, rule["rule_id"])
+        insight.log_replacement(conn, rule, None, orders, pnl)
+        logger.info("règle du pilote sur une série inexploitable supprimée : %s (%s h%s), %d ordre(s), P&L retiré %s",
+                    rule["rule_id"], meta["target"], meta["horizon"], orders, pnl)
+        out.append({"rule_id": rule["rule_id"], "target": meta["target"], "horizon": meta["horizon"],
+                    "trial_id": rule["config"]["trial_id"], "orders": orders, "pnl": pnl})
+    return out
+
+
 def repair(conn: sqlite3.Connection, strategy_id: str, today: dt.date | None = None, *, apply: bool = False,
            lock_timeout_s: float | None = None) -> dict:
     """Répare un fonds piloté sans attendre le cycle de la nuit : règles en double (`duplicate_rules`) et positions orphelines des règles
@@ -634,6 +656,7 @@ def _run(conn: sqlite3.Connection, strategy_id: str, today: dt.date | None) -> d
                     "placed": 0, "pending": 0}
 
     report["deduplicated"] = drop_duplicate_rules(conn, strategy_id)
+    report["purged_dead"] = purge_dead_target_rules(conn, strategy_id, today)
     report["orphans_closed"] = 0
     active: dict[tuple, dict] = {}
     for rule in managed_rules(conn, strategy_id):
