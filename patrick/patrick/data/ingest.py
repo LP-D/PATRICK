@@ -98,13 +98,12 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
 TARGET_LAST_OBS_ATTR = "target_last_obs"
 
 
-def _cached_target_last_obs(store: DataStore, objective: ObjectiveConfig, df: pd.DataFrame) -> str | None:
-    """Chemins du cache : la plus ancienne de la dernière observation enregistrée de la cible (`_series_observations.json`, la plus
-    récente jamais vue) et de la fin de l'instantané. Jamais plus récente que la vérité : un instantané ancien ou une cible arrêtée se
-    voient tous deux périmés, et `ensure_fresh_target` retélécharge."""
-    observed = (store.series_observation(objective.target_symbol) or {}).get("date_max")
-    candidates = [pd.Timestamp(d) for d in (observed, df.index.max() if len(df) else None) if d is not None and not pd.isna(d)]
-    return str(min(candidates).date()) if candidates else None
+def _cached_target_last_obs(store: DataStore, objective: ObjectiveConfig) -> str | None:
+    """Chemins du cache : la dernière observation enregistrée de la cible (`_series_observations.json`, la plus récente jamais vue,
+    relevée avant tout report). Jamais la fin de l'instantané, qui est celle de l'univers joint. Sans enregistrement, rien n'est jugé :
+    c'est le cas des instantanés synthétiques des essais, que le worker relit dans un autre processus (un retéléchargement y irait
+    chercher le vrai marché)."""
+    return (store.series_observation(objective.target_symbol) or {}).get("date_max")
 
 
 def stale_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig) -> freshness.StaleTargetError | None:
@@ -126,13 +125,14 @@ def check_target_fresh(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQu
 def ensure_fresh_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig, *, forced: bool, reingest) -> pd.DataFrame:
     """Porte d'un NOUVEAU run (`run_pipeline` sans `snapshot_id`, `run_rl`) : jamais d'entraînement sur une cible Yahoo arrêtée.
 
-    `reingest()` : la même ingestion, forcée. Une cible qui paraît périmée alors que l'ingestion n'était pas forcée peut venir d'un vieil
-    instantané ou du cache de 7 jours : elle est retéléchargée une fois avant de conclure. Sans changement de configuration (le hachage
-    reste celui d'avant) ; une reprise ne passe pas ici et rejoue son instantané tel quel."""
+    `reingest()` : la même ingestion, forcée. Une cible qui paraît périmée alors que l'ingestion n'était pas forcée peut seulement ne pas
+    avoir été retéléchargée depuis longtemps (dernière cotation enregistrée ancienne, cache de 7 jours) : elle est retéléchargée une fois
+    avant de conclure. Sans changement de configuration (le hachage reste celui d'avant) ; une reprise ne passe pas ici et rejoue son
+    instantané tel quel."""
     if stale_target(raw, objective, dq) is None:
         return raw
     if not forced:
-        print(f"[FRESHNESS] {objective.target_symbol}: cached data ends {raw.attrs.get(TARGET_LAST_OBS_ATTR)} -- re-downloading.")
+        print(f"[FRESHNESS] {objective.target_symbol}: last recorded quote {raw.attrs.get(TARGET_LAST_OBS_ATTR)} -- re-downloading.")
         raw = reingest()
     check_target_fresh(raw, objective, dq)
     return raw
@@ -255,7 +255,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     if not force and latest is not None and latest.get("pit_version") == pit:
         df = store.load(cache_key)
         _attach_snapshot_context(df, universe)
-        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective, df)
+        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         print(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
         return df
     if not force and cached_local is not None and \
@@ -266,7 +266,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # reload, never an ad hoc one that exists nowhere on disk.
         store.save(cache_key, df, meta={"pit_version": pit})
         _attach_snapshot_context(df, universe)
-        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective, df)
+        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         print(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
         return df
     if not force and latest is not None:

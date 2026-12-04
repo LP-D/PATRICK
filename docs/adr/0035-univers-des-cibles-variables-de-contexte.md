@@ -84,7 +84,11 @@ Règles communes :
 - **Rétrogradations.** Elles changent le comportement des fonds simulés : 9 rétrogradations sont proposées dans l'analyse, la liste
   reste vide jusqu'à validation.
 - **Suites.**
-  - Contrôle de fraîcheur de la cible au lancement.
+  - Contrôle de fraîcheur de la cible au lancement. **Fait** (branche `feat/fraicheur-cibles`) : `ingest()` note la vraie dernière
+    cotation de la cible (`attrs["target_last_obs"]`). Un nouveau run, ML ou RL, refuse une cible Yahoo dont la dernière cotation date
+    de plus de `max_gap_bdays` jours ouvrés, après un retéléchargement si les données venaient du cache. La passe live saute ces
+    cibles. Les lots de lancement les écartent : leur dernière cotation précède de plus de deux semaines leur dernier téléchargement
+    (`checked_at`).
   - Porte « cours figés » adaptée aux taux proches de zéro (^IRX).
   - Table historique des réunions du FOMC.
 - **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).

@@ -9,6 +9,7 @@ la refuse au-delà de `DataQualityConfig.max_gap_bdays` jours ouvrés, une repri
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, date, datetime
 
 import numpy as np
@@ -156,16 +157,30 @@ def test_a_new_run_on_a_target_yahoo_no_longer_quotes_is_refused_before_registra
                                    db_path=str(tmp_path / "p.db"))
 
 
-def test_an_old_snapshot_of_a_quoted_target_is_downloaded_again_not_refused(tmp_path, monkeypatch):
+def test_a_quoted_target_last_downloaded_long_ago_is_downloaded_again_not_refused(tmp_path, monkeypatch):
     store = DataStore(root=str(tmp_path / "store"))
     _yahoo(monkeypatch, cut="2026-10-01")
-    _ingest(store, "TFLIVE")                                             # instantané d'il y a deux mois, servi tel quel sans la porte
+    _ingest(store, "TFLIVE")                         # dernier téléchargement il y a deux mois : instantané et cotation enregistrée au 01/10
     calls = _yahoo(monkeypatch)
     seen = _stop_at_registration(monkeypatch)
     with pytest.raises(_Registered):
         engine_module.run_pipeline(_config(tmp_path, "TFLIVE"), store=store, db_path=str(tmp_path / "p.db"))
     assert calls                                                         # le cache a été écarté : Yahoo a été rappelé
     assert seen[0].attrs[ATTR] == "2026-11-30" and seen[0].index.max() == pd.Timestamp("2026-11-30")
+
+
+def test_a_snapshot_without_a_recorded_quote_is_served_as_before(tmp_path, monkeypatch):
+    """Instantanés synthétiques des essais du worker et du serveur (relus dans un autre processus) : aucune cotation enregistrée, rien
+    n'est jugé. Un retéléchargement y irait chercher le vrai marché."""
+    store = DataStore(root=str(tmp_path / "store"))
+    _yahoo(monkeypatch, cut="2020-06-30")
+    _ingest(store, "TFLIVE")
+    os.remove(store._series_index_path())
+    calls = _yahoo(monkeypatch)
+    seen = _stop_at_registration(monkeypatch)
+    with pytest.raises(_Registered):
+        engine_module.run_pipeline(_config(tmp_path, "TFLIVE"), store=store, db_path=str(tmp_path / "p.db"))
+    assert calls == [] and seen[0].index.max() == pd.Timestamp("2020-06-30")
 
 
 def test_a_resumed_run_replays_its_snapshot_even_on_a_stopped_target(tmp_path, monkeypatch):
