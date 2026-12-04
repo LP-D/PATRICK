@@ -203,12 +203,15 @@ def test_heartbeat_timestamp_keeps_milliseconds(db_path):
     let the age read by `worker_is_alive` exceed the real one by up to 1 s
     (the intermittent 3.12 CI failure of 2026-09-30)."""
     conn = trackdb.connect(db_path)
+    now_ms = "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')"           # même format que l'horodatage écrit
     try:
+        before = conn.execute(now_ms).fetchone()[0]
         jobs_db.write_heartbeat(conn, pid=1)
+        after = conn.execute(now_ms).fetchone()[0]
         stamp = conn.execute("SELECT updated_at FROM worker_heartbeat WHERE id = 1").fetchone()[0]
-        age = conn.execute("SELECT (julianday('now') - julianday(updated_at)) * 86400 "
-                           "FROM worker_heartbeat WHERE id = 1").fetchone()[0]
     finally:
         conn.close()
     assert len(stamp.rsplit(".", 1)[-1]) == 3 and "." in stamp  # 'YYYY-MM-DD HH:MM:SS.mmm'
-    assert age < 0.5
+    # encadré par deux lectures de l'horloge (chaînes de même largeur : l'ordre alphabétique est l'ordre du temps). L'ancien
+    # « âge < 0,5 s » échouait sous charge (suite parallèle, worker actif) sans que l'horodatage soit faux.
+    assert before <= stamp <= after

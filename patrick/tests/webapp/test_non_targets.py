@@ -119,3 +119,13 @@ def test_a_demoted_asset_enters_the_feature_universe_of_every_other_run(monkeypa
     monkeypatch.setitem(D.DEMOTED_TARGETS, "^VVIX", "indice non négociable")
     assert "^VVIX" in forms.universe_excluding("^GSPC")[0]
     assert "^VVIX" not in forms.universe_excluding("^VVIX")[0]                       # jamais sa propre variable
+
+
+def test_the_nine_assets_demoted_on_2026_12_04_stay_training_features():
+    demoted = {"BND", "^BSESN", "^IXIC", "XLRE", "^SOX", "^VIX9D", "^VVIX", "^VXD", "^SKEW"}
+    assert set(D.DEMOTED_TARGETS) == demoted
+    launchable = {s for items in forms.TARGET_GROUPS.values() for s, _ in items}
+    catalogue = {s for items in forms.CATALOGUE_GROUPS.values() for s, _ in items}
+    assert not demoted & launchable and demoted <= catalogue                         # pages et historique gardés
+    assert demoted <= set(forms.universe_excluding("^GSPC")[0])                      # variables de chaque autre run
+    assert {"AGG", "^NSEI", "^NDX", "VNQ", "SMH", "^VIX"} <= launchable              # le jumeau gardé reste une cible

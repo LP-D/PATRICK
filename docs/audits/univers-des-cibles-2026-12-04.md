@@ -64,8 +64,39 @@ variables Yahoo de l'univers y ont été écartées 83 à 94 fois, dont BTC-USD,
 Avec une fenêtre de 10 ans (`DataQualityConfig.window_years`, runs neufs seulement) :
 
 - **21 de ces 26 séries reviennent** (mesuré sur le cache, mêmes fonctions de contrôle) ;
-- restent écartées HYG, SHY, ^IRX, ^SKEW et ^VXN, pour des cours figés entre 2016 et 2021. Pour ^IRX (taux à 13 semaines), c'est l'époque
-  des taux à zéro : un taux immobile y est normal, la porte se trompe. À revoir.
+- les 5 autres (HYG, SHY, ^IRX, ^SKEW et ^VXN) tombaient sur la porte « cours figés » : 4 clôtures identiques à la suite suffisaient.
+
+| Série | Clôtures identiques | Quand | Séances inchangées sur 10 ans | Lecture |
+|---|---|---|---|---|
+| HYG | 4 | janvier 2026 | 1,2 % | accroc Yahoo |
+| SHY | 5 | août 2021 | 7,7 % | normal (ETF obligataire court, peu volatil) |
+| ^IRX | 7 | octobre 2021, à 0,05 | 12 % | normal (taux à zéro) |
+| ^SKEW | 5 | décembre 2023 | 2,7 % | accroc Yahoo |
+| ^VXN | 7 | février 2017 | 0,7 % | accroc Yahoo |
+
+La porte se trompait pour SHY et ^IRX, et un seul accroc de quelques jours en 10 ans écartait HYG, ^SKEW et ^VXN alors qu'il ne pèse
+presque rien sur les variables. Les runs neufs utilisent une porte adaptative (`quality.check_frozen_prices_adaptive`) :
+
+- une suite de k clôtures identiques se juge sur la part p0 de séances inchangées autour d'elle (± 126 séances) : c'est un gel si
+  252·p0^(k−1) < 0,01, c'est-à-dire si le hasard ne la produirait pas une fois par siècle ;
+- un gel écarte la série s'il la termine, ou si les gels cumulés dépassent 1 % de la fenêtre ;
+- 10 clôtures identiques ou plus (le seuil des trous de cotation) écartent toujours la série, même peu liquide.
+
+Sur les 509 séries Yahoo du cache (cibles et variables), l'ancienne règle en signalait 32 sur 10 ans, la nouvelle 4 : HRC=F, ALI=F,
+CNY=X et STLAP.PA. Elle ne fait que relâcher l'ancienne règle. **Les 26 variables écartées reviennent toutes.**
+
+Ces 4 séries sont des **cibles**, et la porte ne contrôle que les variables : la cible d'un run n'est jamais vérifiée. Trois d'entre
+elles entraînent donc leurs modèles sur des cours largement figés (cache Yahoo, base en lecture seule, 2026-12-04) :
+
+| Cible | Ce que montrent les cours | Runs / champions | Stratégies qui la détiennent |
+|---|---|---|---|
+| STLAP.PA | 1 600 clôtures identiques (3,31 €) d'octobre 2014 à janvier 2021 : l'historique d'avant la cotation de Stellantis n'est pas le sien ; propre depuis | 8 / 8 | 0 |
+| ALI=F | aluminium COMEX : 96 % de séances inchangées en 2018, 53 % en 2019 (jusqu'à 90 clôtures identiques) ; propre depuis 2020 | 15 / 8 | 3 |
+| HRC=F | acier, contrat peu liquide : 20 à 38 % de séances inchangées chaque année, 2026 compris ; un pari directionnel y est souvent nul | 17 / 10 | 1 |
+| CNY=X | un seul accroc de 10 clôtures identiques (mai-juin 2025), 5,7 % de séances inchangées : rien d'anormal pour une cible | 15 / 6 | 2 |
+
+À décider par Léon (les fonds sont touchés) : retirer STLAP.PA, ALI=F et HRC=F des cibles, ou faire démarrer leur historique après la
+partie figée. Le code ne sait pas encore fixer un début d'historique par actif.
 
 Les rendements aberrants restent cherchés sur tout l'historique.
 
@@ -112,15 +143,18 @@ Les séries macro ne sont plus des cibles depuis le 31/10/2026, mais plusieurs p
 - **Synthèse** : verdicts calculés pour les séries macro → p-values gardées dans la famille de Benjamini-Hochberg, mais sans verdict.
   Benjamini-Hochberg est la correction pour tests multiples : retirer ces séries du compte rendrait la correction moins sévère ;
 - **tableau des prédictions** : séries macro et modèles de valeur exacte (`__val`) mêlés aux paris directionnels → retirés. Les 2 408
-  prédictions « du jour » de séries FRED, figées entre le 1er et le 20/11, n'apparaissent plus ;
+  prédictions « du jour » de séries FRED, figées entre le 1er et le 20/11, n'apparaissent plus. Elles venaient de la passe du jour
+  d'avant le correctif du 13/11 (e1bd250, fusionné le 14/11) : le journal des prédictions n'a plus rien enregistré pour une série macro
+  depuis le 14/11 à 08:51 (les dates de signal vont jusqu'au 20/11 à cause de l'horizon). Elles restent en base comme historique ;
 - **cible hors catalogue avec des runs** (^EVZ, ^AORD, TRI.PA, VIRP.PA) : la page renvoyait une erreur 404 → elle s'affiche, en lecture
   seule.
 
-## Propositions de rétrogradation (à valider)
+## Rétrogradations (validées par Léon le 2026-12-04)
 
 Rétrograder un actif le retire des cibles sans le retirer des données. Il quitte le lancement et les signaux suivis, mais garde sa page
-et entre dans l'univers de variables de **chaque** run (`webapp/forms.universe_excluding`). La liste `D.DEMOTED_TARGETS` reste vide tant
-que Léon ne l'a pas validée, parce que les fonds simulés tradent ces actifs.
+et entre dans l'univers de variables de **chaque** autre run (`webapp/forms.universe_excluding`). Les 9 actifs ci-dessous sont dans
+`D.DEMOTED_TARGETS` depuis la validation de Léon. Pour les fonds : le pilote automatique retire chaque nuit les règles dont le modèle
+n'est plus proposé, et une règle retirée ferme ses positions le lendemain, comme pour les séries macro le 31/10.
 
 À redondance égale, on garde l'instrument négociable, puis le plus long historique. La dernière colonne mesure ce que coûterait le
 changement : sur les 56 stratégies de fonds actives, combien détiennent l'actif aujourd'hui et combien l'ont déjà tradé.
@@ -175,8 +209,8 @@ découverte d'interactions (`features/interactions.py`) construit déjà rapport
 
 ## Pistes non faites
 
+- **Contrôle de qualité de la cible elle-même** (cours figés, constat 3) : STLAP.PA, ALI=F et HRC=F, décision de Léon en attente.
 - **Contrôle de fraîcheur de la cible** au lancement (constat 2).
-- **Porte « cours figés » adaptée aux taux proches de zéro** (constat 3).
 - **Calendrier des réunions du FOMC**, la réunion de politique monétaire de la Fed : FRED n'en publie pas l'historique, et la base ne
   connaît les décisions que depuis mai 2026 (`data/econ_calendar.py`). Une table écrite à la main depuis le site de la Fed rendrait la
   variable reproductible.

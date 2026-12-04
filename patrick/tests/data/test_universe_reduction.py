@@ -454,7 +454,9 @@ def test_form_always_uses_the_extended_universe_and_no_reduction_by_default(_iso
     cfg, errors = forms.build_config_dict(_form(), target_symbol="^VIX", name="VIX_1")
     assert not errors
     assert cfg["universe"]["reduction_corr_threshold"] is None
-    assert cfg["universe"]["yf_tickers"] == [t for t in UX.extended_candidate_yf_tickers() if t != "^VIX"]
+    extended = [t for t in UX.extended_candidate_yf_tickers() if t != "^VIX"]
+    # plus les actifs rétrogradés en variables (ADR 0035) qui n'y étaient pas déjà
+    assert cfg["universe"]["yf_tickers"] == extended + [t for t in D.DEMOTED_TARGETS if t not in extended]
     assert "XLK" in cfg["universe"]["yf_tickers"]
     default_cfg = forms.default_config_dict()
     assert "XLK" in default_cfg["universe"]["yf_tickers"]

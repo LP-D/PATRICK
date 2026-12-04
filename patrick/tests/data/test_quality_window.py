@@ -36,7 +36,10 @@ def _closes() -> dict[str, np.ndarray]:
     gap[(IDX >= pd.Timestamp("2003-03-03")) & (IDX < pd.Timestamp("2003-03-25"))] = np.nan   # 16 séances sans cotation en 2003
     spike = _walk(4)
     spike[IDX == pd.Timestamp("2003-06-02")] *= 100                     # rendement aberrant en 2003
-    return {"QWTARGET": _walk(1), "QWOLD": _walk(5), "QWLATE": late, "QWGAP": gap, "QWSPIKE": spike}
+    glitch = _walk(6)
+    at = int(np.searchsorted(IDX, pd.Timestamp("2020-06-01")))
+    glitch[at:at + 5] = glitch[at]                                       # 5 clôtures identiques en 2020 : un accroc du fournisseur
+    return {"QWTARGET": _walk(1), "QWOLD": _walk(5), "QWLATE": late, "QWGAP": gap, "QWSPIKE": spike, "QWGLITCH": glitch}
 
 
 DAILY = pd.date_range(IDX[0], IDX[-1])
@@ -121,7 +124,7 @@ def test_coverage_is_measured_on_business_days_of_the_window_only():
 
 def test_a_snapshot_built_under_another_window_is_never_served():
     assert ingest_module.quality_window_tag(DataQualityConfig()) == ""             # snapshots d'avant le champ : inchangés
-    assert ingest_module.quality_window_tag(DataQualityConfig(window_years=10)) == ":qw10"
+    assert ingest_module.quality_window_tag(DataQualityConfig(window_years=10)) == ":qw10f"   # f : porte adaptative des cours figés
     end = pd.Timestamp("2026-11-30")
     assert ingest_module.quality_window_start(DataQualityConfig(), end) is None
     assert ingest_module.quality_window_start(DataQualityConfig(window_years=10), end) == pd.Timestamp("2016-11-30")
@@ -146,3 +149,11 @@ def test_every_new_run_of_the_form_uses_the_window():
 
     assert forms.default_config_dict()["data_quality"]["window_years"] == D.DEFAULT_QUALITY_WINDOW_YEARS
     assert forms.default_config_dict("dl")["data_quality"]["window_years"] == D.DEFAULT_QUALITY_WINDOW_YEARS
+
+
+def test_a_short_provider_glitch_excludes_a_series_only_before_the_field(tmp_path, monkeypatch):
+    # règle fixe (runs d'avant le champ) : 4 clôtures identiques suffisent ; porte adaptative : un accroc isolé est toléré
+    legacy = _ingest(tmp_path / "a", monkeypatch, None, tickers=("QWOLD", "QWGLITCH"))
+    assert {i["series"]: i["reason"] for i in legacy.attrs["quality_issues"]}.get("QWGLITCH") == "prix_figes"
+    recent = _ingest(tmp_path / "b", monkeypatch, 10, tickers=("QWOLD", "QWGLITCH"))
+    assert "QWGLITCH" in recent.columns and not recent.attrs["quality_issues"]

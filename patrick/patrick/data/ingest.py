@@ -154,8 +154,9 @@ def trades_weekends(series: pd.Series) -> bool:
 
 def quality_window_tag(dq: DataQualityConfig) -> str:
     """Suffixe de la version de cache d'un snapshot brut : un snapshot construit sous une autre fenêtre (ou sans) n'est jamais
-    resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ."""
-    return f":qw{int(dq.window_years)}" if dq.window_years is not None else ""
+    resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ.
+    Le « f » final marque la porte adaptative des cours figés (`check_frozen_prices_adaptive`), qui accompagne la fenêtre."""
+    return f":qw{int(dq.window_years)}f" if dq.window_years is not None else ""
 
 
 def _run_extra_quality_checks(df_cols: pd.DataFrame, requested_end: pd.Timestamp,
@@ -193,12 +194,18 @@ def _run_extra_quality_checks(df_cols: pd.DataFrame, requested_end: pd.Timestamp
                 issues.append(issue)
                 to_drop.append(col)
             continue
-        recent = s if window_start is None else s.loc[s.index >= window_start]
+        if window_start is None:
+            recent = s
+            frozen = (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}, recent)
+        else:
+            recent = s.loc[s.index >= window_start]
+            frozen = (quality_module.check_frozen_prices_adaptive,
+                      {"max_run": dq.max_frozen_run, "max_long_run": dq.max_gap_bdays}, recent)
         checks = (
-            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}, recent),
+            frozen,
             (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}, s),
         ) if prefilled else (
-            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}, recent),
+            frozen,
             (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}, s),
             (quality_module.check_quote_gaps, {"max_gap_bdays": dq.max_gap_bdays}, recent),
             (quality_module.check_stale_tail, {"requested_end": requested_end, "max_gap_bdays": dq.max_gap_bdays}, s),
