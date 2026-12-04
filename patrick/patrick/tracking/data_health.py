@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
+from patrick.config.targets import min_history_years_for
 from patrick.core.clock import utc_today
 from patrick.data.store import DataStore
 from patrick.tracking import db as trackdb
@@ -269,7 +270,8 @@ def history_table(groups: dict[str, list[tuple[str, str]]], min_years: int, stor
             rows.append({"group": group, "symbol": sym, "label": label,
                          "first": depth["first"] if depth else None, "n_obs": depth["n_obs"] if depth else None,
                          "years": years_available(depth["first"], today) if depth else None,
-                         "status": history_status(depth, min_years, today), "source": source if depth else None})
+                         "status": history_status(depth, min_history_years_for(sym, min_years), today),
+                         "source": source if depth else None})
     return rows
 
 

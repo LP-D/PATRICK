@@ -34,7 +34,7 @@ CLASSES: dict[str, tuple[str, ...]] = {
     "ETF": ("ETFs sectoriels & thématiques", "Obligataire & taux (ETFs)", "International (ETFs pays)",
             "Matières premières & devises (ETFs)"),
     "Devises": ("Devises (majeures)", "Devises"),
-    "Crypto": ("Crypto", "Crypto (majeures)"),
+    "Crypto": ("Crypto", "Crypto (majeures)", "Crypto (produits cotés & actions)"),
     "Volatilité": ("Volatilité",),
     "Taux": ("Taux US (indices CBOE)",),
 }

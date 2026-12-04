@@ -263,6 +263,61 @@ def test_a_champion_change_replaces_the_rule_and_removes_only_the_old_models_ord
     assert autopilot.run(conn, sid, DAY1)["replaced"] == []                  # idempotent
 
 
+def test_a_target_that_becomes_an_unusable_series_leaves_the_fund_with_its_pnl_and_fees(conn, world, monkeypatch):
+    """Série inexploitable (`D.DEAD_TARGETS`, décision du 04/12) : la règle du pilote part avec ses ordres, comme un modèle remplacé,
+    mais sans successeur. Les autres cellules et les ordres manuels restent ; la suppression est notée au journal du fonds."""
+    from patrick.config import defaults as D
+    from patrick.fund import insight
+
+    world.cell("AAPL", 3, live=AAPL_SIGNALS)
+    world.cell("MC.PA", 3, live=AAPL_SIGNALS)
+    sid = _strategy(conn)
+    autopilot.configure(conn, sid, {})
+    autopilot.run(conn, sid, DAY0)
+    autopilot.run(conn, sid, DAY1)                                           # une position courte ouverte le 16 sur chaque cellule
+    dead = next(r for r in systematic.list_rules(conn, sid) if r["config"]["managed"]["target"] == "AAPL")
+    manual = service.place_order(conn, {"strategy_id": sid, "action": "open", "instrument_kind": "cfd", "symbol": "CL=F",
+                                        "side": "long", "quantity": 1, "date": "2026-01-16"}, DAY1)
+    kept_fees = sum(o["fees"] or 0 for o in store.list_orders(conn, sid) if o["symbol"] != "AAPL")
+
+    monkeypatch.setitem(D.DEAD_TARGETS, "AAPL", "cours figés (test)")
+    report = autopilot.run(conn, sid, DAY1)
+
+    (purged,) = report["purged_dead"]
+    assert {k: v for k, v in purged.items() if k != "pnl"} == {
+        "rule_id": dead["rule_id"], "target": "AAPL", "horizon": 3, "trial_id": dead["config"]["trial_id"], "orders": 1}
+    assert isinstance(purged["pnl"], float)                                  # mesuré avant de sortir du fonds
+    assert report["created"] == [] and report["retired"] == []              # la cible n'est plus candidate : rien ne la remplace
+    assert [r["config"]["managed"]["target"] for r in systematic.list_rules(conn, sid)] == ["MC.PA"]
+    left = store.list_orders(conn, sid)
+    assert sorted(o["symbol"] for o in left) == ["CL=F", "MC.PA"] and manual["order_id"] in {o["order_id"] for o in left}
+    assert sum(o["fees"] or 0 for o in left) == pytest.approx(kept_fees)    # les frais de la règle supprimée sortent du fonds
+    (entry,) = insight.replacements(conn, sid)
+    assert entry["target"] == "AAPL" and entry["new_trial_id"] is None and entry["n_orders"] == 1
+    assert store.get_autopilot(conn, sid)["last_run"]["purged_dead"] == 1
+    assert autopilot.run(conn, sid, DAY1)["purged_dead"] == []               # idempotent
+
+
+def test_a_demoted_target_is_retired_at_the_next_cycle_and_keeps_its_orders(conn, world, monkeypatch):
+    """Actif rétrogradé en variable (ADR 0035) : la sélection l'écarte tout de suite (motif `withdrawn`), sa règle est retirée au cycle
+    suivant et sa position se ferme à l'échéance. Ses ordres restent : ils ont été passés sur des cours réels."""
+    from patrick.config import defaults as D
+
+    world.cell("AAPL", 3, live=AAPL_SIGNALS)
+    sid = _strategy(conn)
+    autopilot.configure(conn, sid, {})
+    autopilot.run(conn, sid, DAY0)
+    autopilot.run(conn, sid, DAY1)
+    (rule,) = systematic.list_rules(conn, sid)
+
+    monkeypatch.setitem(D.DEMOTED_TARGETS, "AAPL", "doublon (test)")
+    report = autopilot.run(conn, sid, DAY1)
+
+    assert report["retired"] == [rule["rule_id"]] and report["purged_dead"] == [] and report["selected"] == 0
+    assert {e["code"]: e["n"] for e in report["excluded"]}.get("withdrawn") == 1
+    assert _orders(conn, sid) == [("2026-01-16", "open", "short")]
+
+
 def test_a_refused_new_champion_retires_the_old_rule_and_keeps_its_orders(conn, world, monkeypatch):
     world.cell("AAPL", 3, live=AAPL_SIGNALS)
     sid = _strategy(conn)

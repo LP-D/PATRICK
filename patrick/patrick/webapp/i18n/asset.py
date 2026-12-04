@@ -15,6 +15,16 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "as_launch_dl": _s("Deep learning", "Deep learning"),
     "as_launch_rl": _s("Reinforcement learning", "Reinforcement learning"),
     "as_news_all": _s("Toutes les actualités", "All the news"),
+    # --- plus une cible (`config/targets.py::non_target_reason`) : bandeau de la fiche, fragment des signaux
+    "as_non_target_macro": _s("Série macro : variable d'entraînement depuis le 31/10/2026, plus une cible. Les modèles ci-dessous sont l'historique.",
+                              "Macro series: a training variable since 2026-10-31, no longer a target. The models below are history."),
+    "as_non_target_demoted": _s("Variable d'entraînement seulement ({reason}) : plus une cible. Les modèles ci-dessous sont l'historique.",
+                                "Training variable only ({reason}): no longer a target. The models below are history."),
+    "as_non_target_dead": _s("Série inexploitable ({reason}) : ni cible ni variable. Les modèles ci-dessous sont l'historique.",
+                             "Unusable series ({reason}): neither a target nor a feature. The models below are history."),
+    "as_non_target_retired": _s("Sorti de l'univers des cibles : les entraînements ci-dessous sont l'historique.",
+                                "Out of the target universe: the trainings below are history."),
+    "as_signals_withdrawn": _s("Aucun signal suivi : ce n'est plus une cible.", "No signal tracked: no longer a target."),
     # --- sections
     "as_market_h": _s("Marché", "Market"),
     "as_signals_h": _s("Signaux par horizon", "Signals by horizon"),

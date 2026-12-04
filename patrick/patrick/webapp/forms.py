@@ -12,9 +12,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from patrick.config import crypto_context as CC
 from patrick.config import defaults as D
 from patrick.config import equity_context as EC
 from patrick.config import universe_extension as UX
+from patrick.config.targets import (
+    min_history_years_for,
+    withdrawn_message,
+    withdrawn_symbols,
+)
 from patrick.features.benchmark import BenchmarkError, resolve_benchmark
 from patrick.validation import feasibility, history_length
 
@@ -51,6 +57,12 @@ def universe_excluding(target_symbol: str, scope: str = "extended") -> tuple[lis
     # A stock target also gets the indices it is compared with (`config/equity_context.py`): its home index and, in Europe, the
     # national indices behind the euro-area composite. Nothing is added for any other target.
     yf_tickers += [t for t in EC.context_tickers(target_symbol) if t not in yf_tickers]
+    # A crypto-class target gets Bitcoin, Ether and the Nasdaq (`config/crypto_context.py`), and the form's universe gets the assets demoted
+    # from targets to features (ADR 0035: "retiré des cibles" never means "retiré des données d'entraînement"); the schema's default pool
+    # (`scope="default"`) stays as it is.
+    yf_tickers += [t for t in CC.context_tickers(target_symbol) if t not in yf_tickers]
+    if scope == "extended":
+        yf_tickers += [t for t in D.DEMOTED_TARGETS if t != target_symbol and t not in yf_tickers]
     fred_series = {k: v for k, v in D.DEFAULT_UNIVERSE_FRED_SERIES.items() if v != target_symbol}
     return yf_tickers, fred_series
 
@@ -96,6 +108,7 @@ def _default_ml_config_dict() -> dict:
             "max_robust_z": D.DEFAULT_QUALITY_MAX_ROBUST_Z,
             "max_universe_exclusion_frac": D.DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC,
             "min_history_years": D.DEFAULT_MIN_HISTORY_YEARS,
+            "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS,
         },
         "features": {
             "families": list(D.DEFAULT_FEATURE_FAMILIES),
@@ -105,6 +118,9 @@ def _default_ml_config_dict() -> dict:
             "interact_final_n": 30,
             "pool_prefilter": D.DEFAULT_POOL_PREFILTER,
             "enable_equity_context_features": D.DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES,
+            "enable_crypto_context_features": D.DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES,
+            "enable_cross_market_features": D.DEFAULT_ENABLE_CROSS_MARKET_FEATURES,
+            "enable_calendar_features": D.DEFAULT_ENABLE_CALENDAR_FEATURES,
             "technical_lookbacks": {
                 "returns_windows": list(D.DEFAULT_RETURNS_WINDOWS),
                 "zscore_windows": list(D.DEFAULT_ZSCORE_WINDOWS),
@@ -182,7 +198,10 @@ TARGET_CHOICES = list(D.DEFAULT_TARGET_CHOICES) + UX.extended_target_choices()
 # Catalogue de TOUTES les séries connues (page Macro, exploration statistique) ; `TARGET_GROUPS` n'en garde que ce qu'on peut
 # prédire : les séries macro (FRED) n'y sont plus (`config/defaults.py::NON_TARGET_GROUPS`).
 CATALOGUE_GROUPS = UX.all_target_groups()
-TARGET_GROUPS = {group: items for group, items in CATALOGUE_GROUPS.items() if group not in D.NON_TARGET_GROUPS}
+# Les actifs rétrogradés en variables et les séries mortes (ADR 0035, `config/targets.withdrawn_symbols`) en sont retirés aussi ; ils
+# restent dans `CATALOGUE_GROUPS`.
+TARGET_GROUPS = {group: [item for item in items if item[0] not in withdrawn_symbols()]
+                 for group, items in CATALOGUE_GROUPS.items() if group not in D.NON_TARGET_GROUPS}
 # Phase 3 (feature/hyperparams-lookbacks): (field, French label) pairs
 # driving the "Lookbacks technical" section of `index.html` -- one
 # comma-separated `<input>` per `features/technical.py` function, same
@@ -462,6 +481,8 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
     target_source = TARGET_SOURCE_BY_SYMBOL.get(target_symbol, "yfinance")
     if target_source in D.NON_TARGET_SOURCES:
         errors.append("« Que prédire » : " + D.NON_TARGET_MESSAGE)
+    elif withdrawn_message(target_symbol):
+        errors.append("« Que prédire » : " + withdrawn_message(target_symbol))
     yf_tickers, fred_series = universe_excluding(target_symbol)
 
     # Cible alpha : rendement excédentaire face à un benchmark (champ vide = déterminé automatiquement).
@@ -599,6 +620,8 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             f"{D.MIN_HISTORY_YEARS_BOUNDS['min_allowed']} et {D.MIN_HISTORY_YEARS_BOUNDS['max_allowed']}.")
         min_history_years = D.DEFAULT_MIN_HISTORY_YEARS
     elif target_symbol in TARGET_SOURCE_BY_SYMBOL:
+        # Défaut propre à la classe de la cible (5 ans pour une crypto), seulement quand le seuil soumis est le défaut global.
+        min_history_years = min_history_years_for(target_symbol, min_history_years)
         # Checked at SUBMISSION time (before ingestion), only when the
         # target's history is already known locally (`data/store.py`) --
         # same "unknown = not blocked" principle as the horizon-feasibility
@@ -704,6 +727,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "max_robust_z": max_robust_z,
             "max_universe_exclusion_frac": max_universe_exclusion_frac,
             "min_history_years": min_history_years,
+            "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS,     # ADR 0035 : tout nouveau run
         },
         "features": {
             "families": families,
@@ -713,6 +737,9 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "interact_final_n": interact_final_n,
             "pool_prefilter": pool_prefilter,
             "enable_equity_context_features": D.DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES,
+            "enable_crypto_context_features": D.DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES,
+            "enable_cross_market_features": D.DEFAULT_ENABLE_CROSS_MARKET_FEATURES,
+            "enable_calendar_features": D.DEFAULT_ENABLE_CALENDAR_FEATURES,
             "technical_lookbacks": technical_lookbacks,
         },
         "validation": {

@@ -41,6 +41,13 @@ from patrick.config import asset_classes, dl_profiles, training_profiles
 from patrick.config import defaults as D
 from patrick.config import equity_universe as EQ
 from patrick.config.schema import RunConfig
+from patrick.config.target_label import is_value_label
+from patrick.config.targets import (
+    is_launchable,
+    is_withdrawn_target,
+    non_target_reason,
+    withdrawn_note,
+)
 from patrick.core import paths
 from patrick.core import settings as settings_store
 from patrick.core.clock import utc_now, utc_today
@@ -613,7 +620,7 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
         depths = data_health.depth_by_symbol_for_form()
         overview = launch_batches.overview(conn, family, symbols, depths, utc_today(),
                                            sources=forms.TARGET_SOURCE_BY_SYMBOL, evidence=evidence)
-        tradable = [s for s in symbols if forms.TARGET_SOURCE_BY_SYMBOL.get(s) not in D.NON_TARGET_SOURCES]
+        tradable = [s for s in symbols if is_launchable(s)]
         top_signal = [] if family == "rl" else launch_batches.top_signal(conn, tradable)
         # Valeur exacte (ADR 0032) : mêmes lots, comptés pour cet objectif, plus « là où la direction a un signal » et « déjà essayées
         # dans l'autre famille ». Le RL n'a pas cet objectif.
@@ -703,8 +710,8 @@ async def launch_batches_recommended_launch(request: Request):
 def _launch_page(request: Request, family: str, run_id: str | None, target: str | None, profile: str | None,
                  suggest: str | None):
     cfg = forms.default_config_dict(family)
-    if target and forms.TARGET_SOURCE_BY_SYMBOL.get(target, "fred") not in D.NON_TARGET_SOURCES:
-        # lien « Lancer » des pages de classes d'actifs : la cible est présélectionnée (jamais une série macro)
+    if target and target in forms.TARGET_SOURCE_BY_SYMBOL and is_launchable(target):
+        # lien « Lancer » des pages de classes d'actifs : la cible est présélectionnée (jamais une série macro ni un actif rétrogradé)
         cfg["objective"]["target_symbol"] = target
         cfg["objective"]["target_source"] = forms.TARGET_SOURCE_BY_SYMBOL[target]
     if run_id:
@@ -2007,7 +2014,9 @@ def _directional_prediction_groups(conn: sqlite3.Connection) -> dict[str, list[t
         if extra:
             groups.setdefault(name, []).extend(extra)
             shown.update(sym for sym, _ in extra)
-    others = sorted(trained - shown)
+    # Ni une série macro ou un actif rétrogradé (leurs signaux ne sont plus suivis, `config/targets.py`), ni un modèle de valeur exacte
+    # (`X__val` : il prédit un rendement, pas une direction ; ses valeurs sont sur la fiche de l'actif).
+    others = sorted(sym for sym in trained - shown if not is_withdrawn_target(sym) and not is_value_label(sym))
     if others:
         groups[_OTHER_ASSETS_GROUP] = [(sym, sym) for sym in others]
     return groups
@@ -2309,6 +2318,9 @@ def asset_signals_fragment(request: Request, symbol: str, dm_alpha: float = trac
     if symbol not in forms.TARGET_SOURCE_BY_SYMBOL:
         raise HTTPException(status_code=404, detail="Cible inconnue")
     dm_alpha = _validate_alpha(dm_alpha, "dm_alpha")
+    if is_withdrawn_target(symbol):
+        # série macro ou actif rétrogradé : ses anciens signaux seraient de la fausse information (`config/targets.py`)
+        return HTMLResponse(f'<p class="hint">{html.escape(i18n.translator(i18n.get_lang(request))("as_signals_withdrawn"))}</p>')
     overview = _asset_overview_from_snapshot(symbol) or _predictions_overview("directional", only=symbol)
     cells = overview["groups"][0]["assets"][0]["cells"] if overview["groups"] else {}
     conn = trackdb.connect()
@@ -2601,7 +2613,8 @@ def _register_asset_class_pages() -> None:
     """Une page par classe d'actifs (hors Equity et Macro, qui ont leur propre gabarit) : mêmes colonnes, mêmes filtres."""
     def make(class_key: str):
         def page(request: Request, min_history_years: int = D.DEFAULT_MIN_HISTORY_YEARS):
-            return templates.TemplateResponse(request, "asset_class.html",
+            # la page Crypto décrit en plus les variables de contexte crypto (ADR 0035)
+            return templates.TemplateResponse(request, "crypto.html" if class_key == "crypto" else "asset_class.html",
                                               _asset_class_context(request, class_key, min_history_years))
         page.__name__ = f"{class_key}_page"
         return page
@@ -2793,13 +2806,17 @@ def target_page(request: Request, ticker: str, fdr_alpha: float = 0.10):
     flexibility-gaps Gap 4: `fdr_alpha` (`?fdr_alpha=`, default 0.10, same
     literal as `trackhistory.target_detail`'s own default) -- plumbing
     only, same rationale as `run_detail_page`/`run_page` above.
-    `target.html` already reads `detail.fdr_result.alpha` dynamically."""
-    if ticker not in forms.TARGET_SOURCE_BY_SYMBOL:
-        raise HTTPException(status_code=404, detail="Cible inconnue")
+    `target.html` already reads `detail.fdr_result.alpha` dynamically.
+
+    Une cible qui n'en est plus une (série macro, actif rétrogradé, sortie du catalogue avec des runs en base : `config/targets.py`)
+    garde sa fiche, sans lien de lancement ni signal suivi, avec un bandeau qui dit pourquoi."""
     fdr_alpha = _validate_alpha(fdr_alpha, "fdr_alpha")
 
     conn = trackdb.connect()
     try:
+        if ticker not in forms.TARGET_SOURCE_BY_SYMBOL and conn.execute(
+                "SELECT 1 FROM run WHERE target = ? LIMIT 1", (ticker,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Cible inconnue")
         detail = trackhistory.target_detail(conn, ticker, fdr_alpha=fdr_alpha)
         # P9 -- phase-timing drift, independent of `detail`'s None-ness on
         # purpose: cheap either way (empty list when there is no
@@ -2819,7 +2836,8 @@ def target_page(request: Request, ticker: str, fdr_alpha: float = 0.10):
     # offering an horizon that obviously never finished a run).
     done_horizons = sorted({r["horizon"] for r in (detail["runs"] if detail else []) if r["status"] == "done"})
 
-    group, class_key = asset_view.locate(ticker, forms.TARGET_GROUPS)
+    non_target = non_target_reason(ticker)
+    group, class_key = asset_view.locate(ticker, forms.CATALOGUE_GROUPS if non_target else forms.TARGET_GROUPS)
     conn = trackdb.connect()
     try:
         funds = asset_view.fund_usage(conn, ticker)
@@ -2827,10 +2845,11 @@ def target_page(request: Request, ticker: str, fdr_alpha: float = 0.10):
         conn.close()
     asset = {"symbol": ticker, "group": group, "class_key": class_key,
              "class_url": asset_classes.BY_KEY[class_key].url if class_key else None,
-             "source": forms.TARGET_SOURCE_BY_SYMBOL[ticker], "history": asset_view.history(ticker),
-             "peers": asset_view.peers(ticker, group, forms.TARGET_GROUPS), "funds": funds,
+             "source": forms.TARGET_SOURCE_BY_SYMBOL.get(ticker, "yfinance"), "history": asset_view.history(ticker),
+             "peers": [] if non_target else asset_view.peers(ticker, group, forms.TARGET_GROUPS), "funds": funds,
              "context": asset_view.market_context(ticker),
-             "slug": forms.slug_target(ticker)}
+             "slug": forms.slug_target(ticker),
+             "non_target": non_target, "non_target_note": withdrawn_note(ticker)}
 
     return templates.TemplateResponse(
         request, "target.html",

@@ -163,6 +163,10 @@ def test_first_computation_answers_202_with_a_message_instead_of_blocking(tmp_pa
 
     response = TestClient(webapp.app).get("/fragments/predictions")
     release.set()
+    # Le calcul de fond lit le chemin de la base au moment d'écrire : laissé vivant, il finissait pendant un test suivant (machine chargée)
+    # et y déposait un instantané au marqueur périmé (échec intermittent de `test_the_end_of_a_pass...`, en CI comme en local).
+    for thread in [t for t in threading.enumerate() if t.name == f"view-{snap.VIEW.name}"]:
+        thread.join(10)
 
     assert response.status_code == 202 and "Le tableau se prépare" in response.text
 

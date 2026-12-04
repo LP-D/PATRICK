@@ -1,0 +1,13 @@
+{% extends "asset_class.html" %}
+
+{% block class_extra %}
+<section class="card" id="crypto-features">
+<h2>{{ t('cr_features_title') }}</h2>
+<p class="hint">{{ t('cr_features_hint') }}</p>
+<ul>
+{% for key in ('relative', 'beta', 'nasdaq', 'ethbtc') %}
+<li>{{ t('cr_ctx_' ~ key) }}</li>
+{% endfor %}
+</ul>
+</section>
+{% endblock %}

@@ -1439,6 +1439,8 @@ def _echo_report(report: dict) -> None:
         typer.echo(f"  échec {f['target']} h{f['horizon']} : {f['reason']}")
     if report.get("deduplicated"):
         typer.echo(f"  {len(report['deduplicated'])} règle(s) en double supprimée(s) avec leurs ordres.")
+    if report.get("purged_dead"):
+        typer.echo(f"  {len(report['purged_dead'])} règle(s) sur une série inexploitable supprimée(s) avec leurs ordres (P&L et frais retirés).")
     if report.get("orphans_closed"):
         typer.echo(f"  {report['orphans_closed']} position(s) orpheline(s) fermée(s) (règles retirées dont le modèle n'a plus de signal).")
 

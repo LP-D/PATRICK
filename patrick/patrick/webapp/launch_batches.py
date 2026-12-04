@@ -36,6 +36,7 @@ from datetime import date, timedelta
 
 from patrick.config import defaults as D
 from patrick.config.target_label import run_label, split_task
+from patrick.config.targets import is_launchable, min_history_years_for
 from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ def overview(conn: sqlite3.Connection, family: str, symbols: Iterable[str], firs
     cibles proposables. Pas d'horizon pour le RL : `missing` y est toujours vide. Avec `sources`, ajoute `"by_class"` (`by_asset_class`).
     Valeur exacte (`task="value"`) : ajoute `"cross"`, les cibles déjà modélisées en valeur exacte dans l'AUTRE famille (réseaux / arbres)
     mais jamais dans celle-ci."""
-    candidates = [s for s in dict.fromkeys(symbols) if _long_enough(s, first_dates, today, min_years)]
+    candidates = [s for s in dict.fromkeys(symbols) if _long_enough(s, first_dates, today, min_history_years_for(s, int(min_years)))]
     if family == "rl":
         done = rl_executed_targets(conn)
         out = {"never": [s for s in candidates if s not in done], "missing": {}}
@@ -374,8 +375,7 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1) -> li
     for run_id, target, horizon, raw in conn.execute(
             "SELECT run_id, target, horizon, config_json FROM run WHERE status = 'done' ORDER BY started_at DESC, rowid DESC"):
         if ("__alpha_" not in target and target not in latest and target in forms.TARGET_SOURCE_BY_SYMBOL
-                and forms.TARGET_SOURCE_BY_SYMBOL[target] not in D.NON_TARGET_SOURCES
-                and config_family(_loads(raw)) == "ml"):
+                and is_launchable(target) and config_family(_loads(raw)) == "ml"):
             latest[target] = (run_id, int(horizon))
     busy = pending_targets(conn, "ml")
     signals = target_signals(conn)

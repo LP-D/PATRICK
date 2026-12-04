@@ -14,7 +14,7 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
-from patrick.config.targets import is_macro_target
+from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
 from patrick.tracking import backup, pooled_signal, relaunch_stats
 
@@ -99,7 +99,7 @@ def _backup(now: datetime) -> dict:
 def _followed_champions(conn: sqlite3.Connection) -> list[tuple[int, str, int]]:
     """`(essai, cible, horizon)` des champions SUIVIS : ceux dont la cible n'est pas une série macro."""
     return [(int(t), target, int(h)) for t, target, h in conn.execute("SELECT trial_id, target, horizon FROM champion")
-            if not is_macro_target(target)]
+            if not is_withdrawn_target(target)]
 
 
 def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
@@ -139,7 +139,7 @@ def _pooled(conn: sqlite3.Connection, now: datetime) -> dict:
 
 def _drift(conn: sqlite3.Connection) -> dict:
     champions = len(_followed_champions(conn))
-    measured = sum(1 for symbol, _h in conn.execute("SELECT DISTINCT symbol, horizon FROM drift_psi_history") if not is_macro_target(symbol))
+    measured = sum(1 for symbol, _h in conn.execute("SELECT DISTINCT symbol, horizon FROM drift_psi_history") if not is_withdrawn_target(symbol))
     if not champions:
         return _check("drift", "unknown", 0, 0)
     share = measured / champions

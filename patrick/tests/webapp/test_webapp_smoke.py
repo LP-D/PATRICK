@@ -25,7 +25,8 @@ from fastapi.testclient import TestClient
 from starlette.datastructures import FormData
 
 from patrick.config import defaults as D
-from patrick.config.schema import RunConfig
+from patrick.config.schema import DataQualityConfig, RunConfig
+from patrick.data.ingest import quality_window_tag
 from patrick.data.publication_lag import PIT_VERSION
 from patrick.data.store import DataStore
 from patrick.tracking import db as trackdb
@@ -42,7 +43,10 @@ TARGET_SYMBOL = "^VIX"
 # Le formulaire web crée les runs avec `D.DEFAULT_FRED_POINT_IN_TIME` (ALFRED depuis 74e3ffe) : `ingest()` ne sert le
 # cache que si sa version point-in-time porte ce même mode. Figée à `publication_lag`, la donnée synthétique était
 # jugée périmée, le worker retéléchargeait le vrai marché et les tests dépassaient leur délai sur la CI.
-PIT_META = {"pit_version": f"{PIT_VERSION}:{D.DEFAULT_FRED_POINT_IN_TIME}"}
+# Depuis l'ADR 0035, le formulaire fixe aussi `window_years` : la version porte l'étiquette de la fenêtre (`:qw10f`), sinon le
+# même retéléchargement du vrai marché.
+PIT_META = {"pit_version": f"{PIT_VERSION}:{D.DEFAULT_FRED_POINT_IN_TIME}"
+                           + quality_window_tag(DataQualityConfig(window_years=D.DEFAULT_QUALITY_WINDOW_YEARS))}
 
 
 def _synthetic_raw(n=1500, seed=0) -> pd.DataFrame:

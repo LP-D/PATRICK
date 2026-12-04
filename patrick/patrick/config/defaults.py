@@ -123,6 +123,11 @@ DEFAULT_ENABLE_FUNDAMENTALS_FEATURES = False
 # `fred_point_in_time`), mais tout run NEUF (formulaire, lots de lancement) l'active. Sans effet sur une cible qui n'est pas une action.
 DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES = True
 
+# ADR 0035 : même principe pour le contexte crypto, la tension de marché croisée et le calendrier (`config/schema.py::FeaturesConfig`).
+DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES = True
+DEFAULT_ENABLE_CROSS_MARKET_FEATURES = True
+DEFAULT_ENABLE_CALENDAR_FEATURES = True
+
 # CHANTIER (feature/equity-asset-class, suite) -- seuil GLOBAL, parametrable,
 # d'anciennete minimale d'historique (en annees) exige a l'ingestion pour
 # TOUTE cible (`data/ingest.py`) -- remplace le 20 fige en dur. Ramene a 10
@@ -138,6 +143,10 @@ DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES = True
 # d'anciennete minimale dans tout le projet, pas deux qui pourraient diverger.
 DEFAULT_MIN_HISTORY_YEARS = 10
 MIN_HISTORY_YEARS_BOUNDS: dict[str, int] = {"min_allowed": 3, "max_allowed": 40}
+# Défaut propre à une classe d'actifs (clé de `config/asset_classes.py`), appliqué quand le seuil demandé est le défaut global
+# (`config/targets.py::min_history_years_for`). Les cryptos n'ont pas 10 ans chez Yahoo (BTC et LTC depuis 2014, les autres depuis
+# novembre 2017 ou plus tard) : au défaut global, 11 des 13 « Crypto (majeures) » n'avaient jamais pu tourner (audit du 2026-12-03).
+MIN_HISTORY_YEARS_BY_CLASS: dict[str, int] = {"crypto": 5}
 
 # Phase 6.5 (P6.5) -- data quality gates at ingestion: thresholds MEASURED by
 # simulation, not chosen by convention -- see detailed justification in
@@ -146,6 +155,12 @@ DEFAULT_QUALITY_MAX_FROZEN_RUN = 4
 DEFAULT_QUALITY_MAX_GAP_BDAYS = 10
 DEFAULT_QUALITY_MAX_ROBUST_Z = 40.0
 DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
+# Fenêtre récente (années) sur laquelle se mesurent la couverture d'une série Yahoo et ses trous / cours figés, pour tout NOUVEAU run
+# (`DataQualityConfig.window_years`, ADR 0035). Mesurées sur tout l'historique depuis le 2000-01-01, ces portes écartaient à presque
+# chaque run une série sur trois du pool de variables (audit du 2026-12-03) : tout ce qui commence après ~2004 (BTC, ETH, GLD, HYG, UUP,
+# DBC, Brent, Euro Stoxx 50, ^MOVE, ^VIX9D, EUR/USD à 84,9 %) et toute série avec un trou de 2008 (USD/JPY, platine, palladium).
+# Avant son début, une série est absente (0 à l'entrée des modèles, `features/sanitize.py`) : aucune ligne n'est retirée.
+DEFAULT_QUALITY_WINDOW_YEARS = 10
 
 # Phase 6.1 (P6.1) -- CPCV: minimal (N, k=2) pair that makes PBO satisfiable
 # (guard C5, MIN_BLOCKS=6) without superfluous combinatorial computation --
@@ -465,6 +480,35 @@ NON_TARGET_GROUPS = (FRED_TARGET_GROUP,)
 NON_TARGET_SOURCES = ("fred",)
 NON_TARGET_MESSAGE = ("Les séries macro (FRED) ne sont plus des cibles : elles restent des variables d'entraînement "
                       "(page Macro). Choisis un actif coté.")
+# Actifs cotés rétrogradés en variables d'entraînement (ADR 0035) : `{symbole: raison}`. Ils restent dans leur groupe du catalogue (leur
+# page, leur historique) et entrent dans l'univers de variables de chaque autre run (`webapp/forms.universe_excluding`), mais ne s'offrent
+# plus au lancement, leurs signaux ne sont plus suivis (fonds, signaux du jour, santé) et un nouveau run sur eux est refusé
+# (`config/targets.py`). Liste de l'audit du 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`), validée par Léon le même jour :
+# doublons à plus de 0,99 de corrélation sur 5 ans (on garde le négociable, puis le plus long historique) et indices sans produit.
+DEMOTED_TARGETS: dict[str, str] = {
+    "BND": "doublon d'AGG, corrélation 0,996, historique plus court",
+    "^BSESN": "doublon du Nifty 50 (^NSEI), corrélation 0,993",
+    "^IXIC": "doublon du Nasdaq-100 (^NDX), corrélation 0,992, non négociable",
+    "XLRE": "doublon de VNQ, corrélation 0,992, historique plus court",
+    "^SOX": "doublon de l'ETF SMH, corrélation 0,991, indice non négociable",
+    "^VIX9D": "le VIX sur 9 jours au lieu de 30, non négociable",
+    "^VVIX": "volatilité du VIX, aucun produit négociable",
+    "^VXD": "volatilité du Dow Jones, aucun produit négociable",
+    "^SKEW": "risque de queue, aucun produit négociable",
+}
+DEMOTED_TARGET_MESSAGE = ("{symbol} n'est plus une cible ({reason}) : il reste une variable d'entraînement. Choisis un autre actif.")
+# Séries inexploitables : plus publiées, ou dont l'historique est largement figé. Ni cible ni variable (une série figée est écartée par
+# les portes de qualité). Mêmes effets qu'une rétrogradation pour les pages, mais dans les fonds le pilote automatique SUPPRIME les règles
+# de ces cibles avec leurs ordres (`fund/autopilot.purge_dead_target_rules`) : des modèles entraînés sur des cours figés n'ont rien
+# gagné ni perdu de réel, leur P&L et leurs frais sortent du fonds (décision de Léon, 2026-12-04). Vérifié sur le cache Yahoo le
+# 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`).
+DEAD_TARGETS: dict[str, str] = {
+    "MTF=F": "plus de cotation chez Yahoo depuis le 26/12/2025",
+    "STLAP.PA": "1 600 clôtures identiques d'octobre 2014 à janvier 2021 : l'historique d'avant Stellantis n'est pas le sien",
+    "ALI=F": "aluminium COMEX figé : 96 % de séances inchangées en 2018, jusqu'à 90 clôtures identiques",
+    "HRC=F": "acier, contrat peu liquide : 20 à 38 % de séances inchangées chaque année",
+}
+DEAD_TARGET_MESSAGE = "{symbol} n'est plus une cible ({reason}). Choisis un autre actif."
 
 DEFAULT_TARGET_GROUPS = {
     # Univers reduit (feature/universe-reduction) : commodites + macro + 4

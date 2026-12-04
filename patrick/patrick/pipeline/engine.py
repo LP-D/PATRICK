@@ -62,8 +62,11 @@ from patrick.data.session_calendar import (
 )
 from patrick.data.sources.yfinance_source import clean_symbol, download_ohlc
 from patrick.data.store import DataStore
+from patrick.features import calendar as feat_calendar
 from patrick.features import (
     column_memo,
+    cross_market,
+    crypto_context,
     equity_context,
     equity_fundamentals,
     guida,
@@ -261,6 +264,14 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
     # Stock targets: position against the home index / euro-area composite (empty for any other target).
     if config.features.enable_equity_context_features:
         parts.append(equity_context.build_equity_context_features(raw, config.objective.target_symbol))
+
+    # ADR 0035 : contexte d'une cible crypto (vide pour toute autre cible), tension de marché croisée, calendrier.
+    if config.features.enable_crypto_context_features:
+        parts.append(crypto_context.build_crypto_context_features(raw, config.objective.target_symbol))
+    if config.features.enable_cross_market_features:
+        parts.append(cross_market.build_cross_market_features(raw, config.objective.target_symbol))
+    if config.features.enable_calendar_features:
+        parts.append(feat_calendar.build_calendar_features(raw.index, target_col))
 
     # A4 : sentiment des nouvelles de la cible et ton des banques centrales, point-in-time ; refusé si l'historique est trop court.
     if config.features.enable_text_features:

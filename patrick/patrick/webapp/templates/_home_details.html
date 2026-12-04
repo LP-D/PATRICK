@@ -13,7 +13,14 @@
 {% if overview.fdr_n_tested == 1 %}<p class="hint">{{ t('home_bh_single') }}</p>{% endif %}
 {% set quality_rows_fmt = [] %}
 {% for r in overview.quality_rows %}
-{% if r.testable %}
+{% if r.withdrawn %}
+{% set _ = quality_rows_fmt.append([
+    '<a href="/targets/' ~ r.target ~ '" title="' ~ r.target ~ '">' ~ (r.target | iname_h) ~ '</a>',
+    ("%.4f" | format(r.p_value)) if r.p_value is not none else '<span class="na">—</span>',
+    ("%.4f" | format(r.adjusted_p_value)) if r.adjusted_p_value is not none else '<span class="na">—</span>',
+    status_badge(t('home_withdrawn'), "disabled"),
+]) %}
+{% elif r.testable %}
 {% set _ = quality_rows_fmt.append([
     '<a href="/targets/' ~ r.target ~ '" title="' ~ r.target ~ '">' ~ (r.target | iname_h) ~ '</a>', "%.4f" | format(r.p_value), "%.4f" | format(r.adjusted_p_value),
     status_badge(t('h_significant_short'), "ok") if r.significant else status_badge(t('h_not_significant_short'), "neutral"),

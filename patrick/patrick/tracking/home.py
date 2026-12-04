@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from patrick.config import defaults as D
 from patrick.config.target_label import run_label, split_run_label
-from patrick.config.targets import is_macro_target
+from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_now
 from patrick.data.store import DataStore
 from patrick.tracking import class_overview, data_health, relaunch_stats
@@ -124,7 +124,7 @@ def actionable_suspects(runs: list[dict], pending: dict) -> list[dict]:
     for r in runs:
         if r["status"] != "done" or not r.get("suspect"):
             continue
-        if r["suspect"] == suspicion.MACRO_TARGET_REASON or is_macro_target(split_run_label(r["target"])[0]):
+        if r["suspect"] == suspicion.MACRO_TARGET_REASON or is_withdrawn_target(split_run_label(r["target"])[0]):
             continue
         key = (r["target"], int(r["horizon"] or 0))
         if sane_latest.get(key, "") > (r.get("started_at") or "") or key in pending["pairs"]:

@@ -290,7 +290,7 @@
     <tbody>
       {% for r in insight.replacements %}
       <tr><td class="pk-mono">{{ r.replaced_at[:10] }}</td><td>{{ r.rule_name }}</td>
-          <td class="pk-mono">{{ t('fund_repl_models', old=r.old_trial_id, new=r.new_trial_id) }}</td>
+          <td class="pk-mono">{{ t('fund_repl_models', old=r.old_trial_id, new=r.new_trial_id) if r.new_trial_id is not none else t('fund_repl_models_removed', old=r.old_trial_id) }}</td>
           <td class="num pk-mono">{{ r.n_orders }}</td><td class="num pk-mono">{{ (r.pnl_removed | eur) if r.pnl_removed is not none else '—' }}</td></tr>
       {% endfor %}
     </tbody>
