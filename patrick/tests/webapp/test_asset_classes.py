@@ -123,9 +123,9 @@ def test_class_overview_separates_directional_and_alpha_and_never_credits_a_susp
 
 
 def test_class_page_shows_short_history_against_the_threshold():
-    html = class_html(TestClient(app), "/crypto?min_history_years=10")
+    html = class_html(TestClient(app), "/crypto?min_history_years=7")
     assert "Historique court" in html
-    assert 'data-short="1"' in html            # ETH-USD (2017) sous 10 ans
+    assert 'data-short="1"' in html            # SOL-USD (2020) sous 7 ans (seuil choisi : le défaut crypto de 5 ans ne s'applique pas)
     assert TestClient(app).get("/crypto?min_history_years=1").status_code == 400
 
 

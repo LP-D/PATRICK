@@ -115,6 +115,14 @@ def test_a_target_with_a_known_short_history_is_left_out(conn):
     assert out["never"] == ["OLD", "UNKNOWN"]                           # historique inconnu : on ne sait pas, on garde
 
 
+def test_a_crypto_is_held_to_its_class_threshold_not_to_ten_years(conn):
+    # 11 des 13 « Crypto (majeures) » n'avaient jamais tourné : Yahoo les sert depuis 2017-2020, sous le défaut global de 10 ans
+    first_dates = {"SOL-USD": "2020-04-10", "ETH-USD": "2017-11-09", "UBER": "2019-05-10"}
+    out = launch_batches.overview(conn, "ml", ["SOL-USD", "ETH-USD", "UBER"], first_dates, TODAY)
+    assert out["never"] == ["SOL-USD", "ETH-USD"]                      # une action récente reste tenue à 10 ans
+    assert launch_batches.overview(conn, "ml", ["SOL-USD"], first_dates, TODAY, min_years=7)["never"] == []   # seuil choisi : gardé
+
+
 def test_reinforcement_has_no_horizons(conn):
     jobs_db.enqueue_job(conn, json.dumps({"kind": "rl", "objective": {"target_symbol": "AAPL"}}, separators=(",", ":")))
     _add_run(conn, "ml1", "^GSPC", 1, "done")

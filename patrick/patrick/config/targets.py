@@ -24,3 +24,13 @@ def refuse_non_target(config, *, resumed: bool) -> None:
     la ligne de commande : `run_pipeline` l'appelle avant tout téléchargement."""
     if not resumed and config.objective.target_source in D.NON_TARGET_SOURCES:
         raise ValueError(D.NON_TARGET_MESSAGE)
+
+
+def min_history_years_for(symbol: str, requested: int = D.DEFAULT_MIN_HISTORY_YEARS) -> int:
+    """Historique minimal exigé pour `symbol` : le seuil demandé, sauf s'il vaut le défaut global et que la classe de la cible a le sien
+    (`D.MIN_HISTORY_YEARS_BY_CLASS` : 5 ans pour une crypto). Un seuil choisi à la main (différent du défaut) est toujours gardé."""
+    if requested != D.DEFAULT_MIN_HISTORY_YEARS:
+        return requested
+    from patrick.config.asset_classes import class_of_symbol
+
+    return D.MIN_HISTORY_YEARS_BY_CLASS.get(class_of_symbol(symbol) or "", requested)

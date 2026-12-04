@@ -93,9 +93,13 @@ def test_history_is_compared_to_the_threshold(tmp_path, monkeypatch):
 
 def test_a_never_ingested_target_falls_back_on_its_verified_first_listing(tmp_path, monkeypatch):
     _store_with(tmp_path, monkeypatch, {})
-    rows = {r["symbol"]: r for r in data_health.history_table({"Crypto": [("ETH-USD", "ETH"), ("XLK", "Tech")]}, 10, today=TODAY)}
-    assert rows["ETH-USD"]["status"] == "short" and rows["ETH-USD"]["source"] == "declared"
+    groups = {"Crypto (majeures)": [("ETH-USD", "ETH")], "ETFs sectoriels & thématiques": [("XLC", "Comm"), ("XLK", "Tech")]}
+    rows = {r["symbol"]: r for r in data_health.history_table(groups, 10, today=TODAY)}
+    assert rows["XLC"]["status"] == "short" and rows["XLC"]["source"] == "declared"
     assert rows["XLK"]["status"] == "ok"
+    # au défaut global, une crypto se compare à 5 ans (`D.MIN_HISTORY_YEARS_BY_CLASS`) : ETH (2017) passe ; un seuil choisi reste le seuil
+    assert rows["ETH-USD"]["status"] == "ok" and rows["ETH-USD"]["source"] == "declared"
+    assert {r["symbol"]: r["status"] for r in data_health.history_table(groups, 11, today=TODAY)}["ETH-USD"] == "short"
 
 
 def test_suspect_runs_are_found_from_the_holdout_diagnostic(conn):

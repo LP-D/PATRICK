@@ -92,10 +92,25 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
     df.attrs["quality_issues"] = [i.to_dict() for i in quality_issues] if quality_issues is not None else []
 
 
+def quality_window_start(dq: DataQualityConfig, requested_end: pd.Timestamp) -> pd.Timestamp | None:
+    """Début de la fenêtre récente des portes de qualité (ADR 0035) : `window_years` années avant la dernière séance de la cible ;
+    `None` quand le champ l'est (tout l'historique, runs d'avant le champ)."""
+    if dq.window_years is None:
+        return None
+    return pd.Timestamp(requested_end) - pd.DateOffset(years=int(dq.window_years))
+
+
+def quality_window_tag(dq: DataQualityConfig) -> str:
+    """Suffixe de la version de cache d'un snapshot brut : un snapshot construit sous une autre fenêtre (ou sans) n'est jamais
+    resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ."""
+    return f":qw{int(dq.window_years)}" if dq.window_years is not None else ""
+
+
 def _run_extra_quality_checks(df_cols: pd.DataFrame, requested_end: pd.Timestamp,
                                dq: DataQualityConfig, issues: list, *, prefilled: bool,
                                fred_ids: dict[str, str] | None = None,
-                               obs_index: dict | None = None) -> list[str]:
+                               obs_index: dict | None = None,
+                               window_start: pd.Timestamp | None = None) -> list[str]:
     """P6.5 checks BEYOND coverage (already handled by `download_universe`/
     `download_fred_universe` themselves, see their `issues` parameter).
 
@@ -109,7 +124,11 @@ def _run_extra_quality_checks(df_cols: pd.DataFrame, requested_end: pd.Timestamp
     `fred_ids` ({column: FRED id}): FRED columns go through
     `quality.check_fred_series` instead -- the same gates on the series'
     own publication calendar (frequency-aware gap/tail thresholds, no
-    frozen-price gate, see its docstring)."""
+    frozen-price gate, see its docstring).
+
+    `window_start` (ADR 0035, Yahoo seulement) : les cours figés et les trous de cotation se cherchent depuis cette date ; plus
+    ancien, un trou est comblé par le report de la dernière valeur comme les autres. Les rendements aberrants se cherchent toujours
+    sur tout l'historique (une valeur fausse reste dans les données d'entraînement), la fin de série précoce sur la fin."""
     to_drop = []
     for col in df_cols.columns:
         s = df_cols[col]
@@ -122,18 +141,19 @@ def _run_extra_quality_checks(df_cols: pd.DataFrame, requested_end: pd.Timestamp
                 issues.append(issue)
                 to_drop.append(col)
             continue
+        recent = s if window_start is None else s.loc[s.index >= window_start]
         checks = (
-            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}),
-            (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}),
+            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}, recent),
+            (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}, s),
         ) if prefilled else (
-            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}),
-            (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}),
-            (quality_module.check_quote_gaps, {"max_gap_bdays": dq.max_gap_bdays}),
-            (quality_module.check_stale_tail, {"requested_end": requested_end, "max_gap_bdays": dq.max_gap_bdays}),
+            (quality_module.check_frozen_prices, {"max_run": dq.max_frozen_run}, recent),
+            (quality_module.check_aberrant_returns, {"max_robust_z": dq.max_robust_z}, s),
+            (quality_module.check_quote_gaps, {"max_gap_bdays": dq.max_gap_bdays}, recent),
+            (quality_module.check_stale_tail, {"requested_end": requested_end, "max_gap_bdays": dq.max_gap_bdays}, s),
         )
         issue = None
-        for check, kwargs in checks:
-            issue = check(s, **kwargs)
+        for check, kwargs, values in checks:
+            issue = check(values, **kwargs)
             if issue is not None:
                 break
         if issue is not None:
@@ -177,7 +197,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     # F01 -- no version recorded: FRED series on their reference dates) is
     # stale whatever its age, never served.
     pit = (f"{publication_lag.PIT_VERSION}:{universe.fred_point_in_time}"
-           + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule))
+           + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule)
+           + quality_window_tag(dq))
     latest = store.latest_entry(cache_key)
     if not force and latest is not None and latest.get("pit_version") == pit:
         df = store.load(cache_key)
@@ -237,9 +258,10 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     repaired: dict[str, pd.Series] = {}
     if universe.yf_tickers:
         partial: dict = {}
+        window_start = quality_window_start(dq, requested_end)
         yf_df, yf_reported = yfinance_source.download_universe(
             universe.yf_tickers, universe.start_date, universe.yf_coverage, t0=t0,
-            issues=issues if dq.enabled else None, return_unfilled=True, rejected=partial)
+            issues=issues if dq.enabled else None, return_unfilled=True, rejected=partial, window_start=window_start)
         reverse = {yfinance_source.clean_symbol(t): t for t in universe.yf_tickers}
         # Séries que le fournisseur ne sert plus (ou plus en entier) : relevées AVANT les portes de qualité, qui écartent pour une
         # autre raison (contenu de la série) et dont les exclusions ne sont jamais reprises.
@@ -252,7 +274,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             # frame: a filled holiday bridge reads as "frozen prices" (see
             # `download_universe(return_unfilled=True)`), and real quoting
             # gaps are only visible before the fill.
-            to_drop = _run_extra_quality_checks(yf_reported, requested_end, dq, issues, prefilled=False)
+            to_drop = _run_extra_quality_checks(yf_reported, requested_end, dq, issues, prefilled=False,
+                                                window_start=window_start)
             yf_df = yf_df.drop(columns=[c for c in to_drop if c in yf_df.columns])
         if lost:
             repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end, issues)

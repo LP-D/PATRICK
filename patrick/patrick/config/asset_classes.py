@@ -9,6 +9,7 @@ oublié (`tests/webapp/test_asset_classes.py`) : un groupe ajouté demain sans c
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 
 @dataclass(frozen=True)
@@ -43,3 +44,21 @@ CLASS_OF_GROUP: dict[str, str] = {g: c.key for c in ASSET_CLASSES for g in c.gro
 
 def class_of_group(group: str) -> str | None:
     return CLASS_OF_GROUP.get(group)
+
+
+@lru_cache(maxsize=1)
+def _class_by_symbol() -> dict[str, str]:
+    from patrick.config import universe_extension as UX
+
+    out: dict[str, str] = {}
+    for group, items in UX.all_target_groups().items():
+        key = CLASS_OF_GROUP.get(group)
+        for sym, _label in items:
+            if key:
+                out.setdefault(sym, key)
+    return out
+
+
+def class_of_symbol(symbol: str) -> str | None:
+    """Classe d'actifs d'une cible du catalogue (`equity`, `crypto`...) ; None pour un symbole hors catalogue."""
+    return _class_by_symbol().get(symbol)

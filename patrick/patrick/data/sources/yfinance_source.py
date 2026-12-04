@@ -78,9 +78,21 @@ def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | No
     return cached.iloc[:, 0].copy() if cached is not None else s
 
 
+def _business_day_coverage(frame, window_start=None):
+    """Part des jours ouvrés renseignés (`DataFrame` : par colonne ; `Series` : un nombre), depuis `window_start` si donné (fenêtre
+    récente des portes de qualité, `DataQualityConfig.window_years`), sinon sur tout l'index. Une fenêtre vide compte pour 0."""
+    rows = frame.index.dayofweek < 5
+    if window_start is not None:
+        rows &= frame.index >= window_start
+    if isinstance(frame, pd.DataFrame):
+        return frame.loc[rows].notna().mean().fillna(0.0)
+    return float(frame.loc[rows].notna().mean()) if rows.any() else 0.0
+
+
 def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85,
                        t0: float | None = None, issues: list | None = None,
-                       return_unfilled: bool = False, rejected: dict | None = None):
+                       return_unfilled: bool = False, rejected: dict | None = None,
+                       window_start: pd.Timestamp | None = None):
     """Downloads a universe of tickers with an individual fallback for
     failures/low coverage. Returns a DataFrame indexed by date, one column
     per retained ticker.
@@ -103,6 +115,9 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
     `rejected`: if provided, receives `{column: reported closes}` of every
     ticker dropped for low coverage -- what the provider still serves of a
     series whose history it truncated (`data/history_repair.py`).
+
+    `window_start` (ADR 0035) : la couverture se mesure sur les jours ouvrés depuis cette date seulement (fenêtre récente), pas
+    depuis `start` -- une série qui commence en 2014 (BTC) n'est plus écartée pour ses années d'avant. `None` : tout l'index.
     """
     from patrick.data.quality import QualityIssue
 
@@ -113,7 +128,7 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
         # only: a weekend-trading ticker in the batch (BTC-USD) adds Saturday/
         # Sunday rows to the union index and used to drag every exchange-
         # traded ticker to ~5/7 coverage (^VIX excluded at 81.9%).
-        coverage = raw.loc[raw.index.dayofweek < 5].notna().mean()
+        coverage = _business_day_coverage(raw, window_start)
         low_coverage = coverage[coverage < coverage_min]
         if issues is not None:
             for col, cov in low_coverage.items():
@@ -138,7 +153,7 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
         s_reported = s.reindex(raw.index) if len(raw) else s
         if len(raw):
             s = s.reindex(raw.index).ffill()
-        cov = s_reported.loc[s_reported.index.dayofweek < 5].notna().mean()
+        cov = _business_day_coverage(s_reported, window_start)
         if cov >= coverage_min:
             raw[s.name] = s
             unfilled[s.name] = s_reported
@@ -149,8 +164,9 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
             if issues is not None:
                 issues.append(QualityIssue(s.name, "couverture_insuffisante",
                                             f"{cov:.1%} of business days populated (threshold {coverage_min:.0%})"))
+    since = f" since {pd.Timestamp(window_start).date()}" if window_start is not None else ""
     print(f"  [yfinance] {raw.shape[1] if len(raw) else 0}/{len(tickers)} tickers kept "
-          f"(coverage>={coverage_min:.0%}) in {time.time()-t0:.1f}s")
+          f"(coverage>={coverage_min:.0%}{since}) in {time.time()-t0:.1f}s")
     if return_unfilled:
         return raw, unfilled.reindex(columns=raw.columns) if len(raw) else unfilled
     return raw

@@ -129,6 +129,11 @@ class DataQualityConfig(BaseModel):
     # (`webapp/forms.py::_parse... ` / `cli.py --min-history-years`), jamais
     # ici (pas de bounds pydantic, meme convention que le reste de RunConfig).
     min_history_years: int = D.DEFAULT_MIN_HISTORY_YEARS
+    # ADR 0035 : années récentes (avant la dernière séance de la cible) sur lesquelles se mesurent la couverture d'une série Yahoo
+    # (`UniverseConfig.yf_coverage`) et ses trous de cotation / cours figés. `None` = tout l'historique depuis `start_date` : le
+    # comportement de tout run d'avant le champ, relu tel quel (hors du hachage tant qu'il est `None`, `pipeline/identity.py`).
+    # Le formulaire met `D.DEFAULT_QUALITY_WINDOW_YEARS` pour tout nouveau run.
+    window_years: int | None = None
 
 
 class TechnicalLookbacksConfig(BaseModel):

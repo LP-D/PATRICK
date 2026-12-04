@@ -15,6 +15,7 @@ from pathlib import Path
 from patrick.config import defaults as D
 from patrick.config import equity_context as EC
 from patrick.config import universe_extension as UX
+from patrick.config.targets import min_history_years_for
 from patrick.features.benchmark import BenchmarkError, resolve_benchmark
 from patrick.validation import feasibility, history_length
 
@@ -96,6 +97,7 @@ def _default_ml_config_dict() -> dict:
             "max_robust_z": D.DEFAULT_QUALITY_MAX_ROBUST_Z,
             "max_universe_exclusion_frac": D.DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC,
             "min_history_years": D.DEFAULT_MIN_HISTORY_YEARS,
+            "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS,
         },
         "features": {
             "families": list(D.DEFAULT_FEATURE_FAMILIES),
@@ -599,6 +601,8 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             f"{D.MIN_HISTORY_YEARS_BOUNDS['min_allowed']} et {D.MIN_HISTORY_YEARS_BOUNDS['max_allowed']}.")
         min_history_years = D.DEFAULT_MIN_HISTORY_YEARS
     elif target_symbol in TARGET_SOURCE_BY_SYMBOL:
+        # Défaut propre à la classe de la cible (5 ans pour une crypto), seulement quand le seuil soumis est le défaut global.
+        min_history_years = min_history_years_for(target_symbol, min_history_years)
         # Checked at SUBMISSION time (before ingestion), only when the
         # target's history is already known locally (`data/store.py`) --
         # same "unknown = not blocked" principle as the horizon-feasibility
@@ -704,6 +708,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "max_robust_z": max_robust_z,
             "max_universe_exclusion_frac": max_universe_exclusion_frac,
             "min_history_years": min_history_years,
+            "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS,     # ADR 0035 : tout nouveau run
         },
         "features": {
             "families": families,

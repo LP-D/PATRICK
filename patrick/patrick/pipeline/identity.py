@@ -92,5 +92,8 @@ def _config_hash(config: RunConfig) -> str:
         features_exclude.add("enable_text_features")
     if features_exclude:
         exclude["features"] = features_exclude
+    # Idem pour la fenêtre récente des portes de qualité (ADR 0035) : `None` (tout run d'avant le champ) garde son hachage.
+    if config.data_quality.window_years is None:
+        exclude["data_quality"] = {"window_years"}
     exclude = exclude or None
     return hashlib.sha256(config.model_dump_json(exclude=exclude).encode()).hexdigest()[:16]

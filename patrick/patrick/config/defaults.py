@@ -138,6 +138,10 @@ DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES = True
 # d'anciennete minimale dans tout le projet, pas deux qui pourraient diverger.
 DEFAULT_MIN_HISTORY_YEARS = 10
 MIN_HISTORY_YEARS_BOUNDS: dict[str, int] = {"min_allowed": 3, "max_allowed": 40}
+# Défaut propre à une classe d'actifs (clé de `config/asset_classes.py`), appliqué quand le seuil demandé est le défaut global
+# (`config/targets.py::min_history_years_for`). Les cryptos n'ont pas 10 ans chez Yahoo (BTC et LTC depuis 2014, les autres depuis
+# novembre 2017 ou plus tard) : au défaut global, 11 des 13 « Crypto (majeures) » n'avaient jamais pu tourner (audit du 2026-12-03).
+MIN_HISTORY_YEARS_BY_CLASS: dict[str, int] = {"crypto": 5}
 
 # Phase 6.5 (P6.5) -- data quality gates at ingestion: thresholds MEASURED by
 # simulation, not chosen by convention -- see detailed justification in
@@ -146,6 +150,12 @@ DEFAULT_QUALITY_MAX_FROZEN_RUN = 4
 DEFAULT_QUALITY_MAX_GAP_BDAYS = 10
 DEFAULT_QUALITY_MAX_ROBUST_Z = 40.0
 DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
+# Fenêtre récente (années) sur laquelle se mesurent la couverture d'une série Yahoo et ses trous / cours figés, pour tout NOUVEAU run
+# (`DataQualityConfig.window_years`, ADR 0035). Mesurées sur tout l'historique depuis le 2000-01-01, ces portes écartaient à presque
+# chaque run une série sur trois du pool de variables (audit du 2026-12-03) : tout ce qui commence après ~2004 (BTC, ETH, GLD, HYG, UUP,
+# DBC, Brent, Euro Stoxx 50, ^MOVE, ^VIX9D, EUR/USD à 84,9 %) et toute série avec un trou de 2008 (USD/JPY, platine, palladium).
+# Avant son début, une série est absente (0 à l'entrée des modèles, `features/sanitize.py`) : aucune ligne n'est retirée.
+DEFAULT_QUALITY_WINDOW_YEARS = 10
 
 # Phase 6.1 (P6.1) -- CPCV: minimal (N, k=2) pair that makes PBO satisfiable
 # (guard C5, MIN_BLOCKS=6) without superfluous combinatorial computation --
