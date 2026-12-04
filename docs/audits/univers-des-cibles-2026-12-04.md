@@ -64,8 +64,27 @@ variables Yahoo de l'univers y ont été écartées 83 à 94 fois, dont BTC-USD,
 Avec une fenêtre de 10 ans (`DataQualityConfig.window_years`, runs neufs seulement) :
 
 - **21 de ces 26 séries reviennent** (mesuré sur le cache, mêmes fonctions de contrôle) ;
-- restent écartées HYG, SHY, ^IRX, ^SKEW et ^VXN, pour des cours figés entre 2016 et 2021. Pour ^IRX (taux à 13 semaines), c'est l'époque
-  des taux à zéro : un taux immobile y est normal, la porte se trompe. À revoir.
+- les 5 autres (HYG, SHY, ^IRX, ^SKEW et ^VXN) tombaient sur la porte « cours figés » : 4 clôtures identiques à la suite suffisaient.
+
+| Série | Clôtures identiques | Quand | Séances inchangées sur 10 ans | Lecture |
+|---|---|---|---|---|
+| HYG | 4 | janvier 2026 | 1,2 % | accroc Yahoo |
+| SHY | 5 | août 2021 | 7,7 % | normal (ETF obligataire court, peu volatil) |
+| ^IRX | 7 | octobre 2021, à 0,05 | 12 % | normal (taux à zéro) |
+| ^SKEW | 5 | décembre 2023 | 2,7 % | accroc Yahoo |
+| ^VXN | 7 | février 2017 | 0,7 % | accroc Yahoo |
+
+La porte se trompait pour SHY et ^IRX, et un seul accroc de quelques jours en 10 ans écartait HYG, ^SKEW et ^VXN alors qu'il ne pèse
+presque rien sur les variables. Les runs neufs utilisent une porte adaptative (`quality.check_frozen_prices_adaptive`) :
+
+- une suite de k clôtures identiques se juge sur la part p0 de séances inchangées autour d'elle (± 126 séances) : c'est un gel si
+  252·p0^(k−1) < 0,01, c'est-à-dire si le hasard ne la produirait pas une fois par siècle ;
+- un gel écarte la série s'il la termine, ou si les gels cumulés dépassent 1 % de la fenêtre ;
+- 10 clôtures identiques ou plus (le seuil des trous de cotation) écartent toujours la série, même peu liquide.
+
+Sur les 509 séries Yahoo du cache (cibles et variables), l'ancienne règle en écartait 32 sur 10 ans, la nouvelle 4 : HRC=F (acier,
+14 clôtures identiques), ALI=F (aluminium, jusqu'à 90), CNY=X (10) et STLAP.PA (cotation arrêtée). Elle ne fait que relâcher l'ancienne
+règle. **Les 26 variables écartées reviennent toutes.**
 
 Les rendements aberrants restent cherchés sur tout l'historique.
 
@@ -177,7 +196,6 @@ découverte d'interactions (`features/interactions.py`) construit déjà rapport
 ## Pistes non faites
 
 - **Contrôle de fraîcheur de la cible** au lancement (constat 2).
-- **Porte « cours figés » adaptée aux taux proches de zéro** (constat 3).
 - **Calendrier des réunions du FOMC**, la réunion de politique monétaire de la Fed : FRED n'en publie pas l'historique, et la base ne
   connaît les décisions que depuis mai 2026 (`data/econ_calendar.py`). Une table écrite à la main depuis le site de la Fed rendrait la
   variable reproductible.

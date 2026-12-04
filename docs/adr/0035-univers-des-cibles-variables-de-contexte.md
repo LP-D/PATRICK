@@ -7,12 +7,12 @@ Code :
 
 | Partie | Fichiers |
 |---|---|
-| Portes de qualité | `config/schema.py` (`DataQualityConfig.window_years`, `FeaturesConfig.enable_crypto_context_features`, `enable_cross_market_features`, `enable_calendar_features`), `data/ingest.py` (`quality_window_start`, `quality_window_tag`, `trades_weekends`), `data/sources/yfinance_source.py` (`_business_day_coverage`) |
+| Portes de qualité | `data/quality.py` (`check_frozen_prices_adaptive`), `config/schema.py` (`DataQualityConfig.window_years`, `FeaturesConfig.enable_crypto_context_features`, `enable_cross_market_features`, `enable_calendar_features`), `data/ingest.py` (`quality_window_start`, `quality_window_tag`, `trades_weekends`), `data/sources/yfinance_source.py` (`_business_day_coverage`) |
 | Non-cibles et univers | `config/targets.py` (`non_target_reason`, `is_withdrawn_target`, `withdrawn_symbols`, `min_history_years_for`), `config/defaults.py` (`DEMOTED_TARGETS`, `DEAD_TARGETS`, `MIN_HISTORY_YEARS_BY_CLASS`), `config/universe_extension.py` (`_ADDED_2026_12_04`), `config/crypto_context.py` |
 | Nouvelles variables | `features/crypto_context.py`, `features/cross_market.py`, `features/calendar.py`, `selection/universe_reduction.py` (résolveurs de dépendances), `pipeline/identity.py` (`_inert_feature_flags`) |
 | Pages | `webapp/app.py` (fiche d'un actif, tableau des prédictions, page /crypto), `tracking/history.py` (Synthèse) |
 
-Tests : `tests/data/test_quality_window.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
+Tests : `tests/data/test_quality_window.py`, `tests/data/test_frozen_adaptive.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
 
 ## Contexte
 
@@ -22,6 +22,7 @@ L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
 
 1. Les portes de couverture et de trous de cotation étaient mesurées depuis 2000. 26 des 70 variables Yahoo étaient écartées de presque
    tous les instantanés où ces portes tournaient (83 à 94 sur 94 depuis le 01/11), dont Bitcoin, Ether, l'or, EUR/USD et USD/JPY.
+   Pour 5 d'entre elles, la porte « cours figés » (4 clôtures identiques) se trompait ou punissait un seul accroc de Yahoo.
 2. MTF=F n'est plus publié depuis le 26/12/2025, mais un run l'a entraîné le 29/10/2026. La porte « fin figée » se mesure par rapport à
    la dernière date de la cible elle-même.
 3. La classe crypto comptait 14 cibles, et un seuil de 10 ans d'historique bloquait 12 des 13 cryptos majeures.
@@ -36,7 +37,11 @@ L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
 - `window_years` (10 pour tout run neuf, `None` sinon) restreint la couverture, les cours figés et les trous de cotation aux 10
   dernières années.
 - Les rendements aberrants et la fin figée restent mesurés sur toute la série.
-- L'étiquette `:qw10` entre dans la version point-in-time de l'instantané de données : un instantané construit autrement n'est jamais
+- La porte « cours figés » devient adaptative (`quality.check_frozen_prices_adaptive`). Une suite de clôtures identiques se juge sur la
+  part de séances inchangées autour d'elle ; elle n'écarte la série que si elle est improbable et termine la série, ou si de tels gels
+  dépassent 1 % de la fenêtre. 10 clôtures identiques ou plus l'écartent toujours. L'ancienne règle (4 clôtures identiques) écartait
+  SHY et ^IRX, qui cotaient normalement, et HYG, ^SKEW, ^VXN pour un seul accroc de 4 à 7 jours en 10 ans.
+- L'étiquette `:qw10f` entre dans la version point-in-time de l'instantané de données : un instantané construit autrement n'est jamais
   resservi.
 - Une cible cotée en semaine ne garde que ses jours ouvrés : une crypto admise comme variable n'ajoute plus de lignes de week-end.
 
@@ -77,7 +82,7 @@ Règles communes :
 - **Runs existants.** Ils gardent leur empreinte, leurs instantanés et leur cache de variables. Tout run neuf change d'empreinte et
   recalcule ses variables une fois.
 - **Golden master.** Inchangé, car il construit sa configuration depuis le schéma.
-- **Pool plus riche.** Les runs neufs voient 21 variables de plus sur les 26 jusque-là écartées. C'est vrai aussi des relances du
+- **Pool plus riche.** Les runs neufs retrouvent les 26 variables jusque-là écartées. C'est vrai aussi des relances du
   conseiller et des lots, qui passent par le chemin du formulaire (`launch_batches.refit`). Les cryptos et les produits cotés peuvent
   être lancés dès 5 ans d'historique.
 - **MTF=F.** Ses 6 champions ne produisent plus de signal suivi. Aucun fonds ne la détenait.
@@ -86,6 +91,5 @@ Règles communes :
   (XLRE, ^VVIX, ^VXD, ^SKEW, 9 détentions).
 - **Suites.**
   - Contrôle de fraîcheur de la cible au lancement.
-  - Porte « cours figés » adaptée aux taux proches de zéro (^IRX).
   - Table historique des réunions du FOMC.
 - **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).

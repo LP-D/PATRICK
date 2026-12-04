@@ -55,6 +55,22 @@ DEFAULT_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
 # forward fill that follows carries the last published value, exactly what was known at the time. 130 keeps a ~1.6x
 # margin over the worst measured delay and still catches an 8-month hole (~196 business days).
 LOW_FREQUENCY_MIN_GAP_BDAYS = 130
+# Cours figés, règle adaptative (ADR 0035, runs neufs, fenêtre de 10 ans). MESURÉ sur le cache réel (2026-12-04) : la règle
+# fixe « 4 clôtures identiques » écartait SHY (5 clôtures en août 2021, 7,7 % de séances inchangées sur l'historique) et
+# ^IRX (7 à 0,05 en octobre 2021, taux nuls, 12 %) alors que ces séries cotaient normalement, et elle écartait HYG, ^SKEW
+# et ^VXN pour un seul accroc Yahoo de 4 à 7 jours en 10 ans (1,2 %, 2,7 % et 0,7 % de séances inchangées), qui ne pèse
+# presque rien sur les variables. Une suite de k clôtures identiques se juge donc sur la part p0 de séances inchangées
+# AUTOUR d'elle (± FROZEN_LOCAL_HALF_WINDOW séances, la suite exclue) : 252·p0^(k−1) est le nombre attendu de telles
+# suites par an si chaque séance inchangée était due au hasard ; sous FROZEN_IMPROBABLE (une par siècle), la suite est un
+# gel. Un gel écarte la série s'il finit la série (cotation arrêtée mais encore publiée) ou si les gels cumulés dépassent
+# FROZEN_MAX_SHARE de la fenêtre. Une suite d'au moins `max_long_run` clôtures identiques (le seuil des trous de cotation)
+# écarte toujours la série, même peu liquide : trois semaines sans prix nouveau valent un trou de même durée (HRC=F, acier,
+# 29 % de séances inchangées, 14 clôtures identiques en août 2017 ; ALI=F, 90 en 2019 ; CNY=X, 10 en mai 2025).
+# p0 a un plancher d'une demi-séance, sur au moins FROZEN_LOCAL_HALF_WINDOW séances : une suite sans voisinage (série
+# très courte ou entièrement figée) reste un gel, comme avec la règle fixe.
+FROZEN_LOCAL_HALF_WINDOW = 126
+FROZEN_IMPROBABLE = 0.01
+FROZEN_MAX_SHARE = 0.01
 
 
 CONTINUOUS_FUTURE_REASON = "contrat_continu_non_ajuste"
@@ -108,6 +124,47 @@ def check_frozen_prices(s: pd.Series, max_run: int = DEFAULT_MAX_FROZEN_RUN) -> 
         best = max(best, run)
     if best >= max_run:
         return QualityIssue(s.name, "prix_figes", f"{best} consecutive identical closes (threshold {max_run})")
+    return None
+
+
+def _identical_runs(same: np.ndarray) -> list[tuple[int, int]]:
+    """(début, longueur) de chaque plage de `True` dans `same` (= np.diff(valeurs) == 0) : m `True` à la suite font une
+    suite de m + 1 clôtures identiques."""
+    edges = np.diff(np.concatenate([[0], same.astype(np.int8), [0]]))
+    starts = np.flatnonzero(edges == 1)
+    ends = np.flatnonzero(edges == -1)
+    return [(int(a), int(b - a)) for a, b in zip(starts, ends)]
+
+
+def check_frozen_prices_adaptive(s: pd.Series, max_run: int = DEFAULT_MAX_FROZEN_RUN,
+                                 max_long_run: int = DEFAULT_MAX_GAP_BDAYS) -> QualityIssue | None:
+    """Porte « cours figés » des runs neufs (ADR 0035) : écarte toute suite d'au moins `max_long_run` clôtures identiques ;
+    plus courte, une suite n'écarte la série que si elle est improbable pour la série à ce moment-là et qu'elle finit la série
+    ou s'ajoute à d'autres (cf. FROZEN_* en tête de module). Ne fait
+    que relâcher `check_frozen_prices` : toute suite qu'elle écarte compte au moins `max_run` clôtures identiques."""
+    vals = s.dropna().values
+    if len(vals) < max_run:
+        return None
+    same = np.diff(vals) == 0
+    zeros = np.concatenate([[0], np.cumsum(same)])
+    frozen_days = 0
+    for start, m in _identical_runs(same):
+        k = m + 1
+        if k < max_run:
+            continue
+        if k >= max_long_run:
+            return QualityIssue(s.name, "prix_figes", f"{k} consecutive identical closes (threshold {max_long_run})")
+        lo = max(0, start - FROZEN_LOCAL_HALF_WINDOW)
+        hi = min(len(same), start + m + FROZEN_LOCAL_HALF_WINDOW)
+        p0 = max(int(zeros[hi] - zeros[lo]) - m, 0.5) / max(hi - lo - m, FROZEN_LOCAL_HALF_WINDOW)
+        if 252 * p0 ** (k - 1) >= FROZEN_IMPROBABLE:
+            continue
+        frozen_days += k
+        if start + m == len(same):
+            return QualityIssue(s.name, "prix_figes", f"series ends on {k} identical closes (threshold {max_run})")
+    if frozen_days > FROZEN_MAX_SHARE * len(vals):
+        return QualityIssue(s.name, "prix_figes", f"{frozen_days} frozen closes in total "
+                                                  f"({frozen_days / len(vals):.1%}, threshold {FROZEN_MAX_SHARE:.0%})")
     return None
 
 
