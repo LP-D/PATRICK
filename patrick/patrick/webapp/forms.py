@@ -57,10 +57,12 @@ def universe_excluding(target_symbol: str, scope: str = "extended") -> tuple[lis
     # A stock target also gets the indices it is compared with (`config/equity_context.py`): its home index and, in Europe, the
     # national indices behind the euro-area composite. Nothing is added for any other target.
     yf_tickers += [t for t in EC.context_tickers(target_symbol) if t not in yf_tickers]
-    # A crypto-class target gets Bitcoin, Ether and the Nasdaq (`config/crypto_context.py`), and every target gets the assets demoted from
-    # targets to features (ADR 0035: "retiré des cibles" never means "retiré des données d'entraînement").
+    # A crypto-class target gets Bitcoin, Ether and the Nasdaq (`config/crypto_context.py`), and the form's universe gets the assets demoted
+    # from targets to features (ADR 0035: "retiré des cibles" never means "retiré des données d'entraînement"); the schema's default pool
+    # (`scope="default"`) stays as it is.
     yf_tickers += [t for t in CC.context_tickers(target_symbol) if t not in yf_tickers]
-    yf_tickers += [t for t in D.DEMOTED_TARGETS if t != target_symbol and t not in yf_tickers]
+    if scope == "extended":
+        yf_tickers += [t for t in D.DEMOTED_TARGETS if t != target_symbol and t not in yf_tickers]
     fred_series = {k: v for k, v in D.DEFAULT_UNIVERSE_FRED_SERIES.items() if v != target_symbol}
     return yf_tickers, fred_series
 
