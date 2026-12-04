@@ -112,6 +112,12 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
                                 "retiré de la cote) : le run a été refusé avant tout entraînement. Rien à relancer tel quel : choisir un autre symbole.",
                                 "Yahoo Finance has published no price for this target for more than two weeks (discontinued series, expired contract, "
                                 "delisted stock): the run was refused before any training. Nothing to relaunch as is: pick another symbol."),
+    "td_g_frozen_target_title": _s("Cible aux cours figés", "Target with frozen prices"),
+    "td_g_frozen_target_why": _s("La cible a trop de clôtures identiques sur les 10 dernières années, ou sa série finit sur un cours figé : une part des "
+                                 "labels serait plate ou fausse, et le run a été refusé avant tout entraînement. Rien à relancer tel quel : choisir un autre "
+                                 "symbole.",
+                                 "The target has too many identical closes over the last 10 years, or its series ends on a frozen price: part of the labels "
+                                 "would be flat or wrong, and the run was refused before any training. Nothing to relaunch as is: pick another symbol."),
     "td_g_fetch_title": _s("Récupération impossible", "Fetch failed"),
     "td_g_fetch_why": _s("La source (Yahoo Finance, FRED) n'a pas répondu. Passager : relancer tel quel.",
                          "The source (Yahoo Finance, FRED) did not answer. Transient: relaunch as is."),
