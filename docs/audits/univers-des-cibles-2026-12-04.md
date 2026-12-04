@@ -131,7 +131,9 @@ Les séries macro ne sont plus des cibles depuis le 31/10/2026, mais plusieurs p
 - **Synthèse** : verdicts calculés pour les séries macro → p-values gardées dans la famille de Benjamini-Hochberg, mais sans verdict.
   Benjamini-Hochberg est la correction pour tests multiples : retirer ces séries du compte rendrait la correction moins sévère ;
 - **tableau des prédictions** : séries macro et modèles de valeur exacte (`__val`) mêlés aux paris directionnels → retirés. Les 2 408
-  prédictions « du jour » de séries FRED, figées entre le 1er et le 20/11, n'apparaissent plus ;
+  prédictions « du jour » de séries FRED, figées entre le 1er et le 20/11, n'apparaissent plus. Elles venaient de la passe du jour
+  d'avant le correctif du 13/11 (e1bd250, fusionné le 14/11) : le journal des prédictions n'a plus rien enregistré pour une série macro
+  depuis le 14/11 à 08:51 (les dates de signal vont jusqu'au 20/11 à cause de l'horizon). Elles restent en base comme historique ;
 - **cible hors catalogue avec des runs** (^EVZ, ^AORD, TRI.PA, VIRP.PA) : la page renvoyait une erreur 404 → elle s'affiche, en lecture
   seule.
 
