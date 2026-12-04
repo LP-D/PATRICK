@@ -72,7 +72,14 @@ _add("crypto", [
     ("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("SOL-USD", "Solana"), ("XRP-USD", "XRP"), ("BNB-USD", "BNB"),
     ("ADA-USD", "Cardano"), ("LTC-USD", "Litecoin"), ("DOGE-USD", "Dogecoin"), ("LINK-USD", "Chainlink"), ("TRX-USD", "Tron"),
     ("XLM-USD", "Stellar"), ("BCH-USD", "Bitcoin Cash"), ("AVAX-USD", "Avalanche"), ("DOT-USD", "Polkadot"),
+    # ajouts du 2026-12-04 (`config/universe_extension.py::_ADDED_2026_12_04`)
+    ("ETC-USD", "Ethereum Classic"), ("XMR-USD", "Monero"), ("FIL-USD", "Filecoin"), ("ATOM-USD", "Cosmos"), ("ALGO-USD", "Algorand"),
+    ("HBAR-USD", "Hedera"), ("RENDER-USD", "Render"), ("SHIB-USD", "Shiba Inu"), ("UNI7083-USD", "Uniswap"), ("AAVE-USD", "Aave"),
+    ("NEAR-USD", "Near Protocol"), ("INJ-USD", "Injective"), ("LDO-USD", "Lido DAO"), ("ICP-USD", "Internet Computer"),
 ])
+_add("future", [("BTC=F", "Bitcoin (CME)"), ("ETH=F", "Ether (CME)")])
+_add("etf", [("GBTC", "Grayscale Bitcoin Trust ETF")])
+_add("stock", [("COIN", "Coinbase"), ("MSTR", "Strategy (MicroStrategy)"), ("MARA", "MARA Holdings"), ("RIOT", "Riot Platforms")])
 
 # ---------------------------------------------------------------------------------------------------------------- ETF
 _add("etf", [

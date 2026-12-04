@@ -10,11 +10,26 @@ from __future__ import annotations
 
 import hashlib
 
+from patrick.config.crypto_context import is_crypto_target
 from patrick.config.equity_universe import is_equity_symbol
 from patrick.config.schema import RunConfig
 from patrick.data.session_calendar import session_rule_tag
 
 _ALPHA_FIELDS = {"objective": {"target_kind", "benchmark", "benchmark_source"}}
+
+
+def _inert_feature_flags(config: RunConfig) -> set[str]:
+    """Drapeaux de variables ajoutés par l'ADR 0035 qui ne changent rien au pool de ce run : faux (tout run d'avant le champ), ou le contexte
+    crypto pour une cible hors classe crypto. Ils sortent de l'empreinte ET de la clé du cache de variables : un run existant garde les deux."""
+    f = config.features
+    inert = set()
+    if not (f.enable_crypto_context_features and is_crypto_target(config.objective.target_symbol)):
+        inert.add("enable_crypto_context_features")
+    if not f.enable_cross_market_features:
+        inert.add("enable_cross_market_features")
+    if not f.enable_calendar_features:
+        inert.add("enable_calendar_features")
+    return inert
 
 
 def _fracdiff_levels(config: RunConfig) -> bool:
@@ -30,9 +45,10 @@ def _features_payload(config: RunConfig) -> dict:
     # nouvelles y entre aussi (une nouvelle arrivée après la mise en cache changerait la dernière séance).
     if not features.get("enable_text_features"):
         features.pop("enable_text_features", None)
-    else:
-        from patrick.features import text_features
-        extra["text_store"] = text_features.store_fingerprint()
+    for flag in _inert_feature_flags(config):
+        features.pop(flag, None)
+    from patrick.features import text_features
+    extra["text_store"] = text_features.store_fingerprint()
     # A3 : les modèles de `vol_models_extra` portent leur propre empreinte de code, seulement pour les runs qui les choisissent.
     from patrick.features import vol_models_extra
     if set(config.features.vol_models) & set(vol_models_extra.MODELS):
@@ -90,6 +106,7 @@ def _config_hash(config: RunConfig) -> str:
         features_exclude.add("enable_equity_context_features")
     if not config.features.enable_text_features:                 # A4 : idem, hors du hachage tant qu'il est faux
         features_exclude.add("enable_text_features")
+    features_exclude |= _inert_feature_flags(config)             # ADR 0035 : contexte crypto, tension croisée, calendrier
     if features_exclude:
         exclude["features"] = features_exclude
     # Idem pour la fenêtre récente des portes de qualité (ADR 0035) : `None` (tout run d'avant le champ) garde son hachage.

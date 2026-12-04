@@ -22,6 +22,7 @@ import numpy as np
 
 from patrick.config import defaults as D
 from patrick.config.target_label import is_value_label
+from patrick.config.targets import is_withdrawn_target
 from patrick.data import quality as quality_module
 from patrick.selection import stability as stability_module
 from patrick.tracking import class_balance
@@ -1572,6 +1573,9 @@ def synthesis_overview(conn: sqlite3.Connection, alpha: float = 0.10) -> dict:
             "significant": q["significant"] if testable else None,
             "testable": testable,
             "selection_biased": bool(q and q.get("selection_biased")),
+            # série macro ou actif rétrogradé : testé (il reste dans la famille de Benjamini-Hochberg, `fdr_n_tested`), mais plus une
+            # cible, donc aucun verdict affiché (`config/targets.py`)
+            "withdrawn": is_withdrawn_target(target),
         })
 
     prediction_rows = []
@@ -1581,6 +1585,8 @@ def synthesis_overview(conn: sqlite3.Connection, alpha: float = 0.10) -> dict:
     # docstrings and the two test_synthesis_overview_*_is_not_n_plus_1
     # regression tests. Both used to be called once per target inside this
     # loop.
+    # Les cibles dont on ne suit plus les signaux (macro, rétrogradées) n'ont ni prédiction du jour ni métrique ici.
+    targets = [t for t in targets if not is_withdrawn_target(t["target"])]
     target_names = [t["target"] for t in targets]
     latest_preds = latest_predictions_by_target(conn, target_names)
     direction_metrics = direction_metrics_by_target(conn, target_names)

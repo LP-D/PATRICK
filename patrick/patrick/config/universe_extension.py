@@ -563,6 +563,48 @@ for _group, _items in _ADDED_2026_10_09.items():
 
 ADDED_ON_2026_10_09 = tuple(sym for items in _ADDED_2026_10_09.values() for sym, _, _ in items)
 
+# Ajouts du 2026-12-04 (audit de l'univers, ADR 0035) : la classe crypto était la plus mince (14 cibles, dont 11 jamais lancées). Chaque
+# symbole a été interrogé sur Yahoo ce jour-là (`patrick audit tickers` : cotation du jour, plus de 750 séances) ; retenus seulement ceux
+# qui ont au moins 5 ans d'historique (le seuil de la classe, `D.MIN_HISTORY_YEARS_BY_CLASS`) et une exposition distincte : grandes
+# chaînes (Cosmos, Hedera, Near, Algorand, Internet Computer), finance décentralisée (Aave, Uniswap, Lido, Injective), confidentialité
+# (Monero), stockage et calcul (Filecoin, Render), fork historique (Ethereum Classic), mème (Shiba Inu, comme Dogecoin).
+# Écartés : trop récents (Aptos 2022, Sui 2023, Kaspa 2022, POL 2023 ; MATIC n'est plus servi, TON servi depuis 1 jour), projets en
+# déclin ou migrés (EOS, Dash, Zcash, Maker devenu Sky), ETF au comptant de 2024 (IBIT, FBTC, ETHA : moins de 750 séances), BITO (future
+# avec coût de roulement) et l'indice CMC 200 (introuvable).
+# Le groupe « produits cotés & actions » relie la crypto aux heures de bourse américaines : futures CME (BTC=F, ETH=F), le fonds
+# Grayscale (GBTC) et les sociétés dont le cours suit le bitcoin (Coinbase, Strategy, mineurs).
+_ADDED_2026_12_04: dict[str, list[tuple[str, str, str]]] = {
+    "Crypto (majeures)": [
+        ("ETC-USD", "EthereumClassic", "2017-11-09"),
+        ("XMR-USD", "Monero", "2017-11-09"),
+        ("FIL-USD", "Filecoin", "2017-12-13"),
+        ("ATOM-USD", "Cosmos", "2019-03-14"),
+        ("ALGO-USD", "Algorand", "2019-06-21"),
+        ("HBAR-USD", "Hedera", "2019-09-17"),
+        ("RENDER-USD", "Render", "2020-06-11"),
+        ("SHIB-USD", "ShibaInu", "2020-08-01"),
+        ("UNI7083-USD", "Uniswap", "2020-09-18"),
+        ("AAVE-USD", "Aave", "2020-10-02"),
+        ("NEAR-USD", "NearProtocol", "2020-10-14"),
+        ("INJ-USD", "Injective", "2020-10-21"),
+        ("LDO-USD", "LidoDAO", "2021-01-05"),
+        ("ICP-USD", "InternetComputer", "2021-05-10"),
+    ],
+    "Crypto (produits cotés & actions)": [
+        ("BTC=F", "Bitcoin_CME_Futures", "2017-12-18"),
+        ("ETH=F", "Ether_CME_Futures", "2021-02-05"),
+        ("GBTC", "Grayscale_Bitcoin_Trust", "2015-05-11"),
+        ("COIN", "Coinbase", "2021-04-14"),
+        ("MSTR", "Strategy_MicroStrategy", "1998-06-11"),
+        ("MARA", "MARA_Holdings", "2012-05-04"),
+        ("RIOT", "Riot_Platforms", "2016-03-31"),
+    ],
+}
+for _group, _items in _ADDED_2026_12_04.items():
+    EXTENDED_TARGET_GROUPS.setdefault(_group, []).extend(_items)
+
+ADDED_ON_2026_12_04 = tuple(sym for items in _ADDED_2026_12_04.values() for sym, _, _ in items)
+
 EXCLUDED_AT_VERIFICATION = ('^EVZ',)
 
 ADDED_ON_2026_09_27 = ("^IXIC", "^IRX", "^FVX", "^TNX", "^TYX", "PL=F", "PA=F", "HO=F", "RB=F")

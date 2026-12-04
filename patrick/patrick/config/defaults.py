@@ -123,6 +123,11 @@ DEFAULT_ENABLE_FUNDAMENTALS_FEATURES = False
 # `fred_point_in_time`), mais tout run NEUF (formulaire, lots de lancement) l'active. Sans effet sur une cible qui n'est pas une action.
 DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES = True
 
+# ADR 0035 : même principe pour le contexte crypto, la tension de marché croisée et le calendrier (`config/schema.py::FeaturesConfig`).
+DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES = True
+DEFAULT_ENABLE_CROSS_MARKET_FEATURES = True
+DEFAULT_ENABLE_CALENDAR_FEATURES = True
+
 # CHANTIER (feature/equity-asset-class, suite) -- seuil GLOBAL, parametrable,
 # d'anciennete minimale d'historique (en annees) exige a l'ingestion pour
 # TOUTE cible (`data/ingest.py`) -- remplace le 20 fige en dur. Ramene a 10
@@ -475,6 +480,19 @@ NON_TARGET_GROUPS = (FRED_TARGET_GROUP,)
 NON_TARGET_SOURCES = ("fred",)
 NON_TARGET_MESSAGE = ("Les séries macro (FRED) ne sont plus des cibles : elles restent des variables d'entraînement "
                       "(page Macro). Choisis un actif coté.")
+# Actifs cotés rétrogradés en variables d'entraînement (ADR 0035) : `{symbole: raison}`. Ils restent dans leur groupe du catalogue, donc
+# dans le pool de variables de chaque run et sur les pages Univers / Exploration, mais ne s'offrent plus au lancement, leurs anciens
+# signaux ne sont plus suivis (fonds, signaux du jour, santé) et un nouveau run sur eux est refusé (`config/targets.py`). Vide tant
+# que la liste proposée par l'audit du 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`) n'est pas validée : les fonds
+# simulés tradent la plupart de ces actifs.
+DEMOTED_TARGETS: dict[str, str] = {}
+DEMOTED_TARGET_MESSAGE = ("{symbol} n'est plus une cible ({reason}) : il reste une variable d'entraînement. Choisis un autre actif.")
+# Séries que le fournisseur ne publie plus : ni cible ni variable (une série figée serait écartée par les portes de qualité). Mêmes effets
+# qu'une rétrogradation pour les pages et les fonds ; vérifié chez Yahoo le 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`).
+DEAD_TARGETS: dict[str, str] = {
+    "MTF=F": "plus de cotation chez Yahoo depuis le 26/12/2025",
+}
+DEAD_TARGET_MESSAGE = "{symbol} n'est plus une cible ({reason}). Choisis un autre actif."
 
 DEFAULT_TARGET_GROUPS = {
     # Univers reduit (feature/universe-reduction) : commodites + macro + 4

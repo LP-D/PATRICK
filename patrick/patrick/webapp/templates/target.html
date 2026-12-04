@@ -12,10 +12,16 @@
     <span class="pk-mono">{{ target }}</span> · {{ t('as_source_' ~ fiche.source) }}
     {% if fiche.history.first %} · {{ t('as_history', d=fiche.history.first, y=('%.1f' | format(fiche.history.years))) }}{% endif %}
 </p>
+{# Plus une cible (série macro, actif rétrogradé, sorti du catalogue : `config/targets.py`) : pas de lancement, le bandeau dit pourquoi #}
+{% if fiche.non_target %}
+<p class="banner banner-warning" role="note" data-non-target="{{ fiche.non_target }}">{{ t('as_non_target_' ~ fiche.non_target, reason=fiche.non_target_note) }}</p>
+{% endif %}
 <p class="asset-actions">
+    {% if not fiche.non_target %}
     <a class="btn" href="/ml?target={{ target | urlencode }}">{{ t('as_launch_ml') }}</a>
     <a class="btn-secondary" href="/dl?target={{ target | urlencode }}">{{ t('as_launch_dl') }}</a>
     {% if fiche.source == 'yfinance' %}<a class="btn-secondary" href="/rl?target={{ target | urlencode }}">{{ t('as_launch_rl') }}</a>{% endif %}
+    {% endif %}
     <a class="btn-ghost" href="/runs?target={{ target | urlencode }}">{{ t('tg_all_runs') }}</a>
     <a class="btn-ghost" href="/news?symbol={{ target | urlencode }}">{{ t('as_news_all') }}</a>
 </p>
@@ -106,7 +112,9 @@
 <h2 id="entrainements" class="as-section-title">{{ t('as_runs_h') }}</h2>
 <p class="hint">{{ t('tg_sub2') }}</p>
 
-{% if detail is none %}
+{% if detail is none and fiche.non_target %}
+<p class="hint">{{ t('tg_empty') }}</p>
+{% elif detail is none %}
 {{ empty_state(t('tg_empty'), t('tg_empty_hint2'), '/ml?profile=quick&target=' ~ (target | urlencode), t('es_launch_quick')) }}
 {% else %}
 

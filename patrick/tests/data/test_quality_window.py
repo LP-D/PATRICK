@@ -39,22 +39,33 @@ def _closes() -> dict[str, np.ndarray]:
     return {"QWTARGET": _walk(1), "QWOLD": _walk(5), "QWLATE": late, "QWGAP": gap, "QWSPIKE": spike}
 
 
+DAILY = pd.date_range(IDX[0], IDX[-1])
+
+
+def _coin() -> pd.Series:
+    """Une crypto : cotée tous les jours, week-ends compris, depuis 2014 (comme BTC-USD chez Yahoo)."""
+    rng = np.random.default_rng(9)
+    s = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.03, len(DAILY)))), index=DAILY)
+    return s.where(DAILY >= pd.Timestamp("2014-09-17"))
+
+
 def _fake_download(tickers, start=None, auto_adjust=True, progress=False):
-    closes = _closes()
+    closes = {name: pd.Series(values, index=IDX) for name, values in _closes().items()}
+    closes["QWCOIN"] = _coin()
     syms = tickers if isinstance(tickers, list) else [tickers]
-    cols = {(field, s): closes[s] for field in ("Open", "High", "Low", "Close") for s in syms}
-    df = pd.DataFrame(cols, index=IDX)
+    cols = {(field, s): closes[s].reindex(DAILY) for field in ("Open", "High", "Low", "Close") for s in syms}
+    df = pd.DataFrame(cols, index=DAILY).dropna(how="all")        # Yahoo ne sert que les jours où au moins une série cote
     df.columns = pd.MultiIndex.from_tuples(df.columns)
     if not isinstance(tickers, list):
         df.columns = [c[0] for c in df.columns]
     return df
 
 
-def _ingest(tmp_path, monkeypatch, window_years):
+def _ingest(tmp_path, monkeypatch, window_years, target="QWTARGET", tickers=("QWOLD", "QWLATE", "QWGAP", "QWSPIKE")):
     monkeypatch.setattr(yfinance_source.yf, "download", _fake_download)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
-    objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
-    universe = UniverseConfig(yf_tickers=["QWOLD", "QWLATE", "QWGAP", "QWSPIKE"], start_date="2000-01-01")
+    objective = ObjectiveConfig(target_symbol=target, target_source="yfinance", disable_session_lag=True)
+    universe = UniverseConfig(yf_tickers=list(tickers), start_date="2000-01-01")
     dq = DataQualityConfig(window_years=window_years)
     return ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "store")), force=True, data_quality=dq)
 
@@ -76,6 +87,27 @@ def test_with_a_ten_year_window_they_are_kept_and_an_aberrant_return_still_is_no
     # avant son début, la série est absente (jamais inventée) ; aucune ligne de la cible n'est retirée
     assert df.loc[:"2015-12-31", "QWLATE"].isna().all() and df["QWLATE"].iloc[-1] == pytest.approx(_closes()["QWLATE"][-1])
     assert df.index.min() == IDX[0]
+
+
+def test_a_weekend_trading_feature_adds_no_weekend_row_to_a_weekday_target(tmp_path, monkeypatch):
+    # BTC passe désormais la porte de couverture : sans ce filtre, ^GSPC recevait des samedis et dimanches où son cours est reporté
+    df = _ingest(tmp_path, monkeypatch, 10, tickers=("QWOLD", "QWCOIN"))
+    assert "QWCOIN" in df.columns
+    assert not (df.index.dayofweek >= 5).any()
+    # le mouvement du week-end de la crypto n'est pas perdu : il apparaît sur la ligne du lundi
+    monday = df.index[(df.index.dayofweek == 0) & (df.index > pd.Timestamp("2020-01-01"))][0]
+    assert df.loc[monday, "QWCOIN"] == pytest.approx(_coin().loc[monday])
+
+
+def test_a_crypto_target_keeps_its_weekends(tmp_path, monkeypatch):
+    df = _ingest(tmp_path, monkeypatch, 10, target="QWCOIN", tickers=("QWOLD",))
+    assert (df.index.dayofweek >= 5).sum() > 1000 and df.index.min() == pd.Timestamp("2014-09-17")
+
+
+def test_runs_before_the_field_keep_their_weekend_rows(tmp_path, monkeypatch):
+    # comportement inchangé pour un run d'avant le champ (ses modèles ont été entraînés ainsi) : la crypto y est écartée par la couverture
+    df = _ingest(tmp_path, monkeypatch, None, tickers=("QWOLD", "QWCOIN"))
+    assert "QWCOIN" not in df.columns
 
 
 def test_coverage_is_measured_on_business_days_of_the_window_only():

@@ -30,7 +30,7 @@ from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.config.schema import RunConfig
 from patrick.config.target_label import split_run_label
-from patrick.config.targets import is_macro_target
+from patrick.config.targets import is_withdrawn_target
 from patrick.features import alpha_target
 from patrick.fund import instruments, prices, service, store
 from patrick.simulate import engine as sim_engine
@@ -600,7 +600,7 @@ def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
     seen: set[tuple[str, int]] = set()
     cells = []
     for row in rows:                                     # un modèle par cellule : le premier (champion, sinon le plus récent)
-        if not is_macro_target(row[3]) and (row[3], row[4]) not in seen:               # séries macro : pas négociables, jamais proposées
+        if not is_withdrawn_target(row[3]) and (row[3], row[4]) not in seen:               # séries macro : pas négociables, jamais proposées
             seen.add((row[3], row[4]))
             cells.append(row)
     cells = cells[:limit]

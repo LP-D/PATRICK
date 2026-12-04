@@ -100,6 +100,12 @@ def quality_window_start(dq: DataQualityConfig, requested_end: pd.Timestamp) -> 
     return pd.Timestamp(requested_end) - pd.DateOffset(years=int(dq.window_years))
 
 
+def trades_weekends(series: pd.Series) -> bool:
+    """La série cote-t-elle le week-end (crypto) ? Plus de 5 % de ses observations un samedi ou un dimanche."""
+    idx = series.dropna().index
+    return bool(len(idx)) and float((idx.dayofweek >= 5).mean()) > 0.05
+
+
 def quality_window_tag(dq: DataQualityConfig) -> str:
     """Suffixe de la version de cache d'un snapshot brut : un snapshot construit sous une autre fenêtre (ou sans) n'est jamais
     resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ."""
@@ -341,6 +347,11 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             f"(earliest observation {earliest.date()} > {min_history.date()})."
         )
 
+    if dq.window_years is not None and not trades_weekends(target):
+        # ADR 0035 : une série qui cote le week-end (BTC, ETH, que la fenêtre récente garde désormais dans l'univers) ajoutait à une
+        # cible cotée en semaine des lignes de samedi et dimanche où celle-ci est reportée (cours figé, label « plat ») : 1 136 lignes sur
+        # un snapshot de ^GSPC qui gardait BTC. Les runs d'avant le champ gardent leurs lignes (leurs modèles ont été entraînés ainsi).
+        df = df.loc[df.index.dayofweek < 5]
     df = df.sort_index().ffill().dropna(subset=[target.name])
     print(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
     store.save(cache_key, df, meta={"pit_version": pit})

@@ -728,6 +728,18 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "eq_ctx_euro_stress": _s("Zone euro seulement : écarts de rendement Italie et France contre Allemagne, taux de la BCE contre celui de la Fed (niveau et variation sur 22 et 66 séances).",
                              "Euro area only: Italy and France yield spreads over Germany, ECB rate against the Fed's (level and change over 22 and 66 sessions)."),
     "eq_exclusions": _s("Features non applicables", "Features not applicable"),
+    # ADR 0035 : contexte d'une cible crypto (`features/crypto_context.py`)
+    "cr_features_title": _s("Features des cryptos", "Crypto features"),
+    "cr_features_hint": _s("Une crypto, un produit coté ou une action exposée reçoit le pipeline standard plus sa position face au marché crypto.",
+                           "A coin, listed product or exposed stock gets the standard pipeline plus its position against the crypto market."),
+    "cr_ctx_relative": _s("Rendement relatif au Bitcoin et à l'Ether : 5, 22, 66 et 252 lignes.",
+                          "Return relative to Bitcoin and Ether: 5, 22, 66 and 252 rows."),
+    "cr_ctx_beta": _s("Bêta, corrélation, volatilité propre et force relative face à ces références (66 et 252 lignes).",
+                      "Beta, correlation, own volatility and relative strength against them (66 and 252 rows)."),
+    "cr_ctx_nasdaq": _s("Mêmes mesures face au Nasdaq, calculées sur les jours ouvrés seulement.",
+                        "Same measures against the Nasdaq, computed on weekdays only."),
+    "cr_ctx_ethbtc": _s("Hors Bitcoin et Ether : rapport Ether / Bitcoin (variation et écart à sa moyenne).",
+                        "Other coins: Ether / Bitcoin ratio (change and distance from its mean)."),
     # ------------------------------------------------------------------ séries, features et modèles
     "an_title": _s("Séries, features et modèles", "Series, features and models"),
     "an_subtitle": _s(
@@ -827,6 +839,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "home_col_padj": _s("p-value ajustée (BH)", "Adjusted p-value (BH)"),
     "home_selection_fold": _s("Fold de sélection (biaisé)", "Selection fold (biased)"),
     "home_not_testable": _s("Non testable", "Not testable"),
+    "home_withdrawn": _s("Plus une cible", "No longer a target"),
     "home_bh_footer": _s("p-value ajustée = correction Benjamini-Hochberg sur {n} cible(s) testée(s) à α = {alpha}. Le détail du calcul est dans le bandeau « Comprendre les p-values », en bas de page.",
                          "adjusted p-value = Benjamini-Hochberg correction over {n} tested target(s) at α = {alpha}. The calculation is explained in the \"Understand p-values\" bar at the bottom of the page."),
     "home_bh_descriptive": _s("{n} run(s) à 504/756 j hors famille (horizons descriptifs).",

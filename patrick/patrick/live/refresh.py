@@ -38,7 +38,7 @@ from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 
-from patrick.config.targets import is_macro_target
+from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
 from patrick.storage import cache_eviction
@@ -118,7 +118,7 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
         key = (target, horizon)
         if key in latest_per_pair:
             continue  # déjà gardé le plus récent (lignes triées DESC par finished_at)
-        if is_macro_target(target):
+        if is_withdrawn_target(target):
             continue                  # série macro : plus une cible (2026-10-31), son signal du jour serait de la fausse information
         resolved = artifact_path if os.path.isabs(artifact_path) else os.path.join(base_dir, artifact_path)
         if not os.path.exists(resolved):

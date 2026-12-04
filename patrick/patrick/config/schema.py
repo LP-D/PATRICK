@@ -200,6 +200,13 @@ class FeaturesConfig(BaseModel):
     # (`text/readiness.py` : 250 séances, 60 jours avec nouvelles). Faux par défaut et hors du hachage tant qu'il est faux : aucun run
     # existant ne change d'identité.
     enable_text_features: bool = False
+    # ADR 0035 (2026-12-04) : contexte d'une cible crypto (`features/crypto_context.py` : Bitcoin, Ether, Nasdaq), tension de marché
+    # croisée (`features/cross_market.py` : structure du VIX, prime de variance, écart de crédit) et calendrier (`features/calendar.py`).
+    # Faux dans le schéma et hors du hachage comme de la clé du cache de variables tant qu'ils sont faux (le contexte crypto aussi pour
+    # une cible hors classe crypto) : un run existant se rejoue à l'identique. Tout run NEUF du formulaire les active (`config/defaults.py`).
+    enable_crypto_context_features: bool = False
+    enable_cross_market_features: bool = False
+    enable_calendar_features: bool = False
     technical_lookbacks: TechnicalLookbacksConfig = Field(default_factory=TechnicalLookbacksConfig)
 
 

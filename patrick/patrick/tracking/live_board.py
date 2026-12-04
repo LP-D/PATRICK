@@ -19,7 +19,7 @@ import sqlite3
 from collections import defaultdict
 
 from patrick.config.target_label import split_run_label
-from patrick.config.targets import is_macro_target
+from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_today
 from patrick.data.session_calendar import classify_asset_class
 
@@ -45,7 +45,7 @@ def _champions(conn: sqlite3.Connection) -> dict[int, dict]:
     for target, horizon, trial_id, algo in conn.execute(
             "SELECT champion.target, champion.horizon, champion.trial_id, trial.algo FROM champion "
             "LEFT JOIN trial ON trial.trial_id = champion.trial_id"):
-        if is_macro_target(target):
+        if is_withdrawn_target(target):
             continue                  # série macro : plus une cible, son « résultat réel » serait de la fausse information
         symbol = split_run_label(target)[0]
         out[int(trial_id)] = {"target": target, "symbol": symbol, "horizon": int(horizon), "algo": algo or "?",

@@ -18,8 +18,8 @@ import sqlite3
 import statistics
 from collections.abc import Callable
 
-from patrick.config import defaults as D
 from patrick.config.target_label import run_label, split_run_label
+from patrick.config.targets import is_launchable
 from patrick.tracking import data_health, retrain_advisor
 from patrick.tracking import db as trackdb
 from patrick.tracking import home as trackhome
@@ -72,8 +72,8 @@ def _resolve(ctx: _Ctx, source: str, patch: dict, *, at: str, detail: str, is_re
         return _item(source, state="pending", **fields)
     if is_replaced(config):
         return _item(source, state="replaced", **fields)
-    if forms.TARGET_SOURCE_BY_SYMBOL.get(obj.target_symbol, "fred") in D.NON_TARGET_SOURCES:
-        return _item(source, state="blocked", problem=f"{obj.target_symbol} : cible retirée de l'univers (série macro ou hors univers).", **fields)
+    if obj.target_symbol not in forms.TARGET_SOURCE_BY_SYMBOL or not is_launchable(obj.target_symbol):
+        return _item(source, state="blocked", problem=f"{obj.target_symbol} : cible retirée de l'univers (série macro, variable seulement ou hors univers).", **fields)
     return _item(source, state="todo", patch=patch, factor=_factor(config, patch), **fields)
 
 
@@ -144,7 +144,7 @@ def _suspect_category(row: dict) -> str:
     """`macro` (cible macro retirée : rien à relancer), `fx` (change d'avant la règle d'alignement 2) ou `score` (score trop beau)."""
     symbol = split_run_label(html.unescape(row["target"]))[0]
     if (row["suspect"] == suspicion.MACRO_TARGET_REASON or symbol not in forms.TARGET_SOURCE_BY_SYMBOL
-            or forms.TARGET_SOURCE_BY_SYMBOL[symbol] in D.NON_TARGET_SOURCES):
+            or not is_launchable(symbol)):
         return "macro"
     return "fx" if row["suspect"].startswith(suspicion.ALIGNMENT_LABEL) else "score"
 
