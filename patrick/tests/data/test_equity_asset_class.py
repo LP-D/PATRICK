@@ -569,7 +569,12 @@ def test_equities_page_returns_200_and_lists_every_stock_under_its_name():
     resp = client.get("/equities")                      # redirection permanente vers /equity
     assert resp.status_code == 200
     text = resp.text + client.get("/fragments/asset-class/equity").text      # le tableau arrive en fragment, après la page
+    from patrick.config.targets import is_withdrawn_target
+
     for symbol in equity_universe.equity_symbols():
+        if is_withdrawn_target(symbol):                 # ADR 0035 : une non-cible (STLAP.PA) garde sa fiche, pas sa ligne dans la classe
+            assert f'data-symbol="{symbol}"' not in text, symbol
+            continue
         assert f'data-symbol="{symbol}"' in text, symbol
     for symbol in FORMER_SINGLE_STOCKS:
         assert str(escape(instruments.display(symbol, "fr"))) in text
