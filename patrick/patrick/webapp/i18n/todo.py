@@ -107,6 +107,11 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
                                   "Corrigé le 2026-12-01 : l'historique est coupé après le dernier cours non positif. Relancer depuis la page RL.",
                                   "Reinforcement learning refused a series whose provider-adjusted prices are negative at the start of its history. "
                                   "Fixed on 2026-12-01: the history is cut after the last non-positive price. Relaunch from the RL page."),
+    "td_g_stale_target_title": _s("Cible sans cotation récente", "Target no longer quoted"),
+    "td_g_stale_target_why": _s("Yahoo Finance ne publie plus de cours pour cette cible depuis plus de deux semaines (série arrêtée, contrat échu, titre "
+                                "retiré de la cote) : le run a été refusé avant tout entraînement. Rien à relancer tel quel : choisir un autre symbole.",
+                                "Yahoo Finance has published no price for this target for more than two weeks (discontinued series, expired contract, "
+                                "delisted stock): the run was refused before any training. Nothing to relaunch as is: pick another symbol."),
     "td_g_fetch_title": _s("Récupération impossible", "Fetch failed"),
     "td_g_fetch_why": _s("La source (Yahoo Finance, FRED) n'a pas répondu. Passager : relancer tel quel.",
                          "The source (Yahoo Finance, FRED) did not answer. Transient: relaunch as is."),

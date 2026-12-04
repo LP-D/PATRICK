@@ -9,7 +9,7 @@ import time
 import pandas as pd
 
 from patrick.config.schema import DataQualityConfig, ObjectiveConfig, UniverseConfig
-from patrick.data import history_repair, publication_lag
+from patrick.data import freshness, history_repair, publication_lag
 from patrick.data import quality as quality_module
 from patrick.data.session_calendar import session_lag_days, session_rule_tag
 from patrick.data.sources import fred_source, yfinance_source
@@ -90,6 +90,52 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
     df.attrs["n_fred_series"] = len(universe.fred_series)
     df.attrs["fred_source"] = "api" if os.environ.get(FRED_API_KEY_ENV) else "scrape"
     df.attrs["quality_issues"] = [i.to_dict() for i in quality_issues] if quality_issues is not None else []
+
+
+# Dernière cotation RÉELLE de la cible, posée par `ingest()` sur `DataFrame.attrs` (même convention que `_attach_snapshot_context`) :
+# le tableau rendu est joint à l'univers puis reporté, sa dernière ligne est celle de l'univers. MTF=F, plus cotée chez Yahoo depuis le
+# 2025-12-26, finissait au 2026-12-02 dans son instantané et passait toutes les portes (ADR 0035).
+TARGET_LAST_OBS_ATTR = "target_last_obs"
+
+
+def _cached_target_last_obs(store: DataStore, objective: ObjectiveConfig, df: pd.DataFrame) -> str | None:
+    """Chemins du cache : la plus ancienne de la dernière observation enregistrée de la cible (`_series_observations.json`, la plus
+    récente jamais vue) et de la fin de l'instantané. Jamais plus récente que la vérité : un instantané ancien ou une cible arrêtée se
+    voient tous deux périmés, et `ensure_fresh_target` retélécharge."""
+    observed = (store.series_observation(objective.target_symbol) or {}).get("date_max")
+    candidates = [pd.Timestamp(d) for d in (observed, df.index.max() if len(df) else None) if d is not None and not pd.isna(d)]
+    return str(min(candidates).date()) if candidates else None
+
+
+def stale_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig) -> freshness.StaleTargetError | None:
+    """L'erreur de fraîcheur d'une cible Yahoo dont la dernière cotation réelle date de plus de `dq.max_gap_bdays` jours ouvrés,
+    `None` sinon. Rien pour une cible FRED (calendrier de publication propre, portes de `check_fred_series`) ni pour un tableau qui ne
+    porte pas la date (instantané rejoué, doublure d'essai)."""
+    if objective.target_source != "yfinance":
+        return None
+    return freshness.stale_target_error(objective.target_symbol, raw.attrs.get(TARGET_LAST_OBS_ATTR), dq.max_gap_bdays)
+
+
+def check_target_fresh(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig) -> None:
+    """Lève `freshness.StaleTargetError` pour une cible arrêtée (prédiction du jour : l'ingestion y est déjà forcée)."""
+    error = stale_target(raw, objective, dq)
+    if error is not None:
+        raise error
+
+
+def ensure_fresh_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig, *, forced: bool, reingest) -> pd.DataFrame:
+    """Porte d'un NOUVEAU run (`run_pipeline` sans `snapshot_id`, `run_rl`) : jamais d'entraînement sur une cible Yahoo arrêtée.
+
+    `reingest()` : la même ingestion, forcée. Une cible qui paraît périmée alors que l'ingestion n'était pas forcée peut venir d'un vieil
+    instantané ou du cache de 7 jours : elle est retéléchargée une fois avant de conclure. Sans changement de configuration (le hachage
+    reste celui d'avant) ; une reprise ne passe pas ici et rejoue son instantané tel quel."""
+    if stale_target(raw, objective, dq) is None:
+        return raw
+    if not forced:
+        print(f"[FRESHNESS] {objective.target_symbol}: cached data ends {raw.attrs.get(TARGET_LAST_OBS_ATTR)} -- re-downloading.")
+        raw = reingest()
+    check_target_fresh(raw, objective, dq)
+    return raw
 
 
 def quality_window_start(dq: DataQualityConfig, requested_end: pd.Timestamp) -> pd.Timestamp | None:
@@ -209,6 +255,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     if not force and latest is not None and latest.get("pit_version") == pit:
         df = store.load(cache_key)
         _attach_snapshot_context(df, universe)
+        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective, df)
         print(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
         return df
     if not force and cached_local is not None and \
@@ -219,6 +266,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # reload, never an ad hoc one that exists nowhere on disk.
         store.save(cache_key, df, meta={"pit_version": pit})
         _attach_snapshot_context(df, universe)
+        df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective, df)
         print(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
         return df
     if not force and latest is not None:
@@ -358,4 +406,5 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit})
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
+    df.attrs[TARGET_LAST_OBS_ATTR] = _last_date(target)
     return df

@@ -163,6 +163,30 @@ def business_days_late(date_max, as_of=None) -> int:
     return int(np.busday_count(d0, d1))
 
 
+class StaleTargetError(RuntimeError):
+    """La cible Yahoo d'un nouveau run, ou d'une prédiction du jour, n'a plus de cotation récente (série arrêtée chez le fournisseur).
+    Une erreur à part : la passe live la saute sans la compter comme un modèle en échec (`live/refresh.py`)."""
+
+    def __init__(self, symbol: str, last_obs: str, late_bdays: int, threshold: int, as_of: str):
+        self.symbol, self.last_obs, self.late_bdays, self.threshold = symbol, last_obs, late_bdays, threshold
+        super().__init__(
+            f"[FRAÎCHEUR] Cible {symbol} sans cotation depuis le {last_obs} ({late_bdays} jours ouvrés avant le {as_of}, "
+            f"seuil {threshold}) : le fournisseur ne la publie sans doute plus. Rien n'est entraîné ni prédit sur une série arrêtée.")
+
+
+def stale_target_error(symbol: str, last_obs, max_gap_bdays: int, as_of=None) -> StaleTargetError | None:
+    """Porte de fraîcheur de la cible (même mesure que /universe, `business_days_late`) : l'erreur à lever quand sa dernière cotation
+    RÉELLE (`last_obs`, jamais la fin du tableau joint et reporté) date de plus de `max_gap_bdays` jours ouvrés (`DataQualityConfig`,
+    10 par défaut : deux fois le plus long pont de jours fériés connu), `None` sinon ou quand la date est inconnue."""
+    if not last_obs:
+        return None
+    as_of = as_of if as_of is not None else utc_today()
+    late = business_days_late(last_obs, as_of=as_of)
+    if late <= max_gap_bdays:
+        return None
+    return StaleTargetError(symbol, str(pd.Timestamp(last_obs).date()), late, max_gap_bdays, str(pd.Timestamp(as_of).date()))
+
+
 # FRED -- tolérance (jours ouvrés) au-delà de la date de publication ATTENDUE
 # de l'observation suivante (`fred_business_days_late`).
 FRED_RELEASE_MARGIN_BDAYS = {"daily": 2, "weekly": 3, "monthly": 5, "quarterly": 10}
@@ -238,6 +262,10 @@ def compute_freshness(symbol: str, label: str, source: str,
     candidates = [s["date_max"][:10] for s in dated_snapshots]
     if observed and observed.get("date_max"):
         candidates.append(observed["date_max"])
+        if source == "yfinance":
+            # La fin d'un instantané `raw_<symbole>` est celle de l'univers joint puis reporté, pas celle de la série : MTF=F, plus cotée
+            # depuis le 2025-12-26, y finissait le 2026-12-02 et paraissait à jour. La dernière cotation enregistrée fait seule foi.
+            candidates = [observed["date_max"]]
     if not candidates:
         return FreshnessResult(symbol=symbol, label=label, source=source,
                                 periodicity=periodicity, cached=False,

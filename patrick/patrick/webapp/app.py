@@ -618,16 +618,17 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
         evidence = {c["class"]: c for c in pooled_signal.class_summary(pooled_signal.load(conn))}
         symbols = [sym for items in groups.values() for sym, _ in items]
         depths = data_health.depth_by_symbol_for_form()
+        stale = data_health.stale_targets()           # cibles sans cotation récente : hors des lots, listées sous les cartes
         overview = launch_batches.overview(conn, family, symbols, depths, utc_today(),
-                                           sources=forms.TARGET_SOURCE_BY_SYMBOL, evidence=evidence)
-        tradable = [s for s in symbols if is_launchable(s)]
+                                           sources=forms.TARGET_SOURCE_BY_SYMBOL, evidence=evidence, stale=stale)
+        tradable = [s for s in symbols if is_launchable(s) and s not in stale]
         top_signal = [] if family == "rl" else launch_batches.top_signal(conn, tradable)
         # Valeur exacte (ADR 0032) : mêmes lots, comptés pour cet objectif, plus « là où la direction a un signal » et « déjà essayées
         # dans l'autre famille ». Le RL n'a pas cet objectif.
         value = None
         if family != "rl":
             value = launch_batches.overview(conn, family, symbols, depths, utc_today(), sources=forms.TARGET_SOURCE_BY_SYMBOL,
-                                            evidence=evidence, task="value")
+                                            evidence=evidence, task="value", stale=stale)
             value["signal"] = launch_batches.value_where_signal(conn, tradable, value["never"])
             value["n_missing_pairs"] = sum(len(gaps) for gaps in value["missing"].values())
             value["missing_horizons"] = sorted({h for gaps in value["missing"].values() for h in gaps})
@@ -639,6 +640,7 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
     return templates.TemplateResponse(
         request, "_launch_batches.html",
         {"family": family, "by_class": overview["by_class"], "missing": missing, "top_signal": top_signal, "value": value,
+         "stale": overview["stale"],
          "missing_horizons": sorted({h for gaps in missing.values() for h in gaps}),
          "n_missing_pairs": sum(len(gaps) for gaps in missing.values()), **_i18n_context(request)},
     )

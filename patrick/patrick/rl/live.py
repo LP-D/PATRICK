@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.clock import utc_today
+from patrick.data.freshness import StaleTargetError
 
 logger = logging.getLogger("patrick.rl.live")
 
@@ -77,7 +78,7 @@ def _sb3_loader(algo: str):
 
 
 def _default_data(config, store, raw_cache: dict | None):
-    from patrick.data.ingest import ingest
+    from patrick.data.ingest import check_target_fresh, ingest
     from patrick.data.sources.yfinance_source import clean_symbol
     from patrick.data.store import DataStore
     from patrick.pipeline.engine import _align_raw
@@ -89,6 +90,7 @@ def _default_data(config, store, raw_cache: dict | None):
         raw = raw_cache[key]
     else:
         raw = ingest(config.objective, config.universe, store, force=True, data_quality=config.data_quality)
+        check_target_fresh(raw, config.objective, config.data_quality)      # cible arrêtée : pas de position sur un cours figé
         raw = _align_raw(raw, config.to_run_config(), resumed=False)
         if raw_cache is not None:
             raw_cache[key] = raw
@@ -220,6 +222,10 @@ def refresh(conn: sqlite3.Connection, job_ids: list[str], *, today: dt.date | No
         try:
             res = compute(job, store=store, raw_cache=raw_cache, build_data=build_data, load_model=load_model)
             written = record(conn, res, today)
+        except StaleTargetError as exc:                              # cible arrêtée chez le fournisseur : sautée, une ligne, pas de trace
+            logger.warning("SKIP  position live RL %s : %s", job_id, exc)
+            out.append({"job_id": job_id, "status": "stale_target", "detail": str(exc)[:300]})
+            continue
         except Exception as exc:                                     # un agent illisible ne bloque pas le cycle des fonds
             logger.exception("position live RL %s", job_id)
             out.append({"job_id": job_id, "status": "error", "detail": str(exc)[:300]})

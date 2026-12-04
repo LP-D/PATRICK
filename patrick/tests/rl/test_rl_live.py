@@ -141,3 +141,21 @@ def test_refresh_writes_the_live_positions_of_a_replayed_agent(conn, tmp_path):
     (done,) = live.refresh(conn, ["job_rl"], today=dt.date(2026, 1, 16), build_data=_data, load_model=lambda p: Model())
 
     assert done["status"] == "ok" and done["written"] == len(DATES) - 261 and len(live.positions(conn, "job_rl")) == len(DATES) - 261
+
+
+def test_refresh_skips_an_agent_whose_target_is_no_longer_quoted(conn, tmp_path, caplog):
+    """Porte de fraîcheur (suite de l'ADR 0035) : une cible arrêtée chez le fournisseur est sautée en une ligne, les autres agents
+    continuent, rien n'est écrit."""
+    from patrick.data.freshness import StaleTargetError
+
+    _insert_job(conn, "job_dead", _job(tmp_path))
+    _insert_job(conn, "job_gated", _job(tmp_path, gated=True))
+
+    def dead(config=None):
+        raise StaleTargetError("^TEST", "2025-12-26", 245, 10, "2026-12-04")
+
+    out = live.refresh(conn, ["job_dead", "job_gated"], today=dt.date(2026, 12, 4), build_data=dead, load_model=lambda p: Model())
+
+    assert [(o["job_id"], o["status"]) for o in out] == [("job_dead", "stale_target"), ("job_gated", "gated")]
+    assert "2025-12-26" in out[0]["detail"] and live.positions(conn, "job_dead").empty
+    assert not [r for r in caplog.records if r.exc_info]                    # pas de trace pour une cible arrêtée

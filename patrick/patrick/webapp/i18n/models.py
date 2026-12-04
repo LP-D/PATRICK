@@ -359,6 +359,9 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     "batch_n_pairs": _s("{pairs} couple(s) cible × horizon · {n} cible(s)", "{pairs} target × horizon pair(s) · {n} target(s)"),
     "batch_rec_meta": _s("Analyse à la demande", "Analysed on demand"),
     "batch_nothing": _s("Rien à lancer", "Nothing to launch"),
+    "batch_stale_note": _s("{n} cible(s) écartée(s) des lots, sans cotation récente chez le fournisseur :",
+                           "{n} target(s) left out of the batches, no recent quote from the provider:"),
+    "batch_stale_since": _s("dernière cotation {date}", "last quote {date}"),
     # Lots de la valeur exacte (ADR 0032) : mêmes mécaniques, comptés pour cet objectif ; un clic bascule le formulaire sur « valeur exacte ».
     "batch_value_title": _s("Valeur exacte", "Exact value"),
     "batch_value_signal_name": _s("Là où la direction a un signal", "Where direction has a signal"),

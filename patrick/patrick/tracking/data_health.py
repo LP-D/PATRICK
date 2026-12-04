@@ -59,6 +59,12 @@ ERROR_KINDS: list[tuple[str, str, str, str, str]] = [
     ("insufficient_history", r"Insufficient history", "Historique insuffisant",
      "La série cible ne remonte pas assez loin pour le seuil « Historique minimum (années) ».",
      "Baisser le seuil ou choisir une autre cible : la page Lancer grise désormais ces cibles."),
+    # Porte de fraîcheur des nouveaux runs (`data/freshness.StaleTargetError`) : MTF=F, plus cotée depuis le 2025-12-26, avait été entraînée
+    # le 2026-10-29 (6 champions). Pas dans `todo_actions.FAILURE_PATCH` : relancer tel quel échouerait de même.
+    ("stale_target", r"\[FRAÎCHEUR\] Cible .* sans cotation depuis", "Cible sans cotation récente",
+     ("Le fournisseur (Yahoo Finance) ne publie plus de cours pour cette cible depuis plus de deux semaines : série arrêtée, contrat "
+      "échu ou titre retiré de la cote. Le run a été refusé avant tout entraînement."),
+     "Rien à relancer : choisir un autre symbole. Les lots de lancement écartent désormais ces cibles."),
     ("fetch", r"Could not fetch|ConnectionError|HTTPError|Timeout|timed out", "Récupération impossible",
      "La source (Yahoo Finance, FRED) n'a pas répondu ou a refusé la requête.", "Réessayer plus tard."),
     ("memory", r"MemoryError|Unable to allocate", "Mémoire insuffisante",
@@ -233,6 +239,29 @@ def history_depths(store: DataStore | None = None) -> dict[str, dict]:
         if not first:
             continue
         out[key[4:]] = {"first": str(first)[:10], "last": str(last)[:10] if last else None, "n_obs": int(rows or 0)}
+    return out
+
+
+def stale_targets(store: DataStore | None = None, max_gap_bdays: int = D.DEFAULT_QUALITY_MAX_GAP_BDAYS) -> dict[str, dict]:
+    """`{symbole: {"last", "checked", "late"}}` : les séries Yahoo dont la dernière cotation RÉELLE (`_series_observations.json`, enregistrée
+    avant tout report de valeur) précède de plus de `max_gap_bdays` jours ouvrés la dernière fois que PATRICK les a téléchargées
+    (`checked_at`, à défaut `recorded_at` pour une entrée d'avant le champ). Mesuré contre ce téléchargement et non contre aujourd'hui :
+    une cible simplement pas retéléchargée depuis un mois n'est pas une série arrêtée (TRI.PA, VIRP.PA le 2026-12-04). La fin de
+    l'instantané `raw_<cible>` ne sert jamais : c'est celle de l'univers joint (MTF=F y finissait le 2026-12-02). Aucun réseau."""
+    import numpy as np
+
+    store = store or DataStore()
+    out: dict[str, dict] = {}
+    for symbol, obs in store._read_series_index().items():
+        if obs.get("source") != "yfinance" or not obs.get("date_max"):
+            continue
+        checked = obs.get("checked_at") or obs.get("recorded_at")
+        if not checked:
+            continue
+        last, seen = date.fromisoformat(obs["date_max"][:10]), date.fromisoformat(checked[:10])
+        late = int(np.busday_count(last, seen)) if last < seen else 0
+        if late > max_gap_bdays:
+            out[symbol] = {"last": str(last), "checked": str(seen), "late": late}
     return out
 
 
