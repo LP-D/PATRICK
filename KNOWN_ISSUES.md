@@ -356,6 +356,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   fait des survivants. Lancer : pousser une branche `mutation-check/<nom>` (quelques minutes), ou « Run workflow » dans l'onglet
   Actions ; le résultat est dans les annotations et le résumé de l'exécution. Depuis le 2026-11-24, il tourne aussi seul le 1er de
   chaque mois.
+  **Mis à jour le 2026-12-04** : `tests/validation/test_dsr_dm_reference.py` n'était pas dans `pytest_add_cli_args_test_selection`, mutmut ne le
+  lançait donc pas ; ajouté, plus des tests ciblés. **dsr 203/211, diebold_mariano 250/255** (mesuré en local, Linux, mutmut 3.8.0).
+  Les 13 survivants restants sont des mutants équivalents : `sr_std <= 0` -> `< 0` dans `expected_max_sharpe` (0 x fini = 0),
+  `fisher=False` -> `None` (même valeur fausse), les six gardes `np.nan if is_nan(x) else round(x, k)` (`round(nan, k)` vaut déjà nan),
+  `d[0]` -> `d[1]` dans le test de différentiel constant, et `dtype=float` retiré d'un seul côté de la différence des pertes (l'autre
+  côté force déjà le flottant).
 - **Licence** : tous droits réservés, dite explicitement dans `LICENSE` (décision du 2026-10-20) ; aucune licence libre. À rouvrir si le projet doit être partagé ou réutilisé.
 - **Dépendances** : le seul verrou est `.github/constraints-py311.txt` (suite lente de la CI, Linux, Python 3.11) ; pas de verrou pour
   Windows / Python 3.12+. Dependabot propose des mises à jour d'actions et de dépendances, jamais fusionnées sans lecture.

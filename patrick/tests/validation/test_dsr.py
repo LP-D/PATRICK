@@ -130,3 +130,35 @@ def test_expected_max_sharpe_known_values_and_scaling():
         (1 - g) * stats.norm.ppf(0.9) + g * stats.norm.ppf(1 - 1 / (10 * np.e)))
     assert expected_max_sharpe(10, 2.5) == pytest.approx(2.5 * expected_max_sharpe(10, 1.0))
     assert expected_max_sharpe(10, 0.0) == 0.0 and expected_max_sharpe(1, 1.0) == 0.0
+
+
+# --- Survivants de mutation (2026-12-04) ---------------------------------------------------------------------------------
+
+def test_dsr_default_annualisation_is_252_periods():
+    r = _returns(n=120, seed=31)
+    out = deflated_sharpe_ratio(r, 3)
+    assert out["sr_annualized"] == round(float(np.mean(r) / np.std(r, ddof=1)) * np.sqrt(252), 4)
+    assert out["sr_annualized"] == deflated_sharpe_ratio(r, 3, periods_per_year=252)["sr_annualized"]
+
+
+def test_dsr_missing_values_in_a_plain_list_are_dropped():
+    r = _returns(n=40, seed=32)
+    with_none = [*r.tolist(), None, None]
+    out = deflated_sharpe_ratio(with_none, 3)
+    assert out["n_obs"] == 40 and out["dsr"] == deflated_sharpe_ratio(r, 3)["dsr"]
+
+
+@pytest.mark.filterwarnings("ignore:Precision loss occurred:RuntimeWarning")
+def test_dsr_constant_returns_have_a_zero_sharpe_not_an_infinite_one():
+    out = deflated_sharpe_ratio(np.full(30, 0.5), 3)
+    assert out["sr"] == 0.0 and out["sr_annualized"] == 0.0 and out["n_obs"] == 30
+
+
+def test_dsr_zero_standard_error_gives_no_verdict(monkeypatch):
+    """Erreur-type nulle (variance asymptotique ramenée à 0 par le plancher) : pas de z = x / 0, DSR et p-value NaN."""
+    from patrick.validation import dsr as dsr_mod
+
+    monkeypatch.setattr(dsr_mod, "_sharpe_std_error", lambda *_: 0.0)
+    out = deflated_sharpe_ratio(_returns(n=60, seed=33), 5, benchmark_sr=0.1)
+    assert np.isnan(out["dsr"]) and np.isnan(out["p_value"])
+    assert out["benchmark_sr"] == 0.1 and np.isfinite(out["sr"])
