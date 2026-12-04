@@ -116,11 +116,12 @@ Les séries macro ne sont plus des cibles depuis le 31/10/2026, mais plusieurs p
 - **cible hors catalogue avec des runs** (^EVZ, ^AORD, TRI.PA, VIRP.PA) : la page renvoyait une erreur 404 → elle s'affiche, en lecture
   seule.
 
-## Propositions de rétrogradation (à valider)
+## Rétrogradations (validées par Léon le 2026-12-04)
 
 Rétrograder un actif le retire des cibles sans le retirer des données. Il quitte le lancement et les signaux suivis, mais garde sa page
-et entre dans l'univers de variables de **chaque** run (`webapp/forms.universe_excluding`). La liste `D.DEMOTED_TARGETS` reste vide tant
-que Léon ne l'a pas validée, parce que les fonds simulés tradent ces actifs.
+et entre dans l'univers de variables de **chaque** autre run (`webapp/forms.universe_excluding`). Les 9 actifs ci-dessous sont dans
+`D.DEMOTED_TARGETS` depuis la validation de Léon. Pour les fonds : le pilote automatique retire chaque nuit les règles dont le modèle
+n'est plus proposé, et une règle retirée ferme ses positions le lendemain, comme pour les séries macro le 31/10.
 
 À redondance égale, on garde l'instrument négociable, puis le plus long historique. La dernière colonne mesure ce que coûterait le
 changement : sur les 56 stratégies de fonds actives, combien détiennent l'actif aujourd'hui et combien l'ont déjà tradé.

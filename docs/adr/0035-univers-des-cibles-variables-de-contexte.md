@@ -1,6 +1,6 @@
 # ADR 0035 — Univers des cibles : portes de qualité sur 10 ans, non-cibles cohérentes, cryptos étendues, variables de contexte
 
-Date : 2026-12-04. Statut : acceptée, sauf la liste des rétrogradations (`D.DEMOTED_TARGETS`, vide) qui attend la validation de Léon.
+Date : 2026-12-04. Statut : acceptée ; liste des 9 rétrogradations (`D.DEMOTED_TARGETS`) validée par Léon le même jour.
 Analyse : [`docs/audits/univers-des-cibles-2026-12-04.md`](../audits/univers-des-cibles-2026-12-04.md).
 
 Code :
@@ -46,7 +46,7 @@ L'audit (cours en cache, base en lecture seule, Yahoo) relève cinq problèmes :
 |---|---|---|
 | `macro` | séries FRED | — |
 | `dead` | série que le fournisseur ne publie plus : ni cible ni variable | `D.DEAD_TARGETS` (MTF=F) |
-| `demoted` | actif retiré des cibles, ajouté à l'univers de variables de chaque autre run | `D.DEMOTED_TARGETS` |
+| `demoted` | actif retiré des cibles, ajouté à l'univers de variables de chaque autre run | `D.DEMOTED_TARGETS` (BND, ^BSESN, ^IXIC, XLRE, ^SOX, ^VIX9D, ^VVIX, ^VXD, ^SKEW) |
 | `retired` | hors du catalogue, avec d'anciens runs | — |
 
 Pour toutes ces catégories :
@@ -81,8 +81,9 @@ Règles communes :
   conseiller et des lots, qui passent par le chemin du formulaire (`launch_batches.refit`). Les cryptos et les produits cotés peuvent
   être lancés dès 5 ans d'historique.
 - **MTF=F.** Ses 6 champions ne produisent plus de signal suivi. Aucun fonds ne la détenait.
-- **Rétrogradations.** Elles changent le comportement des fonds simulés : 9 rétrogradations sont proposées dans l'analyse, la liste
-  reste vide jusqu'à validation.
+- **Rétrogradations.** Elles changent le comportement des fonds simulés. Les 9 actifs ne sont plus proposés au pilote automatique, qui
+  retire à la passe de nuit suivante les règles qui les tradaient ; leurs positions se ferment le lendemain. 4 actifs étaient détenus
+  (XLRE, ^VVIX, ^VXD, ^SKEW, 9 détentions).
 - **Suites.**
   - Contrôle de fraîcheur de la cible au lancement.
   - Porte « cours figés » adaptée aux taux proches de zéro (^IRX).

@@ -480,12 +480,22 @@ NON_TARGET_GROUPS = (FRED_TARGET_GROUP,)
 NON_TARGET_SOURCES = ("fred",)
 NON_TARGET_MESSAGE = ("Les séries macro (FRED) ne sont plus des cibles : elles restent des variables d'entraînement "
                       "(page Macro). Choisis un actif coté.")
-# Actifs cotés rétrogradés en variables d'entraînement (ADR 0035) : `{symbole: raison}`. Ils restent dans leur groupe du catalogue, donc
-# dans le pool de variables de chaque run et sur les pages Univers / Exploration, mais ne s'offrent plus au lancement, leurs anciens
-# signaux ne sont plus suivis (fonds, signaux du jour, santé) et un nouveau run sur eux est refusé (`config/targets.py`). Vide tant
-# que la liste proposée par l'audit du 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`) n'est pas validée : les fonds
-# simulés tradent la plupart de ces actifs.
-DEMOTED_TARGETS: dict[str, str] = {}
+# Actifs cotés rétrogradés en variables d'entraînement (ADR 0035) : `{symbole: raison}`. Ils restent dans leur groupe du catalogue (leur
+# page, leur historique) et entrent dans l'univers de variables de chaque autre run (`webapp/forms.universe_excluding`), mais ne s'offrent
+# plus au lancement, leurs signaux ne sont plus suivis (fonds, signaux du jour, santé) et un nouveau run sur eux est refusé
+# (`config/targets.py`). Liste de l'audit du 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`), validée par Léon le même jour :
+# doublons à plus de 0,99 de corrélation sur 5 ans (on garde le négociable, puis le plus long historique) et indices sans produit.
+DEMOTED_TARGETS: dict[str, str] = {
+    "BND": "doublon d'AGG, corrélation 0,996, historique plus court",
+    "^BSESN": "doublon du Nifty 50 (^NSEI), corrélation 0,993",
+    "^IXIC": "doublon du Nasdaq-100 (^NDX), corrélation 0,992, non négociable",
+    "XLRE": "doublon de VNQ, corrélation 0,992, historique plus court",
+    "^SOX": "doublon de l'ETF SMH, corrélation 0,991, indice non négociable",
+    "^VIX9D": "le VIX sur 9 jours au lieu de 30, non négociable",
+    "^VVIX": "volatilité du VIX, aucun produit négociable",
+    "^VXD": "volatilité du Dow Jones, aucun produit négociable",
+    "^SKEW": "risque de queue, aucun produit négociable",
+}
 DEMOTED_TARGET_MESSAGE = ("{symbol} n'est plus une cible ({reason}) : il reste une variable d'entraînement. Choisis un autre actif.")
 # Séries que le fournisseur ne publie plus : ni cible ni variable (une série figée serait écartée par les portes de qualité). Mêmes effets
 # qu'une rétrogradation pour les pages et les fonds ; vérifié chez Yahoo le 2026-12-04 (`docs/audits/univers-des-cibles-2026-12-04.md`).
