@@ -24,7 +24,7 @@ exclus faute de lignes, et le run se terminait « done » sans un mot.
    Limite : le choix de la meilleure *classe* sur son P&L fictif n'est toujours pas corrigé (aucun Sharpe déflaté au niveau d'une stratégie n'existe encore).
 4. **Test de Diebold-Mariano sur un score continu** : erreur quadratique de P(hausse) du modèle (Brier) contre celle d'une baseline probabiliste constante, le taux de hausse de
    l'entraînement, sur le holdout (`dm_brier`, table `dm_brier_result`, migration 0048 : `dm_result.kind` est contraint à deux valeurs). Une perte 0/1 jette la confiance du
-   modèle ; le Brier la garde. Calculé pour tout run walk-forward qui a des probabilités ; diagnostic, jamais dans la famille BH.
+   modèle ; le Brier la garde. Calculé pour tout run walk-forward qui a des probabilités ; diagnostic, jamais dans la famille BH. (Remplacé par l'ADR 0036 le 2026-12-05 : il entre dans la famille BH.)
 5. **Interface** : la page d'un run affiche sa méthode d'évaluation et sa règle d'alignement (une pastille « Méthode 2 · alignement 2 »), le placebo de décalage (AUC réel →
    retardé, verdict) et le DM sur le Brier ; un run de change d'avant la correction est signalé. Une barre d'onglets relie le détail, l'analyse et le comparateur d'un run.
    Tout tableau `data_table` de 8 lignes ou plus gagne le tri au clic, un filtre texte et l'export CSV (`table_tools.js`, amélioration progressive ; les tableaux repliables

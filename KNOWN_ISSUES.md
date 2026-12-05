@@ -324,6 +324,7 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   sur 20, le Brier dit le modèle significativement PIRE que le taux de hausse : P(hausse) trop confiante sur du bruit, ce que la
   perte 0/1 ne voit pas. Réserve : la baseline du Brier (taux de hausse constant) est plus faible que celle du 0/1 (meilleure
   baseline de la classe d'actif) ; « bat le taux de base » est une affirmation plus faible que « bat la persistance ».
+  **Décidé le 2026-12-05 (ADR 0036)** : le DM Brier entre dans la famille BH, le 0/1 en repli pour les runs sans P(hausse).
 - **Un signal par le rendement de la veille d'une autre série est écarté, à raison** : le garde anti-fuite d'alignement
   (`data/alignment.py`, corrélation de rang > 0,30) retarde une telle série. Le monde à signal passe donc par un niveau lent.
 - **Effectif** : 12 mondes, un tirage chacun ; le PBO à 6 blocs a un écart-type élevé (~0,3 sur un tirage). Les bornes des tests
