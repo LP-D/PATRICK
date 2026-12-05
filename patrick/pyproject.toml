@@ -110,6 +110,7 @@ pytest_add_cli_args_test_selection = [
     "tests/validation/test_dsr.py",
     "tests/validation/test_fdr.py",
     "tests/validation/test_diebold_mariano.py",
+    "tests/validation/test_dsr_dm_reference.py",
     "tests/validation/test_pbo.py",
     "tests/validation/test_cpcv.py",
     "tests/validation/test_purge.py",
