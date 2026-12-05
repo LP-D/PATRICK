@@ -13,7 +13,7 @@ Code :
 | Fonds | `fund/selection.py` (motif `withdrawn`), `fund/autopilot.py` (`purge_dead_target_rules`), `fund/insight.py` (journal) |
 | Pages | `webapp/app.py` (fiche d'un actif, tableau des prédictions, page /crypto), `tracking/history.py` (Synthèse) |
 
-Tests : `tests/data/test_quality_window.py`, `tests/data/test_frozen_adaptive.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
+Tests : `tests/data/test_quality_window.py`, `tests/data/test_frozen_adaptive.py`, `tests/data/test_target_frozen.py`, `tests/webapp/test_non_targets.py`, `tests/features/test_market_context_families.py`.
 
 ## Contexte
 
@@ -102,7 +102,14 @@ Règles communes :
     de plus de `max_gap_bdays` jours ouvrés, après un retéléchargement si sa dernière cotation enregistrée était ancienne. La passe live saute ces
     cibles. Les lots de lancement les écartent : leur dernière cotation précède de plus de deux semaines leur dernier téléchargement
     (`checked_at`).
-  - Contrôle de qualité de la cible elle-même au lancement : la porte « cours figés » ne vérifie que les variables (les trois cas
-    connus sont retirés à la main).
+  - Contrôle de qualité de la cible elle-même au lancement. **Fait** (branche `claude/project-thread-hlskvy`) :
+    `quality.check_frozen_target` juge les gels de `check_frozen_prices_adaptive` sur les cours rapportés de la cible, dans la même
+    fenêtre. Un nouveau run, ML ou RL, refuse la cible (`FrozenTargetError`, cause « Cible aux cours figés » sur /a-faire, sans
+    relance) si un gel termine la série ou si les gels cumulés dépassent 1 % de la fenêtre. Une suite longue isolée ne la refuse
+    pas, contrairement à une variable : une cible refusée ne s'entraîne plus du tout, et CNY=X (10 clôtures identiques en 2025,
+    0,4 % de la fenêtre) reste une cible. Toute cible refusée l'est aussi par la porte des variables. Le verdict est calculé par une
+    ingestion qui télécharge et noté sur l'instantané (`target_frozen`) ; un instantané d'avant le contrôle est retéléchargé une fois.
+    Reprises, passe live et lots de lancement non concernés. Non mesuré sur le cache réel : HRC=F (seuls ses gels de 10 clôtures ou
+    plus comptent, vu ses 20 à 38 % de séances inchangées) pourrait passer la porte ; elle reste dans `D.DEAD_TARGETS`.
   - Table historique des réunions du FOMC.
 - **Après fusion.** `patrick serve` et le worker doivent être relancés (code des pages et du pipeline).

@@ -21,7 +21,7 @@ ML et DL montrent les lots de la direction, puis ceux de la valeur exacte (carte
 Un run « fait » = terminé ou en cours (table `run`), ou déjà en file / en cours (table `job`) : un lot n'en double jamais un autre.
 Un run échoué ne compte pas, il peut être relancé. Les cibles à historique trop court (< `min_history_years`) sont écartées, comme
 le formulaire les grise ; de même les cibles Yahoo sans cotation récente (`data_health.stale_targets` : série arrêtée chez le
-fournisseur, comme MTF=F), qu'un nouveau run refuserait (`data/ingest.ensure_fresh_target`), listées à part sous les cartes.
+fournisseur, comme MTF=F), qu'un nouveau run refuserait (`data/ingest.ensure_launchable_target`), listées à part sous les cartes.
 Rien n'est lancé ici : les lots 1 et 2 pré-remplissent le formulaire, le lot 3 demande une confirmation.
 """
 from __future__ import annotations

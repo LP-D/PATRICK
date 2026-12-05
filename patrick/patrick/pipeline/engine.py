@@ -55,7 +55,7 @@ from patrick.core.clock import utc_today
 from patrick.core.numeric import is_nan
 from patrick.data import alignment
 from patrick.data import quality as quality_module
-from patrick.data.ingest import ensure_fresh_target, ingest, load_snapshot
+from patrick.data.ingest import ensure_launchable_target, ingest, load_snapshot
 from patrick.data.session_calendar import (
     CURRENT_SESSION_RULE,
     classify_asset_class,
@@ -2576,10 +2576,11 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
     else:
         raw = ingest(config.objective, config.universe, store, force=force_ingest,
                      data_quality=config.data_quality)
-        # Run neuf seulement (une reprise rejoue son instantané) : jamais d'entraînement sur une cible Yahoo arrêtée (MTF=F, ADR 0035).
-        raw = ensure_fresh_target(raw, config.objective, config.data_quality, forced=force_ingest,
-                                  reingest=lambda: ingest(config.objective, config.universe, store, force=True,
-                                                          data_quality=config.data_quality))
+        # Run neuf seulement (une reprise rejoue son instantané) : jamais d'entraînement sur une cible Yahoo arrêtée (MTF=F, ADR 0035)
+        # ni sur une cible aux cours figés (STLAP.PA, ALI=F).
+        raw = ensure_launchable_target(raw, config.objective, config.data_quality, forced=force_ingest,
+                                       reingest=lambda: ingest(config.objective, config.universe, store, force=True,
+                                                               data_quality=config.data_quality))
     _require_alpha_columns(raw, config)
     raw = _align_raw(raw, config, resumed=snapshot_id is not None)
     t_ingest_end = time.time()

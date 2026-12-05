@@ -14,7 +14,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from patrick.data.ingest import ensure_fresh_target, ingest
+from patrick.data.ingest import ensure_launchable_target, ingest
 from patrick.data.session_calendar import CURRENT_SESSION_RULE
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
@@ -91,8 +91,8 @@ def run_rl(config: RLRunConfig, store: DataStore | None = None, db_path: str | N
     run_cfg = config.to_run_config()
     progress(f"[RL-DATA] ingestion de {config.objective.target_symbol} et de son univers")
     raw = ingest(config.objective, config.universe, store, force=force_ingest, data_quality=config.data_quality)
-    raw = ensure_fresh_target(raw, config.objective, config.data_quality, forced=force_ingest,      # pas d'agent sur une cible arrêtée
-                              reingest=lambda: ingest(config.objective, config.universe, store, force=True, data_quality=config.data_quality))
+    raw = ensure_launchable_target(raw, config.objective, config.data_quality, forced=force_ingest,  # ni cible arrêtée, ni cours figés
+                                   reingest=lambda: ingest(config.objective, config.universe, store, force=True, data_quality=config.data_quality))
     raw = _align_raw(raw, run_cfg, resumed=False)
     target_col = clean_symbol(config.objective.target_symbol)
     data = rl_data.build_rl_data(raw, config, target_col)
