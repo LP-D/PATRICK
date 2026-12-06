@@ -86,7 +86,7 @@ from patrick.features.interactions import (
     discover_interactions,
 )
 from patrick.features.sanitize import finite_features, finite_scaled
-from patrick.features.target import non_flat_mask
+from patrick.features.target import non_flat_mask, spec_for
 from patrick.models import calibration as calibration_lib
 from patrick.models import deep as deep_module
 from patrick.models import registry
@@ -433,7 +433,8 @@ def _cpcv_interaction_formulas(pool: pd.DataFrame, y: pd.Series, config: RunConf
     horizon, so the purge uses the longest one."""
     formulas: dict[tuple[int, ...], list[str]] = {}
     for combo in combos:
-        split = cpcv_module.build_split(groups, combo, max_horizon, embargo_bars)
+        split = cpcv_module.build_split(groups, combo, max_horizon, embargo_bars,
+                                        post_test_purge_bars=config.validation.cpcv_post_test_purge_bars)
         rows = np.asarray(y.index.isin(pool.index[split.train_mask]))
         formulas[combo] = _discover_formulas_on_rows(pool, y, rows, config, target_col)
     return formulas
@@ -649,6 +650,7 @@ class ValueData:
     lo_te: np.ndarray
     hi_te: np.ndarray
     gap: int = 0
+    sign_first: bool = False
 
 
 def _value_data(config: RunConfig, target_series: pd.Series, tr_mask: np.ndarray, te_mask: np.ndarray, horizon: int) -> ValueData | None:
@@ -660,7 +662,8 @@ def _value_data(config: RunConfig, target_series: pd.Series, tr_mask: np.ndarray
         raise ValueError("objectif « valeur exacte » : la cible n'a pas de rendements attachés (features/target.py)")
     r = ret.reindex(target_series.index).to_numpy(dtype=float)
     b = bounds.reindex(target_series.index)
-    return ValueData(r[tr_mask], r[te_mask], b["lo"].to_numpy(dtype=float)[te_mask], b["hi"].to_numpy(dtype=float)[te_mask], int(horizon))
+    return ValueData(r[tr_mask], r[te_mask], b["lo"].to_numpy(dtype=float)[te_mask], b["hi"].to_numpy(dtype=float)[te_mask], int(horizon),
+                     spec_for(config).sign_first)
 
 
 class _FoldContext:
@@ -1083,10 +1086,10 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
 def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.ndarray, value: ValueData, algo: str,
                     seed: int, sample_weight: np.ndarray | None, algo_overrides: dict):
     """Branche « valeur exacte » de `_fit_eval_full` : mêmes sorties (mesures, classe prédite, confiance, P(hausse))."""
-    model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides)).fit(
+    model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first).fit(
         X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
     r_hat = model.predict_value(X_te)
-    proba = value_lib.class_proba(r_hat, model.residuals_, value.lo_te, value.hi_te)
+    proba = value_lib.class_proba(r_hat, model.residuals_, value.lo_te, value.hi_te, value.sign_first)
     best = np.argmax(proba, axis=1)
     y_pred = value_lib.CLASSES[best]
     confidence = proba[np.arange(len(best)), best]
@@ -1521,7 +1524,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
         combo_labels: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         if config.validation.cpcv_thresholds_per_combo:
             for ci, combo in enumerate(combos):
-                fit_split = cpcv_module.build_split(groups, combo, horizon, embargo_bars=config.validation.embargo_bars)
+                fit_split = cpcv_module.build_split(groups, combo, horizon, embargo_bars=config.validation.embargo_bars,
+                                                    post_test_purge_bars=config.validation.cpcv_post_test_purge_bars)
                 t_c, r_c, _ = run_target(full_pool, config, target_col, horizon, groups[0][1] + 1,
                                          fit_dates=all_dates[fit_split.train_mask])
                 combo_labels[ci] = (t_c.reindex(idx).to_numpy().astype(int), r_c.reindex(idx).fillna("NORMAL").to_numpy())
@@ -1537,7 +1541,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                     y_all, reg_c = combo_labels[ci]
                     regime_sel = (reg_c == regime) if regime != "GLOBAL" else np.ones(len(idx), dtype=bool)
                 split = cpcv_module.build_split(groups, combo, horizon,
-                                                 embargo_bars=config.validation.embargo_bars)
+                                                 embargo_bars=config.validation.embargo_bars,
+                                                 post_test_purge_bars=config.validation.cpcv_post_test_purge_bars)
                 train_dates = set(all_dates[split.train_mask])
                 test_dates = set(all_dates[split.test_mask])
                 tr_mask = np.asarray([d in train_dates for d in idx]) & regime_sel & train_ok
@@ -2563,6 +2568,9 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         config.validation.method_version = max(config.validation.method_version, D.CURRENT_METHOD_VERSION)
         config.validation.drop_stale_returns = True
         config.validation.cpcv_thresholds_per_combo = True
+        config.validation.sign_first_classes = True
+        if config.validation.cpcv_post_test_purge_bars is None:
+            config.validation.cpcv_post_test_purge_bars = cpcv_module.CPCV_FEATURE_LOOKBACK_BARS
     t0 = time.time()
     _reset_calibration_skips()
     _prepare_deep_models(config)
