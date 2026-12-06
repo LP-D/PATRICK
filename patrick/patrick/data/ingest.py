@@ -98,6 +98,28 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
 TARGET_LAST_OBS_ATTR = "target_last_obs"
 
 
+# Verdict de la porte « cours figés » sur la cible (`quality.check_frozen_target`), calculé par une ingestion qui télécharge, sur les
+# cours RAPPORTÉS de la cible (jamais sur le tableau reporté, où un jour férié comblé passerait pour un cours figé). Noté sur l'entrée
+# de l'instantané dans le magasin et dans le cache local, puis relu par les chemins du cache : `{"issue": None}` (contrôlée, saine),
+# `{"issue": {...}}` (refusée), absent (instantané d'avant le contrôle, ou cible non contrôlée).
+TARGET_FROZEN_ATTR = "target_frozen"
+
+
+def _target_frozen_verdict(target: pd.Series, objective: ObjectiveConfig, dq: DataQualityConfig,
+                           requested_end: pd.Timestamp) -> dict | None:
+    """Le verdict à noter, `None` quand la cible n'est pas contrôlée : portes coupées (`dq.enabled=False`) ou cible FRED (pas de
+    porte « cours figés » sur une série publiée à son propre calendrier, cf. `check_fred_series`). Sur la fenêtre récente des
+    portes (`window_years`), tout l'historique sinon."""
+    if not dq.enabled or objective.target_source != "yfinance":
+        return None
+    start = quality_window_start(dq, requested_end)
+    recent = target if start is None else target.loc[target.index >= start]
+    issue = quality_module.check_frozen_target(recent.rename(objective.target_symbol), max_run=dq.max_frozen_run,
+                                               max_long_run=dq.max_gap_bdays)
+    return {"issue": issue.to_dict() if issue is not None else None,
+            "window_start": str(start.date()) if start is not None else None}
+
+
 def _cached_target_last_obs(store: DataStore, objective: ObjectiveConfig) -> str | None:
     """Chemins du cache : la dernière observation enregistrée de la cible (`_series_observations.json`, la plus récente jamais vue,
     relevée avant tout report). Jamais la fin de l'instantané, qui est celle de l'univers joint. Sans enregistrement, rien n'est jugé :
@@ -122,19 +144,49 @@ def check_target_fresh(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQu
         raise error
 
 
-def ensure_fresh_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig, *, forced: bool, reingest) -> pd.DataFrame:
-    """Porte d'un NOUVEAU run (`run_pipeline` sans `snapshot_id`, `run_rl`) : jamais d'entraînement sur une cible Yahoo arrêtée.
+def frozen_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig) -> quality_module.FrozenTargetError | None:
+    """L'erreur d'une cible dont l'ingestion a relevé des cours figés (`TARGET_FROZEN_ATTR`), `None` sinon, sans verdict ou portes
+    coupées (un verdict noté par un run aux portes actives peut se relire sur le même instantané)."""
+    if not dq.enabled:
+        return None
+    verdict = raw.attrs.get(TARGET_FROZEN_ATTR) or {}
+    issue = verdict.get("issue")
+    if not issue:
+        return None
+    return quality_module.FrozenTargetError(objective.target_symbol, issue["detail"], verdict.get("window_start"))
 
-    `reingest()` : la même ingestion, forcée. Une cible qui paraît périmée alors que l'ingestion n'était pas forcée peut seulement ne pas
-    avoir été retéléchargée depuis longtemps (dernière cotation enregistrée ancienne, cache de 7 jours) : elle est retéléchargée une fois
-    avant de conclure. Sans changement de configuration (le hachage reste celui d'avant) ; une reprise ne passe pas ici et rejoue son
-    instantané tel quel."""
-    if stale_target(raw, objective, dq) is None:
-        return raw
-    if not forced:
-        print(f"[FRESHNESS] {objective.target_symbol}: last recorded quote {raw.attrs.get(TARGET_LAST_OBS_ATTR)} -- re-downloading.")
+
+def _frozen_verdict_missing(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig) -> bool:
+    """Instantané en cache sans verdict alors que la cible devrait en avoir un : construit avant le contrôle. Seulement pour une cible
+    Yahoo dont une cotation réelle est enregistrée : les instantanés synthétiques des essais n'en ont pas, et un retéléchargement y
+    irait chercher le vrai marché (même règle que `_cached_target_last_obs`)."""
+    return (dq.enabled and objective.target_source == "yfinance" and bool(raw.attrs.get(TARGET_LAST_OBS_ATTR))
+            and TARGET_FROZEN_ATTR not in raw.attrs)
+
+
+def ensure_launchable_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: DataQualityConfig, *, forced: bool,
+                             reingest) -> pd.DataFrame:
+    """Porte d'un NOUVEAU run (`run_pipeline` sans `snapshot_id`, `run_rl`) : jamais d'entraînement sur une cible Yahoo arrêtée
+    (fraîcheur) ni sur une cible aux cours figés (`quality.check_frozen_target`).
+
+    `reingest()` : la même ingestion, forcée. Elle est appelée une fois, et seulement si l'ingestion n'était pas forcée, quand :
+    - la cible paraît périmée : elle peut seulement ne pas avoir été retéléchargée depuis longtemps (dernière cotation enregistrée
+      ancienne, cache de 7 jours) ;
+    - l'instantané en cache n'a pas de verdict « cours figés » (construit avant ce contrôle) : une fois par cible, ensuite le verdict
+      est noté sur l'instantané.
+    Sans changement de configuration (le hachage reste celui d'avant) ; une reprise ne passe pas ici et rejoue son instantané tel
+    quel."""
+    stale = stale_target(raw, objective, dq) is not None
+    unjudged = _frozen_verdict_missing(raw, objective, dq)
+    if (stale or unjudged) and not forced:
+        why = (f"last recorded quote {raw.attrs.get(TARGET_LAST_OBS_ATTR)}" if stale
+               else "cached snapshot predates the frozen-price check on the target")
+        print(f"[FRESHNESS] {objective.target_symbol}: {why} -- re-downloading.")
         raw = reingest()
     check_target_fresh(raw, objective, dq)
+    error = frozen_target(raw, objective, dq)
+    if error is not None:
+        raise error
     return raw
 
 
@@ -263,17 +315,21 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         df = store.load(cache_key)
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
+        if TARGET_FROZEN_ATTR in latest:
+            df.attrs[TARGET_FROZEN_ATTR] = latest[TARGET_FROZEN_ATTR]
         print(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
         return df
-    if not force and cached_local is not None and \
-            local_cache.read_meta(f"{cache_key}_local").get("pit_version") == pit:
+    local_meta = local_cache.read_meta(f"{cache_key}_local") if cached_local is not None else {}
+    if not force and cached_local is not None and local_meta.get("pit_version") == pit:
         df = cached_local.copy()
+        frozen_meta = {TARGET_FROZEN_ATTR: local_meta[TARGET_FROZEN_ATTR]} if TARGET_FROZEN_ATTR in local_meta else {}
         # Registered in the data lake (content-deduplicated): the run then
         # records a real snapshot_id that `/simulate` and `explain` can
         # reload, never an ad hoc one that exists nowhere on disk.
-        store.save(cache_key, df, meta={"pit_version": pit})
+        store.save(cache_key, df, meta={"pit_version": pit, **frozen_meta})
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
+        df.attrs.update(frozen_meta)
         print(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
         return df
     if not force and latest is not None:
@@ -409,9 +465,14 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         df = df.loc[df.index.dayofweek < 5]
     df = df.sort_index().ffill().dropna(subset=[target.name])
     print(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
-    store.save(cache_key, df, meta={"pit_version": pit})
-    local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit})
+    verdict = _target_frozen_verdict(target, objective, dq, requested_end)
+    frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}
+    if verdict is not None and verdict["issue"] is not None:
+        print(f"  [QUALITY] target {objective.target_symbol}: prix_figes -- {verdict['issue']['detail']}")
+    store.save(cache_key, df, meta={"pit_version": pit, **frozen_meta})
+    local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit, **frozen_meta})
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
     df.attrs[TARGET_LAST_OBS_ATTR] = _last_date(target)
+    df.attrs.update(frozen_meta)
     return df

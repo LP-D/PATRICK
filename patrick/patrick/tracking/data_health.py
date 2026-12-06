@@ -65,6 +65,12 @@ ERROR_KINDS: list[tuple[str, str, str, str, str]] = [
      ("Le fournisseur (Yahoo Finance) ne publie plus de cours pour cette cible depuis plus de deux semaines : série arrêtée, contrat "
       "échu ou titre retiré de la cote. Le run a été refusé avant tout entraînement."),
      "Rien à relancer : choisir un autre symbole. Les lots de lancement écartent désormais ces cibles."),
+    # Porte « cours figés » de la cible des nouveaux runs (`data/quality.FrozenTargetError`, suite de l'ADR 0035) : STLAP.PA, ALI=F et HRC=F
+    # s'entraînaient sur des cours largement figés. Pas dans `todo_actions.FAILURE_PATCH` : relancer tel quel échouerait de même.
+    ("frozen_target", r"\[QUALITÉ\] Cible .* aux cours figés", "Cible aux cours figés",
+     ("La cible a trop de clôtures identiques sur les 10 dernières années (gels cumulés au-delà de 1 % des séances), ou sa série finit "
+      "sur un cours figé : une part des labels serait plate ou fausse. Le run a été refusé avant tout entraînement."),
+     "Rien à relancer : choisir un autre symbole."),
     ("fetch", r"Could not fetch|ConnectionError|HTTPError|Timeout|timed out", "Récupération impossible",
      "La source (Yahoo Finance, FRED) n'a pas répondu ou a refusé la requête.", "Réessayer plus tard."),
     ("memory", r"MemoryError|Unable to allocate", "Mémoire insuffisante",

@@ -136,6 +136,29 @@ def _identical_runs(same: np.ndarray) -> list[tuple[int, int]]:
     return [(int(a), int(b - a)) for a, b in zip(starts, ends)]
 
 
+def _frozen_runs(vals: np.ndarray, max_run: int, max_long_run: int) -> list[tuple[int, int, bool]]:
+    """Les gels de `vals` (valeurs sans NaN), dans l'ordre : `(début, nombre de clôtures identiques, longue)`. Un gel est une suite
+    d'au moins `max_long_run` clôtures identiques (`longue`), ou une suite d'au moins `max_run` clôtures improbable pour la série à
+    ce moment-là (cf. FROZEN_* en tête de module). `début` indexe `np.diff(vals)` : le gel finit la série quand
+    `début + k - 1 == len(vals) - 1`."""
+    same = np.diff(vals) == 0
+    zeros = np.concatenate([[0], np.cumsum(same)])
+    out = []
+    for start, m in _identical_runs(same):
+        k = m + 1
+        if k < max_run:
+            continue
+        if k >= max_long_run:
+            out.append((start, k, True))
+            continue
+        lo = max(0, start - FROZEN_LOCAL_HALF_WINDOW)
+        hi = min(len(same), start + m + FROZEN_LOCAL_HALF_WINDOW)
+        p0 = max(int(zeros[hi] - zeros[lo]) - m, 0.5) / max(hi - lo - m, FROZEN_LOCAL_HALF_WINDOW)
+        if 252 * p0 ** (k - 1) < FROZEN_IMPROBABLE:
+            out.append((start, k, False))
+    return out
+
+
 def check_frozen_prices_adaptive(s: pd.Series, max_run: int = DEFAULT_MAX_FROZEN_RUN,
                                  max_long_run: int = DEFAULT_MAX_GAP_BDAYS) -> QualityIssue | None:
     """Porte « cours figés » des runs neufs (ADR 0035) : écarte toute suite d'au moins `max_long_run` clôtures identiques ;
@@ -145,27 +168,52 @@ def check_frozen_prices_adaptive(s: pd.Series, max_run: int = DEFAULT_MAX_FROZEN
     vals = s.dropna().values
     if len(vals) < max_run:
         return None
-    same = np.diff(vals) == 0
-    zeros = np.concatenate([[0], np.cumsum(same)])
     frozen_days = 0
-    for start, m in _identical_runs(same):
-        k = m + 1
-        if k < max_run:
-            continue
-        if k >= max_long_run:
+    for start, k, long in _frozen_runs(vals, max_run, max_long_run):
+        if long:
             return QualityIssue(s.name, "prix_figes", f"{k} consecutive identical closes (threshold {max_long_run})")
-        lo = max(0, start - FROZEN_LOCAL_HALF_WINDOW)
-        hi = min(len(same), start + m + FROZEN_LOCAL_HALF_WINDOW)
-        p0 = max(int(zeros[hi] - zeros[lo]) - m, 0.5) / max(hi - lo - m, FROZEN_LOCAL_HALF_WINDOW)
-        if 252 * p0 ** (k - 1) >= FROZEN_IMPROBABLE:
-            continue
         frozen_days += k
-        if start + m == len(same):
+        if start + k == len(vals):
             return QualityIssue(s.name, "prix_figes", f"series ends on {k} identical closes (threshold {max_run})")
     if frozen_days > FROZEN_MAX_SHARE * len(vals):
         return QualityIssue(s.name, "prix_figes", f"{frozen_days} frozen closes in total "
                                                   f"({frozen_days / len(vals):.1%}, threshold {FROZEN_MAX_SHARE:.0%})")
     return None
+
+
+def check_frozen_target(s: pd.Series, max_run: int = DEFAULT_MAX_FROZEN_RUN,
+                        max_long_run: int = DEFAULT_MAX_GAP_BDAYS) -> QualityIssue | None:
+    """Porte « cours figés » de la CIBLE d'un run neuf (suite de l'ADR 0035) : les mêmes gels que `check_frozen_prices_adaptive`,
+    jugés sur ce qu'ils font aux labels. La série est refusée si un gel la termine (cotation arrêtée mais encore publiée : chaque
+    label récent serait « plat ») ou si les gels cumulés dépassent FROZEN_MAX_SHARE de la fenêtre (une part des labels serait
+    fausse : STLAP.PA, 1 600 clôtures identiques de 2014 à 2021 ; ALI=F, 96 % de séances inchangées en 2018).
+
+    Différence avec la porte des variables : une suite longue isolée ne refuse pas la cible. Une variable écartée sort seulement du
+    pool ; une cible refusée ne s'entraîne plus du tout, et un accroc unique de 10 clôtures en 10 ans touche 0,4 % des labels
+    (CNY=X, mai-juin 2025, cible conservée par Léon le 2026-12-04). Toute série refusée ici l'est aussi par la porte des
+    variables."""
+    vals = s.dropna().values
+    if len(vals) < max_run:
+        return None
+    runs = _frozen_runs(vals, max_run, max_long_run)
+    if runs and runs[-1][0] + runs[-1][1] == len(vals):
+        return QualityIssue(s.name, "prix_figes", f"series ends on {runs[-1][1]} identical closes (threshold {max_run})")
+    frozen_days = sum(k for _start, k, _long in runs)
+    if frozen_days > FROZEN_MAX_SHARE * len(vals):
+        return QualityIssue(s.name, "prix_figes", f"{frozen_days} frozen closes in total "
+                                                  f"({frozen_days / len(vals):.1%}, threshold {FROZEN_MAX_SHARE:.0%})")
+    return None
+
+
+class FrozenTargetError(RuntimeError):
+    """La cible Yahoo d'un nouveau run a des cours figés sur la fenêtre des portes de qualité (`check_frozen_target`)."""
+
+    def __init__(self, symbol: str, detail: str, window_start: str | None):
+        self.symbol, self.detail, self.window_start = symbol, detail, window_start
+        since = f"depuis le {window_start}" if window_start else "sur tout l'historique"
+        super().__init__(
+            f"[QUALITÉ] Cible {symbol} aux cours figés {since} ({detail}) : une part de ses labels serait plate ou fausse. "
+            f"Rien n'est entraîné sur une série figée.")
 
 
 def check_quote_gaps(s: pd.Series, max_gap_bdays: int = DEFAULT_MAX_GAP_BDAYS,
