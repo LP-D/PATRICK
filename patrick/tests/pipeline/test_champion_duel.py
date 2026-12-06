@@ -440,3 +440,25 @@ def test_a_suspect_challenger_does_not_profit_from_a_failing_champion(setup):
 
     assert _duel(setup)["decision"] == "suspect_not_promoted"
     assert champions.list_champions(setup.conn) == [] and _run_exists(setup.conn, "champ_run")
+
+
+def _dm(conn, run_id, stat, p, sample="holdout"):
+    trackdb.save_dm_result(conn, run_id, {"baseline": "persistence", "dm_stat": stat, "p_value": p}, sample=sample)
+
+
+def test_a_challenger_significantly_worse_than_its_baseline_never_takes_the_title(setup):
+    _dm(setup.conn, "chal_run", 2.4, 0.01)
+    d = _duel(setup)
+    assert d["decision"] == "worse_than_baseline_not_promoted" and "persistence" in d["why"]
+    assert champions.list_archive(setup.conn) == []
+    assert _run_exists(setup.conn, "champ_run")
+
+
+def test_the_baseline_guard_reads_only_a_significant_loss_on_the_holdout(setup):
+    _dm(setup.conn, "chal_run", -2.4, 0.01)                     # significativement MEILLEUR : rien n'est bloqué
+    assert champion_duel.worse_than_baseline(setup.conn, "chal_run") is None
+    _dm(setup.conn, "chal_run", 2.4, 0.20)
+    assert champion_duel.worse_than_baseline(setup.conn, "chal_run") is None
+    _dm(setup.conn, "chal_run", 2.4, 0.01, sample="last_wf_fold")
+    assert champion_duel.worse_than_baseline(setup.conn, "chal_run") is None
+    assert _duel(setup)["decision"] == "challenger_wins"
