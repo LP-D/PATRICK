@@ -162,3 +162,30 @@ def test_dsr_zero_standard_error_gives_no_verdict(monkeypatch):
     out = deflated_sharpe_ratio(_returns(n=60, seed=33), 5, benchmark_sr=0.1)
     assert np.isnan(out["dsr"]) and np.isnan(out["p_value"])
     assert out["benchmark_sr"] == 0.1 and np.isfinite(out["sr"])
+
+
+# --- SR0 d'après la dispersion des Sharpe essayés (2026-12-06) -------------------------------------------------------------
+
+def test_trial_sharpes_scale_the_benchmark_as_in_the_paper():
+    r = _returns(seed=40)
+    trials = np.random.default_rng(41).normal(0.0, 0.03, 50)
+    out = deflated_sharpe_ratio(r, 999, trial_sharpes=trials)
+    assert out["sr0_method"] == "trials" and out["n_trials"] == 50
+    assert out["benchmark_sr"] == pytest.approx(expected_max_sharpe(50, float(np.std(trials, ddof=1))), abs=5e-7)
+
+
+def test_without_trial_sharpes_the_standard_error_stands_in_and_says_so():
+    r = _returns(seed=42)
+    assert deflated_sharpe_ratio(r, 20)["sr0_method"] == "se"
+    assert deflated_sharpe_ratio(r, 20, trial_sharpes=[0.01, np.nan])["sr0_method"] == "se"
+    assert deflated_sharpe_ratio(r, 20, benchmark_sr=0.0)["sr0_method"] == "given"
+    assert deflated_sharpe_ratio(r[:5], 20)["sr0_method"] is None
+
+
+def test_strategylab_and_validation_compute_the_same_deflated_sharpe():
+    from patrick.strategylab import robustness
+
+    r = _returns(seed=43)
+    trials = np.random.default_rng(44).normal(0.0, 0.02, 30)
+    assert robustness.deflated(r, trials)["dsr"] == pytest.approx(deflated_sharpe_ratio(r, 30, trial_sharpes=trials)["dsr"], abs=1e-4)
+    assert robustness.psr(r) == pytest.approx(deflated_sharpe_ratio(r, 1)["dsr"], abs=1e-4)

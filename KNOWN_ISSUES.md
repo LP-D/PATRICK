@@ -97,7 +97,7 @@ fichier avec des dates relatives) : correctif = `retention_days=0` dans cet appe
 
 ## Contexte de découverte
 
-Ces trois échecs sont apparus de façon répétée et cohérente tout au long
+Les trois premiers échecs (points 1 à 3, les seuls connus à l'époque) sont apparus de façon répétée et cohérente tout au long
 des sessions D1-D6 (traduction) et de mise en place de la CI — toujours
 les mêmes trois, jamais de régression supplémentaire causée par les
 changements de ces sessions (vérifié systématiquement via exécution
@@ -213,10 +213,12 @@ raison, pas pour un usage autonome.
 
 Jamais appelées hors de leurs propres tests -- blocs 5-7 du plan PATRICK
 original en 9 blocs (stratégie, backtest, exécution), jamais commencés en
-pratique puisque l'univers reste limité à `^VIX`. Pas du code mort par
+pratique quand l'univers se limitait à `^VIX` (écrit le 2026-08-11). Pas du code mort par
 accident : plomberie préparée pour cette phase future, documentée en
 commentaire de module dans `research/phase9.py` plutôt que supprimée et à
-réécrire plus tard.
+réécrire plus tard. **Mise à jour du 2026-12-06** : l'univers est multi-actifs et la
+stratégie / le backtest existent ailleurs (`simulate/`, `strategylab/`, `fund/`) ; cette
+justification ne tient plus, la décision de garder ou de retirer ces symboles reste à prendre.
 
 ---
 
@@ -226,7 +228,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
 
 - **Supprimé** : 23 constantes/fonctions Python sans aucune référence (liste dans le commit `chore: 23 définitions Python jamais utilisées`),
   138 clés de texte i18n jamais utilisées (restes de l'ancien simulateur `sim_*`, de l'ancien panneau `record_*`, d'anciens gabarits),
-  le module `tracking/black_litterman.py` (version « intérimaire » jamais branchée) avec son test et son terme de glossaire,
+  le module `tracking/black_litterman.py` (version « intérimaire » jamais branchée) avec son test et son terme de glossaire
+  (une nouvelle version, branchée sur `/portfolio`, a été réintroduite le 2026-10-18 : voir « Analyse textuelle des news et Black-Litterman »),
   3 scripts de profilage/A-B ponctuels, des copies de notebooks identiques, un `requirements.txt` d'outils sans rapport avec PATRICK,
   deux plans d'implémentation exécutés (les spécifications restent dans `docs/superpowers/specs/`).
 - **Fusionné** (`docs/historique/`) : les trois audits de septembre 2026, l'ancien système de design « Desk Amber » avec son rapport

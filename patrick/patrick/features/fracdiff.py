@@ -1,4 +1,6 @@
-"""Différenciation fractionnaire (López de Prado, AFML ch. 5) : un module OPTIONNEL, désactivé par défaut et relié à aucun entraînement.
+"""Différenciation fractionnaire (López de Prado, AFML ch. 5) : un module OPTIONNEL, désactivé par défaut ; la méthode 3
+(ADR 0011, `pipeline/identity._fracdiff_levels`) l'applique aux niveaux bruts avant l'entraînement, et la page Économétrie
+(`econometrics/transforms.py`) l'offre comme transformation.
 
 Un cours n'est pas stationnaire (sa moyenne dérive) ; le rendement l'est mais a perdu toute mémoire du niveau. La différenciation fractionnaire
 d'ordre d entre 0 (le niveau) et 1 (le rendement) cherche le plus petit d qui rend la série stationnaire en gardant le plus de mémoire.

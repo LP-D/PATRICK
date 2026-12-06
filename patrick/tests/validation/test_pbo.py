@@ -43,3 +43,26 @@ def test_pbo_nan_with_insufficient_blocks_or_trials():
     assert np.isnan(out["pbo"])
     out2 = compute_pbo(np.zeros((5, 1)))
     assert np.isnan(out2["pbo"])
+
+
+def test_ties_count_half_in_the_out_of_sample_rank():
+    from patrick.validation.pbo import relative_oos_rank
+
+    assert relative_oos_rank(np.array([0.5, 0.5, 0.4]), 0) == 0.75
+    assert relative_oos_rank(np.array([0.5, 0.6, 0.4]), 0) == 0.5
+    assert relative_oos_rank(np.array([0.5]), 0) == 0.5
+
+
+def test_a_tied_best_trial_is_not_counted_as_overfit():
+    perf = np.array([[0.6, 0.6, 0.6, 0.6], [0.6, 0.6, 0.6, 0.6], [0.4, 0.4, 0.4, 0.4]])
+    assert compute_pbo(perf)["pbo"] == 0.0
+
+
+def test_a_trial_with_a_missing_block_is_left_out_instead_of_winning_every_split():
+    rng = np.random.default_rng(3)
+    perf = rng.normal(0.5, 0.01, (6, 6))
+    perf[0] += 0.2
+    with_nan = np.vstack([np.r_[np.nan, np.full(5, 0.0)], perf])
+    out = compute_pbo(with_nan)
+    assert out["n_trials"] == 6
+    assert out["pbo"] == compute_pbo(perf)["pbo"]
