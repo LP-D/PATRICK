@@ -215,3 +215,77 @@ def test_dm_needs_exactly_ten_rows_at_h1():
     nine = diebold_mariano(a[:9], b[:9])
     assert np.isnan(nine["p_value"]) and nine["untestable_reason"] == "too_few_observations" and nine["n_obs"] == 9
     assert np.isnan(nine["mean_loss_diff"]) and nine["variance_kernel"] is None
+
+
+# --- Survivants de mutation (2026-12-04) ---------------------------------------------------------------------------------
+
+def test_dm_horizon_two_already_needs_fifteen_blocks():
+    """La règle des blocs vaut dès h=2 (premier horizon chevauchant), pas à partir de h=3."""
+    rng = np.random.default_rng(41)
+    a, b = rng.random(30), rng.random(30)
+    assert np.isfinite(diebold_mariano(a, b, h=2)["p_value"])
+    refused = diebold_mariano(a[:29], b[:29], h=2)
+    assert np.isnan(refused["p_value"]) and refused["untestable_reason"] == "horizon_too_long"
+
+
+def test_dm_untestable_results_keep_the_full_schema():
+    rng = np.random.default_rng(42)
+    for out in (diebold_mariano(rng.random(9), rng.random(9)), diebold_mariano(rng.random(40), rng.random(40), h=5)):
+        assert out["correction"] == "HLN" and out["variance_kernel"] is None and np.isnan(out["dm_stat"])
+
+
+def test_dm_constant_differential_keeps_the_full_schema_and_six_decimals():
+    out = diebold_mariano(np.full(12, 1 / 3), np.zeros(12))
+    assert out["n_obs"] == 12 and out["correction"] == "HLN" and out["variance_kernel"] is None
+    assert out["mean_loss_diff"] == round(1 / 3, 6) and out["dm_stat"] == np.inf
+    tie = diebold_mariano(np.full(12, 0.25), np.full(12, 0.25))
+    assert tie["dm_stat"] == 0.0 and tie["p_value"] == 1.0 and tie["n_obs"] == 12
+
+
+def test_dm_a_rectangular_variance_of_exactly_zero_falls_back_to_bartlett():
+    """d = [1, -1, 0, ...] à h=2 : gamma0 + 2 gamma1 = 2/n - 2/n = 0 exactement. Zéro n'est pas une variance utilisable :
+    le noyau doit passer à Bartlett (1/n > 0), pas renvoyer « rectangular » puis un test non défini."""
+    from patrick.validation.diebold_mariano import _long_run_variance
+
+    n = 40
+    d = np.zeros(n)
+    d[:2] = [1.0, -1.0]
+    var, kernel = _long_run_variance(d, 2)
+    assert kernel == "bartlett" and var == pytest.approx(1 / n)
+    out = diebold_mariano(d, np.zeros(n), h=2)
+    assert out["variance_kernel"] == "bartlett" and np.isfinite(out["p_value"])
+
+
+def test_dm_autocovariances_stop_before_the_sample_length():
+    from patrick.validation.diebold_mariano import _autocovariances
+
+    d = np.array([0.0, 1.0, 0.0, 2.0])
+    assert len(_autocovariances(d, 10)) == len(d)
+
+
+def test_dm_non_positive_variance_is_untestable_not_a_division_by_zero(monkeypatch):
+    """Garde défensive : une variance de long terme <= 0 sur un différentiel non constant donne NaN et une raison, avec
+    l'écart moyen arrondi à 6 décimales et le noyau qui l'a produite."""
+    from patrick.validation import diebold_mariano as dm_mod
+
+    monkeypatch.setattr(dm_mod, "_long_run_variance", lambda d, h: (0.0, "bartlett"))
+    a = np.array([0.1234567, 0.0] * 10)
+    out = diebold_mariano(a, np.zeros(20))
+    assert np.isnan(out["dm_stat"]) and np.isnan(out["p_value"])
+    assert out["untestable_reason"] == "undefined_variance" and out["variance_kernel"] == "bartlett"
+    assert out["mean_loss_diff"] == round(a.mean(), 6) and out["n_obs"] == 20 and out["correction"] == "HLN"
+
+
+def test_dm_student_degrees_of_freedom_are_n_minus_one_on_a_small_sample():
+    """À n=10, t(9), t(8) et t(11) diffèrent dès la 3e décimale de la p-value : le test fige df = T - 1 (HLN 1997)."""
+    from scipy import stats
+
+    a = np.array([1, 1, 0, 1, 1, 0, 1, 1, 1, 0], dtype=float)
+    b = np.array([0, 1, 0, 0, 1, 0, 0, 1, 0, 1], dtype=float)
+    out = diebold_mariano(a, b)
+    d = a - b
+    T = len(d)
+    dm_star = d.mean() / np.sqrt(d.var() / T) * np.sqrt((T - 1) / T)
+    assert out["p_value"] == round(2 * stats.t.sf(abs(dm_star), df=T - 1), 4)
+    for wrong_df in (T - 2, T + 1):
+        assert out["p_value"] != round(2 * stats.t.sf(abs(dm_star), df=wrong_df), 4)
