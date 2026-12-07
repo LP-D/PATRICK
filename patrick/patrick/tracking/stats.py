@@ -12,6 +12,7 @@ import pandas as pd
 from patrick.config.defaults import DESCRIPTIVE_HORIZONS
 from patrick.config.target_label import is_alpha_label
 from patrick.core.numeric import is_nan
+from patrick.tracking import db as trackdb
 from patrick.validation.diebold_mariano import one_sided_better_p
 from patrick.validation.fdr import benjamini_hochberg
 from patrick.validation.pbo import compute_pbo
@@ -48,7 +49,7 @@ def count_cumulative_trials(conn: sqlite3.Connection, target: str, horizon: int 
     return count_registered_trials(conn, target, horizon)
 
 
-_SELECTING_PURPOSES = ("champion_duel_challenger", "champion_duel_champion")
+_SELECTING_PURPOSES = trackdb.SELECTING_HOLDOUT_PURPOSES
 
 
 def holdout_reads(conn: sqlite3.Connection, target: str, horizon: int | None = None, *,
@@ -183,7 +184,8 @@ def family_of(target: str) -> str:
 
 
 def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
-                        kind: str = "class_specific", family: str = "raw", one_sided: bool = True) -> dict:
+                        kind: str = "class_specific", family: str = "raw", one_sided: bool = True,
+                        test: str = "brier") -> dict:
     """Phase 6.4 (P6.4) -- FDR correction (Benjamini-Hochberg) across ALL
     targets tested in the run history. Trying several targets and keeping
     the significant one raises the same multiple-testing problem as trying
@@ -230,11 +232,21 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     target only ever run at those horizons is not "tested", and their
     p-values never enter a target's minimum. Counted in `n_descriptive_runs`.
 
-    Returned counts: `n_tested` = family size m, `n_with_p_value`,
+    `test` (ADR 0036, 2026-12-05) : `"brier"` (défaut) -- pour `kind="class_specific"`, la p-value d'un run est celle du DM sur le
+    Brier de P(hausse) contre le taux de hausse de l'entraînement (`dm_brier_result`, holdout seul), unilatérale ; un run sans ce
+    test (pas de P(hausse), run d'avant le 29/10/2026) garde le DM 0/1 de `dm_result` (repli). Mesure du 2026-12-04 (KNOWN_ISSUES) :
+    0 faux positif sur 20 mondes nuls, 3 signaux sur 6 reconnus contre 1 pour le 0/1. La baseline du Brier est plus faible (taux
+    de base constant) : chaque cible dit le test retenu (`test_used`, `baseline`). `"zero_one"` redonne l'ancienne famille.
+    `kind="common"` (comparaison entre classes d'actifs) reste toujours sur le 0/1.
+
+    Returned counts: `n_tested` = family size m, `n_with_p_value`, `n_by_test` ({"brier", "zero_one"} : cibles par test retenu),
     `n_untestable` (= m - n_with_p_value), `n_selection_biased`,
     `n_descriptive_runs`."""
     if family not in ("raw", "alpha", "all"):
         raise ValueError(f"famille inconnue : {family!r} (raw, alpha, all)")
+    if test not in ("brier", "zero_one"):
+        raise ValueError(f"test inconnu : {test!r} (brier, zero_one)")
+    use_brier = test == "brier" and kind == "class_specific"
 
     def in_family(target: str) -> bool:
         return family == "all" or family_of(target) == family
@@ -244,8 +256,16 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     targets = [t for (t,) in conn.execute(
         f"SELECT DISTINCT target FROM run WHERE status = 'done' AND {not_descriptive} ORDER BY target",
         descriptive) if in_family(t)]
+    brier_runs: dict[str, tuple[str, float]] = {}
+    if use_brier:
+        for run_id, target, dm_stat, p_value in conn.execute(
+                "SELECT run.run_id, run.target, b.dm_stat, b.p_value FROM dm_brier_result b JOIN run ON b.run_id = run.run_id "
+                f"WHERE b.p_value IS NOT NULL AND run.status = 'done' AND {not_descriptive}", descriptive):
+            if in_family(target) and not is_nan(p_value):
+                p = float(p_value)
+                brier_runs[run_id] = (target, one_sided_better_p(p, dm_stat) if one_sided else p)
     rows = conn.execute(
-        "SELECT run.target, dm_result.dm_stat, dm_result.p_value, dm_result.loss FROM dm_result "
+        "SELECT run.run_id, run.target, dm_result.dm_stat, dm_result.p_value, dm_result.loss FROM dm_result "
         "JOIN run ON dm_result.run_id = run.run_id "
         "WHERE dm_result.kind = ? AND dm_result.p_value IS NOT NULL AND run.status = 'done' "
         f"AND dm_result.sample = 'holdout' AND {not_descriptive}",
@@ -253,8 +273,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     ).fetchall()
     per_target: dict[str, list[float]] = {}
     legacy_loss: dict[str, list[float]] = {}
-    for target, dm_stat, p_value, loss in rows:
-        if not in_family(target) or is_nan(p_value):
+    for run_id, target, dm_stat, p_value, loss in rows:
+        if run_id in brier_runs or not in_family(target) or is_nan(p_value):
             continue
         p = float(p_value)
         if one_sided:
@@ -264,6 +284,17 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         (per_target if loss == "direction" else legacy_loss).setdefault(target, []).append(p)
     for target, ps in legacy_loss.items():
         per_target.setdefault(target, ps)
+    # Un run a UNE p-value : celle du Brier s'il en a une, sinon celle du 0/1. Le minimum de Sidak porte sur tous les runs de la cible.
+    brier_by_target: dict[str, list[float]] = {}
+    for target, p in brier_runs.values():
+        brier_by_target.setdefault(target, []).append(p)
+    test_used: dict[str, str] = {}
+    for target, ps in brier_by_target.items():
+        zero_one = per_target.get(target, [])
+        test_used[target] = "brier" if min(ps) <= min(zero_one, default=1.0) else "zero_one"
+        per_target[target] = ps + zero_one
+    for target in per_target:
+        test_used.setdefault(target, "zero_one")
     observed = {target: (min(ps), len(ps)) for target, ps in per_target.items()}
     biased = {t for (t,) in conn.execute(
         "SELECT DISTINCT run.target FROM dm_result JOIN run ON dm_result.run_id = run.run_id "
@@ -289,6 +320,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         r["selection_biased"] = target in biased
         r["best_run_p_value"] = p_min
         r["n_runs_with_p_value"] = k
+        r["test_used"] = test_used.get(target)          # le test du run au plus petit p (celui qui décide)
+        r["baseline"] = {"brier": "taux de hausse de l'entraînement", "zero_one": "baseline 0/1 du run"}.get(test_used.get(target))
         if untestable:
             r["significant"] = False
     result["n_with_p_value"] = len(observed)
@@ -296,4 +329,6 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     result["n_selection_biased"] = len(biased & set(targets))
     result["n_bh_significant"] = sum(1 for r in result["results"].values() if r["significant"])
     result["n_descriptive_runs"] = int(n_descriptive_runs)
+    result["n_by_test"] = {name: sum(1 for t in targets if test_used.get(t) == name) for name in ("brier", "zero_one")}
+    result["test"] = "brier" if use_brier else "zero_one"
     return result

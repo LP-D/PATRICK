@@ -128,7 +128,7 @@
 
 {% if detail.target_fdr %}
 {{ metric(t('rd_fdr'), t('rd_adj_p', p='%.4f' | format(detail.target_fdr.adjusted_p_value)),
-          t('rd_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, a=detail.fdr_result.alpha, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short'))),
+          t('rd_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, a=detail.fdr_result.alpha, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short'))) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else ''),
           "ok" if detail.target_fdr.significant else "warning") }}
 {% else %}
 {{ metric(t('rd_fdr'), "—", t('rd_fdr_none'), "disabled") }}
