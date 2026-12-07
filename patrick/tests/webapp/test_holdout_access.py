@@ -158,3 +158,57 @@ def test_the_run_page_tells_how_many_times_the_holdout_was_read(tmp_path, monkey
     html_ = TestClient(app).get("/runs/run1/detail").text
     assert "Lectures du holdout" in html_
     assert "dont 2 pour choisir un modèle" in html_
+
+
+# --- finalités ajoutées par la migration 0064 ----------------------------------------------------------------------
+
+def test_the_reuse_of_the_final_read_by_the_duel_counts_as_selecting(conn):
+    _read(conn, "final_eval", "r1")
+    _read(conn, "champion_duel_reuse", "r1")
+    _read(conn, "simulation", "r1")
+    reads = trackstats.holdout_reads(conn, "^T", 5)
+    assert reads["total"] == 3
+    assert reads["selecting"] == 1          # le réemploi par le duel choisit ; la simulation non (aucun modèle n'est promu)
+
+
+def test_the_rebuild_of_migration_0064_keeps_every_earlier_read(tmp_path):
+    path = str(tmp_path / "old.db")
+    conn = trackdb.connect(path)
+    _read(conn, "final_eval", "r1")
+    _read(conn, "diagnostic", "r2")
+    before = conn.execute("SELECT * FROM holdout_access ORDER BY access_id").fetchall()
+    with conn:
+        conn.execute("DELETE FROM schema_version WHERE version >= 64")
+    conn.close()
+    conn = trackdb.connect(path)            # rejoue 0064 sur une table qui a déjà des lignes
+    try:
+        assert conn.execute("SELECT * FROM holdout_access ORDER BY access_id").fetchall() == before
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' "
+                            "AND name = 'idx_holdout_access_target_horizon'").fetchone()
+        _read(conn, "simulation", "r3")
+        with pytest.raises(sqlite3.IntegrityError):
+            _read(conn, purpose="peek")
+    finally:
+        conn.close()
+
+
+def test_a_duel_on_a_database_without_the_reuse_purpose_still_runs(monkeypatch, capsys):
+    """Worker démarré avant la mise à jour : sa base a été migrée par l'ancien code, la table refuse `champion_duel_reuse`."""
+    def refuse(*args, **kwargs):
+        raise sqlite3.IntegrityError("CHECK constraint failed: purpose")
+
+    monkeypatch.setattr(trackdb, "record_holdout_access", refuse)
+
+    class St:
+        conn = None
+        n_wf = 0
+        all_dates_full = __import__("pandas").to_datetime(["2025-01-02", "2026-03-31"])
+
+        class config:
+            class objective:
+                @staticmethod
+                def run_label():
+                    return "^T"
+
+    champion_duel._note_reuse(St, 5, "r1", {"n_test": 10})
+    assert "IntegrityError" in capsys.readouterr().err

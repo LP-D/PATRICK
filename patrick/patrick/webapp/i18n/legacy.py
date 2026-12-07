@@ -230,6 +230,8 @@ LEGACY_STRINGS: dict[str, dict[str, str]] = {
     'rd_fdr': _s('Correction FDR (cette cible)', 'FDR correction (this target)'),
     'rd_adj_p': _s('p ajustée = {p}', 'adjusted p = {p}'),
     'rd_fdr_rel': _s('rang {r}/{n} cibles testées (BH, α={a}) — {s}', 'rank {r}/{n} targets tested (BH, α={a}) — {s}'),
+    'fdr_test_brier': _s('test : DM sur le Brier de P(hausse), contre le taux de hausse de l\'entraînement', 'test: DM on the Brier score of P(up), against the training up-rate'),
+    'fdr_test_zero_one': _s('test : DM sur la perte 0/1, contre la baseline du run', 'test: DM on the 0/1 loss, against the run\'s baseline'),
     'rd_fdr_none': _s('Pas de résultat Diebold-Mariano à situer parmi les autres cibles.', 'No Diebold-Mariano result to rank among the other targets.'),
     'rd_corr': _s('Corrélation test/holdout (Spearman, grille complète)', 'Test/holdout correlation (Spearman, full grid)'),
     'rd_corr_rel': _s("p = {p}, n = {n} essais — diagnostic lecture seule (n'influence jamais une sélection).", 'p = {p}, n = {n} trials — read-only diagnostic (never influences a selection).'),

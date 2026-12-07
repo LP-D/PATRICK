@@ -148,7 +148,8 @@ def test_every_holdout_read_of_a_launch_is_registered_with_its_purpose_and_run(t
     - une évaluation finale, pour le gagnant global seulement ;
     - le diagnostic note TOUS les essais de la grille : une lecture par essai ;
     - le placebo de décalage (ADR 0008) relit le holdout pour le modèle final : une lecture « diagnostic » de plus ;
-    - le duel lit le holdout du challenger de l'AUTRE horizon (celui du gagnant global est réutilisé, pas relu)."""
+    - le duel lit le holdout du challenger de l'AUTRE horizon ; celui du gagnant global n'est pas relu, mais son réemploi pour
+      décider du titre est inscrit (`champion_duel_reuse`, migration 0064)."""
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))
@@ -161,7 +162,8 @@ def test_every_holdout_read_of_a_launch_is_registered_with_its_purpose_and_run(t
     conn = trackdb.connect(db_path)
     try:
         n_trials = conn.execute("SELECT COUNT(*) FROM trial").fetchone()[0]
-        assert _reads_by_purpose(conn) == {"final_eval": 1, "diagnostic": n_trials + 1, "champion_duel_challenger": 1}
+        assert _reads_by_purpose(conn) == {"final_eval": 1, "diagnostic": n_trials + 1, "champion_duel_challenger": 1,
+                                         "champion_duel_reuse": 1}
         # Chaque lecture dit quel run elle sert et quelle fenêtre elle a lue.
         rows = conn.execute("SELECT run_id, horizon, holdout_start, holdout_end, n_rows FROM holdout_access").fetchall()
         run_horizon = dict(conn.execute("SELECT run_id, horizon FROM run").fetchall())
@@ -189,7 +191,10 @@ def test_the_duel_registers_its_reads_of_the_champion_on_the_same_holdout(tmp_pa
     try:
         reads = trackstats.holdout_reads(conn, TARGET, 5)
         assert reads["by_purpose"]["champion_duel_champion"] == 1
-        assert reads["selecting"] == 1           # le challenger, lui, a réutilisé sa lecture finale
+        # Le challenger réutilise sa lecture finale : pas de relecture, mais elle sert à choisir (`champion_duel_reuse`).
+        assert reads["by_purpose"]["champion_duel_reuse"] == 2       # un par run : le premier a pris le titre sur elle aussi
+        assert reads["by_purpose"].get("champion_duel_challenger", 0) == 0
+        assert reads["selecting"] == 3
         assert reads["n_runs"] == 2
         # La lecture du champion est portée par le run du challenger (le perdant peut être élagué ensuite : la ligne reste).
         reader = conn.execute("SELECT run_id FROM holdout_access WHERE purpose = 'champion_duel_champion'").fetchone()[0]
