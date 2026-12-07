@@ -183,7 +183,8 @@ def family_of(target: str) -> str:
 
 
 def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
-                        kind: str = "class_specific", family: str = "raw", one_sided: bool = True) -> dict:
+                        kind: str = "class_specific", family: str = "raw", one_sided: bool = True,
+                        method: str = "bh") -> dict:
     """Phase 6.4 (P6.4) -- FDR correction (Benjamini-Hochberg) across ALL
     targets tested in the run history. Trying several targets and keeping
     the significant one raises the same multiple-testing problem as trying
@@ -214,6 +215,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     prise telle quelle, un modèle SIGNIFICATIVEMENT MOINS BON que sa baseline passait pour une découverte. Seule la
     direction « le modèle fait mieux » compte (`dm_stat < 0` : p/2, sinon 1 - p/2). `one_sided=False` redonne l'ancien
     calcul bilatéral (comparaison historique uniquement). La p-value de `dm_result` reste bilatérale, comme stockée.
+
+    `method` : `"bh"` (défaut) ou `"by"` (Benjamini-Yekutieli, dépendance quelconque entre cibles, `validation/fdr.py`).
 
     `kind` (Phase X5, migration 0010): `"class_specific"` (default -- each
     target's own asset-class-specific comparison, the MAIN result) or
@@ -281,7 +284,7 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         else:
             p_values[target] = 1.0
 
-    result = benjamini_hochberg(p_values, alpha=alpha)
+    result = benjamini_hochberg(p_values, alpha=alpha, method=method)
     for target, r in result["results"].items():
         p_min, k = observed.get(target, (None, 0))
         untestable = target not in observed

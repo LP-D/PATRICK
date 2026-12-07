@@ -30,6 +30,9 @@ import math
 import time
 import traceback
 
+import numpy as np
+import pandas as pd
+
 from patrick.config.schema import RunConfig
 from patrick.pipeline import engine
 from patrick.tracking import champions, relaunch_stats
@@ -151,6 +154,27 @@ RULE_LIVE = ("champion clearly below chance on its judged live predictions (trac
 WORSE_THAN_BASELINE_ALPHA = 0.05
 
 
+def delong_record(chal_eval: dict | None, champ_eval: dict | None, horizon: int) -> dict | None:
+    """Test de DeLong de l'écart d'AUC de direction entre challenger et champion, sur leurs dates de holdout communes
+    (`validation/forecast_tests.delong_test`). INFORMATIF : enregistré avec le duel, il ne change pas la règle de décision (ADR 0023).
+    `None` quand une P(hausse) ou les dates manquent."""
+    from patrick.validation.forecast_tests import delong_test
+
+    try:
+        frames = []
+        for ev in (chal_eval, champ_eval):
+            if not ev or ev.get("p_up") is None or ev.get("test_dates") is None:
+                return None
+            frames.append(pd.DataFrame({"y": np.isin(np.asarray(ev["y_true"]), (2, 3)).astype(float),
+                                        "p": np.asarray(ev["p_up"], dtype=float)}, index=pd.Index(ev["test_dates"])))
+        common = frames[0].join(frames[1], lsuffix="_chal", rsuffix="_champ", how="inner")
+        out = delong_test(common["y_chal"], common["p_chal"], common["p_champ"], h=horizon)
+    except Exception:  # noqa: BLE001 -- mesure d'appoint : jamais un échec de duel
+        traceback.print_exc()
+        return None
+    return {"auc_challenger": out["auc_a"], "auc_champion": out["auc_b"], "z": out["z"], "p_value": out["p_value"], "n": out["n"]}
+
+
 def worse_than_baseline(conn, run_id: str) -> dict | None:
     """Le modèle de ce run fait-il SIGNIFICATIVEMENT PIRE que sa baseline sur le holdout ? DM bilatéral de `dm_result` (classe d'actifs,
     échantillon holdout), statistique positive (le modèle perd plus) et p < `WORSE_THAN_BASELINE_ALPHA`. `None` sinon ou sans résultat.
@@ -268,6 +292,7 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
         "challenger": _describe(run_id, trial_id, best_h, chal_eval),
         "champion": _describe(champion["run_id"], champion["trial_id"], champ_cfg, champ_eval),
         "winner": "challenger" if challenger_wins else "champion",
+        "delong": delong_record(chal_eval, champ_eval, horizon),
     }
     if challenger_wins:
         champions.promote(st.conn, target, horizon, run_id, trial_id, reason="won_duel", holdout_f1_dir=chal_f1)
