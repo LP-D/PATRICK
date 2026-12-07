@@ -173,6 +173,11 @@ LEGACY_STRINGS: dict[str, dict[str, str]] = {
     'rd_section_config': _s('Configuration', 'Configuration'),
     'rd_cum_rel': _s('Toutes les configurations testées sur cette cible/horizon, tout run confondu.', 'All configurations tested on this target/horizon, across all runs.'),
     'rd_pbo_none': _s("Pas assez d'essais avec folds/chemins complets sur cette cible/horizon/régime.", 'Not enough trials with complete folds/paths for this target/horizon/regime.'),
+    # C22 / C43 : ce qui sort du calcul est compté et dit, pas jeté en silence.
+    'pbo_exclusions': _s("exclus : {k} essai(s) incomplet(s) (élagués ou interrompus : l'élagage est une sélection, le PBO peut être sous-estimé), {r} run(s) d'un autre découpage",
+                         'excluded: {k} incomplete trial(s) (pruned or interrupted: pruning is a selection, PBO may be underestimated), {r} run(s) with another fold layout'),
+    'fdr_family_mix': _s('famille m = {n} : {k} avec un test, {u} sans test entrées avec p = 1 (le seuil des autres en est plus strict)',
+                         'family m = {n}: {k} with a test, {u} without one entered at p = 1 (stricter threshold for the others)'),
     'rd_pbo_ci': _s('IC 90% [{lo}, {hi}] (bootstrap, {n} combinaisons)', '90% CI [{lo}, {hi}] (bootstrap, {n} combinations)'),
     'rd_dm': _s('Diebold-Mariano', 'Diebold-Mariano'),
     'rd_not_computed': _s('non calculé', 'not computed'),

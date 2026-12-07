@@ -218,6 +218,23 @@ SEGMENT_WARNINGS = {
 }
 
 
+# C35 : une cible non investissable (indice de volatilité, indice de taux) donne un P&L illustratif, jamais réalisable : son Sharpe
+# n'entre ni dans le DSR ni dans les tableaux de performance (`untradable` dans le résultat).
+UNTRADABLE_WARNINGS = {
+    "volatility": ("Indice de volatilité : il ne se négocie pas directement (contrats à terme ou produits cotés à report négatif, "
+                   "qui ne suivent pas l'indice). P&L illustratif : pas de Sharpe déflaté, à ne pas comparer aux autres cibles."),
+    "yield": ("Indice de taux : la série est un rendement en %, pas un prix. P&L illustratif : pas de Sharpe déflaté, à ne pas "
+              "comparer aux autres cibles."),
+}
+
+
+def untradable_target(target_label: str) -> str | None:
+    """Raison pour laquelle la cible d'un run (étiquette `run.target`, éventuellement `actif__alpha_...`) n'est pas investissable."""
+    from patrick.data.session_calendar import untradable_kind
+
+    return untradable_kind(str(target_label).split("__", 1)[0])
+
+
 SCORE_WARNING = ("Ce modèle n'a pas de P(hausse) enregistrée (essai antérieur à la colonne `p_up`) : le score est déduit de la confiance "
                  "de la classe prédite, du côté de la prédiction. Ce n'est pas une probabilité : le seuil ne trie plus les signaux par "
                  "conviction. Réentraîner le modèle pour obtenir une vraie P(hausse).")
@@ -454,14 +471,16 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         break_even_bps = solve_break_even_cost_bps(gross_returns, turnover)
         strat_summary["break_even_cost_bps"] = break_even_bps
 
-        n_configs = count_simulations_for_target(conn, run["target"])
-        # F03: the strategy was selected among EVERY configuration evaluated
-        # for this target (scan, each Optuna trial, previous simulations --
-        # `trial_registry`), not only among past simulations; +1 for this one.
-        dsr_n_trials = trackstats.count_registered_trials(conn, run["target"]) + 1
+        n_configs = count_simulations_for_target(conn, run["target"])   # simulations seules, affichées à part
+        # F03 : la stratégie a été choisie parmi TOUTES les configurations évaluées (scan, chaque essai Optuna, simulations
+        # précédentes -- `trial_registry`), pas seulement parmi les simulations ; +1 pour celle-ci. C50 : même famille que le
+        # compteur d'essais du run et des pages d'analyse (cible x horizon du run, METHODOLOGY.md section 4) ; les horizons
+        # descriptifs (504/756 j) n'y entrent plus pour un run à un horizon de décision.
+        dsr_n_trials = trackstats.count_cumulative_trials(conn, run["target"], run["horizon"]) + 1
         dsr = deflated_sharpe_ratio(strategy_returns.values, n_trials=dsr_n_trials)
-        strat_summary["deflated_sharpe"] = dsr["dsr"]
-        strat_summary["sharpe_p_value"] = dsr["p_value"]
+        untradable = untradable_target(run["target"])
+        strat_summary["deflated_sharpe"] = None if untradable else dsr["dsr"]
+        strat_summary["sharpe_p_value"] = None if untradable else dsr["p_value"]
         strat_summary["dsr_n_trials"] = dsr_n_trials
 
         result = {
@@ -471,6 +490,8 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
             "segment_warning": SEGMENT_WARNINGS.get(segment),
             "score_source": source,
             "score_warning": None if source == "p_up" else SCORE_WARNING,
+            "untradable": untradable,
+            "untradable_warning": UNTRADABLE_WARNINGS.get(untradable) if untradable else None,
             "available_segments": segments,
             "params": params.to_dict(),
             "n_days": len(daily_index),

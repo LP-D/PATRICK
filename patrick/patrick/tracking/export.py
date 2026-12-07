@@ -69,7 +69,8 @@ def _fit_live_calibrator(config: RunConfig, X_n: np.ndarray, y: np.ndarray, samp
     y_cal = y[split.cal_start:split.thr_start]
     if not calibration_lib.calibration_classes_match(fit_clf, y_cal):
         return None, None
-    method = config.models.calibration_method
+    method = calibration_lib.effective_method(config.models.calibration_method, fit_clf, y_cal,
+                                              config.models.calibration_min_class_rows)    # C44 : même règle que le walk-forward
     calibrator = calibration_lib.fit_prefit_calibrator(fit_clf, X_n[split.cal_start:split.thr_start], y_cal, method=method)
     return calibrator, {"method": method, "n_fit_rows": int(split.fit_end),
                         "n_calibration_rows": int(split.thr_start - split.cal_start), "gap": int(horizon)}

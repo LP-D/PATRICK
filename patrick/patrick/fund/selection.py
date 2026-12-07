@@ -53,6 +53,7 @@ _CHUNK = 500
 
 LABELS = {
     "fred": "série FRED (non négociable)",
+    "untradable": "indice non négociable (volatilité ou taux) : P&L seulement illustratif",
     "withdrawn": "plus une cible (rétrogradée en variable ou série inexploitable)",
     "alpha": "modèle d'alpha (paire couverte : non gérée par le pilote)",
     "descriptive": "horizon descriptif (pas un signal de portefeuille)",
@@ -248,6 +249,8 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
     for target, horizon, run_id, trial_id, algo in champions:
         if target in fred:
             reject(target, horizon, "fred")
+        elif sim_engine.untradable_target(target):     # C35 : ^VIX, ^TNX... ne s'achètent pas ; leur règle sort au cycle suivant
+            reject(target, horizon, "untradable")
         elif is_withdrawn_target(target):          # ADR 0035 : ses signaux ne sont plus suivis, le pilote retire sa règle au cycle suivant
             reject(target, horizon, "withdrawn", withdrawn_note(split_run_label(target)[0]) or None)
         elif is_alpha_label(target):

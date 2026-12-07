@@ -141,8 +141,16 @@ via quatre garde-fous dans `patrick/validation/` :
   en avoir essayé bien plus qu'un run isolé ne le suggère.
 - **Sharpe déflaté** (`dsr.py::deflated_sharpe_ratio`, Bailey & López de
   Prado 2014) : corrige le Sharpe observé du nombre d'essais dont le
-  gagnant a été sélectionné. Affiché systématiquement à côté du Sharpe
-  brut, jamais seul (anti-pattern #6).
+  gagnant a été sélectionné. Affiché à côté du Sharpe brut, jamais seul
+  (anti-pattern #6), partout où une courbe de P&L existe : simulateur,
+  fonds, stratégies, RL. Le simulateur compte la **même famille** que le
+  compteur d'essais ci-dessus — essais enregistrés de la cible **à l'horizon
+  du run** (`trial_registry`), plus la simulation en cours (C50) ; les
+  configurations de simulation déjà testées sur la cible restent affichées
+  à part. Sur un indice non négociable (volatilité : `^VIX`, `^VVIX`...,
+  taux : `^TNX`, `^IRX`...), le P&L n'est qu'illustratif : pas de Sharpe
+  déflaté, un avertissement à la place, et le pilote des fonds n'en suit
+  jamais le signal (C35, `session_calendar.untradable_kind`).
 - **PBO** (`pbo.py::compute_pbo`, CSCV par blocs) : probabilité que la
   config gagnante en échantillon (IS) soit perdante hors échantillon (OOS),
   estimée en partitionnant les blocs temporels en toutes les combinaisons
@@ -247,6 +255,15 @@ nulle part dans le pipeline. Phase 5.3 :
   est maintenant branché dans `_fit_eval` (`pipeline/engine.py`) :
   calibration isotonique + seuil recherché sur les 15% les plus récents du
   train (jamais le test).
+- Minimum par classe (C44, runs neufs calibrés) : la carte isotonique est
+  ajustée sur ~7,5 % du train ; avec 3 lignes « hausse forte » c'est un
+  escalier à travers ces 3 points. Sous `CALIBRATION_MIN_CLASS_ROWS` (10)
+  lignes de calibration pour une classe du modèle, l'ajustement passe à
+  Platt (`models/calibration.py::effective_method` : 2 paramètres par classe
+  et lissage des cibles de Platt), dans le walk-forward comme pour le
+  calibrateur exporté (le nombre de replis est imprimé en fin de scan). Un
+  run enregistré avant la règle (`models.calibration_min_class_rows = 0`)
+  garde son JSON, son hachage et sa calibration.
 
 **L'A/B test empirique sur 5 cibles (demandé par le plan) n'a pas pu être
 exécuté dans cette session** : le sandbox n'a pas d'accès réseau à
@@ -886,10 +903,7 @@ même snapshot (déduplication par hash), deux ingestions différentes le même
 jour coexistent sans s'écraser. `DataStore.query()` lit directement les
 Parquet par SQL via DuckDB, sans recharger un par un en pandas.
 
-**Limite connue** : le Sharpe déflaté (`validation/dsr.py`, section 4) est
-implémenté et testé mais **pas encore appelé depuis `run_pipeline`** — il a
-besoin d'une courbe de P&L à déflater, produite par le simulateur (section
-6), pas encore branchée en amont. Module autonome, prêt à être appelé une
-fois ce branchement fait — corrige une imprécision de la section 4
-ci-dessus, qui le décrit comme "affiché systématiquement" (vrai pour PBO et
-DM, pas encore pour DSR).
+**Sharpe déflaté et `run_pipeline`** : le pipeline ne produit pas de courbe
+de P&L, il n'appelle donc pas `validation/dsr.py`. Le Sharpe déflaté est
+calculé là où une courbe existe (simulateur, fonds, stratégies, RL : voir la
+section 4) ; un run se juge à son holdout, à son DM et à son PBO.

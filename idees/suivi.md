@@ -1,0 +1,54 @@
+# Suivi des 200 idées (`patrick-200-idees-2026-12-04.md`)
+
+Codes : **I** = implémentation, **A** = amélioration, **C** = correction, **D** = affichage (numéro de la liste).
+Règles suivies : une PR par paquet ; une règle qui change la définition d'un run ne vaut que pour les runs neufs (les runs
+enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'ancienne valeur) ; golden régénéré par
+`golden-regen.yml` quand un paquet le fait bouger ; une idée [S] n'est livrée qu'en option, avec sa mesure.
+
+## Déjà faits avant ce suivi
+
+| Codes | Où |
+|---|---|
+| C1, C2, C3, C4, C5, C13, C15, C16, C17, C19, C20, C21, C23 | PR 127 (lot 1) |
+| C6, C7, C8 | PR 127 (lot 2) |
+| C11, C31, C32, C40 | PR 127 (lot 3) |
+| I5 (informatif), I7, A8 | PR 128 (lot 4) |
+| Exclus d'origine (autre fil) : prix figés des cibles, mutants dsr/DM, simulateur dans `holdout_access`, DM sur score continu | ADR 0035, PR 124, PR 126, ADR 0036 |
+
+## Paquets
+
+| Paquet | Thème | Codes | État |
+|---|---|---|---|
+| 1 | Comptage des essais, DSR, famille BH | C14, C22, C26, C35, C43, C44, C50 | fait (PR du paquet 1) |
+| 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | à faire |
+| 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | à faire |
+| 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | à faire |
+| 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | à faire |
+| 6 | Duel et sélection | I1, I35/A35, I40, A7, A9, A10, A11, A24 | à faire |
+| 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | à faire |
+| 8 | Dérive et live | I22, I23, I24, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
+| 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | à faire |
+| 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
+| 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
+| 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | à faire |
+| 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | à faire |
+| 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | à faire |
+| 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | à faire |
+| 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | à faire |
+| 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | à faire |
+
+Décisions qui reviennent à Léon (livrées en option ou documentées en attendant) : rendre DeLong décisif dans le duel (C27, I5),
+changer `n_wf_folds` par défaut (A9), retirer du code « conservé » (C37, C38, C39 : `research/phase9.py` est gardé par une décision
+du 2026-08-11), exposer l'appli au réseau local (D37).
+
+## Paquet 1 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| C14 | faux positif | `n_configs` sert bien : il est rendu (`n_simulation_configs_on_target`), affiché à part du compteur du DSR |
+| C22 | fait | la lecture BH (run, cible) dit « famille m = n : k avec un test, u sans test entrées avec p = 1 » quand u > 0 |
+| C26 | vérifié, test ajouté | `fund/kpis.py::deflated` filtre déjà les week-ends ; un test le fige |
+| C35 | fait | simulateur : indice de volatilité ou de taux sans Sharpe déflaté, avertissement « P&L illustratif » ; pilote des fonds : motif d'exclusion `untradable` (la vraie base suit 13 indices de ce genre : ^VIX, ^TNX, ^MOVE... leurs règles seront retirées au prochain cycle, historique gardé) |
+| C43 | fait | la lecture du PBO (run, cible) cite les essais incomplets et les runs d'un autre découpage exclus |
+| C44 | fait (runs neufs calibrés) | sous 10 lignes de calibration pour une classe, l'isotonique cède la place à Platt (walk-forward et calibrateur exporté) ; `models.calibration_min_class_rows`, hors JSON et hors hachage à 0 |
+| C50 | fait | le DSR du simulateur compte les essais de la cible **à l'horizon du run** (+ la simulation), comme le compteur d'essais du run ; METHODOLOGY.md section 4 le dit, et le paragraphe périmé « DSR pas appelé » est corrigé |

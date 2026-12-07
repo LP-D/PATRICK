@@ -933,11 +933,14 @@ def _fit_eval(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.nda
 # Fits that fell back to the uncalibrated path because the calibration rows lacked a class of the
 # model (see `_fit_eval_full`); throttles the warning. Per process.
 _CALIBRATION_SKIPS = 0
+# C44 : fits whose isotonic map fell back to Platt (too few calibration rows of a class). Per process.
+_CALIBRATION_PLATT_FALLBACKS = 0
 
 
 def _reset_calibration_skips() -> None:
-    global _CALIBRATION_SKIPS
+    global _CALIBRATION_SKIPS, _CALIBRATION_PLATT_FALLBACKS
     _CALIBRATION_SKIPS = 0
+    _CALIBRATION_PLATT_FALLBACKS = 0
 
 
 def _report_calibration_skips(n_fits: int) -> None:
@@ -947,6 +950,9 @@ def _report_calibration_skips(n_fits: int) -> None:
     if _CALIBRATION_SKIPS:
         print(f"[CALIBRATION] {_CALIBRATION_SKIPS} of {n_fits} scan fits ran UNCALIBRATED (a class of the model "
               "was missing from the calibration rows): their scores are not comparable to the calibrated ones.")
+    if _CALIBRATION_PLATT_FALLBACKS:
+        print(f"[CALIBRATION] {_CALIBRATION_PLATT_FALLBACKS} of {n_fits} scan fits calibrated with Platt instead of isotonic "
+              "(too few calibration rows of a class, C44).")
 
 
 def _keep_rows(_sampler_name: str, _seed: int, X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -964,7 +970,8 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                    sampler_name: str, algo: str, seed: int, calibration: bool = False,
                    sample_weight: np.ndarray | None = None, ind_matrix: np.ndarray | None = None,
                    uniqueness_weights_enabled: bool = True, calibration_method: str = "isotonic",
-                   calibration_gap: int = 0, value: ValueData | None = None, **algo_overrides):
+                   calibration_gap: int = 0, value: ValueData | None = None, calibration_min_class_rows: int = 0,
+                   **algo_overrides):
     """Returns (metrics_dict, y_pred, predicted_confidence, p_up).
 
     `value` (objectif « valeur exacte ») : le modèle est un régresseur du rendement à l'horizon (`models/value.py`), ses
@@ -989,7 +996,9 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
     Platt map on the REAL calibration rows; the threshold on the REAL
     threshold rows. (The Phase 5.3 path calibrated on the resampled array
     and chose the threshold on its tail -- SMOTE's synthetic rows.) Too
-    short a train falls back to the uncalibrated path.
+    short a train falls back to the uncalibrated path. C44: an isotonic map
+    whose calibration rows hold fewer than `calibration_min_class_rows` rows
+    of a class of the model is fitted as Platt instead (0 = no minimum).
 
     `sample_weight`/`ind_matrix` (Phase 6.2, P6.2): uniqueness weights and
     observation x bar indicator matrix, computed on `X_tr`/`y_tr` BEFORE
@@ -1025,8 +1034,12 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
         clf.fit(Xf, yf)
         y_cal = y_tr[split.cal_start:split.thr_start]
         if calibration_lib.calibration_classes_match(clf, y_cal):
+            method = calibration_lib.effective_method(calibration_method, clf, y_cal, calibration_min_class_rows)
+            if method != calibration_method:
+                global _CALIBRATION_PLATT_FALLBACKS
+                _CALIBRATION_PLATT_FALLBACKS += 1
             cal_clf = calibration_lib.fit_prefit_calibrator(
-                clf, X_tr[split.cal_start:split.thr_start], y_cal, method=calibration_method)
+                clf, X_tr[split.cal_start:split.thr_start], y_cal, method=method)
             threshold, _ = calibration_lib.search_threshold(cal_clf, X_tr[split.thr_start:], y_tr[split.thr_start:])
             y_pred = calibration_lib.predict_with_threshold(cal_clf, X_te, threshold)
             y_proba = cal_clf.predict_proba(X_te)
@@ -1189,6 +1202,7 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     met, y_pred, confidence, p_up = _fit_eval_full(
         X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed,
         calibration=config.models.calibration, calibration_method=config.models.calibration_method,
+        calibration_min_class_rows=config.models.calibration_min_class_rows,
         calibration_gap=horizon, value=_value_data(config, target_series, tr_mask, te_mask, horizon), **best_params)
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
@@ -1898,7 +1912,8 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
         if candidate_filter is None or (n, sampler_name, algo) in candidate_filter
     ]
     fit_kwargs = {"calibration": config.models.calibration, "calibration_method": config.models.calibration_method,
-                  "calibration_gap": horizon, "sample_weight": fd.sample_weight, "ind_matrix": fd.ind_matrix,
+                  "calibration_min_class_rows": config.models.calibration_min_class_rows, "calibration_gap": horizon,
+                  "sample_weight": fd.sample_weight, "ind_matrix": fd.ind_matrix,
                   "uniqueness_weights_enabled": config.sampling.uniqueness_weights}
     if fd.value is not None:
         fit_kwargs["value"] = fd.value
@@ -1932,7 +1947,8 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
         ]
         fit_keys = [
             (tuple(cols_for_n[n]), sampler_name, algo, st.seed, config.models.calibration,
-             config.models.calibration_method, horizon, config.sampling.uniqueness_weights)
+             config.models.calibration_method, config.models.calibration_min_class_rows, horizon,
+             config.sampling.uniqueness_weights)
             for n, sampler_name, algo in todo
         ]
         computed = (dict(zip(todo, parallel.run_ordered(fit_tasks, jobs, deduplicate_keys=fit_keys), strict=True))
@@ -2268,6 +2284,7 @@ def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
         met, y_pred, confidence, p_up = _fit_eval_full(
             fd.X_tr[:, cols], fd.y_tr, fd.X_te[:, cols], fd.y_te, sampler_name, algo, st.seed,
             calibration=config.models.calibration, calibration_method=config.models.calibration_method,
+            calibration_min_class_rows=config.models.calibration_min_class_rows,
             calibration_gap=horizon, sample_weight=fd.sample_weight, ind_matrix=fd.ind_matrix,
             uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value, **best_params)
         st.tuned_rows.append({"horizon": horizon, "fold": k + 1, "regime": regime, "N": n_feat,
@@ -2571,6 +2588,8 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         config.validation.sign_first_classes = True
         if config.validation.cpcv_post_test_purge_bars is None:
             config.validation.cpcv_post_test_purge_bars = cpcv_module.CPCV_FEATURE_LOOKBACK_BARS
+        if config.models.calibration and not config.models.calibration_min_class_rows:
+            config.models.calibration_min_class_rows = D.CALIBRATION_MIN_CLASS_ROWS     # C44
     t0 = time.time()
     _reset_calibration_skips()
     _prepare_deep_models(config)

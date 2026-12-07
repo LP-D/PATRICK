@@ -475,6 +475,23 @@ def test_the_deflated_sharpe_shrinks_as_the_fund_tries_more_strategies():
     assert kpis.deflated(daily.iloc[:15], 5) is None and kpis.deflated(daily.iloc[0:0], 5) is None   # sous 20 rendements : pas de statistique
 
 
+def test_the_deflated_sharpe_ignores_the_flat_weekend_values():
+    """C26 : la valeur du fonds est écrite aussi le week-end (inchangée) ; ces rendements nuls gonfleraient le nombre d'observations et
+    écraseraient la volatilité. Le Sharpe déflaté ne garde que les jours ouvrés, comme le Sharpe affiché."""
+    import numpy as np
+    import pandas as pd
+
+    from patrick.fund import kpis
+
+    business = pd.bdate_range("2025-01-01", periods=120)
+    rng = np.random.default_rng(3)
+    nav = pd.Series(100_000 * np.cumprod(1 + rng.normal(0.0005, 0.01, len(business))), index=business)
+    every_day = nav.reindex(pd.date_range(business[0], business[-1], freq="D")).ffill()
+    with_weekends = kpis.deflated(pd.DataFrame({"nav": every_day}), 3)
+    weekdays_only = kpis.deflated(pd.DataFrame({"nav": nav}), 3)
+    assert with_weekends == weekdays_only and with_weekends["n_obs"] == len(business) - 1
+
+
 def test_the_deflation_counts_at_least_the_asset_classes_the_synthesis_ranked(conn):
     from patrick.fund import kpis
     from patrick.tracking import pooled_signal

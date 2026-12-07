@@ -67,6 +67,22 @@ def calibration_classes_match(clf, y_cal: np.ndarray) -> bool:
     return set(np.asarray(clf.classes_).tolist()) <= set(np.asarray(y_cal).tolist())
 
 
+def min_class_rows(clf, y_cal: np.ndarray) -> int:
+    """Fewest calibration rows of a class the fitted `clf` outputs (0 when one is absent)."""
+    counts = np.asarray(y_cal).tolist()
+    return min((counts.count(c) for c in np.asarray(clf.classes_).tolist()), default=0)
+
+
+def effective_method(method: str, clf, y_cal: np.ndarray, min_class_rows_required: int) -> str:
+    """C44 : the method actually fitted. An isotonic map fitted on a handful of rows of a class (3 « strong up » on a long horizon)
+    is a staircase through those rows; below `min_class_rows_required` rows for any class of the model it falls back to Platt
+    (sigmoid: 2 parameters per class, with Platt's prior smoothing of the targets -- the usual choice on small calibration sets,
+    Niculescu-Mizil & Caruana 2005). 0 = no minimum (runs recorded before the rule)."""
+    if method == "isotonic" and min_class_rows_required > 0 and min_class_rows(clf, y_cal) < min_class_rows_required:
+        return "sigmoid"
+    return method
+
+
 def fit_prefit_calibrator(clf, X_cal: np.ndarray, y_cal: np.ndarray, method: str = "isotonic"):
     """Calibrates an already fitted classifier on held-out rows (one-vs-rest
     maps, renormalised)."""

@@ -262,3 +262,12 @@ def test_no_cap_keeps_every_model_and_none_round_trips(conn, world):
     assert selection.Policy.from_dict({"max_models": None}).max_models is None
     assert selection.Policy.from_dict(selection.Policy.from_dict({"max_models": None}).to_dict()).max_models is None
     assert selection.Policy.from_dict({}).max_models == 40                        # sans mention : le plafond par defaut
+
+
+def test_an_untradable_index_is_never_selected(conn, world):
+    """C35 : un indice de volatilité ou de taux ne se négocie pas : le fonds n'en suit pas le signal, quelles que soient ses preuves."""
+    world.cell("^VIX")
+    world.cell("^TNX")
+    out = selection.select_models(conn, selection.Policy(), today=TODAY)
+    assert out["selected"] == [] and _codes(out) == {"untradable": 2}
+    assert "illustratif" in selection.LABELS["untradable"]
