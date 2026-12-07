@@ -106,7 +106,8 @@ def parse_manual_dates(symbol: str, text: str) -> list[dict]:
         elif clock:
             hh, mm = (int(x) for x in clock.split(":"))
             t = pd.Timestamp(f"{day} {hh:02d}:{mm:02d}").time()
-            timing = "BMO" if t < venue.open else "AMC" if t >= exchanges.venue_close(venue, date.fromisoformat(day)) else "DURING"
+            timing = ("BMO" if t < exchanges.venue_open(venue, date.fromisoformat(day))
+                      else "AMC" if t >= exchanges.venue_close(venue, date.fromisoformat(day)) else "DURING")
             uncertain, reason = int(timing == "DURING"), "saisi à la main"
         else:
             timing = exchanges.heuristic_timing(symbol)

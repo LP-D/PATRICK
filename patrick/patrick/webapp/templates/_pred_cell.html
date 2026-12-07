@@ -26,9 +26,10 @@
 {# Sur quel marché on est, et par rapport à quoi le mouvement prédit est mesuré : la clôture de la séance, ou un cours en séance. #}
 {% set m = c.market %}
 {% if m %}
-{# Marché ouvert maintenant (vert) ou fermé (rouge) : horaires approximatifs, week-ends et jours fériés compris. #}
+{# Séance principale (vert), séance étendue -- pré-ouverture, après-clôture, nuit 23/5 -- (orange) ou fermé (rouge) : horaires
+   datés par place, heure d'été, week-ends et jours fériés compris. Un ancien instantané n'a pas `state` : vert / rouge seulement. #}
 <dt>{{ _t('pb_market') }}</dt><dd>{{ _t('mkt_' ~ m['class']) }}
-{% if m.open_now is none %}{{ status_badge(_t('mkt_na'), 'neutral') }}{% elif m.open_now %}{{ status_badge(_t('mkt_open'), 'ok') }}{% else %}{{ status_badge(_t('mkt_closed'), 'error') }}{% endif %}</dd>
+{% if m.open_now is none %}{{ status_badge(_t('mkt_na'), 'neutral') }}{% elif m.open_now %}{{ status_badge(_t('mkt_open'), 'ok') }}{% elif m.get('state') == 'extended' %}{{ status_badge(_t('mkt_extended'), 'warning') }}<br><span class="hint">{{ _t('mkt_extended_help') }}</span>{% else %}{{ status_badge(_t('mkt_closed'), 'error') }}{% endif %}</dd>
 {# Dernière valeur connue de l'actif, avec la séance à laquelle elle appartient et l'heure de la mise à jour. #}
 <dt>{{ _t('pb_lastvalue') }}</dt><dd>
 {% if m.last_value %}<strong>{{ m.last_value.price }}</strong> · {% if m.last_value.final %}{{ _t('pb_ref_close', d=m.last_value.date) }}{% else %}{{ _t('pb_last_intraday', d=m.last_value.date) }}{% endif %}<br>

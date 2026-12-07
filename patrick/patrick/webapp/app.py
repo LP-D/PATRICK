@@ -1913,12 +1913,15 @@ def _approx_target_session(session: date, horizon: int, round_the_clock: bool) -
 
 
 def _market_view(asset_class: str, session: date, now: datetime, bar_final: bool | None,
-                 ref_price: float | None = None, horizon: int = 1, last: dict | None = None) -> dict:
+                 ref_price: float | None = None, horizon: int = 1, last: dict | None = None,
+                 symbol: str | None = None) -> dict:
     """Sur quel marché on est, s'il est ouvert, la dernière valeur de l'actif et par rapport à quoi le mouvement prédit est
     mesuré, pour la bulle de /predictions.
 
-    `open_now` : le marché est ouvert MAINTENANT (True, vert) / fermé (False, rouge) / sans séance (None) -- horaires approximatifs
-    par classe d'actifs, week-ends compris, jours fériés détectés (`data/session_calendar.py::market_open_now`).
+    `open_now` : le marché est en séance principale MAINTENANT (True, vert) / non (False) / sans séance (None) ; `state` précise
+    `regular`, `extended` (négociable hors séance principale : pré-ouverture, après-clôture, nuit 23/5 ; orange) ou `closed` (rouge)
+    -- horaires datés par place ou par classe, heure d'été, week-ends et jours fériés détectés (`data/session_calendar.py`,
+    `data/trading_hours.py`).
     `last` : ligne `asset_last_value` de l'actif (migration 0035) -> `last_value` = dernier cours, sa séance, clôture ou cours en
     séance, et l'heure de la mise à jour (None si pas encore enregistré). `bar_final` : au moment où le signal a été calculé, la
     barre était-elle déjà la clôture (True), un cours en séance (False) ou on ne sait pas (None, avant la migration 0032). `price` :
@@ -1933,7 +1936,9 @@ def _market_view(asset_class: str, session: date, now: datetime, bar_final: bool
         last_value = {"price": f"{last['value']:.6g}", "date": last["session_date"], "final": last["bar_final"],
                       "updated": updated.astimezone().strftime("%Y-%m-%d %H:%M")}
     return {"class": asset_class, "session": session.isoformat(),
-            "open_now": session_calendar.market_open_now(asset_class, now, last_session, updated),
+            "open_now": session_calendar.market_open_now(asset_class, now, last_session, updated, symbol),
+            "state": session_calendar.market_state_now(asset_class, now, last_session, updated, symbol),
+            "symbol": symbol,
             # De quoi recalculer `open_now` à l'affichage : l'instantané de /predictions date de plusieurs heures (`_refresh_time_dependent`).
             "open_args": (None if last_session is None else last_session.isoformat(), None if updated is None else updated.isoformat()),
             "bar_final": bar_final, "last_value": last_value,
@@ -1959,9 +1964,10 @@ def _refresh_cell(cell: dict, now: datetime) -> dict:
     market = cell["market"]
     if market:
         last_session, updated = market["open_args"]
-        market["open_now"] = session_calendar.market_open_now(
-            market["class"], now, None if last_session is None else date.fromisoformat(last_session),
-            None if updated is None else datetime.fromisoformat(updated))
+        args = (market["class"], now, None if last_session is None else date.fromisoformat(last_session),
+                None if updated is None else datetime.fromisoformat(updated), market.get("symbol"))
+        market["open_now"] = session_calendar.market_open_now(*args)
+        market["state"] = session_calendar.market_state_now(*args)
     return cell
 
 
@@ -2122,7 +2128,7 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                         market_closed = session < today
                         if pred["split"] == "live":
                             market = _market_view(market_class.get(sym, "other"), session, now, pred.get("bar_final"),
-                                                  pred.get("ref_price"), h, last_values.get(sym))
+                                                  pred.get("ref_price"), h, last_values.get(sym), symbol=sym)
                     except ValueError:
                         market_closed = False
                 cells[h] = {

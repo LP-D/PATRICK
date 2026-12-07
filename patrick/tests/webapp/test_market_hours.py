@@ -98,11 +98,11 @@ def test_the_last_value_uses_the_real_last_observation_not_the_forward_filled_ta
     assert db.asset_last_values(conn, ["XYZ"])["XYZ"]["session_date"] == "2026-10-13"
 
 
-def _seed(tmp_path, monkeypatch, with_last_value):
+def _seed(tmp_path, monkeypatch, with_last_value, target="^GSPC"):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
     conn = db.connect(str(tmp_path / "patrick.db"))
     db.upsert_snapshot(conn, "snap1", "hash1", None, None, None)
-    db.create_run(conn, "run1", "^GSPC", 1, "snap1", "{}", "cfghash", "sha", 42)
+    db.create_run(conn, "run1", target, 1, "snap1", "{}", "cfghash", "sha", 42)
     trial_id = db.create_trial(conn, "run1", "GLOBAL", "RandomForest", "SMOTE", 8, "shap")
     db.mark_best_trial(conn, trial_id)
     db.add_predictions(conn, trial_id, fold_index=None, split="live", ts=["2026-10-14T00:00:00"],
@@ -110,7 +110,7 @@ def _seed(tmp_path, monkeypatch, with_last_value):
     db.set_live_signal_context(conn, trial_id, "2026-10-14T00:00:00", None, None, backfill=False, bar_final=False,
                                ref_price=7798.46)
     if with_last_value:
-        db.upsert_asset_last_value(conn, "^GSPC", "2026-10-14", 7801.25, False, "2026-10-14T15:30:00+00:00")
+        db.upsert_asset_last_value(conn, target, "2026-10-14", 7801.25, False, "2026-10-14T15:30:00+00:00")
     db.finish_run(conn, "run1", status="done", n_trials=1)
     conn.close()
 
@@ -136,3 +136,22 @@ def test_page_says_when_the_last_value_is_not_recorded_yet(tmp_path, monkeypatch
     _seed(tmp_path, monkeypatch, with_last_value=False)
     html = TestClient(app).get("/predictions").text
     assert "pas encore enregistrée (après la prochaine actualisation)" in html
+
+
+def test_market_view_says_extended_during_the_us_overnight_session():
+    """23/5 (depuis le 06/12/2026) : une action américaine se négocie la nuit, l'indice n'est pas calculé."""
+    monday_night = utc("2026-12-08T04:00")          # lundi 23 h à New York
+    stock = _market_view("equities_us", date(2026, 12, 7), monday_night, True, symbol="AAPL")
+    assert stock["open_now"] is False and stock["state"] == "extended"
+    index = _market_view("equities_us", date(2026, 12, 7), monday_night, True, symbol="^GSPC")
+    assert index["state"] == "closed"
+
+
+def test_page_shows_an_orange_badge_during_an_extended_session(tmp_path, monkeypatch):
+    import patrick.webapp.app as webapp
+
+    _seed(tmp_path, monkeypatch, with_last_value=True, target="AAPL")
+    monkeypatch.setattr(webapp, "utc_now", lambda: utc("2026-10-14T21:30"))       # 17 h 30 à New York : après-clôture
+    html = TestClient(app).get("/predictions").text
+    assert '<span class="status-badge status-warning">Séance étendue</span>' in html
+    assert "pas dans la clôture du jour" in html

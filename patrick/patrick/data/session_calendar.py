@@ -20,10 +20,17 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 
+from patrick.data import trading_hours
+
 # Approximate UTC close hour per asset class (0-24 scale, latest value of the
 # class — conservative: when in doubt, assume a late close, which delays MORE
 # features rather than fewer, at the cost of some freshness, never at the
 # cost of leaking information).
+# ORDRE DES CLÔTURES pour l'alignement des variables (`session_lag_days`), qui fait partie de la définition d'un run : ces valeurs
+# ne bougent pas avec l'heure d'été ni avec les changements d'horaires, sinon les runs enregistrés ne se rejoueraient plus. Les vraies
+# fins de séance, datées et à l'heure d'été près, sont dans `data/trading_hours.py` (`session_close_utc`, `market_state`). La séance
+# de nuit américaine (23/5, depuis le 06/12/2026) ne change pas l'alignement : la barre quotidienne reste celle de la séance
+# principale, close à 16 h New York (ADR 0037).
 CLOSE_UTC_HOUR = {
     "crypto": 24.0,           # 24/7, the "same-day" bar is only complete at the end of the UTC day
     "fx": 22.0,                # NY close convention ~5pm ET
@@ -171,73 +178,100 @@ def session_lag_days(feature_symbol: str, feature_source: str,
     return 1 if CLOSE_UTC_HOUR[feature_class] > CLOSE_UTC_HOUR[target_class] else 0
 
 
-def session_close_utc(asset_class: str, session_date: date) -> datetime:
-    """Approximate close (UTC) of the session of `session_date` for an asset class -- `CLOSE_UTC_HOUR`, i.e. the late,
-    conservative end of the class (a crypto / macro daily bar ends at midnight UTC)."""
+# Délai entre la fin de la séance principale et la publication du cours de clôture officiel (enchère de clôture, puis diffusion
+# par Yahoo) : juste après l'heure de fermeture, la barre du jour porte encore le dernier cours échangé.
+CLOSE_PUBLICATION_DELAY = timedelta(minutes=15)
+
+
+def session_close_utc(asset_class: str, session_date: date, symbol: str | None = None) -> datetime:
+    """Moment (UTC) où la barre quotidienne de `session_date` devient la clôture : fin de la séance principale de la place du
+    symbole (ou de la classe), datée et à l'heure d'été près (`trading_hours`), plus `CLOSE_PUBLICATION_DELAY`. Pour une série
+    sans séance de place (crypto, change, contrats à terme, FRED), la fin conservatrice de la classe (`CLOSE_UTC_HOUR` : une
+    barre crypto ou macro se termine à minuit UTC)."""
+    key = trading_hours.schedule_key(symbol, asset_class)
+    close = trading_hours.regular_close_utc(key, session_date) if key else None
+    if close is not None:
+        return close + CLOSE_PUBLICATION_DELAY
     hours = CLOSE_UTC_HOUR.get(asset_class, CLOSE_UTC_HOUR["other"])
     return datetime.combine(session_date, time.min, tzinfo=UTC) + timedelta(hours=hours)
 
 
-def bar_is_final(asset_class: str, session_date: date, now: datetime) -> bool:
+def bar_is_final(asset_class: str, session_date: date, now: datetime, symbol: str | None = None) -> bool:
     """True once the daily bar of `session_date` is the session's CLOSE and no longer a price in the making. Yahoo's
     daily bar of a session still running carries the current price: a signal computed from it starts from that price,
-    not from the close. `now` must be timezone-aware."""
-    return now >= session_close_utc(asset_class, session_date)
+    not from the close. `now` must be timezone-aware. Les séances étendues (après-clôture, nuit) ne modifient plus la barre."""
+    return now >= session_close_utc(asset_class, session_date, symbol)
 
 
 # --- Marché ouvert maintenant ? ------------------------------------------------------------------------------------
-# Horaires APPROXIMATIFS par classe d'actifs, en heure locale de la place (l'heure d'été est gérée par le fuseau) :
-# (fuseau, ouverture, fermeture), lundi au vendredi. Une classe regroupe plusieurs places (Tokyo, Hong Kong, Séoul pour
-# l'Asie ; Paris, Francfort, Londres pour l'Europe) : on prend la fenêtre qui les couvre à peu près.
-_EXCHANGE_HOURS = {
-    "equities_us": ("America/New_York", time(9, 30), time(16, 0)),
-    "volatility_index": ("America/New_York", time(9, 30), time(16, 15)),
-    "equities_americas_other": ("America/New_York", time(9, 0), time(16, 0)),
-    "equities_europe": ("Europe/Paris", time(9, 0), time(17, 30)),
-    "equities_asia_pacific": ("Asia/Tokyo", time(9, 0), time(17, 0)),
-}
-# Une actualisation faite au moins une heure après l'ouverture qui ne trouve toujours pas de barre du jour = séance fériée.
+# Horaires datés par place ou par classe d'actifs dans `data/trading_hours.py` (heure locale, heure d'été gérée par le fuseau,
+# changements d'horaires compris : séance de nuit américaine depuis le 06/12/2026...). Une actualisation faite au moins une heure
+# après l'ouverture qui ne trouve toujours pas de barre du jour = séance fériée.
 _HOLIDAY_GRACE = timedelta(hours=1)
+REGULAR, EXTENDED, CLOSED = trading_hours.REGULAR, trading_hours.EXTENDED, trading_hours.CLOSED
 
 
-def market_is_open(asset_class: str, now: datetime) -> bool | None:
-    """Le marché est-il ouvert à `now` (aware) d'après les horaires de sa classe ? `None` pour une série sans séance (macro
-    FRED, classe inconnue). Les jours fériés ne sont pas connus ici : voir `market_open_now`."""
+def _round_the_clock_open(asset_class: str, now: datetime) -> bool:
+    """Change et contrats à terme : du dimanche soir au vendredi 17 h (New York), pause quotidienne 17 h - 18 h des futures."""
     from zoneinfo import ZoneInfo
 
+    local = now.astimezone(ZoneInfo("America/New_York"))
+    weekday, at = local.weekday(), local.time()
+    if weekday == 5:                                       # samedi : fermé
+        return False
+    if weekday == 6:                                       # dimanche : ouverture le soir (17 h devises, 18 h futures)
+        return at >= (time(17, 0) if asset_class == "fx" else time(18, 0))
+    if weekday == 4:                                       # vendredi : fermeture à 17 h
+        return at < time(17, 0)
+    return not (asset_class == "futures" and time(17, 0) <= at < time(18, 0))
+
+
+def market_state(asset_class: str, now: datetime, symbol: str | None = None) -> str | None:
+    """État de la place à `now` (aware) : `regular` (séance principale), `extended` (négociable hors séance principale :
+    pré-ouverture, après-clôture, nuit), `closed` ; None pour une série sans séance (macro FRED, classe inconnue). Jours fériés
+    non connus ici : voir `market_state_now`."""
     if asset_class == "crypto":
-        return True
+        return REGULAR
     if asset_class in ("macro", "other"):
         return None
     if asset_class in ("fx", "futures"):
-        local = now.astimezone(ZoneInfo("America/New_York"))
-        weekday, at = local.weekday(), local.time()
-        if weekday == 5:                                       # samedi : fermé
-            return False
-        if weekday == 6:                                       # dimanche : ouverture le soir (17 h devises, 18 h futures)
-            return at >= (time(17, 0) if asset_class == "fx" else time(18, 0))
-        if weekday == 4:                                       # vendredi : fermeture à 17 h
-            return at < time(17, 0)
-        # Futures : pause quotidienne 17 h - 18 h (heure de New York)
-        return not (asset_class == "futures" and time(17, 0) <= at < time(18, 0))
-    zone, opens, closes = _EXCHANGE_HOURS.get(asset_class, _EXCHANGE_HOURS["equities_us"])
-    local = now.astimezone(ZoneInfo(zone))
-    return local.weekday() < 5 and opens <= local.time() < closes
+        return REGULAR if _round_the_clock_open(asset_class, now) else CLOSED
+    key = trading_hours.schedule_key(symbol, asset_class) or trading_hours.schedule_key(None, "equities_us")
+    return trading_hours.session_state(key, now)
+
+
+def market_is_open(asset_class: str, now: datetime, symbol: str | None = None) -> bool | None:
+    """Le marché est-il en séance PRINCIPALE à `now` (aware) ? `None` pour une série sans séance (macro FRED, classe inconnue).
+    Les jours fériés ne sont pas connus ici : voir `market_open_now`."""
+    state = market_state(asset_class, now, symbol)
+    return None if state is None else state == REGULAR
+
+
+def market_state_now(asset_class: str, now: datetime, last_bar_date: date | None = None,
+                     updated_at: datetime | None = None, symbol: str | None = None) -> str | None:
+    """`market_state` + jours fériés des places boursières, détectés plutôt que listés : si la place devrait être ouverte (séance
+    principale ou après-clôture du jour), que la dernière actualisation des cours date d'au moins une heure après l'ouverture du
+    jour et que la dernière barre est antérieure à aujourd'hui, la place n'a pas ouvert (férié). La pré-ouverture et la partie du
+    soir d'une séance de nuit (rattachée au lendemain) ne permettent pas de conclure : l'horaire fait foi."""
+    from zoneinfo import ZoneInfo
+
+    state = market_state(asset_class, now, symbol)
+    key = trading_hours.schedule_key(symbol, asset_class)
+    if state in (None, CLOSED) or key is None or last_bar_date is None or updated_at is None:
+        return state
+    zone = trading_hours.zone_of(key)
+    local_now = now.astimezone(zone)
+    sched = trading_hours.schedule_on(key, local_now.date())
+    if local_now.weekday() >= 5 or local_now.time() < sched.open or trading_hours.in_evening_overnight(key, now):
+        return state
+    opened_at = datetime.combine(local_now.date(), sched.open, tzinfo=ZoneInfo(sched.tz))
+    if updated_at >= opened_at + _HOLIDAY_GRACE and last_bar_date < local_now.date():
+        return CLOSED
+    return state
 
 
 def market_open_now(asset_class: str, now: datetime, last_bar_date: date | None = None,
-                    updated_at: datetime | None = None) -> bool | None:
-    """`market_is_open` + jours fériés des places boursières, détectés plutôt que listés : si l'horaire dit « ouvert », que la
-    dernière actualisation des cours date d'au moins une heure après l'ouverture du jour et que la dernière barre est
-    antérieure à aujourd'hui, la place n'a pas ouvert (férié). Sans actualisation récente, on s'en tient à l'horaire."""
-    from zoneinfo import ZoneInfo
-
-    is_open = market_is_open(asset_class, now)
-    if not is_open or asset_class not in _EXCHANGE_HOURS or last_bar_date is None or updated_at is None:
-        return is_open
-    zone, opens, _ = _EXCHANGE_HOURS[asset_class]
-    local_now = now.astimezone(ZoneInfo(zone))
-    opened_at = datetime.combine(local_now.date(), opens, tzinfo=ZoneInfo(zone))
-    if updated_at >= opened_at + _HOLIDAY_GRACE and last_bar_date < local_now.date():
-        return False
-    return is_open
+                    updated_at: datetime | None = None, symbol: str | None = None) -> bool | None:
+    """Séance principale en cours maintenant, jours fériés détectés (`market_state_now`) ; None pour une série sans séance."""
+    state = market_state_now(asset_class, now, last_bar_date, updated_at, symbol)
+    return None if state is None else state == REGULAR
