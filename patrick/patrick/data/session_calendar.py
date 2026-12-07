@@ -236,8 +236,7 @@ def market_state(asset_class: str, now: datetime, symbol: str | None = None) -> 
         return None
     if asset_class in ("fx", "futures"):
         return REGULAR if _round_the_clock_open(asset_class, now) else CLOSED
-    key = trading_hours.schedule_key(symbol, asset_class) or trading_hours.schedule_key(None, "equities_us")
-    return trading_hours.session_state(key, now)
+    return trading_hours.session_state(trading_hours.schedule_key(symbol, asset_class) or "equities_us", now)
 
 
 def market_is_open(asset_class: str, now: datetime, symbol: str | None = None) -> bool | None:
@@ -260,9 +259,12 @@ def market_state_now(asset_class: str, now: datetime, last_bar_date: date | None
     if state in (None, CLOSED) or key is None or last_bar_date is None or updated_at is None:
         return state
     zone = trading_hours.zone_of(key)
+    if zone is None:
+        return state
     local_now = now.astimezone(zone)
     sched = trading_hours.schedule_on(key, local_now.date())
-    if local_now.weekday() >= 5 or local_now.time() < sched.open or trading_hours.in_evening_overnight(key, now):
+    if (sched is None or local_now.weekday() >= 5 or local_now.time() < sched.open
+            or trading_hours.in_evening_overnight(key, now)):
         return state
     opened_at = datetime.combine(local_now.date(), sched.open, tzinfo=ZoneInfo(sched.tz))
     if updated_at >= opened_at + _HOLIDAY_GRACE and last_bar_date < local_now.date():

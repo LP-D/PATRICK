@@ -183,11 +183,11 @@ def session_state(key: str, now: datetime) -> str | None:
     `closed` à l'instant `now` (aware), du lundi au vendredi ; None pour une clé inconnue. La séance de nuit qui commence le soir
     appartient au jour ouvré suivant : elle n'existe donc ni le vendredi soir ni le samedi soir, mais le dimanche soir oui."""
     zone = zone_of(key)
-    if zone is None:
+    sched = schedule_on(key, now.astimezone(zone).date()) if zone is not None else None
+    if zone is None or sched is None:
         return None
     local = now.astimezone(zone)
     day, at = local.date(), local.time()
-    sched = schedule_on(key, day)
     if day.weekday() < 5:
         if sched.open <= at < sched.close:
             return REGULAR
@@ -197,7 +197,7 @@ def session_state(key: str, now: datetime) -> str | None:
             return EXTENDED
     following = day + timedelta(days=1)
     nxt = schedule_on(key, following)
-    if nxt.overnight and at >= nxt.overnight[0] and following.weekday() < 5:
+    if nxt is not None and nxt.overnight and at >= nxt.overnight[0] and following.weekday() < 5:
         return EXTENDED
     return CLOSED
 
