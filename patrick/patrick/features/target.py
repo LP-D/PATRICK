@@ -114,8 +114,12 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
 
     `fit_dates` (CPCV, audit 2026-10-19) : l'entraînement n'est pas un préfixe mais le complément, purgé et sous embargo, des groupes
     de test d'une combinaison (`validation/cpcv.build_split`). Les seuils de classe et les régimes sont alors ajustés sur ces seules
-    dates (la purge de `build_split` écarte déjà les fenêtres de label qui touchent un groupe de test) ; `split_idx` est ignoré."""
-    s = series.ffill().bfill()
+    dates (la purge de `build_split` écarte déjà les fenêtres de label qui touchent un groupe de test) ; `split_idx` est ignoré.
+
+    C9 (200 idées) : les valeurs manquantes intérieures prennent la dernière valeur connue, jamais une valeur future (`bfill` retiré) ;
+    avant la première valeur connue, pas de rendement donc pas d'étiquette. Sans effet sur une cible ingérée (`data/ingest.py` coupe
+    l'historique à sa première cotation) ; une série qui commencerait plus tard ne reçoit plus de rendements nuls inventés."""
+    s = series.ffill()
     regime = regime_series(s, split_idx, spec, fit_dates)
 
     ret = (s.shift(-horizon) / s) - 1 if ret is None else ret.reindex(s.index)
@@ -171,7 +175,7 @@ def live_class_thresholds(series: pd.Series, horizon: int,
     len(series)` : les fenetres de label qui debordent apres le dernier point
     sont exclues). Sert au suivi live : la classe realisee d'un signal est
     jugee avec les seuils d'AUJOURD'HUI, jamais avec ceux du futur."""
-    s = series.ffill().bfill()
+    s = series.ffill()
     _, _, thr = build_target(s, horizon, len(s), flat_thr, ret=ret, spec=spec)
     regime = regime_series(s, len(s), spec).iloc[-1]
     lo, hi = thr.get(regime, thr["GLOBAL"])

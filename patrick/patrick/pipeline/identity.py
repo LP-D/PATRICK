@@ -53,6 +53,11 @@ def _features_payload(config: RunConfig) -> dict:
     from patrick.features import vol_models_extra
     if set(config.features.vol_models) & set(vol_models_extra.MODELS):
         extra["vol_extra_code"] = vol_models_extra.CODE_HASH
+    from patrick.features import (
+        kalman_variants,  # C10/A6 : idem pour le filtre de Kalman des runs neufs
+    )
+    if set(config.features.vol_models) & set(kalman_variants.MODELS):
+        extra["kalman_code"] = kalman_variants.CODE_HASH
     return {"features": features,
             "fred": sorted(config.universe.fred_series), "target": config.objective.target_symbol,
             **({"raw_level": "fracdiff"} if _fracdiff_levels(config) else {}), **extra}

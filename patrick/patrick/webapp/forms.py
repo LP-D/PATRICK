@@ -21,6 +21,7 @@ from patrick.config.targets import (
     withdrawn_message,
     withdrawn_symbols,
 )
+from patrick.features import kalman_variants
 from patrick.features.benchmark import BenchmarkError, resolve_benchmark
 from patrick.validation import feasibility, history_length
 
@@ -218,6 +219,7 @@ TECHNICAL_LOOKBACK_FIELDS = [
 VOL_MODEL_LABELS = {
     "egarch": "EGARCH (vol. conditionnelle)",
     "kalman": "Filtre de Kalman (niveau filtré)",
+    "kalman_em": "Kalman, covariances par EM (lent : ~5 à 20 s par série et par pli)",
     "hmm": "HMM (proba. de régime stress)",
     "heston_proxy": "Proxy Heston (mean-reversion vol.)",
     "vrp_proxy": "Proxy VRP (prime de risque de variance)",
@@ -823,7 +825,8 @@ def to_view(cfg: dict) -> dict:
             "max_universe_exclusion_frac", D.DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC),
         "min_history_years": dq.get("min_history_years", D.DEFAULT_MIN_HISTORY_YEARS),
         "families": feat.get("families", []),
-        "vol_models": feat.get("vol_models") or list(D.DEFAULT_VOL_MODELS),
+        # C10 : un run neuf enregistre `kalman_mm` à la place de `kalman` ; la case reste « Filtre de Kalman ».
+        "vol_models": kalman_variants.form_models(feat.get("vol_models") or list(D.DEFAULT_VOL_MODELS)),
         "interact_top_base": feat.get("interact_top_base", 40),
         "interact_top_pairs": feat.get("interact_top_pairs", 20),
         "interact_final_n": feat.get("interact_final_n", 30),

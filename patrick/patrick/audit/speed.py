@@ -34,7 +34,7 @@ _FAMILY_PATTERNS: tuple[tuple[str, str], ...] = (
     ("egarch", r"_egarch_vol$"),
     ("arch_family", r"_(gjr|aparch)_vol$"),
     ("har", r"_har_vol$"),
-    ("kalman", r"_kalman_filtered$"),
+    ("kalman", r"_kalman(_mm|_em)?_filtered$"),
     ("hmm", r"_hmm_filtered_stress_prob$"),
     ("heston_proxy", r"_heston_(theta|spread)(_\d+_\d+d)?$"),
     ("vrp_proxy", r"_vrp_proxy(_truncated|_\d+_\d+d)?$"),

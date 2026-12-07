@@ -5,8 +5,19 @@ window features (rolling mean/std/EWMA...) computed just after the cut
 still include train observations in their window, so can stay correlated
 with it even once the label is "clean" (already handled by purge). Default
 `e = horizon` (see `ValidationConfig.embargo_bars=None` -> derived from the
-current horizon rather than hardcoded), consistent with the order of
-magnitude of the longest feature windows used in this project.
+current horizon rather than hardcoded).
+
+C12 (200 idées, 2026-12-07) -- what this embargo does and does not protect.
+In walk-forward the train always PRECEDES the test: a test row whose feature
+window reaches back into the train sees only the past, exactly as a live
+prediction does, so it leaks nothing and `e = horizon` (1 bar at h = 1) is
+no weakness there -- the label overlap is the purge's job
+(`validation/purge.py`, also `horizon` wide). The leak the feature windows
+can cause runs the other way: a TRAIN row placed just AFTER a test group
+carries that group's realised returns in its features. That only happens in
+CPCV, and it is handled by the post-test purge of `validation/cpcv.py`
+(`cpcv_post_test_purge_bars`), as wide as the run's longest feature window
+for a new run (`features/lookback.py`, A12) -- not by this embargo.
 """
 from __future__ import annotations
 
