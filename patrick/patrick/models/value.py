@@ -96,7 +96,7 @@ def _fit(model, X, r, sample_weight):
     return model.fit(X, r)
 
 
-def class_proba(r_hat: np.ndarray, residuals: np.ndarray, lo, hi) -> np.ndarray:
+def class_proba(r_hat: np.ndarray, residuals: np.ndarray, lo, hi, sign_first: bool = False) -> np.ndarray:
     """Probabilités (n, 4) des classes DOWN_FORT / DOWN_FAIBLE / UP_FAIBLE / UP_FORT d'un rendement prédit `r_hat`, d'après la
     distribution des erreurs `residuals` ; `lo` / `hi` : bornes q25 / q75 de chaque ligne (scalaires ou tableaux de longueur n)."""
     r_hat = np.asarray(r_hat, dtype=float).ravel()
@@ -113,10 +113,16 @@ def class_proba(r_hat: np.ndarray, residuals: np.ndarray, lo, hi) -> np.ndarray:
         return np.searchsorted(res, x - r_hat, side="left").astype(float)
 
     c_lo, c_0, c_hi = below(lo), below(np.zeros_like(r_hat)), below(hi)
-    # Mêmes règles que `features/target.py::classify`, y compris les cas dégénérés (q25 > 0 ou q75 < 0) : chaque erreur dans une seule classe.
-    top_0 = np.maximum(c_0, c_lo)
-    top = np.maximum(c_hi, top_0)
-    counts = np.stack([c_lo, np.maximum(c_0 - c_lo, 0), np.maximum(c_hi - top_0, 0), m - top], axis=1)
+    # Mêmes règles que `features/target.py::classify_return`. `sign_first` (run neuf) : le signe donne la direction, les bornes la force.
+    # Sinon la règle d'avant le 2026-12-06, cas dégénérés compris (q25 > 0 ou q75 < 0). Chaque erreur dans une seule classe.
+    if sign_first:
+        down_strong = np.minimum(c_lo, c_0)
+        up_weak = np.maximum(c_hi - c_0, 0)
+        counts = np.stack([down_strong, c_0 - down_strong, up_weak, m - c_0 - up_weak], axis=1)
+    else:
+        top_0 = np.maximum(c_0, c_lo)
+        top = np.maximum(c_hi, top_0)
+        counts = np.stack([c_lo, np.maximum(c_0 - c_lo, 0), np.maximum(c_hi - top_0, 0), m - top], axis=1)
     counts = counts + PSEUDO_COUNT
     return counts / counts.sum(axis=1, keepdims=True)
 
@@ -126,10 +132,11 @@ class ValueModel(BaseEstimator):
 
     is_value_model = True
 
-    def __init__(self, algo: str = "LightGBM", seed: int = 42, params: dict | None = None):
+    def __init__(self, algo: str = "LightGBM", seed: int = 42, params: dict | None = None, sign_first: bool = False):
         self.algo = algo
         self.seed = seed
         self.params = params
+        self.sign_first = sign_first
 
     # Les réseaux à fenêtre lisent des lignes consécutives : le suivi live et le pipeline le savent par ces deux attributs.
     @property
@@ -174,7 +181,7 @@ class ValueModel(BaseEstimator):
 
     def predict_proba(self, X, bounds=None, context: str = "train") -> np.ndarray:
         lo, hi = bounds if bounds is not None else self.bounds_
-        return class_proba(self.predict_value(X, context=context), self.residuals_, lo, hi)
+        return class_proba(self.predict_value(X, context=context), self.residuals_, lo, hi, getattr(self, "sign_first", False))
 
     def predict(self, X, bounds=None, context: str = "train") -> np.ndarray:
         return CLASSES[np.argmax(self.predict_proba(X, bounds=bounds, context=context), axis=1)]

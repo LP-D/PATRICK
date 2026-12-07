@@ -21,7 +21,7 @@ from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.features.alpha_target import run_target
 from patrick.features.sanitize import finite_features, finite_scaled
-from patrick.features.target import non_flat_mask
+from patrick.features.target import non_flat_mask, spec_for
 from patrick.models import calibration as calibration_lib
 from patrick.models.registry import STACK_ALGO, get_classifier
 from patrick.selection.registry import select_features
@@ -127,7 +127,7 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
         from patrick.models import value as value_lib
 
         r_all = target_series.attrs["ret"].reindex(idx).to_numpy(dtype=float)[sel]
-        clf = value_lib.ValueModel(algo, seed=seed, params=dict(best_params)).fit(X_n, y, r_all, gap=horizon)
+        clf = value_lib.ValueModel(algo, seed=seed, params=dict(best_params), sign_first=spec_for(config).sign_first).fit(X_n, y, r_all, gap=horizon)
         calibrator, calibration_meta = None, None
         if getattr(clf.model_, "is_deep", False) or algo in D.ALL_DL_ALGOS:
             best_params = {**{k: v for k, v in clf.model_.get_params().items() if k in D.DEFAULT_DEEP}, **best_params}

@@ -160,7 +160,7 @@ def test_the_run_page_tells_how_many_times_the_holdout_was_read(tmp_path, monkey
     assert "dont 2 pour choisir un modèle" in html_
 
 
-# --- finalités ajoutées par la migration 0063 ----------------------------------------------------------------------
+# --- finalités ajoutées par la migration 0064 ----------------------------------------------------------------------
 
 def test_the_reuse_of_the_final_read_by_the_duel_counts_as_selecting(conn):
     _read(conn, "final_eval", "r1")
@@ -171,16 +171,16 @@ def test_the_reuse_of_the_final_read_by_the_duel_counts_as_selecting(conn):
     assert reads["selecting"] == 1          # le réemploi par le duel choisit ; la simulation non (aucun modèle n'est promu)
 
 
-def test_the_rebuild_of_migration_0063_keeps_every_earlier_read(tmp_path):
+def test_the_rebuild_of_migration_0064_keeps_every_earlier_read(tmp_path):
     path = str(tmp_path / "old.db")
     conn = trackdb.connect(path)
     _read(conn, "final_eval", "r1")
     _read(conn, "diagnostic", "r2")
     before = conn.execute("SELECT * FROM holdout_access ORDER BY access_id").fetchall()
     with conn:
-        conn.execute("DELETE FROM schema_version WHERE version >= 63")
+        conn.execute("DELETE FROM schema_version WHERE version >= 64")
     conn.close()
-    conn = trackdb.connect(path)            # rejoue 0063 sur une table qui a déjà des lignes
+    conn = trackdb.connect(path)            # rejoue 0064 sur une table qui a déjà des lignes
     try:
         assert conn.execute("SELECT * FROM holdout_access ORDER BY access_id").fetchall() == before
         assert conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' "

@@ -595,3 +595,14 @@ def test_missing_migration_table_is_recreated(tmp_path):
     conn = db.connect(path)                                               # base saine : la trace existante n'est pas touchée
     assert conn.execute("SELECT strategy_id FROM fund_deleted").fetchall() == [("s1",)]
     conn.close()
+
+
+def test_dm_result_stores_the_one_sided_better_p_value_next_to_the_two_sided_one(tmp_path):
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    db.upsert_snapshot(conn, "s", "h", None, None, None)
+    db.create_run(conn, "r", "^VIX", 5, "s", "{}", "cfg", "sha", 42)
+    db.save_dm_result(conn, "r", {"baseline": "persistence", "dm_stat": -2.0, "p_value": 0.04}, sample="holdout")
+    db.save_dm_result(conn, "r", {"baseline": "persistence", "dm_stat": 2.0, "p_value": 0.04}, kind="common", sample="holdout")
+    rows = dict(conn.execute("SELECT kind, p_value_better FROM dm_result WHERE run_id = 'r'").fetchall())
+    assert rows == {"class_specific": 0.02, "common": 0.98}
+    conn.close()

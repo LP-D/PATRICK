@@ -97,7 +97,7 @@ fichier avec des dates relatives) : correctif = `retention_days=0` dans cet appe
 
 ## Contexte de découverte
 
-Ces trois échecs sont apparus de façon répétée et cohérente tout au long
+Les trois premiers échecs (points 1 à 3, les seuls connus à l'époque) sont apparus de façon répétée et cohérente tout au long
 des sessions D1-D6 (traduction) et de mise en place de la CI — toujours
 les mêmes trois, jamais de régression supplémentaire causée par les
 changements de ces sessions (vérifié systématiquement via exécution
@@ -213,10 +213,12 @@ raison, pas pour un usage autonome.
 
 Jamais appelées hors de leurs propres tests -- blocs 5-7 du plan PATRICK
 original en 9 blocs (stratégie, backtest, exécution), jamais commencés en
-pratique puisque l'univers reste limité à `^VIX`. Pas du code mort par
+pratique quand l'univers se limitait à `^VIX` (écrit le 2026-08-11). Pas du code mort par
 accident : plomberie préparée pour cette phase future, documentée en
 commentaire de module dans `research/phase9.py` plutôt que supprimée et à
-réécrire plus tard.
+réécrire plus tard. **Mise à jour du 2026-12-06** : l'univers est multi-actifs et la
+stratégie / le backtest existent ailleurs (`simulate/`, `strategylab/`, `fund/`) ; cette
+justification ne tient plus, la décision de garder ou de retirer ces symboles reste à prendre.
 
 ---
 
@@ -226,7 +228,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
 
 - **Supprimé** : 23 constantes/fonctions Python sans aucune référence (liste dans le commit `chore: 23 définitions Python jamais utilisées`),
   138 clés de texte i18n jamais utilisées (restes de l'ancien simulateur `sim_*`, de l'ancien panneau `record_*`, d'anciens gabarits),
-  le module `tracking/black_litterman.py` (version « intérimaire » jamais branchée) avec son test et son terme de glossaire,
+  le module `tracking/black_litterman.py` (version « intérimaire » jamais branchée) avec son test et son terme de glossaire
+  (une nouvelle version, branchée sur `/portfolio`, a été réintroduite le 2026-10-18 : voir « Analyse textuelle des news et Black-Litterman »),
   3 scripts de profilage/A-B ponctuels, des copies de notebooks identiques, un `requirements.txt` d'outils sans rapport avec PATRICK,
   deux plans d'implémentation exécutés (les spécifications restent dans `docs/superpowers/specs/`).
 - **Fusionné** (`docs/historique/`) : les trois audits de septembre 2026, l'ancien système de design « Desk Amber » avec son rapport
@@ -340,7 +343,7 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 
 - **Duel champion / challenger = sélection sur le holdout** (`pipeline/champion_duel.py`) : la performance holdout affichée d'un
   champion est celle d'un gagnant. Le registre `holdout_access` le rend visible (page d'un run), il ne le supprime pas. Depuis le
-  2026-12-04 (migration 0063) il compte aussi chaque simulation du segment holdout (`simulation`) et le réemploi par le duel de la
+  2026-12-04 (migration 0064) il compte aussi chaque simulation du segment holdout (`simulation`) et le réemploi par le duel de la
   lecture `final_eval` (`champion_duel_reuse`, compté dans « pour choisir »). Restent hors registre : les règles du fonds sur le
   segment holdout (`fund/systematic.py`, `fund/combo.py`), qui relisent ces prédictions par `_load_predictions` sans passer par
   `simulate`.
@@ -367,6 +370,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   fait des survivants. Lancer : pousser une branche `mutation-check/<nom>` (quelques minutes), ou « Run workflow » dans l'onglet
   Actions ; le résultat est dans les annotations et le résumé de l'exécution. Depuis le 2026-11-24, il tourne aussi seul le 1er de
   chaque mois.
+  **Mis à jour le 2026-12-04** : `tests/validation/test_dsr_dm_reference.py` n'était pas dans `pytest_add_cli_args_test_selection`, mutmut ne le
+  lançait donc pas ; ajouté, plus des tests ciblés. **dsr 203/211, diebold_mariano 250/255** (mesuré en local, Linux, mutmut 3.8.0).
+  Les 13 survivants restants sont des mutants équivalents : `sr_std <= 0` -> `< 0` dans `expected_max_sharpe` (0 x fini = 0),
+  `fisher=False` -> `None` (même valeur fausse), les six gardes `np.nan if is_nan(x) else round(x, k)` (`round(nan, k)` vaut déjà nan),
+  `d[0]` -> `d[1]` dans le test de différentiel constant, et `dtype=float` retiré d'un seul côté de la différence des pertes (l'autre
+  côté force déjà le flottant).
 - **Licence** : tous droits réservés, dite explicitement dans `LICENSE` (décision du 2026-10-20) ; aucune licence libre. À rouvrir si le projet doit être partagé ou réutilisé.
 - **Dépendances** : le seul verrou est `.github/constraints-py311.txt` (suite lente de la CI, Linux, Python 3.11) ; pas de verrou pour
   Windows / Python 3.12+. Dependabot propose des mises à jour d'actions et de dépendances, jamais fusionnées sans lecture.

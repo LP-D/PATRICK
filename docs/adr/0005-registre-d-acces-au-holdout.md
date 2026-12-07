@@ -1,6 +1,6 @@
 # ADR 0005 — Registre d'accès au holdout terminal
 
-Date : 2026-10-19 (complétée le 2026-12-04) · Statut : acceptée · Code : `tracking/migrations/0038_holdout_access.sql`, `0063_holdout_access_simulation.sql`, `pipeline/engine.py::_evaluate_holdout`, `simulate/engine.py::simulate`, `pipeline/champion_duel.py::_note_reuse`
+Date : 2026-10-19 (complétée le 2026-12-04) · Statut : acceptée · Code : `tracking/migrations/0038_holdout_access.sql`, `0064_holdout_access_simulation.sql`, `pipeline/engine.py::_evaluate_holdout`, `simulate/engine.py::simulate`, `pipeline/champion_duel.py::_note_reuse`
 
 ## Contexte
 
@@ -21,7 +21,7 @@ supprimé garde ses lectures), fusionnée entre PC par union.
 - Le duel reste une sélection sur le holdout : la performance holdout d'un champion est celle d'un gagnant. Le registre le rend
   visible ; il ne le supprime pas.
 
-## Complément du 2026-12-04 (migration 0063)
+## Complément du 2026-12-04 (migration 0064)
 
 Deux finalités de plus, la table étant reconstruite (SQLite ne modifie pas une contrainte CHECK ; lignes et identifiants conservés) :
 

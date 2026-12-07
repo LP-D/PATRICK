@@ -24,6 +24,7 @@ from pathlib import Path
 from patrick.core import paths
 from patrick.core.numeric import is_nan
 from patrick.tracking.manifest import launch_manifest
+from patrick.validation.diebold_mariano import one_sided_better_p
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -717,7 +718,9 @@ def save_dm_result(conn: sqlite3.Connection, run_id: str, dm_result: dict,
     holdout, never used to choose -- the only evidence) or `"last_wf_fold"`
     (selection data, biased towards significance).
 
-    `loss` (migration 0046, ADR 0008): `"class4"` (0/1 sur les 4 classes, méthode 1) ou `"direction"` (0/1 sur le sens, méthode 2)."""
+    `loss` (migration 0046, ADR 0008): `"class4"` (0/1 sur les 4 classes, méthode 1) ou `"direction"` (0/1 sur le sens, méthode 2).
+
+    `p_value_better` (migration 0063) : la p-value unilatérale « le modèle fait mieux », écrite à côté de la bilatérale."""
     if loss not in DM_LOSSES:
         raise ValueError(f"unknown DM loss {loss!r} (expected one of {DM_LOSSES})")
     if sample not in DM_SAMPLES:
@@ -725,13 +728,14 @@ def save_dm_result(conn: sqlite3.Connection, run_id: str, dm_result: dict,
     n_obs = dm_result.get("n_obs")
     with conn:
         conn.execute(
-            "INSERT INTO dm_result (run_id, kind, baseline, dm_stat, p_value, sample, n_obs, loss) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO dm_result (run_id, kind, baseline, dm_stat, p_value, sample, n_obs, loss, p_value_better) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(run_id, kind) DO UPDATE SET baseline = excluded.baseline, "
             "dm_stat = excluded.dm_stat, p_value = excluded.p_value, sample = excluded.sample, "
-            "n_obs = excluded.n_obs, loss = excluded.loss, computed_at = datetime('now')",
+            "n_obs = excluded.n_obs, loss = excluded.loss, p_value_better = excluded.p_value_better, computed_at = datetime('now')",
             (run_id, kind, dm_result["baseline"], dm_result.get("dm_stat"), dm_result["p_value"],
-             sample, int(n_obs) if n_obs is not None else None, loss),
+             sample, int(n_obs) if n_obs is not None else None, loss,
+             one_sided_better_p(dm_result["p_value"], dm_result.get("dm_stat"))),
         )
 
 
@@ -1063,7 +1067,7 @@ def record_holdout_access(conn: sqlite3.Connection, target: str, horizon: int, p
                           holdout_end: str | None = None, n_rows: int | None = None,
                           detail: str | None = None) -> None:
     """Appends one read of the terminal holdout to `holdout_access` (migration 0038). Append-only, never updated or
-    deleted -- see the headers of migrations 0038 and 0063. `purpose` is one of `HOLDOUT_PURPOSES` (refused by the table otherwise)."""
+    deleted -- see the headers of migrations 0038 and 0064. `purpose` is one of `HOLDOUT_PURPOSES` (refused by the table otherwise)."""
     with conn:
         conn.execute(
             "INSERT INTO holdout_access (target, horizon, purpose, run_id, holdout_start, holdout_end, n_rows, detail) "

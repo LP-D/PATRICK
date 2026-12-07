@@ -110,7 +110,7 @@ def _holdout_reads(db_path):
 
 
 def test_a_holdout_simulation_is_registered_as_a_read_of_the_holdout(tmp_path):
-    """Migration 0063 : le simulateur relit les prédictions holdout stockées ; chaque simulation de ce segment est une
+    """Migration 0064 : le simulateur relit les prédictions holdout stockées ; chaque simulation de ce segment est une
     lecture du holdout (`holdout_access`, finalité `simulation`), avec la fenêtre réellement lue."""
     db_path, store_root, tid, idx = _fixture(tmp_path)
     sim.simulate(tid, sim.SimParams(), db_path=db_path, store_root=store_root, segment="holdout")

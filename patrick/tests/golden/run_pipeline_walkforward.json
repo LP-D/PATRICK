@@ -262,7 +262,10 @@
    "mean_logit": -0.0,
    "n_blocks": 2,
    "n_combinations": 2,
+   "n_runs": 1,
+   "n_runs_excluded": 0,
    "n_trials": 9,
+   "n_trials_incomplete": 0,
    "pbo": 0.5,
    "reliability": {
     "bootstrap_std": null,

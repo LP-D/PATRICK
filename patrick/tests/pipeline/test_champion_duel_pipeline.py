@@ -149,7 +149,7 @@ def test_every_holdout_read_of_a_launch_is_registered_with_its_purpose_and_run(t
     - le diagnostic note TOUS les essais de la grille : une lecture par essai ;
     - le placebo de décalage (ADR 0008) relit le holdout pour le modèle final : une lecture « diagnostic » de plus ;
     - le duel lit le holdout du challenger de l'AUTRE horizon ; celui du gagnant global n'est pas relu, mais son réemploi pour
-      décider du titre est inscrit (`champion_duel_reuse`, migration 0063)."""
+      décider du titre est inscrit (`champion_duel_reuse`, migration 0064)."""
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))

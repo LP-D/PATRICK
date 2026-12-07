@@ -393,7 +393,7 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
                                              f"(found {len(pred_df)}, minimum 10).",
                     "params": params.to_dict(), "segment": segment, "available_segments": segments}
         if segment == "holdout":
-            # Relire les prédictions holdout est une lecture du holdout (registre `holdout_access`, migration 0063) : des règles
+            # Relire les prédictions holdout est une lecture du holdout (registre `holdout_access`, migration 0064) : des règles
             # de position essayées l'une après l'autre sur ce segment font une sélection à la main. Comptée avant le calcul, comme
             # dans `engine._evaluate_holdout` : une simulation qui échoue ensuite a déjà vu les signaux.
             trackdb.record_holdout_access(

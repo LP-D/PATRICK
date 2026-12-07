@@ -78,39 +78,88 @@ def holdout_reads(conn: sqlite3.Connection, target: str, horizon: int | None = N
             "first_at": first_at, "last_at": last_at}
 
 
-def pbo_for_target(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
-                    metric: str = "F1_dir") -> dict:
-    """PBO (see `validation.pbo.compute_pbo`) over all historical trials of a
-    given (target, horizon, regime) — not just the current run's: the longer
-    the run history, the more significant the estimate. Trials with
-    incomplete folds (crash, fold too short) are excluded from the matrix
-    rather than force-filled, to avoid skewing the per-block IS/OOS
-    averages."""
+def _method_version(config_json: str | None) -> int:
+    import json
+
+    try:
+        cfg = json.loads(config_json or "{}")
+    except (TypeError, ValueError):
+        return 1
+    return int(((cfg or {}).get("validation") or {}).get("method_version", 1) or 1)
+
+
+def _run_layout(conn: sqlite3.Connection, run_id: str, config_json: str | None, split: str) -> tuple:
+    """What makes two runs' blocks comparable: the target definition (`validation.method_version`) and, in walk-forward, the calendar
+    span of each test fold, read from the predictions of the run's first trial. A run without stored predictions is keyed by its method
+    version alone."""
+    layout: tuple = ()
+    if split == "test":
+        first = conn.execute(
+            "SELECT MIN(prediction.trial_id) FROM prediction JOIN trial ON trial.trial_id = prediction.trial_id "
+            "WHERE trial.run_id = ? AND prediction.split = 'test'", (run_id,)).fetchone()[0]
+        if first is not None:
+            layout = tuple(conn.execute(
+                "SELECT fold_index, MIN(ts), MAX(ts) FROM prediction WHERE trial_id = ? AND split = 'test' "
+                "GROUP BY fold_index ORDER BY fold_index", (first,)).fetchall())
+    return (_method_version(config_json), layout)
+
+
+def _pbo_over_comparable_runs(conn: sqlite3.Connection, target: str, horizon: int, regime: str, metric: str,
+                              split: str) -> dict:
+    """PBO over the trials of the runs that share the layout of the MOST RECENT run (`_run_layout`).
+
+    Before 2026-12-06 every run of the (target, horizon, regime) entered one matrix pivoted on `fold_index`: block k of a March run and
+    block k of a November run covered different periods (the history had grown), target definitions (method 1 / method 2) were mixed,
+    and a single run with one more fold left a column that `dropna()` emptied for every other run. Runs with another layout are now left
+    out and counted (`n_runs_excluded`), as are trials with an incomplete fold (`n_trials_incomplete`, crash or pruned Optuna trial)."""
+    empty = {"pbo": np.nan, "n_combinations": 0, "n_trials": 0, "n_blocks": 0, "mean_logit": np.nan,
+             "n_runs": 0, "n_runs_excluded": 0, "n_trials_incomplete": 0,
+             "reliability": pbo_reliability(np.empty((0, 0)))}
     rows = conn.execute(
-        "SELECT trial.trial_id, fold_metric.fold_index, fold_metric.value "
+        "SELECT trial.trial_id, trial.run_id, fold_metric.fold_index, fold_metric.value "
         "FROM trial "
         "JOIN run ON trial.run_id = run.run_id "
         "JOIN fold_metric ON fold_metric.trial_id = trial.trial_id "
         "WHERE run.target = ? AND run.horizon = ? AND trial.regime = ? "
-        "AND fold_metric.split = 'test' AND fold_metric.metric = ?",
-        (target, horizon, regime, metric),
+        "AND fold_metric.split = ? AND fold_metric.metric = ?",
+        (target, horizon, regime, split, metric),
     ).fetchall()
     if not rows:
-        return {"pbo": np.nan, "n_combinations": 0, "n_trials": 0, "n_blocks": 0, "mean_logit": np.nan}
+        return empty
 
-    df = pd.DataFrame(rows, columns=["trial_id", "fold_index", "value"])
-    pivot = df.pivot_table(index="trial_id", columns="fold_index", values="value").dropna()
+    df = pd.DataFrame(rows, columns=["trial_id", "run_id", "fold_index", "value"])
+    run_ids = sorted(set(df["run_id"]))
+    marks = ",".join("?" for _ in run_ids)
+    runs = conn.execute(f"SELECT run_id, started_at, config_json FROM run WHERE run_id IN ({marks})", run_ids).fetchall()
+    layouts = {run_id: _run_layout(conn, run_id, cfg, split) for run_id, _, cfg in runs}
+    reference = max(runs, key=lambda r: (r[1] or "", r[0]))[0]
+    kept = {run_id for run_id, key in layouts.items() if key == layouts[reference]}
+    df = df[df["run_id"].isin(kept)]
+
+    pivot_all = df.pivot_table(index="trial_id", columns="fold_index", values="value")
+    pivot = pivot_all.dropna()
+    counts = {"n_runs": len(kept), "n_runs_excluded": len(layouts) - len(kept),
+              "n_trials_incomplete": int(len(pivot_all) - len(pivot))}
     if pivot.empty:
-        return {"pbo": np.nan, "n_combinations": 0, "n_trials": 0, "n_blocks": 0, "mean_logit": np.nan,
-                "reliability": pbo_reliability(np.empty((0, 0)))}
+        return {**empty, **counts}
     result = compute_pbo(pivot.values)
     # Correction report, C5 -- reliability diagnostic computed separately
-    # (see `validation/pbo_reliability.py`, imports/does not modify
-    # `compute_pbo`): bootstrap confidence interval + explicit refusal below
-    # a minimum block count -- a single isolated PBO point is not
-    # interpretable on its own (see audit report, section E).
+    # (see `validation/pbo_reliability.py`): bootstrap confidence interval +
+    # explicit refusal below a minimum block count -- a single isolated PBO
+    # point is not interpretable on its own (see audit report, section E).
     result["reliability"] = pbo_reliability(pivot.values)
-    return result
+    return {**result, **counts}
+
+
+def pbo_for_target(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
+                    metric: str = "F1_dir") -> dict:
+    """PBO (see `validation.pbo.compute_pbo`) over the historical trials of a
+    given (target, horizon, regime) whose runs share the walk-forward layout of
+    the latest run (`_pbo_over_comparable_runs`): the longer the comparable
+    history, the more significant the estimate. Trials with incomplete folds
+    (crash, fold too short) are excluded from the matrix rather than
+    force-filled, to avoid skewing the per-block IS/OOS averages."""
+    return _pbo_over_comparable_runs(conn, target, horizon, regime, metric, "test")
 
 
 def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
@@ -121,32 +170,12 @@ def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, reg
     `k_test_groups=2` by default, 6 paths are ALWAYS available per (target,
     horizon, regime) as soon as a single CPCV run has run, versus
     potentially fewer than `MIN_BLOCKS` walk-forward blocks (guard C5) on a
-    still-short run history. Same mechanism as `pbo_for_target`
-    (`compute_pbo` unmodified, see C5), just a different source:
-    `split='test_path'` (fold_index=path), written by
+    still-short run history. Same mechanism as `pbo_for_target`, just a
+    different source: `split='test_path'` (fold_index=path), written by
     `pipeline/engine.py::_run_cpcv_scan`, never mixed with the per-
-    combination metrics (`split='test'`, fold_index=combination)."""
-    rows = conn.execute(
-        "SELECT trial.trial_id, fold_metric.fold_index, fold_metric.value "
-        "FROM trial "
-        "JOIN run ON trial.run_id = run.run_id "
-        "JOIN fold_metric ON fold_metric.trial_id = trial.trial_id "
-        "WHERE run.target = ? AND run.horizon = ? AND trial.regime = ? "
-        "AND fold_metric.split = 'test_path' AND fold_metric.metric = ?",
-        (target, horizon, regime, metric),
-    ).fetchall()
-    if not rows:
-        return {"pbo": np.nan, "n_combinations": 0, "n_trials": 0, "n_blocks": 0, "mean_logit": np.nan,
-                "reliability": pbo_reliability(np.empty((0, 0)))}
-
-    df = pd.DataFrame(rows, columns=["trial_id", "fold_index", "value"])
-    pivot = df.pivot_table(index="trial_id", columns="fold_index", values="value").dropna()
-    if pivot.empty:
-        return {"pbo": np.nan, "n_combinations": 0, "n_trials": 0, "n_blocks": 0, "mean_logit": np.nan,
-                "reliability": pbo_reliability(np.empty((0, 0)))}
-    result = compute_pbo(pivot.values)
-    result["reliability"] = pbo_reliability(pivot.values)
-    return result
+    combination metrics (`split='test'`, fold_index=combination). Runs are
+    grouped by target definition only (a path spans the whole history)."""
+    return _pbo_over_comparable_runs(conn, target, horizon, regime, metric, "test_path")
 
 
 def family_of(target: str) -> str:

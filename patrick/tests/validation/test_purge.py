@@ -26,3 +26,15 @@ def test_purge_mask_only_removes_true_positions():
     assert out.sum() <= train_mask.sum()
     # les positions déjà à False restent à False
     assert not out[~train_mask].any()
+
+
+def test_a_date_missing_from_the_full_history_is_purged_when_its_window_reaches_the_cut():
+    import pandas as pd
+
+    from patrick.validation.purge import compute_would_purge
+
+    all_dates = pd.bdate_range("2024-01-01", periods=30)
+    cut = all_dates[20]
+    base = pd.DatetimeIndex([all_dates[5], pd.Timestamp("2024-01-27"), all_dates[19]])   # le 27/01 est un samedi, absent
+    out = compute_would_purge(all_dates, base, horizon=3, cut_date=cut)
+    assert list(out) == [False, True, True]

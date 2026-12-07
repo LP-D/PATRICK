@@ -35,6 +35,10 @@ from math import comb
 
 import numpy as np
 
+# Longest feature window of the project (252-day rolling windows, `features/`): width of the train purge AFTER a test group for a new
+# run (`ValidationConfig.cpcv_post_test_purge_bars`).
+CPCV_FEATURE_LOOKBACK_BARS = 252
+
 DEFAULT_N_GROUPS = 7
 DEFAULT_K_TEST_GROUPS = 2
 
@@ -107,7 +111,8 @@ class CPCVSplit:
 
 
 def _purge_around_test_groups(train_mask: np.ndarray, groups: list[tuple[int, int]],
-                               test_group_indices: tuple[int, ...], horizon: int) -> np.ndarray:
+                               test_group_indices: tuple[int, ...], horizon: int,
+                               after_bars: int | None = None) -> np.ndarray:
     """Removes from `train_mask` any observation within `horizon` bars of
     EITHER boundary of each test group -- symmetric (unlike walk-forward,
     which has only one boundary):
@@ -120,13 +125,18 @@ def _purge_around_test_groups(train_mask: np.ndarray, groups: list[tuple[int, in
       whose feature window (lookback, up to `horizon` bars) could overlap
       the test group -- an INTERIOR test group (train on both sides)
       therefore has both boundaries purged, a test group at the edge of the
-      history has only one (the other side has no train)."""
+      history has only one (the other side has no train).
+    `after_bars` (default `horizon`, the rule of every run recorded before
+    2026-12-06): width of the AFTER side. A feature window is not bounded by
+    the horizon (60-day volatility, 252-day windows, EGARCH): a train row just
+    after a test group otherwise carries the test period's realised returns
+    in its features. New runs pass `CPCV_FEATURE_LOOKBACK_BARS`."""
     out = train_mask.copy()
     n_bars = len(train_mask)
     for gi in test_group_indices:
         start, end = groups[gi]
         lo = max(start - horizon, 0)
-        hi = min(end + horizon, n_bars - 1)
+        hi = min(end + (horizon if after_bars is None else max(after_bars, horizon)), n_bars - 1)
         out[lo:hi + 1] = False
     return out
 
@@ -154,7 +164,8 @@ def _embargo_after_test_groups(mask: np.ndarray, groups: list[tuple[int, int]],
 
 
 def build_split(groups: list[tuple[int, int]], combo: tuple[int, ...],
-                 horizon: int, embargo_bars: int | None = None) -> CPCVSplit:
+                 horizon: int, embargo_bars: int | None = None,
+                 post_test_purge_bars: int | None = None) -> CPCVSplit:
     """A split = one (train_mask, test_mask) pair for ONE combination of
     test groups. `embargo_bars`: defaults to `horizon` (same convention as
     `ValidationConfig.embargo_bars=None`, walk-forward)."""
@@ -168,7 +179,7 @@ def build_split(groups: list[tuple[int, int]], combo: tuple[int, ...],
         test_mask[start:end + 1] = True
 
     train_mask = ~test_mask
-    train_mask = _purge_around_test_groups(train_mask, groups, combo, horizon)
+    train_mask = _purge_around_test_groups(train_mask, groups, combo, horizon, post_test_purge_bars)
     test_mask = _embargo_after_test_groups(test_mask, groups, combo, embargo_bars)
 
     return CPCVSplit(combo_index=combo_index, test_groups=combo,

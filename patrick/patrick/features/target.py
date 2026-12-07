@@ -27,11 +27,14 @@ class TargetSpec:
     - `keep_flat` : les jours plats restent dans les lignes étiquetées (le jeu d'évaluation est celui du live, qui juge tous les
       jours) ; ils sont écartés de l'ENTRAÎNEMENT et de l'ajustement des seuils par `target.attrs["flat"]`.
     - `drop_stale` : avec `keep_flat`, un rendement EXACTEMENT nul (cours figé) sort aussi des lignes évaluées : le réel ne le juge pas
-      (`live/predict._realised_outcome`), l'évaluation ne doit pas le compter « hausse faible »."""
+      (`live/predict._realised_outcome`), l'évaluation ne doit pas le compter « hausse faible ».
+    - `sign_first` : le signe du rendement donne la direction, les bornes seulement la force (`classify_return`) ; vrai pour un run
+      neuf (`validation.sign_first_classes`), faux pour tout run enregistré avant, qui se rejoue à l'identique."""
     flat_vol_mult: float | None = None
     regime_basis: str = "level"
     keep_flat: bool = False
     drop_stale: bool = False
+    sign_first: bool = False
 
 
 METHOD_1 = TargetSpec()
@@ -41,15 +44,17 @@ METHOD_2 = TargetSpec(flat_vol_mult=0.25, regime_basis="volatility", keep_flat=T
 def spec_for(config) -> TargetSpec:
     """Définition de cible d'un run : la méthode 1 pour tout run enregistré avant `validation.method_version`, la méthode 2 pour un
     run neuf. Une cible dont le NIVEAU est le risque (indices de volatilité) garde des régimes par niveau."""
-    if getattr(getattr(config, "validation", None), "method_version", 1) < 2:
-        return METHOD_1
+    validation = getattr(config, "validation", None)
+    sign_first = bool(getattr(validation, "sign_first_classes", False))
+    if getattr(validation, "method_version", 1) < 2:
+        return replace(METHOD_1, sign_first=True) if sign_first else METHOD_1
     from patrick.data.session_calendar import untradable_kind
 
     obj = config.objective
     drop_stale = bool(getattr(config.validation, "drop_stale_returns", False))
     if untradable_kind(obj.target_symbol, obj.target_source) == "volatility":
-        return TargetSpec(METHOD_2.flat_vol_mult, "level", True, drop_stale)
-    return replace(METHOD_2, drop_stale=True) if drop_stale else METHOD_2
+        return TargetSpec(METHOD_2.flat_vol_mult, "level", True, drop_stale, sign_first)
+    return replace(METHOD_2, drop_stale=drop_stale, sign_first=sign_first)
 
 
 def trailing_volatility(s: pd.Series) -> pd.Series:
@@ -144,18 +149,8 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
         )
     thr["GLOBAL"] = (ret_tr.quantile(0.25), ret_tr.quantile(0.75))
 
-    def classify(r: float, reg: str) -> int:
-        q25, q75 = thr.get(reg, (0, 0))
-        if r < q25:
-            return 0
-        if r < 0:
-            return 1
-        if r < q75:
-            return 2
-        return 3
-
     target = pd.Series(
-        [classify(r, reg_r[i]) for i, r in ret.items()], index=ret.index, name=TARGET_COL
+        [classify_return(r, reg_r[i], thr, spec.sign_first) for i, r in ret.items()], index=ret.index, name=TARGET_COL
     )
     if spec.keep_flat:
         target.attrs["flat"] = flat_all.reindex(target.index).fillna(False)
@@ -183,12 +178,23 @@ def live_class_thresholds(series: pd.Series, horizon: int,
     return float(lo), float(hi)
 
 
-def classify_return(r: float, reg: str, thr: dict) -> int:
-    q25, q75 = thr.get(reg, (0, 0))
-    if r < q25:
-        return 0
+def classify_return(r: float, reg: str, thr: dict, sign_first: bool = True) -> int:
+    """Classe d'un rendement : le SIGNE donne la direction, les bornes (q25, q75) du régime seulement la force.
+
+    `sign_first=False` : règle d'avant le 2026-12-06, rejouée pour les runs enregistrés avant (`TargetSpec.sign_first`). `r < q25` y
+    passait avant le signe : quand q25 > 0 (tendance forte, horizons longs : 81 % de hausses à 252 jours sur le S&P 500), un rendement
+    POSITIF sous q25 devenait « baisse forte », compté comme une BAISSE par F1_dir et Acc_dir ; un régime inconnu prenait (0, 0) au lieu
+    des bornes globales. Le suivi live juge toujours la classe réalisée par le signe (défaut)."""
+    if not sign_first:
+        q25, q75 = thr.get(reg, (0, 0))
+        if r < q25:
+            return 0
+        if r < 0:
+            return 1
+        if r < q75:
+            return 2
+        return 3
+    q25, q75 = thr.get(reg, thr.get("GLOBAL", (0.0, 0.0)))
     if r < 0:
-        return 1
-    if r < q75:
-        return 2
-    return 3
+        return 0 if r < q25 else 1
+    return 3 if r >= q75 else 2

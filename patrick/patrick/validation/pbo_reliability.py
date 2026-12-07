@@ -6,10 +6,10 @@ in this project (n_wf_folds=5 -> 4 blocks after dropping the oldest block
 for parity) -- an isolated PBO, with no dispersion indication, is not
 interpretable on its own.
 
-This module is NOT a modification of `compute_pbo` -- this file neither
-imports nor touches `pbo.py`: it provides a complementary diagnostic,
-computed separately. `_combination_outcomes` deliberately reproduces
-`compute_pbo`'s per-combination logic (`tests/validation/test_pbo_reliability.py`
+This module is NOT a modification of `compute_pbo`: it provides a complementary diagnostic,
+computed separately. `_combination_outcomes` reproduces `compute_pbo`'s per-combination
+logic and shares its two building blocks (`finite_trials`, `relative_oos_rank`, since
+2026-12-06) (`tests/validation/test_pbo_reliability.py`
 verifies that the PBO recomputed here matches `compute_pbo`'s EXACTLY --
 an anti-drift guard in case one changes without the other).
 
@@ -51,6 +51,8 @@ from itertools import combinations
 from math import comb
 
 import numpy as np
+
+from patrick.validation.pbo import finite_trials, relative_oos_rank
 
 MIN_BLOCKS = 6
 MIN_COMBINATIONS_FLOOR = 10  # n*p>=5 and n*(1-p)>=5 worst case p=0.5 (binomial proportion)
@@ -95,8 +97,8 @@ def _combination_outcomes(perf_matrix: np.ndarray, max_combinations: int | None 
     enumerates ALL combinations -- `np.mean(outcomes)` == `compute_pbo(...)["pbo"]`
     exactly (verified by test). With `max_combinations` set, subsamples (see
     module docstring) -- approximate result, reserved for the bootstrap."""
-    perf_matrix = np.asarray(perf_matrix, dtype=float)
-    n_trials, n_blocks = perf_matrix.shape
+    perf_matrix = finite_trials(perf_matrix)
+    _, n_blocks = perf_matrix.shape
     if n_blocks % 2 != 0:
         perf_matrix = perf_matrix[:, 1:]
         n_blocks -= 1
@@ -108,10 +110,7 @@ def _combination_outcomes(perf_matrix: np.ndarray, max_combinations: int | None 
         is_perf = perf_matrix[:, list(is_blocks)].mean(axis=1)
         oos_perf = perf_matrix[:, oos_blocks].mean(axis=1)
         best_is_trial = int(np.argmax(is_perf))
-        if n_trials > 1:
-            rank = float((oos_perf < oos_perf[best_is_trial]).sum()) / (n_trials - 1)
-        else:
-            rank = 0.5
+        rank = relative_oos_rank(oos_perf, best_is_trial)
         rank = min(max(rank, 1e-6), 1 - 1e-6)
         logit = float(np.log(rank / (1 - rank)))
         outcomes.append(1.0 if logit <= 0 else 0.0)
@@ -128,7 +127,7 @@ def pbo_reliability(perf_matrix: np.ndarray, n_bootstrap: int = DEFAULT_N_BOOTST
     combinations). The `pbo` point returned is the EXACT value from
     `compute_pbo` (no approximation); only the interval uses combination
     subsampling per bootstrap repetition."""
-    perf_matrix = np.asarray(perf_matrix, dtype=float)
+    perf_matrix = finite_trials(perf_matrix)
     n_trials, n_blocks_raw = perf_matrix.shape
     n_blocks = n_blocks_raw - (n_blocks_raw % 2)
 

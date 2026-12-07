@@ -99,3 +99,34 @@ def test_thresholds_and_regimes_can_be_fitted_on_scattered_training_dates():
 
     regimes = regime_series(prices, 10, METHOD_2, fit_dates=fit_dates)
     assert (regimes.iloc[n // 2 + 70:] == "STRESS").mean() > 0.9        # calé sur le calme : l'agitation qui suit est « STRESS »
+
+
+# --- Classes : le signe d'abord (2026-12-06) -----------------------------------------------------------------------------
+
+def test_sign_first_never_labels_a_rise_as_a_fall():
+    from patrick.features.target import classify_return
+
+    thr = {"NORMAL": (0.02, 0.10), "GLOBAL": (-0.01, 0.01)}
+    assert classify_return(0.01, "NORMAL", thr) == 2
+    assert classify_return(0.01, "NORMAL", thr, sign_first=False) == 0
+    assert classify_return(-0.01, "NORMAL", thr) == 0
+    assert classify_return(0.12, "NORMAL", thr) == 3
+    assert classify_return(-0.005, "CALM", thr) == 1 and classify_return(-0.005, "CALM", thr, sign_first=False) == 0
+    assert classify_return(-0.02, "CALM", thr) == 0 and classify_return(0.005, "CALM", thr, sign_first=False) == 3
+    thr_neg = {"STRESS": (-0.10, -0.02)}
+    assert classify_return(-0.01, "STRESS", thr_neg) == 1 and classify_return(0.0, "STRESS", thr_neg) == 3
+
+
+def test_value_class_proba_follows_the_same_rules():
+    import numpy as np
+
+    from patrick.features.target import classify_return
+    from patrick.models.value import PSEUDO_COUNT, class_proba
+
+    residuals = np.random.default_rng(0).normal(0, 0.03, 400)
+    for lo, hi in ((0.02, 0.10), (-0.10, -0.02), (-0.01, 0.01)):
+        for sign_first in (True, False):
+            p = class_proba(np.array([0.015]), residuals, lo, hi, sign_first=sign_first)[0]
+            counts = np.bincount([classify_return(0.015 + e, "R", {"R": (lo, hi)}, sign_first) for e in residuals],
+                                 minlength=4) + PSEUDO_COUNT
+            assert np.allclose(p, counts / counts.sum())

@@ -46,17 +46,18 @@ def compute_would_purge(all_dates: pd.DatetimeIndex, base_index: pd.DatetimeInde
     `all_dates`, the full history index) reaches or exceeds `cut_date`."""
     pos = _positions(all_dates)
 
-    def fwd_date(d):
+    def purged(d) -> bool:
         i = pos.get(d)
         if i is None:
-            return d
+            # Date absente de l'historique complet : avant le 2026-12-06 elle était gardée sans avertissement (`fwd_date = d`). Sa fenêtre
+            # est désormais comptée depuis la première barre connue qui la suit (prudent : un horizon complet à partir de là).
+            if d >= cut_date:
+                return True
+            i = int(all_dates.searchsorted(d, side="left"))
         j = min(i + horizon, len(all_dates) - 1)
-        return all_dates[j]
+        return bool(all_dates[j] >= cut_date)
 
-    would_purge = pd.Series(
-        [fwd_date(d) >= cut_date for d in base_index], index=base_index
-    )
-    return would_purge
+    return pd.Series([purged(d) for d in base_index], index=base_index, dtype=bool)
 
 
 def purge_mask(full_index: pd.DatetimeIndex, train_mask: np.ndarray,
