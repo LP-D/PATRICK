@@ -36,7 +36,7 @@ COST_BPS = 5.0                                     # frais par unité de rotatio
 HEURISTICS = {
     "threshold": sim_engine.SimParams(position_mode="threshold", threshold=0.55),
     "proportional": sim_engine.SimParams(position_mode="proportional"),
-    "leverage_half": sim_engine.SimParams(position_mode="heuristic_leverage", kelly_fraction=0.5),
+    "leverage_half": sim_engine.SimParams(position_mode="leverage_scale", leverage_scale=0.5),
 }
 
 

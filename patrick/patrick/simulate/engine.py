@@ -53,9 +53,10 @@ from patrick.config.target_label import is_alpha_label
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.simulate import metrics as simmetrics
+from patrick.simulate import moves
 from patrick.tracking import db as trackdb
 from patrick.tracking import stats as trackstats
-from patrick.validation.dsr import deflated_sharpe_ratio
+from patrick.validation.dsr import deflated_sharpe_ratio, probabilistic_sharpe_ratio
 
 _UP_CLASSES = (2, 3)
 
@@ -95,11 +96,26 @@ ASSET_CLASS_FRICTION_BPS = {
 }
 
 
+# Modes de position (paquet 3 des 200 idées) :
+# - threshold : ±1 au-delà du seuil de P(hausse) ; sans P(hausse) enregistrée, le sens de la prédiction (C28 : le repli n'est pas une
+#   probabilité, un seuil n'y trie rien) ;
+# - direction : ±1 selon le sens de la prédiction, sans seuil ;
+# - proportional : (2p − 1) ;
+# - leverage_scale (ex-`heuristic_leverage`, C29) : `leverage_scale` × (2p − 1), un multiplicateur de levier, PAS la formule de Kelly ;
+# - vol_target (I9) : sens du signal × σ_cible / σ̂ (volatilité réalisée de l'actif sur `vol_window` séances, connue au signal) ;
+# - kelly (I10) : `leverage_scale` × μ/σ² (Kelly continu), μ = p·hausse − (1 − p)·baisse, tailles mesurées avant le segment ;
+# - cost_threshold (I47) : ±1 quand l'espérance nette du coût aller-retour est positive (seuils déduits des coûts et des tailles de
+#   hausse et de baisse mesurées avant le segment, pas cherchés sur les signaux simulés).
+POSITION_MODES = ("threshold", "direction", "proportional", "leverage_scale", "vol_target", "kelly", "cost_threshold")
+POSITION_MODE_ALIASES = {"heuristic_leverage": "leverage_scale"}          # C29 : ancien nom, gardé pour les configurations enregistrées
+PROBABILITY_MODES = ("leverage_scale", "kelly", "cost_threshold")          # n'ont de sens qu'avec une vraie P(hausse)
+
+
 @dataclass
 class SimParams:
-    position_mode: str = "threshold"  # threshold | proportional | heuristic_leverage
+    position_mode: str = "threshold"  # voir POSITION_MODES
     threshold: float = 0.55
-    kelly_fraction: float = 0.5  # Leverage fraction (heuristic, not Kelly formula)
+    leverage_scale: float = 0.5  # multiplicateur de levier (leverage_scale, kelly) -- pas la formule de Kelly pour leverage_scale
     max_leverage: float = 1.0
     max_position: float = 1.0
     short_allowed: bool = True
@@ -108,19 +124,32 @@ class SimParams:
     spread_bps: float = 0.0
     commission_bps: float = 0.0
     carry_bps_per_year: float = 0.0
+    # C25 : portage des positions COURTES (coût d'emprunt du titre, dividendes reversés), distinct de celui des longues (financement).
+    # None = le même taux que `carry_bps_per_year` (comportement d'avant le champ).
+    short_carry_bps_per_year: float | None = None
+    vol_target_annual: float = 0.10  # I9 : volatilité annuelle visée par le mode vol_target
+    vol_window: int = 20             # I9 : séances de la volatilité réalisée
     asset_class: str | None = None  # if provided, prefills spread+commission (see ASSET_CLASS_FRICTION_BPS)
+    kelly_fraction: float | None = None  # C29 : ancien nom de `leverage_scale`, accepté à la construction puis effacé
 
     def __post_init__(self) -> None:
         if self.execution_lag_bars < 1:
             raise ValueError("execution_lag_bars must be >= 1: executing on the signal's own "
                               "bar (anti-pattern #5 of the plan) is structurally forbidden.")
+        if self.kelly_fraction is not None:
+            self.leverage_scale, self.kelly_fraction = float(self.kelly_fraction), None
+        self.position_mode = POSITION_MODE_ALIASES.get(self.position_mode, self.position_mode)
+        if self.position_mode not in POSITION_MODES:
+            raise ValueError(f"unknown position_mode: {self.position_mode} ({POSITION_MODES})")
+        if self.vol_window < 2 or self.vol_target_annual <= 0:
+            raise ValueError("vol_target: vol_window >= 2 and vol_target_annual > 0 required")
         if self.asset_class and self.asset_class in ASSET_CLASS_FRICTION_BPS:
             total = ASSET_CLASS_FRICTION_BPS[self.asset_class]
             if self.spread_bps == 0.0 and self.commission_bps == 0.0:
                 self.spread_bps, self.commission_bps = total / 2, total / 2
 
     def to_dict(self) -> dict:
-        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+        return {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "kelly_fraction"}
 
 
 def _directional_score(y_pred: np.ndarray, y_proba: np.ndarray, p_up: np.ndarray | None = None) -> np.ndarray:
@@ -150,21 +179,51 @@ def score_source(p_up: np.ndarray | pd.Series | None) -> str:
     return "p_up" if finite.all() else ("confidence" if not finite.any() else "mixed")
 
 
-def _position_from_score(score: np.ndarray, params: SimParams) -> np.ndarray:
-    if params.position_mode == "threshold":
+def _position_from_score(score: np.ndarray, params: SimParams, *, has_p_up: np.ndarray | None = None,
+                         realized_vol: np.ndarray | None = None, sizes: dict | None = None,
+                         thresholds: tuple[float, float] | None = None) -> np.ndarray:
+    """Position voulue par signal (avant levier maximal et plafonds). `has_p_up` : lignes dont le score est une vraie P(hausse)
+    (défaut : toutes) ; `realized_vol` : volatilité annuelle de l'actif au signal (vol_target) ; `sizes` : tailles de hausse et de
+    baisse (`simulate/moves.py`, kelly) ; `thresholds` : (seuil long, seuil court) en P(hausse) (cost_threshold)."""
+    score = np.asarray(score, dtype=float)
+    side = np.sign(score - 0.5)
+    mode = params.position_mode
+    if mode == "threshold":
         pos = np.zeros_like(score)
         pos[score >= params.threshold] = 1.0
         pos[score <= 1 - params.threshold] = -1.0
-    elif params.position_mode == "proportional":
+        if has_p_up is not None:
+            pos = np.where(has_p_up, pos, side)        # C28 : sans P(hausse), le seuil ne trie rien -> sens de la prédiction
+    elif mode == "direction":
+        pos = side
+    elif mode == "proportional":
         pos = np.clip((score - 0.5) * 2, -1.0, 1.0)
-    elif params.position_mode == "heuristic_leverage":
-        # Heuristic leverage (not true Kelly formula, which is f*=edge/odds in discrete
-        # or f*=μ/σ² in continuous). This linear approximation ignores volatility.
-        pos = params.kelly_fraction * (2 * score - 1)
-    else:
-        raise ValueError(f"unknown position_mode: {params.position_mode}")
+    elif mode == "leverage_scale":
+        # Multiplicateur de levier (pas la formule de Kelly, f* = μ/σ² : voir le mode kelly) ; ignore la volatilité.
+        pos = params.leverage_scale * (2 * score - 1)
+    elif mode == "vol_target":
+        if realized_vol is None:
+            raise ValueError("vol_target: realized volatility at each signal is required")
+        vol = np.asarray(realized_vol, dtype=float)
+        scale = np.where(np.isfinite(vol) & (vol > 0), params.vol_target_annual / np.where(vol > 0, vol, 1.0), 0.0)
+        pos = side * scale
+    elif mode == "kelly":
+        if sizes is None or not sizes.get("var"):
+            raise ValueError("kelly: up/down move sizes measured before the segment are required")
+        from patrick.simulate import moves
 
-    pos = pos * params.max_leverage
+        pos = params.leverage_scale * moves.expected_return(score, sizes) / sizes["var"]
+    elif mode == "cost_threshold":
+        if thresholds is None:
+            raise ValueError("cost_threshold: thresholds derived from the costs are required")
+        pos = np.where(score >= thresholds[0], 1.0, np.where(score <= thresholds[1], -1.0, 0.0))
+    else:
+        raise ValueError(f"unknown position_mode: {mode}")
+
+    if mode in ("vol_target", "kelly"):
+        pos = np.clip(pos, -params.max_leverage, params.max_leverage)     # la taille est déjà un levier : plafond, pas multiplicateur
+    else:
+        pos = pos * params.max_leverage
     if not params.short_allowed:
         pos = np.clip(pos, 0.0, params.max_position)
     else:
@@ -395,7 +454,7 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
             raise ValueError(f"Run not found for trial {trial_id}")
 
         kelly_ok, kelly_message = (True, None)
-        if params.position_mode == "heuristic_leverage":
+        if params.position_mode in ("leverage_scale", "kelly"):
             kelly_ok, kelly_message = check_leverage_available(conn, trial_id)
             if not kelly_ok:
                 return {"ok": False, "message": kelly_message, "params": params.to_dict()}
@@ -429,6 +488,7 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         else:
             target_col = clean_symbol(run["target"])
             underlying = raw[target_col].ffill().dropna()
+        underlying_full = underlying             # tout l'historique : volatilité réalisée et tailles de mouvement (avant le segment)
 
         # The simulated window ends when the last signal's position expires
         # (entry = last signal + lag, held `horizon` bars) -- not at the end
@@ -442,13 +502,36 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         underlying_ret = underlying.pct_change().fillna(0.0)
 
         source = score_source(pred_df["p_up"].values)
+        if params.position_mode in PROBABILITY_MODES and source == "confidence":
+            return {"ok": False, "params": params.to_dict(), "segment": segment, "available_segments": segments,
+                    "message": f"Mode {params.position_mode} : il faut une vraie P(hausse) (colonne p_up), ce modèle n'en a pas "
+                               "enregistré. Réentraîner le modèle, ou choisir le mode direction."}
         score = _directional_score(pred_df["y_pred"].values, pred_df["y_proba"].values, pred_df["p_up"].values)
-        target_pos = _position_from_score(score, params)
+        has_p_up = np.isfinite(pred_df["p_up"].to_numpy(dtype=float))
+        horizon = int(run["horizon"])
+        # Tailles de hausse et de baisse à l'horizon, mesurées AVANT le premier signal simulé (rien du segment).
+        sizes = moves.move_sizes(underlying_full, horizon, before=pred_df["ts"].min())
+        round_trip = (2.0 * (params.spread_bps + params.commission_bps) * cost_multiplier
+                      + params.carry_bps_per_year * horizon / simmetrics.TRADING_DAYS_PER_YEAR) / 10000.0
+        cost_thr = moves.cost_thresholds(sizes, round_trip) if sizes else None
+        realized_vol = None
+        if params.position_mode == "vol_target":
+            vol = (underlying_full.pct_change().rolling(params.vol_window).std()
+                   * np.sqrt(simmetrics.TRADING_DAYS_PER_YEAR))
+            realized_vol = vol.reindex(pred_df["ts"], method="ffill").to_numpy()     # connue à la clôture du signal
+        if params.position_mode in ("kelly", "cost_threshold") and sizes is None:
+            return {"ok": False, "params": params.to_dict(), "segment": segment, "available_segments": segments,
+                    "message": f"Mode {params.position_mode} : pas assez d'historique avant le segment pour mesurer les tailles de "
+                               f"hausse et de baisse à {horizon} jours (minimum {moves.MIN_MOVES} fenêtres)."}
+        target_pos = _position_from_score(score, params, has_p_up=has_p_up, realized_vol=realized_vol, sizes=sizes,
+                                          thresholds=cost_thr)
         exposure = _build_exposure(pred_df["ts"], target_pos, daily_index, run["horizon"], params)
 
         turnover = exposure.diff().abs().fillna(exposure.abs())
         trading_cost = turnover * (params.spread_bps + params.commission_bps) * cost_multiplier / 10000.0
-        carry_cost = exposure.abs() * (params.carry_bps_per_year / 10000.0) / simmetrics.TRADING_DAYS_PER_YEAR
+        short_carry = params.carry_bps_per_year if params.short_carry_bps_per_year is None else params.short_carry_bps_per_year
+        carry_cost = (exposure.clip(lower=0.0) * params.carry_bps_per_year
+                      + (-exposure).clip(lower=0.0) * short_carry) / 10000.0 / simmetrics.TRADING_DAYS_PER_YEAR
         strategy_returns = exposure * underlying_ret - trading_cost - carry_cost
         gross_returns = exposure * underlying_ret - carry_cost
 
@@ -482,6 +565,13 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         strat_summary["deflated_sharpe"] = None if untradable else dsr["dsr"]
         strat_summary["sharpe_p_value"] = None if untradable else dsr["p_value"]
         strat_summary["dsr_n_trials"] = dsr_n_trials
+        # I15 : Sharpe probabiliste (P(vrai Sharpe > 0), sans déflation) ; I14 : intervalle du Sharpe corrigé de l'autocorrélation
+        # (positions en tranches sur h jours : au moins h retards).
+        strat_summary["psr"] = None if untradable else probabilistic_sharpe_ratio(strategy_returns.values)
+        ci = simmetrics.sharpe_confidence_interval(
+            strategy_returns, lags=max(horizon, simmetrics.newey_west_lags(len(strategy_returns))))
+        strat_summary["sharpe_ci_low"], strat_summary["sharpe_ci_high"] = ci["low"], ci["high"]
+        strat_summary["sharpe_se_hac"], strat_summary["sharpe_se_iid"] = ci["se"], ci["se_iid"]
 
         result = {
             "ok": True,
@@ -492,6 +582,12 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
             "score_warning": None if source == "p_up" else SCORE_WARNING,
             "untradable": untradable,
             "untradable_warning": UNTRADABLE_WARNINGS.get(untradable) if untradable else None,
+            # C28 : lignes sans P(hausse) en mode seuil, tradées dans le sens de la prédiction (le seuil n'y trie rien).
+            "threshold_rows_without_p_up": (int((~has_p_up).sum()) if params.position_mode == "threshold" else 0),
+            # I47 : seuils de P(hausse) au-delà desquels l'espérance nette des coûts est positive, et les tailles utilisées.
+            "move_sizes": sizes,
+            "cost_threshold_long": None if cost_thr is None else cost_thr[0],
+            "cost_threshold_short": None if cost_thr is None else cost_thr[1],
             "available_segments": segments,
             "params": params.to_dict(),
             "n_days": len(daily_index),

@@ -7,11 +7,14 @@ quand le run a activé la calibration. Une probabilité non calibrée n'est pas 
 calibration sont ignorés.
 
 Chaîne :
-1. **Prior** — rendements d'équilibre π = δ Σ w_réf, avec w_réf = poids HRP (aucune capitalisation de marché n'existe pour
-   des matières premières, des devises ou des cryptos) ; Σ est la covariance Ledoit-Wolf point-in-time annualisée.
-2. **Vues** — pour chaque actif dont la probabilité est nette (|2p − 1| ≥ `min_edge`) :
-   Q = (2p − 1) · √(2/π) · σ_annuel · √(252/h). Lecture : l'espérance d'un rendement de signe aléatoire de taille |r| gaussienne
-   vaut (2p − 1)·E|r| avec E|r| = σ_h·√(2/π) ; c'est une approximation (tailles de hausse et de baisse supposées égales).
+1. **Prior** — rendements implicites π = δ Σ w_réf du portefeuille de référence, avec w_réf = poids HRP (aucune capitalisation de
+   marché n'existe pour des matières premières, des devises ou des cryptos) ; Σ est la covariance Ledoit-Wolf point-in-time
+   annualisée. C46 : ce n'est PAS un équilibre de marché — sans capitalisations, la lecture classique « vues contre marché » ne tient
+   pas ; le portefeuille se lit comme « vues contre la référence HRP » (c'est ce que dit l'interface).
+2. **Vues** — pour chaque actif dont la probabilité est nette (|2p − 1| ≥ `min_edge`) : Q = [p · hausse − (1 − p) · baisse] · 252/h,
+   avec les tailles moyennes de hausse et de baisse à h jours mesurées sur l'historique de l'actif (`simulate/moves.py`, C45 : sur un
+   indice actions les hausses sont plus petites et plus fréquentes que les baisses, les supposer égales gonfle les vues haussières).
+   Sans historique suffisant : repli gaussien Q = (2p − 1) · √(2/π) · σ_annuel · √(252/h) (tailles supposées égales).
 3. **Confiance** — c = |2p − 1| ; incertitude de la vue Ω = τ σ² / c (He-Litterman : τΣ pour une vue absolue, divisé par la
    confiance). Une probabilité à 0,55 pèse peu, une à 0,9 beaucoup.
 4. **Postérieur** — μ = [(τΣ)⁻¹ + PᵀΩ⁻¹P]⁻¹ [(τΣ)⁻¹π + PᵀΩ⁻¹Q] (P = sélection des actifs avec vue).
@@ -41,10 +44,20 @@ def implied_returns(cov: pd.DataFrame, weights: pd.Series, risk_aversion: float 
     return pd.Series(risk_aversion * cov.values @ w.values, index=cov.index)
 
 
-def view_returns(p_up: pd.Series, vol_annual: pd.Series, horizon: int) -> pd.Series:
-    """Rendement annualisé impliqué par P(hausse) à l'horizon `horizon` jours de bourse."""
+def view_returns(p_up: pd.Series, vol_annual: pd.Series, horizon: int, sizes: dict[str, dict] | None = None) -> pd.Series:
+    """Rendement annualisé impliqué par P(hausse) à l'horizon `horizon` jours de bourse. `sizes` (C45) : tailles de hausse et de
+    baisse par actif (`simulate/moves.move_sizes`) ; un actif sans tailles garde le repli gaussien (tailles supposées égales)."""
+    from patrick.simulate import moves
+
     edge = 2.0 * p_up.astype(float) - 1.0
-    return edge * GAUSSIAN_MEAN_ABS * vol_annual.reindex(p_up.index) * np.sqrt(TRADING_DAYS / horizon)
+    gaussian = edge * GAUSSIAN_MEAN_ABS * vol_annual.reindex(p_up.index) * np.sqrt(TRADING_DAYS / horizon)
+    if not sizes:
+        return gaussian
+    out = gaussian.copy()
+    for symbol, p in p_up.items():
+        if sizes.get(symbol):
+            out[symbol] = float(moves.expected_return(float(p), sizes[symbol])) * TRADING_DAYS / horizon
+    return out
 
 
 def select_views(p_up: pd.Series, min_edge: float = 0.05) -> pd.Series:
@@ -95,18 +108,21 @@ def optimal_weights(mu: pd.Series, cov: pd.DataFrame, risk_aversion: float = DEF
 
 def black_litterman(cov_annual: pd.DataFrame, reference: pd.Series, p_up: pd.Series, horizon: int,
                     tau: float = DEFAULT_TAU, risk_aversion: float = DEFAULT_RISK_AVERSION, min_edge: float = 0.05,
-                    max_weight: float = 0.3) -> dict:
+                    max_weight: float = 0.3, move_sizes: dict[str, dict] | None = None) -> dict:
     reference = (reference.reindex(cov_annual.index) / reference.reindex(cov_annual.index).sum()).astype(float)
     pi = implied_returns(cov_annual, reference, risk_aversion)
     views_p = select_views(p_up.reindex(cov_annual.index).dropna(), min_edge)
     vol = pd.Series(np.sqrt(np.diag(cov_annual.values)), index=cov_annual.index)
-    q = view_returns(views_p, vol, horizon)
+    q = view_returns(views_p, vol, horizon, move_sizes)
     conf = view_confidence(views_p)
     omega = tau * vol.reindex(views_p.index) ** 2 / conf
     mu, sigma_post = posterior(cov_annual, pi, q, omega, tau)
     weights = optimal_weights(mu, cov_annual, risk_aversion, max(max_weight, float(reference.max())), start=reference)
+    method = pd.Series(["asymmetric" if (move_sizes or {}).get(sym) else "gaussian" for sym in views_p.index],
+                       index=views_p.index, dtype=object)
     views = pd.DataFrame({"p_up": views_p, "view_return": q, "confidence": conf, "omega": omega,
-                          "prior_return": pi.reindex(views_p.index), "posterior_return": mu.reindex(views_p.index)})
+                          "prior_return": pi.reindex(views_p.index), "posterior_return": mu.reindex(views_p.index),
+                          "view_method": method})
     return {"weights": weights, "reference": reference, "prior_returns": pi, "posterior_returns": mu, "views": views,
             "posterior_covariance": sigma_post, "tau": tau, "risk_aversion": risk_aversion}
 
@@ -182,7 +198,13 @@ def bl_overview(conn: sqlite3.Connection, horizon: int, as_of=None, lookback: in
     p_up = pd.Series(latest_calibrated_p_up(conn, list(usable), horizon, since=since,
                                             require_calibrated=require_calibrated), dtype=float)
     reference = hrp_weights(cov_daily)
-    result = black_litterman(cov_daily * TRADING_DAYS, reference, p_up, horizon, tau, risk_aversion, min_edge, max_weight)
+    from patrick.simulate import moves
+
+    # C45 : tailles de hausse et de baisse à l'horizon sur les 5 dernières années connues au `as_of` (jamais au-delà).
+    sizes = {symbol: moves.move_sizes(s, horizon, before=as_of_ts + pd.Timedelta(days=1), lookback=5 * TRADING_DAYS)
+             for symbol, s in usable.items() if symbol in p_up.index}
+    result = black_litterman(cov_daily * TRADING_DAYS, reference, p_up, horizon, tau, risk_aversion, min_edge, max_weight,
+                             move_sizes=sizes)
     return {**result, "n_assets": len(usable), "n_views": len(result["views"]), "horizon": horizon, "as_of": as_of_ts,
             "skipped": sorted(set(skipped)), "covariance": estimator, "shrinkage": cov_daily.attrs.get("shrinkage"),
             "n_obs": cov_daily.attrs.get("n_obs"), "n_probabilities": len(p_up)}

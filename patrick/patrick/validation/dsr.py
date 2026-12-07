@@ -105,3 +105,15 @@ def deflated_sharpe_ratio(returns: np.ndarray, n_trials: int, periods_per_year: 
         "benchmark_sr": np.nan if is_nan(sr0) else round(sr0, 6),
         "sr0_method": sr0_method,
     }
+
+
+def probabilistic_sharpe_ratio(returns: np.ndarray, benchmark_sr: float = 0.0) -> float | None:
+    """I15 (200 idées) : Sharpe probabiliste (Bailey & López de Prado 2012) -- P(vrai Sharpe périodique > `benchmark_sr`) compte tenu
+    de la longueur, de l'asymétrie et des queues épaisses, SANS déflation par le nombre d'essais (c'est `deflated_sharpe_ratio` avec un
+    seul essai). `None` sous 30 rendements ou sans dispersion. Seule implémentation du dépôt (`strategylab/robustness.psr` l'appelle)."""
+    r = np.asarray(returns, dtype=float)
+    r = r[np.isfinite(r)]
+    if len(r) < 30 or np.std(r, ddof=1) == 0:
+        return None
+    out = deflated_sharpe_ratio(r, 1, benchmark_sr=benchmark_sr)
+    return None if is_nan(out["dsr"]) else float(out["dsr"])

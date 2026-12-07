@@ -21,7 +21,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 |---|---|---|---|
 | 1 | Comptage des essais, DSR, famille BH | C14, C22, C26, C35, C43, C44, C50 | fait (PR du paquet 1) |
 | 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | fait (PR du paquet 2) |
-| 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | à faire |
+| 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | fait (PR du paquet 3) |
 | 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | à faire |
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | à faire |
 | 6 | Duel et sélection | I1, I35/A35, I40, A7, A9, A10, A11, A24 | à faire |
@@ -65,3 +65,18 @@ du 2026-08-11), exposer l'appli au réseau local (D37).
 
 Les runs enregistrés gardent `kalman` et leur purge (valeurs écrites dans leur configuration). Le golden master change (le pipeline des
 runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
+
+## Paquet 3 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| C25 | fait | `short_carry_bps_per_year` : portage des courts distinct (None = même taux, comportement d'avant) |
+| C28 | fait | mode seuil sans P(hausse) : sens de la prédiction (le seuil ne trie rien), compté dans le résultat ; mode `direction` ajouté ; les fonds exigeaient déjà une P(hausse) en mode score |
+| C29 | fait | `leverage_scale` (mode et paramètre) ; `heuristic_leverage`/`kelly_fraction` acceptés comme anciens noms |
+| C45 | fait | vues Black-Litterman : p · hausse − (1 − p) · baisse, tailles mesurées sur 5 ans (repli gaussien sans historique) ; `view_method` par vue |
+| C46 | fait | prior HRP dit dans l'interface (colonne, avertissement), le module et KNOWN_ISSUES |
+| I9 | fait | mode `vol_target` |
+| I10 | fait | mode `kelly` (μ/σ² à partir de P(hausse) et des tailles mesurées avant le segment) |
+| I14 | fait | intervalle du Sharpe Newey-West (Lo 2002) au résultat |
+| I15 | fait | PSR au résultat ; `strategylab.robustness.psr` passe par la même fonction |
+| I47 | fait | seuils de P(hausse) par les coûts (analytiques, sans recherche sur les signaux) au résultat et mode `cost_threshold` |

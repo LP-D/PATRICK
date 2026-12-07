@@ -212,6 +212,31 @@ rendement réalisé de l'actif sous-jacent. Il ne charge, ne réentraîne, ni ne
 resélectionne jamais de modèle — la seule chose qu'il ajoute au run existant
 est une politique de position et un jeu de frictions.
 
+### Politiques de position et frictions (paquet 3 des 200 idées, 2026-12-07)
+
+`SimParams.position_mode` :
+
+| Mode | Position voulue par signal |
+|---|---|
+| `threshold` | ±1 au-delà du seuil de P(hausse). Sans P(hausse) enregistrée (anciens essais), le score de repli n'est pas une probabilité : la ligne se trade dans le sens de la prédiction, le seuil n'y trie rien (C28, compte dans `threshold_rows_without_p_up`) |
+| `direction` | ±1 selon le sens de la prédiction |
+| `proportional` | 2p − 1 |
+| `leverage_scale` | `leverage_scale` × (2p − 1) : un multiplicateur de levier, pas la formule de Kelly (C29 ; anciens noms `heuristic_leverage`/`kelly_fraction` acceptés) |
+| `vol_target` | sens × σ_cible / σ̂, σ̂ = volatilité réalisée de l'actif sur `vol_window` séances, connue à la clôture du signal (I9) |
+| `kelly` | `leverage_scale` × μ/σ² (Kelly continu), μ = p · hausse − (1 − p) · baisse, tailles et variance des rendements à h jours mesurées AVANT le premier signal simulé (I10, `simulate/moves.py`) |
+| `cost_threshold` | ±1 quand l'espérance nette du coût aller-retour c est positive : long si p ≥ (c + baisse)/(hausse + baisse), court si p ≤ (baisse − c)/(hausse + baisse) (I47). Les seuils viennent des coûts et des tailles mesurées avant le segment : rien n'est cherché sur les signaux simulés, donc pas de sélection en plus. Le résultat de toute simulation les rapporte (`cost_threshold_long/short`) |
+
+`leverage_scale`, `kelly` et `cost_threshold` exigent une vraie P(hausse) (refus sinon) ; `leverage_scale` et `kelly` gardent la porte du
+Brier (< 0,25). Pour `vol_target` et `kelly`, `max_leverage` est un plafond ; pour les autres modes, un multiplicateur (historique).
+
+Portage (C25) : `carry_bps_per_year` s'applique aux positions longues (financement), `short_carry_bps_per_year` aux courtes (emprunt du
+titre, dividendes reversés) ; sans taux court, le même taux (comportement d'avant le champ).
+
+Mesures ajoutées au résultat : Sharpe probabiliste (I15, P(vrai Sharpe > 0) sans déflation, `validation/dsr.probabilistic_sharpe_ratio`,
+la seule implémentation du dépôt) et intervalle de confiance du Sharpe corrigé de l'autocorrélation (I14, Lo 2002 : méthode delta sur
+moyenne et variance, covariance de long terme de Newey-West avec au moins h retards — des tranches de h jours qui se recouvrent rendent
+les rendements quotidiens autocorrélés ; l'erreur-type iid `sharpe_se_iid` est rapportée à côté pour comparaison).
+
 ### Convention de timing (rapport de correction, C6)
 
 Le plan de phase 4 prescrivait une convention `open_next` (exécution à
