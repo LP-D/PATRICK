@@ -18,20 +18,27 @@ from __future__ import annotations
 from patrick.core.numeric import is_nan
 
 
-def benjamini_hochberg(p_values: dict[str, float], alpha: float = 0.10) -> dict:
+def benjamini_hochberg(p_values: dict[str, float], alpha: float = 0.10, method: str = "bh") -> dict:
     """Benjamini-Hochberg (step-up) procedure: adjusted p-values (q-values)
     such that `significant = (q <= alpha)` is equivalent to the original
     criterion (largest k such that p_(k) <= (k/m)*alpha, rejects 1..k) --
     standard equivalence, see Benjamini & Hochberg (1995).
 
+    `method` : `"bh"` (défaut, Benjamini-Hochberg : valide sous indépendance ou dépendance positive PRDS) ou `"by"`
+    (Benjamini-Yekutieli 2001 : valide sous dépendance QUELCONQUE, au prix d'un facteur c(m) = 1 + 1/2 + ... + 1/m). Les cibles
+    sont corrélées (^GSPC, SPY, ^VIX) : BY borne ce que BH ne garantit qu'avec la PRDS (ajout du 2026-12-06).
+
     `p_values`: {target: p_value}, NaN silently excluded (target with no
     valid DM trial, e.g. all its runs in CPCV mode -- see P6.1 limitation,
     Diebold-Mariano not computed in that scheme)."""
+    if method not in ("bh", "by"):
+        raise ValueError(f"méthode FDR inconnue : {method!r} (bh, by)")
     items = [(k, v) for k, v in p_values.items() if not is_nan(v)]
     m = len(items)
     if m == 0:
-        return {"alpha": alpha, "n_tested": 0, "n_raw_significant": 0,
+        return {"alpha": alpha, "method": method, "n_tested": 0, "n_raw_significant": 0,
                 "n_bh_significant": 0, "results": {}}
+    c_m = sum(1.0 / i for i in range(1, m + 1)) if method == "by" else 1.0
 
     items_sorted = sorted(items, key=lambda kv: kv[1])
     raw_p = [v for _, v in items_sorted]
@@ -39,9 +46,9 @@ def benjamini_hochberg(p_values: dict[str, float], alpha: float = 0.10) -> dict:
     # q_(i) = min_{j>=i} (m/j * p_(j)) -- computed from the end backward to
     # guarantee monotonicity (q_(1) <= q_(2) <= ... <= q_(m)).
     adjusted = [0.0] * m
-    adjusted[-1] = min(1.0, raw_p[-1])
+    adjusted[-1] = min(1.0, raw_p[-1] * c_m)
     for i in range(m - 2, -1, -1):
-        adjusted[i] = min(adjusted[i + 1], raw_p[i] * m / (i + 1))
+        adjusted[i] = min(adjusted[i + 1], raw_p[i] * m * c_m / (i + 1))
 
     results = {}
     n_bh_sig = 0
@@ -55,7 +62,7 @@ def benjamini_hochberg(p_values: dict[str, float], alpha: float = 0.10) -> dict:
             "rank": idx + 1, "significant": sig,
         }
     return {
-        "alpha": alpha, "n_tested": m,
+        "alpha": alpha, "method": method, "n_tested": m,
         "n_raw_significant": n_raw_sig, "n_bh_significant": n_bh_sig,
         "results": results,
     }

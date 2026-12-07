@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -462,3 +463,15 @@ def test_the_baseline_guard_reads_only_a_significant_loss_on_the_holdout(setup):
     _dm(setup.conn, "chal_run", 2.4, 0.01, sample="last_wf_fold")
     assert champion_duel.worse_than_baseline(setup.conn, "chal_run") is None
     assert _duel(setup)["decision"] == "challenger_wins"
+
+
+def test_the_duel_records_a_delong_test_on_the_common_holdout_dates():
+    rng = np.random.default_rng(7)
+    dates = pd.bdate_range("2024-01-01", periods=300)
+    y = rng.integers(0, 4, 300)
+    up = np.isin(y, (2, 3))
+    chal = {"y_true": y, "p_up": np.clip(0.5 + 0.3 * up + rng.normal(0, 0.2, 300), 0, 1), "test_dates": dates}
+    champ = {"y_true": y[10:], "p_up": rng.random(290), "test_dates": dates[10:]}
+    rec = champion_duel.delong_record(chal, champ, 1)
+    assert rec["n"] == 290 and rec["auc_challenger"] > rec["auc_champion"] and rec["p_value"] < 0.01
+    assert champion_duel.delong_record(chal, {**champ, "p_up": None}, 1) is None

@@ -128,3 +128,14 @@ def test_null_alternative_mixture_recovers_expected_power():
     if n_discoveries > 0:
         fdr_observed = false_positives / n_discoveries
         assert fdr_observed < 0.5, f"proportion de fausses découvertes trop élevée : {fdr_observed:.2f}"
+
+
+def test_benjamini_yekutieli_scales_the_bh_adjustment_by_the_harmonic_number():
+    from patrick.validation.fdr import benjamini_hochberg
+
+    p = {"a": 0.001, "b": 0.01, "c": 0.03, "d": 0.2}
+    bh, by = benjamini_hochberg(p, 0.05), benjamini_hochberg(p, 0.05, method="by")
+    c_m = 1 + 1 / 2 + 1 / 3 + 1 / 4
+    for k in p:
+        assert abs(by["results"][k]["adjusted_p_value"] - min(1.0, bh["results"][k]["adjusted_p_value"] * c_m)) < 1e-12
+    assert by["n_bh_significant"] <= bh["n_bh_significant"] and by["method"] == "by"
