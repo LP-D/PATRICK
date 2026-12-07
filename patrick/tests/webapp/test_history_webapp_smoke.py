@@ -464,3 +464,29 @@ def test_history_can_list_best_or_worst_models_first(tmp_path, monkeypatch):
     assert "rank_nohold" in by_test
     # une valeur inconnue revient à l'ordre chronologique, sans erreur
     assert client.get("/runs?family=ml&ordre=n_importe").status_code == 200
+
+
+def test_the_bh_reading_says_how_many_targets_entered_the_family_without_a_test(tmp_path, monkeypatch):
+    """C22 : une cible sans test entre dans la famille BH avec p = 1 ; le texte dit combien, puisque cela rend le seuil plus strict."""
+    _seed_db(tmp_path, monkeypatch)
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    db.create_run(conn, "run3", "^GSPC", 5, "snap1", json.dumps(default_config_dict()), "cfghash3", "sha", 42)
+    db.mark_best_trial(conn, db.create_trial(conn, "run3", "GLOBAL", "RandomForest", "SMOTE", 8, "shap"))
+    db.finish_run(conn, "run3", status="done", n_trials=1)
+    conn.close()
+    page = TestClient(app).get("/runs/run1/detail")
+    assert page.status_code == 200
+    assert "1 avec un test, 1 sans test entrées avec p = 1" in page.text
+
+
+def test_the_pbo_reading_names_the_trials_and_runs_it_left_out(tmp_path, monkeypatch):
+    """C43 : les essais incomplets (élagués ou interrompus) et les runs d'un autre découpage sont exclus du PBO ; le texte le dit."""
+    from patrick.tracking import stats as trackstats
+
+    _seed_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(trackstats, "pbo_for_target", lambda *a, **k: {
+        "pbo": 0.31, "n_runs": 3, "n_runs_excluded": 1, "n_trials_incomplete": 4,
+        "reliability": {"ok": True, "ci_low": 0.2, "ci_high": 0.42, "n_combinations": 70}})
+    page = TestClient(app).get("/runs/run1/detail")
+    assert page.status_code == 200
+    assert "exclus : 4 essai(s) incomplet(s)" in page.text and "1 run(s) d" in page.text

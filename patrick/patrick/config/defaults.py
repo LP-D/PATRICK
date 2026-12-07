@@ -368,6 +368,10 @@ DEFAULT_CALIBRATION_ENABLED = False
 # 0,25 est celui d'une probabilité constante) et le fonds s'en sert pour dimensionner. Le schéma garde False : les fichiers de configuration, les tests de référence
 # (golden master) et les runs déjà enregistrés ne bougent pas ; la case reste décochable.
 DEFAULT_FORM_CALIBRATION = True
+# C44 : en dessous de ce nombre de lignes de calibration pour une classe du modèle, la carte isotonique (un escalier à travers ces
+# lignes) cède la place à Platt pour cet ajustement (`models/calibration.py::effective_method`). Posé sur les runs neufs calibrés
+# (`pipeline/engine.py::run_pipeline`) ; 0 dans le schéma = runs enregistrés avant la règle.
+CALIBRATION_MIN_CLASS_ROWS = 10
 DEFAULT_STACKING_ENABLED = False
 # Empilement (`models/stacking.py`) : nombre de modèles de base, SAISI à la main (formulaire). Bornes : en dessous de 3 le méta-modèle n'a
 # rien à pondérer ; au-dessus de 60, 2 N ajustements par candidat de la grille rendent le run inabordable.

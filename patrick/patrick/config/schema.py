@@ -368,12 +368,17 @@ class ModelsConfig(BaseModel):
             data.pop("deep", None)
         if isinstance(data, dict) and not data.get("stacking"):
             data.pop("stacking_n_models", None)         # sans empilement, le nombre de modèles n'existe pas : même JSON qu'avant le champ
+        if isinstance(data, dict) and not data.get("calibration_min_class_rows"):
+            data.pop("calibration_min_class_rows", None)  # C44 : 0 = run d'avant la règle, même JSON (et même hachage) qu'avant le champ
         return data
     calibration: bool = D.DEFAULT_CALIBRATION_ENABLED
     # Roadmap bloc 3: isotonic (non-parametric, needs more rows) or sigmoid
     # (Platt, 2 parameters per class, stabler on the ~7% of a fold's train
     # it is fitted on). Only used when `calibration` is True.
     calibration_method: Literal["isotonic", "sigmoid"] = "isotonic"
+    # C44 : minimum de lignes de calibration par classe du modèle pour garder l'isotonique (sinon Platt pour cet ajustement).
+    # 0 = pas de minimum (runs enregistrés avant la règle) ; un run neuf calibré reçoit `D.CALIBRATION_MIN_CLASS_ROWS`.
+    calibration_min_class_rows: int = Field(0, ge=0)
     # Empilement (`models/stacking.py`) : ajoute « Stacking » à la grille du scan. `stacking_n_models` = nombre de modèles de base,
     # saisi à la main ; ils sont tirés au hasard parmi les algorithmes à arbres de `algos` (rigueur allégée : pas d'Optuna, pas de
     # sélection), puis un méta-modèle pondère leurs probabilités hors-échantillon.

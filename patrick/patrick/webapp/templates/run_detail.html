@@ -70,7 +70,9 @@
 {% set rel = detail.pbo.reliability %}
 {% if rel and rel.ok %}
 {{ metric("PBO (" ~ t.tx(detail.pbo_label) ~ ")", "%.3f" | format(detail.pbo.pbo),
-          t('rd_pbo_ci', lo='%.3f' | format(rel.ci_low), hi='%.3f' | format(rel.ci_high), n=rel.n_combinations),
+          t('rd_pbo_ci', lo='%.3f' | format(rel.ci_low), hi='%.3f' | format(rel.ci_high), n=rel.n_combinations)
+          ~ ((' · ' ~ t('pbo_exclusions', k=(detail.pbo.n_trials_incomplete or 0), r=(detail.pbo.n_runs_excluded or 0)))
+             if (detail.pbo.n_trials_incomplete or detail.pbo.n_runs_excluded) else ''),
           "ok") }}
 {% else %}
 {# La justification complète du refus (C5) fait ~500 caractères : dans une
@@ -128,7 +130,7 @@
 
 {% if detail.target_fdr %}
 {{ metric(t('rd_fdr'), t('rd_adj_p', p='%.4f' | format(detail.target_fdr.adjusted_p_value)),
-          t('rd_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, a=detail.fdr_result.alpha, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short'))) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else ''),
+          t('rd_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, a=detail.fdr_result.alpha, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short'))) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else '') ~ ((' · ' ~ t('fdr_family_mix', n=detail.fdr_result.n_tested, k=detail.fdr_result.n_with_p_value, u=detail.fdr_result.n_untestable)) if detail.fdr_result.n_untestable else ''),
           "ok" if detail.target_fdr.significant else "warning") }}
 {% else %}
 {{ metric(t('rd_fdr'), "—", t('rd_fdr_none'), "disabled") }}

@@ -126,7 +126,7 @@
 {% if detail.target_fdr %}
 {{ metric(t('tg_fdr_title'),
           "%.4f" | format(detail.target_fdr.adjusted_p_value),
-          t('tg_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short')), a=detail.fdr_result.alpha) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else ''),
+          t('tg_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short')), a=detail.fdr_result.alpha) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else '') ~ ((' · ' ~ t('fdr_family_mix', n=detail.fdr_result.n_tested, k=detail.fdr_result.n_with_p_value, u=detail.fdr_result.n_untestable)) if detail.fdr_result.n_untestable else ''),
           "ok" if detail.target_fdr.significant else "warning") }}
 {% else %}
 {{ metric(t('tg_fdr_none'), "—",
@@ -148,6 +148,7 @@
 {% set rel = pbo.reliability %}
 {% set rel_text = (t('tg_ci90') ~ " [%.3f, %.3f]" | format(rel.ci_low, rel.ci_high)) if rel and rel.ok else (t.tx(rel.message) if (rel and rel.message) else t('tg_not_computable')) %}
 {% set pbo_text = ("%.3f" | format(pbo.pbo)) if (rel and rel.ok) else "—" %}
+{% if pbo.n_trials_incomplete or pbo.n_runs_excluded %}{% set rel_text = rel_text ~ ' · ' ~ t('pbo_exclusions', k=(pbo.n_trials_incomplete or 0), r=(pbo.n_runs_excluded or 0)) %}{% endif %}
 {% set _ = pbo_rows.append([horizon | hlabel, scheme_name, pbo_text, pbo.n_blocks, rel_text]) %}
 {% endif %}
 {% endfor %}

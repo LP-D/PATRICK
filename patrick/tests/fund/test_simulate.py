@@ -10,28 +10,30 @@ import pandas as pd
 import pytest
 
 from patrick.core.numeric import is_nan
+from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.simulate import engine as sim
 from patrick.tracking import db as trackdb
+from patrick.tracking import stats as trackstats
 
 TARGET = "^TEST"
 
 
-def _setup_run_with_predictions(tmp_path, seed=0, n=300, horizon=5, good_signal=True):
+def _setup_run_with_predictions(tmp_path, seed=0, n=300, horizon=5, good_signal=True, target=TARGET):
     db_path = str(tmp_path / "patrick.db")
     conn = trackdb.connect(db_path)
 
     idx = pd.bdate_range("2020-01-01", periods=n)
     rng = np.random.default_rng(seed)
     price = 100 + np.cumsum(rng.normal(0, 1, n))
-    df = pd.DataFrame({"IDX_TEST": price}, index=idx)
+    df = pd.DataFrame({clean_symbol(target): price}, index=idx)
 
     store = DataStore(root=str(tmp_path / "store"))
-    snapshot_id = store.save(f"raw_{TARGET}", df)
+    snapshot_id = store.save(f"raw_{target}", df)
 
     trackdb.upsert_snapshot(conn, snapshot_id, data_hash="x", n_tickers=0, n_fred_series=0, fred_source="api")
     run_id = "run1"
-    trackdb.create_run(conn, run_id, target=TARGET, horizon=horizon, snapshot_id=snapshot_id,
+    trackdb.create_run(conn, run_id, target=target, horizon=horizon, snapshot_id=snapshot_id,
                         config_json="{}", config_hash="h", git_sha="s", seed=seed)
     trial_id = trackdb.create_trial(conn, run_id, regime="GLOBAL", algo="X", sampler="none",
                                      n_features=1, selector="shap")
@@ -343,3 +345,27 @@ def test_a_simulation_says_where_its_score_comes_from(tmp_path):
     conn.close()
     new = sim.simulate(trial_id, sim.SimParams(threshold=0.55), db_path=db_path, store_root=store_root, segment="test")
     assert new["ok"] and new["score_source"] == "p_up" and new["score_warning"] is None
+
+
+def test_the_deflated_sharpe_counts_the_trials_of_the_run_target_and_horizon_like_the_analysis_pages(tmp_path):
+    """C50 : même famille que le compteur d'essais du run (cible x horizon, METHODOLOGY.md section 4), plus la simulation elle-même ;
+    les essais d'un autre horizon de la cible n'y entrent pas."""
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path, horizon=5)
+    conn = trackdb.connect(db_path)
+    already = trackstats.count_cumulative_trials(conn, TARGET, 5)                    # l'essai du run lui-même
+    trackdb.register_trials(conn, TARGET, 5, "scan", 40)
+    trackdb.register_trials(conn, TARGET, 20, "scan", 1000)
+    conn.close()
+    result = sim.simulate(trial_id, sim.SimParams(threshold=0.55), db_path=db_path, store_root=store_root)
+    assert result["strategy"]["dsr_n_trials"] == already + 40 + 1
+    assert result["strategy"]["deflated_sharpe"] is not None and result["untradable"] is None
+
+
+@pytest.mark.parametrize(("target", "kind"), [("^VIX", "volatility"), ("^TNX", "yield")])
+def test_an_untradable_index_gets_no_deflated_sharpe_and_says_why(tmp_path, target, kind):
+    """C35 : un indice de volatilité ou de taux ne se négocie pas ; son P&L est illustratif, sans Sharpe déflaté."""
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path, target=target)
+    result = sim.simulate(trial_id, sim.SimParams(threshold=0.55), db_path=db_path, store_root=store_root)
+    assert result["ok"] and result["untradable"] == kind
+    assert result["strategy"]["deflated_sharpe"] is None and result["strategy"]["sharpe_p_value"] is None
+    assert "illustratif" in result["untradable_warning"]
