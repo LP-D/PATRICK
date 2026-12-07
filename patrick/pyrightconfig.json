@@ -38,6 +38,7 @@
     "patrick/data/__init__.py",
     "patrick/data/econ_calendar.py",
     "patrick/data/session_calendar.py",
+    "patrick/data/trading_hours.py",
     "patrick/data/sources/__init__.py",
     "patrick/desktop/__init__.py",
     "patrick/desktop/__main__.py",

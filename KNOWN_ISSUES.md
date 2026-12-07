@@ -387,3 +387,13 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   l'onglet Actions.
 - **Causes non étudiées de la CI rouge d'octobre** : les causes du 8 au 16/10 (hors golden et test du diagnostic holdout,
   élucidés) n'ont pas toutes été étudiées (délais de tests web sous charge, suite rapide sous Python 3.10).
+
+## Horaires de cotation — limites assumées (2026-12-07, ADR 0037)
+
+- **Approximations** : pauses de midi des places asiatiques, demi-séances et jours fériés à l'avance non modélisés ; fenêtres par
+  classe quand le symbole ne désigne pas sa place ; B3 (São Paulo) avec une fin conservatrice à 18 h.
+- **Séance de nuit américaine (23/5, depuis le 06/12/2026)** : absente des données Yahoo le 07/12 (barre quotidienne = séance
+  principale, rien entre 21 h et 4 h en horaire `prepost`). Si cela change, revoir les études d'écart nocturne des résultats
+  d'entreprises.
+- **Alignement des variables** : `CLOSE_UTC_HOUR` reste un ordre fixe des clôtures (heure d'été ignorée), volontairement : il fait
+  partie de la définition des runs. Les vraies clôtures datées servent à la barre finale et à l'état du marché.

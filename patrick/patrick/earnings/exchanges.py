@@ -16,15 +16,15 @@ from datetime import date, time
 
 import pandas as pd
 
+from patrick.data import trading_hours
+
 SOURCE_TZ = "America/New_York"          # fuseau des horodatages Yahoo, quelle que soit la place
 
 
 @dataclass(frozen=True)
 class Venue:
-    key: str
+    key: str                            # clé des horaires datés de la place (`data/trading_hours.py`)
     tz: str
-    open: time
-    close: time
     benchmarks: tuple[str, ...]         # indice local d'abord, replis ensuite
     region: str                         # US | EU | JP | OTHER (jeu de facteurs Ken French)
     currency: str
@@ -33,30 +33,29 @@ class Venue:
 
 _EU_TAIL = ("^STOXX",)
 VENUES: dict[str, Venue] = {
-    "": Venue("us", "America/New_York", time(9, 30), time(16, 0), ("^GSPC",), "US", "USD", "États-Unis"),
-    "PA": Venue("pa", "Europe/Paris", time(9, 0), time(17, 30), ("^FCHI", *_EU_TAIL), "EU", "EUR", "France"),
-    "AS": Venue("as", "Europe/Amsterdam", time(9, 0), time(17, 30), ("^AEX", *_EU_TAIL), "EU", "EUR", "Pays-Bas"),
-    "BR": Venue("br", "Europe/Brussels", time(9, 0), time(17, 30), ("^BFX", *_EU_TAIL), "EU", "EUR", "Belgique"),
-    "LS": Venue("ls", "Europe/Lisbon", time(8, 0), time(16, 30), _EU_TAIL, "EU", "EUR", "Portugal"),
-    "DE": Venue("de", "Europe/Berlin", time(9, 0), time(17, 30), ("^GDAXI", *_EU_TAIL), "EU", "EUR", "Allemagne"),
-    "F": Venue("f", "Europe/Berlin", time(8, 0), time(20, 0), ("^GDAXI", *_EU_TAIL), "EU", "EUR", "Allemagne"),
-    "L": Venue("l", "Europe/London", time(8, 0), time(16, 30), ("^FTSE", *_EU_TAIL), "EU", "GBP", "Royaume-Uni"),
-    "IR": Venue("ir", "Europe/Dublin", time(8, 0), time(16, 30), ("^ISEQ", *_EU_TAIL), "EU", "EUR", "Irlande"),
-    "MI": Venue("mi", "Europe/Rome", time(9, 0), time(17, 30), ("FTSEMIB.MI", *_EU_TAIL), "EU", "EUR", "Italie"),
-    "MC": Venue("mc", "Europe/Madrid", time(9, 0), time(17, 30), ("^IBEX", *_EU_TAIL), "EU", "EUR", "Espagne"),
-    "CO": Venue("co", "Europe/Copenhagen", time(9, 0), time(17, 0), ("^OMXC25", *_EU_TAIL), "EU", "DKK", "Danemark"),
-    "ST": Venue("st", "Europe/Stockholm", time(9, 0), time(17, 30), ("^OMX", *_EU_TAIL), "EU", "SEK", "Suède"),
-    "HE": Venue("he", "Europe/Helsinki", time(10, 0), time(18, 30), ("^OMXH25", *_EU_TAIL), "EU", "EUR", "Finlande"),
-    "OL": Venue("ol", "Europe/Oslo", time(9, 0), time(16, 20), ("OSEBX.OL", *_EU_TAIL), "EU", "NOK", "Norvège"),
-    "SW": Venue("sw", "Europe/Zurich", time(9, 0), time(17, 30), ("^SSMI", *_EU_TAIL), "EU", "CHF", "Suisse"),
-    "VI": Venue("vi", "Europe/Vienna", time(9, 0), time(17, 30), ("^ATX", *_EU_TAIL), "EU", "EUR", "Autriche"),
-    "T": Venue("t", "Asia/Tokyo", time(9, 0), time(15, 30), ("^N225",), "JP", "JPY", "Japon"),
-    "HK": Venue("hk", "Asia/Hong_Kong", time(9, 30), time(16, 0), ("^HSI",), "OTHER", "HKD", "Hong Kong"),
-    "TO": Venue("to", "America/Toronto", time(9, 30), time(16, 0), ("^GSPTSE",), "OTHER", "CAD", "Canada"),
-    "AX": Venue("ax", "Australia/Sydney", time(10, 0), time(16, 0), ("^AXJO",), "OTHER", "AUD", "Australie"),
+    "": Venue("us", "America/New_York", ("^GSPC",), "US", "USD", "États-Unis"),
+    "PA": Venue("pa", "Europe/Paris", ("^FCHI", *_EU_TAIL), "EU", "EUR", "France"),
+    "AS": Venue("as", "Europe/Amsterdam", ("^AEX", *_EU_TAIL), "EU", "EUR", "Pays-Bas"),
+    "BR": Venue("br", "Europe/Brussels", ("^BFX", *_EU_TAIL), "EU", "EUR", "Belgique"),
+    "LS": Venue("ls", "Europe/Lisbon", _EU_TAIL, "EU", "EUR", "Portugal"),
+    "DE": Venue("de", "Europe/Berlin", ("^GDAXI", *_EU_TAIL), "EU", "EUR", "Allemagne"),
+    "F": Venue("f", "Europe/Berlin", ("^GDAXI", *_EU_TAIL), "EU", "EUR", "Allemagne"),
+    "L": Venue("l", "Europe/London", ("^FTSE", *_EU_TAIL), "EU", "GBP", "Royaume-Uni"),
+    "IR": Venue("ir", "Europe/Dublin", ("^ISEQ", *_EU_TAIL), "EU", "EUR", "Irlande"),
+    "MI": Venue("mi", "Europe/Rome", ("FTSEMIB.MI", *_EU_TAIL), "EU", "EUR", "Italie"),
+    "MC": Venue("mc", "Europe/Madrid", ("^IBEX", *_EU_TAIL), "EU", "EUR", "Espagne"),
+    "CO": Venue("co", "Europe/Copenhagen", ("^OMXC25", *_EU_TAIL), "EU", "DKK", "Danemark"),
+    "ST": Venue("st", "Europe/Stockholm", ("^OMX", *_EU_TAIL), "EU", "SEK", "Suède"),
+    "HE": Venue("he", "Europe/Helsinki", ("^OMXH25", *_EU_TAIL), "EU", "EUR", "Finlande"),
+    "OL": Venue("ol", "Europe/Oslo", ("OSEBX.OL", *_EU_TAIL), "EU", "NOK", "Norvège"),
+    "SW": Venue("sw", "Europe/Zurich", ("^SSMI", *_EU_TAIL), "EU", "CHF", "Suisse"),
+    "VI": Venue("vi", "Europe/Vienna", ("^ATX", *_EU_TAIL), "EU", "EUR", "Autriche"),
+    "T": Venue("t", "Asia/Tokyo", ("^N225",), "JP", "JPY", "Japon"),
+    "HK": Venue("hk", "Asia/Hong_Kong", ("^HSI",), "OTHER", "HKD", "Hong Kong"),
+    "TO": Venue("to", "America/Toronto", ("^GSPTSE",), "OTHER", "CAD", "Canada"),
+    "AX": Venue("ax", "Australia/Sydney", ("^AXJO",), "OTHER", "AUD", "Australie"),
 }
 FALLBACK_BENCHMARK = "^GSPC"
-_TOKYO_CLOSE_CHANGE = date(2024, 11, 5)  # la Bourse de Tokyo a prolongé sa séance de 15:00 à 15:30
 
 
 def suffix_of(symbol: str) -> str:
@@ -75,10 +74,15 @@ def is_us(symbol: str) -> bool:
     return suffix_of(symbol) == ""
 
 
+def venue_open(venue: Venue, day: date) -> time:
+    """Ouverture de la séance principale de la place le jour `day` (horaires datés, `data/trading_hours.py`)."""
+    return trading_hours.schedule_on(venue.key, day).open
+
+
 def venue_close(venue: Venue, day: date) -> time:
-    if venue.key == "t" and day < _TOKYO_CLOSE_CHANGE:
-        return time(15, 0)
-    return venue.close
+    """Fin de la séance principale le jour `day` : Tokyo est passée de 15 h à 15 h 30 le 05/11/2024, la séance de nuit américaine
+    (23/5, depuis le 06/12/2026) ne déplace pas la clôture officielle de 16 h (`data/trading_hours.CHANGES`)."""
+    return trading_hours.schedule_on(venue.key, day).close
 
 
 def classify_timing(ts, symbol: str) -> dict:
@@ -99,7 +103,7 @@ def classify_timing(ts, symbol: str) -> dict:
     if not time_known:
         return {"timing": "UNKNOWN", "local_date": day, "local_time": "", "uncertain": True, "reason": "heure absente"}
     t = local.time()
-    if t < venue.open:
+    if t < venue_open(venue, day):
         timing, uncertain, reason = "BMO", False, ""
     elif t >= venue_close(venue, day):
         timing, uncertain, reason = "AMC", False, ""

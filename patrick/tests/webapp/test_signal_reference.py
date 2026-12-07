@@ -20,7 +20,8 @@ def _utc(day: str, hour: int, minute: int = 0) -> datetime:
 
 @pytest.mark.parametrize("asset_class, now, final", [
     ("equities_us", _utc("2026-10-13", 19, 59), False),     # séance US en cours : la barre du jour est un cours en séance
-    ("equities_us", _utc("2026-10-13", 20, 0), True),       # clôture passée : la barre est la clôture
+    ("equities_us", _utc("2026-10-13", 20, 0), False),      # 16 h New York : le cours officiel n'est pas encore publié
+    ("equities_us", _utc("2026-10-13", 20, 15), True),      # clôture + délai de publication : la barre est la clôture
     ("equities_europe", _utc("2026-10-13", 17, 0), True),
     ("equities_asia_pacific", _utc("2026-10-13", 9, 0), True),
     ("crypto", _utc("2026-10-13", 23, 59), False),           # journée UTC pas finie
@@ -29,6 +30,24 @@ def _utc(day: str, hour: int, minute: int = 0) -> datetime:
 ])
 def test_bar_is_final_once_the_session_close_has_passed(asset_class, now, final):
     assert sc.bar_is_final(asset_class, date(2026, 10, 13), now) is final
+
+
+@pytest.mark.parametrize("symbol, asset_class, day, now, final", [
+    # Hiver (EST) : New York clôture à 21 h UTC, plus à 20 h. L'ancienne heure fixe (20 h UTC) disait « finale » une heure trop tôt.
+    ("AAPL", "equities_us", "2026-12-09", _utc("2026-12-09", 20, 30), False),
+    ("AAPL", "equities_us", "2026-12-09", _utc("2026-12-09", 21, 15), True),
+    # Séance de nuit (23/5, depuis le 06/12/2026) : elle ne change pas la clôture officielle de la barre quotidienne.
+    ("AAPL", "equities_us", "2026-12-07", _utc("2026-12-08", 2, 0), True),
+    # Bombay clôture à 15 h 30 IST (10 h UTC) : la fenêtre de la classe Asie-Pacifique (Tokyo, 8 h UTC) serait trop tôt.
+    ("RELIANCE.NS", "equities_asia_pacific", "2026-12-09", _utc("2026-12-09", 9, 0), False),
+    ("RELIANCE.NS", "equities_asia_pacific", "2026-12-09", _utc("2026-12-09", 10, 15), True),
+    # Tokyo : clôture à 15 h avant le 05/11/2024 (6 h UTC), 15 h 30 ensuite (6 h 30 UTC).
+    ("7203.T", "equities_asia_pacific", "2024-11-01", _utc("2024-11-01", 6, 20), True),
+    ("7203.T", "equities_asia_pacific", "2024-11-06", _utc("2024-11-06", 6, 20), False),
+    ("7203.T", "equities_asia_pacific", "2024-11-06", _utc("2024-11-06", 6, 45), True),
+])
+def test_bar_is_final_follows_the_dated_close_of_the_symbol_venue(symbol, asset_class, day, now, final):
+    assert sc.bar_is_final(asset_class, date.fromisoformat(day), now, symbol) is final
 
 
 def test_the_reference_of_a_signal_is_stored_when_it_is_written(tmp_path):

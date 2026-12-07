@@ -464,6 +464,11 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "mkt_other": _s("Autre marché", "Other market"),
     "mkt_open": _s("Ouvert", "Open"),
     "mkt_closed": _s("Fermé", "Closed"),
+    "mkt_extended": _s("Séance étendue", "Extended session"),
+    "mkt_extended_help": _s("Négociable hors séance principale (pré-ouverture, après-clôture ou nuit) : ces cours n'entrent pas "
+                            "dans la clôture du jour.",
+                            "Tradable outside the regular session (pre-market, after-hours or overnight): these prices are not "
+                            "part of the daily close."),
     "mkt_na": _s("sans séance", "no session"),
     "pb_lastvalue": _s("Dernière valeur", "Last value"),
     "pb_last_intraday": _s("cours en séance du {d}", "intraday price of {d}"),

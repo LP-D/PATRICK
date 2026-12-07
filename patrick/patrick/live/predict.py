@@ -211,7 +211,7 @@ def _record_last_value(conn: sqlite3.Connection, target: str, series: pd.Series,
         now = utc_now()
         session = pd.Timestamp(session_ts).date()
         trackdb.upsert_asset_last_value(conn, target, session.isoformat(), float(observed.loc[session_ts]),
-                                        session_calendar.bar_is_final(asset_class, session, now), now.isoformat())
+                                        session_calendar.bar_is_final(asset_class, session, now, symbol), now.isoformat())
     except Exception:
         logger.exception("last value not recorded for %s", target)
 
@@ -391,7 +391,8 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
             trackdb.set_live_signal_context(conn, best["trial_id"], str(t), _finite_or_none(lo),
                                             _finite_or_none(hi), is_backfill,
                                             bar_final=True if is_backfill else session_calendar.bar_is_final(
-                                                asset_class, pd.Timestamp(t).date(), utc_now()),
+                                                asset_class, pd.Timestamp(t).date(), utc_now(),
+                                                config.objective.target_symbol),
                                             ref_price=_finite_or_none(series.get(t)))
             n_written += 1
             new_signal = new_signal or not is_backfill
