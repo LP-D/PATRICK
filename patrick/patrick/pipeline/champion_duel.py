@@ -148,6 +148,27 @@ RULE_LIVE = ("champion clearly below chance on its judged live predictions (trac
              "evaluable, non-suspect challenger whatever the holdout scores")
 
 
+WORSE_THAN_BASELINE_ALPHA = 0.05
+
+
+def worse_than_baseline(conn, run_id: str) -> dict | None:
+    """Le modèle de ce run fait-il SIGNIFICATIVEMENT PIRE que sa baseline sur le holdout ? DM bilatéral de `dm_result` (classe d'actifs,
+    échantillon holdout), statistique positive (le modèle perd plus) et p < `WORSE_THAN_BASELINE_ALPHA`. `None` sinon ou sans résultat.
+
+    Mesuré dans les mondes nuls (KNOWN_ISSUES, « Validité statistique mesurée ») : 3 marches aléatoires sur 12 donnaient un modèle
+    significativement pire qu'une persistance naïve, et rien n'empêchait un tel modèle de prendre le titre (ajout du 2026-12-06)."""
+    try:
+        row = conn.execute(
+            "SELECT baseline, dm_stat, p_value FROM dm_result WHERE run_id = ? AND kind = 'class_specific' AND sample = 'holdout'",
+            (run_id,)).fetchone()
+    except Exception:  # noqa: BLE001 -- garde d'appoint : une base sans la table ne doit pas empêcher le duel
+        return None
+    if row is None or row[1] is None or row[2] is None:
+        return None
+    baseline, stat, p = row[0], float(row[1]), float(row[2])
+    return {"baseline": baseline, "dm_stat": stat, "p_value": p} if stat > 0 and p < WORSE_THAN_BASELINE_ALPHA else None
+
+
 def _champion_live(conn, champion: dict, horizon: int) -> dict | None:
     """`{"n", "hits", "failing"}` du champion en réel, ou `None` sans prédiction jugée. Une panne de lecture ne fausse jamais un duel :
     elle le laisse se jouer sur le holdout seul."""
@@ -198,6 +219,11 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
     if not _evaluable(chal_eval):
         return {"decision": "not_compared", "why": "challenger not evaluable on the holdout",
                 "champion": champion["run_id"]}
+    worse = worse_than_baseline(st.conn, run_id)
+    if worse is not None:
+        return {"decision": "worse_than_baseline_not_promoted", "champion": champion["run_id"], "challenger_f1_dir": chal_f1,
+                "why": f"significativement pire que la baseline {worse['baseline']} sur le holdout (DM = {worse['dm_stat']:.2f}, "
+                       f"p = {worse['p_value']:.3f})"}
     mute = relaunch_stats.live_failure(st.conn, champion["run_id"])
     if mute is not None:
         return _replace_mute_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, mute)

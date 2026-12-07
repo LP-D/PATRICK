@@ -12,6 +12,8 @@ computed and displayed alongside, never silently substituted for F1_dir.
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 from sklearn.metrics import (
     accuracy_score,
@@ -20,6 +22,8 @@ from sklearn.metrics import (
     matthews_corrcoef,
     roc_auc_score,
 )
+
+logger = logging.getLogger(__name__)
 
 _DIR_MAP = {0: "DOWN", 1: "DOWN", 2: "UP", 3: "UP"}
 _ALL_CLASSES = [0, 1, 2, 3]
@@ -68,7 +72,9 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None) -> dict:
                                average="macro", labels=_ALL_CLASSES),
                 4,
             )
-        except ValueError:
+        except ValueError as exc:
+            # Probabilités de forme inattendue (colonnes non alignées par `align_proba`) : l'AUC manque, on le dit au lieu de le taire.
+            logger.warning("AUC_ovr_4cls non calculable (%s, probabilités de forme %s)", exc, np.shape(y_proba))
             m["AUC_ovr_4cls"] = np.nan
     else:
         m["AUC_ovr_4cls"] = np.nan

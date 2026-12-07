@@ -4,12 +4,17 @@ Non-Normality", 2014). Corrects the observed Sharpe for selection bias (the
 best trial among N overestimates its true quality) and return non-normality
 (skew/kurtosis, which widen the estimated Sharpe's effective variance).
 
-Phase 2.3: the original plan explicitly ties it to Phase 4 ("used as soon as
-a P&L curve exists") — there is not yet a real return series in this
-pipeline (the metrics are classification scores, not a P&L). This module is
-therefore standalone and tested, but not yet called from
-`pipeline/engine.py`: nothing to apply it to before the investment
-simulator.
+Benchmark SR0 (expected maximum Sharpe among N trials, eq. 6 of the paper): the
+paper scales it by the CROSS-SECTIONAL standard deviation of the N trials'
+Sharpe ratios. When those Sharpes are known (`trial_sharpes`), that is what is
+used (`sr0_method = "trials"`). Otherwise (most callers: the trials are
+classification configs, not P&L streams) the standard error of the evaluated
+Sharpe stands in for it (`sr0_method = "se"`): exact under the strict null
+(every trial has a true Sharpe of zero, so their estimates scatter by that
+standard error), optimistic when the trials truly differ.
+
+Callers: `simulate/engine.py`, `fund/kpis.py`, `strategylab/robustness.py`,
+`earnings/studies/*`.
 """
 from __future__ import annotations
 
@@ -43,12 +48,16 @@ def expected_max_sharpe(n_trials: int, sr_std: float) -> float:
 
 
 def deflated_sharpe_ratio(returns: np.ndarray, n_trials: int, periods_per_year: int = 252,
-                           benchmark_sr: float | None = None) -> dict:
+                           benchmark_sr: float | None = None, trial_sharpes: np.ndarray | None = None) -> dict:
     """`returns`: PERIODIC (not annualized) returns of the evaluated strategy.
     `n_trials`: number of trials among which this strategy was chosen as the
     best one (see `tracking.stats.count_cumulative_trials`).
     `benchmark_sr`: reference Sharpe to beat; defaults to
     `expected_max_sharpe(n_trials, ...)` (the paper's standard benchmark).
+    `trial_sharpes`: PERIODIC Sharpe ratios of the trials the strategy was
+    chosen among; with at least 2 finite values, their standard deviation
+    scales the benchmark (as in the paper) and their count replaces
+    `n_trials`.
 
     Returns a dict with `dsr` (probability that the true Sharpe is positive,
     deflated) and `p_value` (1 - dsr); `sr`/`sr_annualized` the raw,
@@ -59,15 +68,23 @@ def deflated_sharpe_ratio(returns: np.ndarray, n_trials: int, periods_per_year: 
     if n < 20:
         return {"sr": np.nan, "sr_annualized": np.nan, "dsr": np.nan, "p_value": np.nan,
                 "skew": np.nan, "kurtosis": np.nan, "n_obs": n, "n_trials": n_trials,
-                "benchmark_sr": np.nan}
+                "benchmark_sr": np.nan, "sr0_method": None}
 
     std = np.std(r, ddof=1)
     sr = float(np.mean(r) / std) if std > 0 else 0.0
     skew = float(stats.skew(r))
     kurt = float(stats.kurtosis(r, fisher=False))  # "normal kurtosis" convention = 3, not excess kurtosis
 
-    sr0 = benchmark_sr if benchmark_sr is not None else expected_max_sharpe(max(n_trials, 1), _sharpe_std_error(n, skew, kurt, sr))
     sr_std = _sharpe_std_error(n, skew, kurt, sr)
+    trials = None if trial_sharpes is None else np.asarray(trial_sharpes, dtype=float)
+    trials = None if trials is None else trials[np.isfinite(trials)]
+    if benchmark_sr is not None:
+        sr0, sr0_method = benchmark_sr, "given"
+    elif trials is not None and len(trials) >= 2:
+        n_trials = len(trials)
+        sr0, sr0_method = expected_max_sharpe(n_trials, float(np.std(trials, ddof=1))), "trials"
+    else:
+        sr0, sr0_method = expected_max_sharpe(max(n_trials, 1), sr_std), "se"
 
     if sr_std <= 0:
         z, dsr, p_value = np.nan, np.nan, np.nan
@@ -86,4 +103,5 @@ def deflated_sharpe_ratio(returns: np.ndarray, n_trials: int, periods_per_year: 
         "n_obs": n,
         "n_trials": n_trials,
         "benchmark_sr": np.nan if is_nan(sr0) else round(sr0, 6),
+        "sr0_method": sr0_method,
     }

@@ -20,7 +20,6 @@ import math
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 
 from patrick.strategylab import metrics
 
@@ -135,30 +134,30 @@ def bootstrap(ret: pd.Series, n: int = 1000, mean_block: int = 20, seed: int = 3
 
 
 def psr(r: np.ndarray, sr0_daily: float = 0.0) -> float | None:
-    """Sharpe probabiliste : P(vrai Sharpe > sr0) compte tenu de la longueur, de l'asymétrie et des queues épaisses."""
-    T = len(r)
-    if T < 30 or r.std(ddof=1) == 0:
+    """Sharpe probabiliste : P(vrai Sharpe > sr0) compte tenu de la longueur, de l'asymétrie et des queues épaisses. Même calcul que
+    `validation.dsr` (un seul module pour le Sharpe déflaté du dépôt)."""
+    from patrick.validation.dsr import deflated_sharpe_ratio
+
+    r = np.asarray(r, dtype=float)
+    if len(r) < 30 or r.std(ddof=1) == 0:
         return None
-    sr = r.mean() / r.std(ddof=1)
-    g3 = float(pd.Series(r).skew())
-    g4 = float(pd.Series(r).kurt()) + 3
-    den = 1 - g3 * sr + (g4 - 1) / 4 * sr ** 2
-    if den <= 0:
-        return None
-    return float(norm.cdf((sr - sr0_daily) * math.sqrt(T - 1) / math.sqrt(den)))
+    out = deflated_sharpe_ratio(r, 1, benchmark_sr=sr0_daily)
+    return None if not np.isfinite(out["dsr"]) else float(out["dsr"])
 
 
 def deflated(r: np.ndarray, trial_sharpes_daily: np.ndarray) -> dict | None:
-    """Sharpe déflaté : le seuil SR0 est le Sharpe maximal attendu parmi N essais sans aucun talent, d'après la dispersion des Sharpe essayés."""
-    trials = trial_sharpes_daily[np.isfinite(trial_sharpes_daily)]
-    N = len(trials)
-    if N < 2:
+    """Sharpe déflaté : le seuil SR0 est le Sharpe maximal attendu parmi N essais sans aucun talent, d'après la dispersion des Sharpe essayés
+    (`validation.dsr`, `trial_sharpes`)."""
+    from patrick.validation.dsr import deflated_sharpe_ratio
+
+    trials = np.asarray(trial_sharpes_daily, dtype=float)
+    trials = trials[np.isfinite(trials)]
+    r = np.asarray(r, dtype=float)
+    if len(trials) < 2 or len(r) < 30 or r.std(ddof=1) == 0:
         return None
-    gamma = 0.5772156649
-    sd = float(trials.std(ddof=1))
-    sr0 = sd * ((1 - gamma) * norm.ppf(1 - 1 / N) + gamma * norm.ppf(1 - 1 / (N * math.e)))
-    value = psr(r, sr0)
-    return {"dsr": value, "trials": N, "sr0_annual": float(sr0 * math.sqrt(TD))}
+    out = deflated_sharpe_ratio(r, len(trials), trial_sharpes=trials)
+    value = None if not np.isfinite(out["dsr"]) else float(out["dsr"])
+    return {"dsr": value, "trials": len(trials), "sr0_annual": float(out["benchmark_sr"] * math.sqrt(TD))}
 
 
 PBO_BLOCKS = 8

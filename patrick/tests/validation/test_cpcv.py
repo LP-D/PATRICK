@@ -168,3 +168,26 @@ def test_path_performance_distribution_handles_nans_and_empty():
     dist_empty = path_performance_distribution({})
     assert dist_empty["n_paths"] == 0
     assert dist_empty["median"] != dist_empty["median"]  # NaN
+
+
+# --- Purge après un groupe de test par la plus longue fenêtre de variables (2026-12-06) -------------------------------------
+
+def test_post_test_purge_defaults_to_the_horizon_for_recorded_runs():
+    from patrick.validation import cpcv
+
+    groups = cpcv.build_groups(700, 7)
+    old = cpcv.build_split(groups, (2, 5), horizon=5)
+    explicit = cpcv.build_split(groups, (2, 5), horizon=5, post_test_purge_bars=None)
+    assert (old.train_mask == explicit.train_mask).all()
+    assert old.train_mask[groups[2][1] + 6] and not old.train_mask[groups[2][1] + 5]
+
+
+def test_post_test_purge_widens_only_the_side_after_each_test_group():
+    from patrick.validation import cpcv
+
+    groups = cpcv.build_groups(1400, 7)
+    split = cpcv.build_split(groups, (2,) + (5,), horizon=5, post_test_purge_bars=60)
+    start, end = groups[2]
+    assert not split.train_mask[end + 60] and split.train_mask[end + 61]
+    assert not split.train_mask[start - 5] and split.train_mask[start - 6]
+    assert cpcv.build_split(groups, (2, 5), horizon=5, post_test_purge_bars=1).train_mask[groups[2][1] + 6]

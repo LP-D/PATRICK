@@ -559,7 +559,9 @@ def test_cpcv_run_decides_on_each_combinations_train_mask(tmp_path, monkeypatch)
 
     v = config.validation
     groups = cpcv_module.build_groups(n, v.n_groups)
-    expected = {tuple(cpcv_module.build_split(groups, combo, h, embargo_bars=v.embargo_bars).train_mask)
+    assert v.cpcv_post_test_purge_bars == cpcv_module.CPCV_FEATURE_LOOKBACK_BARS      # run neuf : purge par la plus longue fenêtre
+    expected = {tuple(cpcv_module.build_split(groups, combo, h, embargo_bars=v.embargo_bars,
+                                              post_test_purge_bars=v.cpcv_post_test_purge_bars).train_mask)
                 for combo in cpcv_module.all_combinations(v.n_groups, v.k_test_groups)
                 for h in config.objective.horizons}
     expected.add(_prefix(n, n))

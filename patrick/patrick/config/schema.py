@@ -238,6 +238,12 @@ class ValidationConfig(BaseModel):
     # au lieu du seul groupe 0, groupe de test de 6 combinaisons sur 21 (ADR 0004, approximation documentée jusqu'au 24/11).
     # Faux pour tout run enregistré (relu tel quel, hors hachage), vrai pour un run neuf.
     cpcv_thresholds_per_combo: bool = False
+    # Classes de la cible : le signe du rendement donne la direction, les bornes seulement la force (`features/target.classify_return`).
+    # Faux pour tout run enregistré (relu tel quel, hors hachage), vrai pour un run neuf.
+    sign_first_classes: bool = False
+    # CPCV : largeur de la purge de l'entraînement APRÈS un groupe de test. `None` = l'horizon (règle de tout run enregistré, relu tel
+    # quel, hors hachage) ; un run neuf prend la plus longue fenêtre de variables (`validation.cpcv.CPCV_FEATURE_LOOKBACK_BARS`).
+    cpcv_post_test_purge_bars: int | None = Field(default=None, ge=0)
     # Correction report, D3: fold-size guard that already existed (verified,
     # not added) -- `_FoldContext.prepare`/`_evaluate_holdout` exclude (now
     # with an explicit warning, see `pipeline/engine.py`) any fold below this

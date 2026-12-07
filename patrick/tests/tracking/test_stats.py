@@ -64,3 +64,47 @@ def test_pbo_for_target_excludes_trials_with_incomplete_folds(tmp_path):
     out = trackstats.pbo_for_target(conn, "^VIX", 5, "GLOBAL")
     assert out["n_trials"] == 2
     conn.close()
+
+
+def _wf_run(conn, run_id, started_at, folds, start_day=0, config_json="{}", seed=0, n_trials=4):
+    db.upsert_snapshot(conn, f"snap_{run_id}", f"hash_{run_id}", None, None, None)
+    db.create_run(conn, run_id, "^VIX", 5, f"snap_{run_id}", config_json, "cfg", "sha", 42)
+    conn.execute("UPDATE run SET started_at = ? WHERE run_id = ?", (started_at, run_id))
+    rng = np.random.default_rng(seed)
+    for _ in range(n_trials):
+        tid = db.create_trial(conn, run_id, "GLOBAL", "RandomForest", "SMOTE", 8, "shap")
+        for fold in range(1, folds + 1):
+            db.add_fold_metrics(conn, tid, fold, "test", {"F1_dir": float(rng.normal(0.5, 0.05))})
+            day = start_day + 10 * fold
+            ts = [f"2020-01-{d:02d}" if d < 32 else f"2020-02-{d - 31:02d}" for d in (day, day + 1)]
+            db.add_predictions(conn, tid, fold, "test", ts, [1, 2], [1, 2])
+    conn.commit()
+
+
+def test_pbo_keeps_only_runs_with_the_latest_runs_fold_calendar(tmp_path):
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    _wf_run(conn, "old", "2026-01-01T00:00:00", 6, start_day=0, seed=1)
+    _wf_run(conn, "new", "2026-06-01T00:00:00", 6, start_day=1, seed=2)
+    _wf_run(conn, "new_same", "2026-05-01T00:00:00", 6, start_day=1, seed=3)
+    out = trackstats.pbo_for_target(conn, "^VIX", 5, "GLOBAL")
+    assert out["n_runs"] == 2 and out["n_runs_excluded"] == 1 and out["n_trials"] == 8
+    conn.close()
+
+
+def test_one_run_with_an_extra_fold_no_longer_empties_the_matrix(tmp_path):
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    _wf_run(conn, "a", "2026-01-01T00:00:00", 6, seed=1)
+    _wf_run(conn, "b", "2026-02-01T00:00:00", 6, seed=2)
+    _wf_run(conn, "c", "2025-12-01T00:00:00", 7, seed=3)
+    out = trackstats.pbo_for_target(conn, "^VIX", 5, "GLOBAL")
+    assert out["n_trials"] == 8 and out["n_blocks"] == 6 and out["n_runs_excluded"] == 1
+    conn.close()
+
+
+def test_pbo_never_mixes_target_definitions(tmp_path):
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    _wf_run(conn, "m1", "2026-01-01T00:00:00", 6, seed=1)
+    _wf_run(conn, "m2", "2026-02-01T00:00:00", 6, config_json='{"validation": {"method_version": 2}}', seed=2)
+    out = trackstats.pbo_for_target(conn, "^VIX", 5, "GLOBAL")
+    assert out["n_runs"] == 1 and out["n_trials"] == 4 and out["n_runs_excluded"] == 1
+    conn.close()
