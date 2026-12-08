@@ -209,6 +209,13 @@
     "baseline": "BASELINE_persistence",
     "correction": "HLN",
     "dm_stat": -0.4476,
+    "gw": {
+     "gw_stat": 1.2494,
+     "n_obs": 67,
+     "p_value": 0.5386,
+     "q": 2,
+     "slope": -0.2617
+    },
     "loss": "direction",
     "mean_loss_diff": -0.026923,
     "n_obs": 260,
@@ -219,6 +226,13 @@
     "baseline": "BASELINE_persistence",
     "correction": "HLN",
     "dm_stat": -0.4476,
+    "gw": {
+     "gw_stat": 1.2494,
+     "n_obs": 67,
+     "p_value": 0.5386,
+     "q": 2,
+     "slope": -0.2617
+    },
     "loss": "direction",
     "mean_loss_diff": -0.026923,
     "n_obs": 260,
