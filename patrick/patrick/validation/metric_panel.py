@@ -253,3 +253,81 @@ def value_rank_key(p: dict | None) -> tuple:
     """Même chose pour la valeur exacte : IC décroissante, puis R² hors échantillon décroissant ; sans IC, après tous les autres."""
     ic, r2 = value(p, "IC"), value(p, "R2_oos")
     return (ic is None, -(ic or 0.0), r2 is None, -(r2 or 0.0))
+
+
+# ---------------------------------------------------------------------------------------------------- I13 : intervalles du holdout
+BOOTSTRAP_SAMPLES = 1000
+BOOTSTRAP_LEVEL = 0.95
+BOOTSTRAP_MIN_ROWS = 30
+
+
+def bootstrap_intervals(y_true, y_pred, p_up, horizon: int = 1, n_boot: int = BOOTSTRAP_SAMPLES, level: float = BOOTSTRAP_LEVEL,
+                        seed: int = 0) -> dict[str, dict]:
+    """I13 (200 idées, 2026-12-08) : intervalles de confiance par bootstrap stationnaire (Politis et Romano,
+    `strategylab.robustness.stationary_bootstrap`) de l'AUC de direction, du Brier de P(hausse) et du F1 de direction d'un holdout.
+
+    Les lignes d'un holdout ne sont pas indépendantes (rendements à `horizon` jours qui se chevauchent, régimes) : des blocs de longueur
+    moyenne `max(horizon, 5)` gardent cette dépendance ; un bootstrap ligne à ligne donnerait des intervalles trop étroits.
+    `{"AUC_dir" | "Brier_up" | "F1_dir": {"value", "lo", "hi", "n", "block"}}` ; une mesure incalculable (pas de P(hausse), une seule
+    direction réalisée, moins de `BOOTSTRAP_MIN_ROWS` lignes) est absente. Percentiles ; un tirage sans les deux directions est ignoré
+    pour l'AUC."""
+    import numpy as np
+    from scipy.stats import rankdata
+
+    from patrick.strategylab.robustness import stationary_bootstrap
+
+    yt = np.asarray(y_true, dtype=float).ravel()
+    yp = np.asarray(y_pred, dtype=float).ravel()
+    ok = np.isfinite(yt) & np.isfinite(yp)
+    p = None if p_up is None else np.asarray(p_up, dtype=float).ravel()
+    if p is not None and len(p) == len(yt):
+        ok &= np.isfinite(p)
+    else:
+        p = None
+    yt, yp = yt[ok], yp[ok]
+    p = None if p is None else p[ok]
+    T = len(yt)
+    out: dict[str, dict] = {}
+    if T < BOOTSTRAP_MIN_ROWS:
+        return out
+    up = (yt >= 2).astype(float)
+    pred_up = (yp >= 2).astype(float)
+    block = max(int(horizon), 5)
+    idx = stationary_bootstrap(up, int(n_boot), block, seed)
+    alpha = (1 - level) / 2
+
+    def record(key, point, draws):
+        draws = draws[np.isfinite(draws)]
+        if len(draws) < n_boot // 2 or point is None or not np.isfinite(point):
+            return
+        out[key] = {"value": round(float(point), 4), "lo": round(float(np.quantile(draws, alpha)), 4),
+                    "hi": round(float(np.quantile(draws, 1 - alpha)), 4), "n": T, "block": block}
+
+    U = up[idx]
+    if p is not None:
+        S = p[idx]
+        n1 = U.sum(axis=1)
+        n0 = T - n1
+        ranks = rankdata(S, axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            auc = ((ranks * U).sum(axis=1) - n1 * (n1 + 1) / 2) / (n1 * n0)
+        auc[(n1 == 0) | (n0 == 0)] = np.nan
+        if 0 < up.sum() < T:
+            r = rankdata(p)
+            n1p = up.sum()
+            record("AUC_dir", ((r * up).sum() - n1p * (n1p + 1) / 2) / (n1p * (T - n1p)), auc)
+        record("Brier_up", float(np.mean((p - up) ** 2)), np.mean((S - U) ** 2, axis=1))
+    P = pred_up[idx]
+
+    def f1_macro(y, q, axis=None):
+        scores = []
+        for cls in (1.0, 0.0):
+            tp = ((q == cls) & (y == cls)).sum(axis=axis)
+            fp = ((q == cls) & (y != cls)).sum(axis=axis)
+            fn = ((q != cls) & (y == cls)).sum(axis=axis)
+            denom = 2 * tp + fp + fn
+            scores.append(np.where(denom > 0, 2 * tp / np.where(denom > 0, denom, 1), 0.0))
+        return (scores[0] + scores[1]) / 2
+
+    record("F1_dir", float(f1_macro(up, pred_up)), f1_macro(U, P, axis=1))
+    return out

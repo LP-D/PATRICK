@@ -54,3 +54,31 @@ def check_min_history(symbol: str, min_history_years: int,
         symbol=symbol, feasible=feasible, min_history_years=min_history_years,
         earliest=str(earliest.date()), source="store", reason=reason,
     )
+
+
+# ------------------------------------------------------------------------------------- I39 : longueur minimale de backtest
+EULER_GAMMA = 0.5772156649015329
+MINBTL_TARGET_SHARPE = 1.0
+
+
+def expected_max_normal(n_trials: int) -> float:
+    """Espérance approchée du maximum de `n_trials` lois normales centrées réduites indépendantes (Bailey et López de Prado) :
+    `(1 - γ) Φ⁻¹(1 - 1/N) + γ Φ⁻¹(1 - 1/(N e))`. 0 pour un seul essai."""
+    import math
+
+    from scipy.stats import norm
+
+    n = max(int(n_trials), 1)
+    if n == 1:
+        return 0.0
+    return float((1 - EULER_GAMMA) * norm.ppf(1 - 1 / n) + EULER_GAMMA * norm.ppf(1 - 1 / (n * math.e)))
+
+
+def minimum_backtest_length(n_trials: int, target_sharpe: float = MINBTL_TARGET_SHARPE) -> float:
+    """I39 (200 idées, 2026-12-08) : Minimum Backtest Length de Bailey, Borwein, López de Prado et Zhu (2014), en années. Avec `N`
+    configurations essayées SANS aucun talent, le meilleur Sharpe annualisé mesuré sur `y` années vaut en moyenne `E[max_N] / √y` ;
+    pour qu'il reste sous `target_sharpe`, il faut au moins `(E[max_N] / target_sharpe)²` années de backtest. En deçà, un Sharpe de
+    `target_sharpe` est ce que le hasard seul donne au meilleur des N essais."""
+    if target_sharpe <= 0:
+        raise ValueError("target_sharpe must be > 0")
+    return round((expected_max_normal(n_trials) / float(target_sharpe)) ** 2, 2)

@@ -71,6 +71,14 @@
 {{ metric(t('tg_cum_title'), detail.cumulative_trials,
           t('rd_cum_rel') ~ ((' ' ~ t('rd_cum_eff', e=eff.effective, n=eff.run_trials, k='%.1f' | format(eff.li_ji))) if eff and eff.ratio is not none else ''),
           "neutral") }}
+{# I39 : Minimum Backtest Length (Bailey et al. 2014) -- avec ce nombre d'essais, combien d'années de test faut-il pour qu'un Sharpe
+   annualisé de 1 ne soit pas ce que le hasard donne au meilleur d'entre eux ? #}
+{% set mb = detail.min_backtest %}
+{% if mb %}
+{{ metric(t('rd_minbtl'), t('rd_years', y='%.1f' | format(mb.years_needed)),
+          t('rd_minbtl_rel', n=mb.effective, t=(t('rd_years', y='%.1f' | format(mb.years_tested)) if mb.years_tested is not none else '—')),
+          "warning" if mb.short else "neutral") }}
+{% endif %}
 
 {# Le point PBO n'est affiché QUE si le diagnostic de fiabilité l'accepte
    (C5) : sous MIN_BLOCKS, `pbo_reliability` refuse explicitement, et son
@@ -113,6 +121,12 @@
 {% else %}
 {{ metric(t('rd_dm'), "—", t('rd_dm_none'), "disabled") }}
 {% endif %}
+{# I6 : Giacomini-White -- l'écart de perte est-il prévisible (l'avantage dépend-il de l'état) ? Informatif, à côté du DM. #}
+{% if detail.dm_result and detail.dm_result.gw_p_value is not none %}
+{% set gw_dep = detail.dm_result.gw_p_value < dm_significance_alpha %}
+{{ metric(t('rd_gw'), "p = %.4f" | format(detail.dm_result.gw_p_value),
+          t('rd_gw_state') if gw_dep else t('rd_gw_flat'), "warning" if gw_dep else "neutral") }}
+{% endif %}
 
 {% if detail.is_cpcv %}
 {{ metric(t('rd_holdout'), t('rd_not_computed'), t('rd_holdout_cpcv'), "disabled") }}
@@ -127,6 +141,24 @@
 {{ metric(t('rd_holdout_mcc'), ho.MCC_4cls | pmfmt('MCC_4cls'), t('rd_holdout_panel_rel', b=ho.get('Brier_up') | pmfmt('Brier_up'), m=ho.get('MCC_4cls') | pmfmt('MCC_4cls'), a=ho.get('Acc_dir_p') | pmfmt('Acc_dir_p')), "ok") }}
 {% else %}
 {{ metric(t('rd_holdout'), "—", t('rd_not_computed_run'), "disabled") }}
+{% endif %}
+{# I13 : intervalles à 95 % du holdout (bootstrap stationnaire par blocs) : la précision d'un holdout de quelques centaines de lignes. #}
+{% set ci = detail.holdout_ci %}
+{% if ci and not detail.is_cpcv and (ci.AUC_dir or ci.F1_dir) %}
+{% set main = ci.AUC_dir or ci.F1_dir %}
+{{ metric(t('rd_ci_title'), "[%.3f ; %.3f]" | format(main.lo, main.hi),
+          t('rd_ci_rel', m='AUC' if ci.AUC_dir else 'F1',
+            b=("[%.3f ; %.3f]" | format(ci.Brier_up.lo, ci.Brier_up.hi)) if ci.Brier_up else '—',
+            f=("[%.3f ; %.3f]" | format(ci.F1_dir.lo, ci.F1_dir.hi)) if ci.F1_dir else '—', n=main.n, k=main.block),
+          "warning" if ci.AUC_dir and ci.AUC_dir.lo <= 0.5 else "neutral") }}
+{% endif %}
+{# I38 : loi nulle par permutation des étiquettes en blocs (la persistance reste, le lien jour par jour disparaît). #}
+{% set pl = detail.holdout_placebo %}
+{% if pl and not detail.is_cpcv and (pl.AUC_dir or pl.F1_dir) %}
+{% set pm = pl.AUC_dir or pl.F1_dir %}
+{{ metric(t('rd_perm_title'), "p = %.3f" | format(pm.p_value),
+          t('rd_perm_rel', m='AUC' if pl.AUC_dir else 'F1', v="%.3f" | format(pm.value), q="%.3f" | format(pm.null_q95), k=pl.block, n=pm.n_perm),
+          "ok" if pm.p_value < 0.05 else "warning") }}
 {% endif %}
 
 {% set hr = detail.holdout_reads %}

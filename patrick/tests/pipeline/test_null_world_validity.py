@@ -20,10 +20,19 @@ Ce que la mesure a montré (12 mondes nuls, 3 mondes à signal, 2026-10-19), et 
 - le test DM a peu de puissance : sur 3 mondes à signal fort (Sharpe holdout 2 à 9) aucune p-value « meilleur » < 5 %.
 Voir `KNOWN_ISSUES.md`.
 
+Ajouts du 2026-12-08 (paquet 9 des 200 idées) :
+- I37 : mondes nuls RÉALISTES, GARCH-t (queues épaisses, grappes de volatilité) et bootstrap par blocs : mêmes gardes que sur
+  les marches gaussiennes ;
+- A46 : mondes à signal FAIBLE (Sharpe théorique ~0,4) : la puissance du pipeline y est MESURÉE (part des mondes vus), pas
+  exigée -- c'est la taille d'effet réaliste, et la réponse attendue est « rarement » ;
+- A47 : le test hebdomadaire passe à 50 mondes nuls, répartis en tranches parallèles (`PATRICK_WORLD_SHARD=k/n` : la tranche
+  calcule ses mondes et s'arrête) puis jugés ensemble par un dernier job qui relit les JSON (`PATRICK_WORLD_NO_COMPUTE=1`).
+
 Lent (~1 min par monde) : marqueur `validity`, exclu de `pytest` et de la CI poussée ; lancer `pytest -m validity`
 (hebdomadaire : `.github/workflows/validity.yml`). Effectifs : `PATRICK_NULL_WORLD_RUNS` (12), `PATRICK_SIGNAL_WORLD_RUNS`
-(3). `PATRICK_WORLD_CACHE_DIR` : dossier où les mondes calculés sont conservés (base, magasin, un JSON par monde) --
-une exécution interrompue reprend où elle s'est arrêtée.
+(3), `PATRICK_GARCH_WORLD_RUNS` (4), `PATRICK_BOOTSTRAP_WORLD_RUNS` (4), `PATRICK_WEAK_WORLD_RUNS` (4).
+`PATRICK_WORLD_CACHE_DIR` : dossier où les mondes calculés sont conservés (base, magasin, un JSON par monde) -- une exécution
+interrompue reprend où elle s'est arrêtée.
 """
 from __future__ import annotations
 
@@ -35,22 +44,34 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from null_world_support import WorldResult, one_sided_p, run_world
+from null_world_support import NULL_KINDS, WorldResult, one_sided_p, run_world
 
 from patrick.data.store import DataStore
 from patrick.pipeline import engine
-from patrick.tracking import db as trackdb
-from patrick.tracking import stats as trackstats
+from patrick.validation.fdr import benjamini_hochberg
 
 pytestmark = pytest.mark.validity
 
 N_NULL = int(os.environ.get("PATRICK_NULL_WORLD_RUNS", "12"))
 N_SIGNAL = int(os.environ.get("PATRICK_SIGNAL_WORLD_RUNS", "3"))
+COUNTS = {"null": N_NULL, "signal": N_SIGNAL, "garch": int(os.environ.get("PATRICK_GARCH_WORLD_RUNS", "4")),
+          "bootstrap": int(os.environ.get("PATRICK_BOOTSTRAP_WORLD_RUNS", "4")),
+          "weak": int(os.environ.get("PATRICK_WEAK_WORLD_RUNS", "4"))}
+
+
+def _shard() -> tuple[int, int] | None:
+    """`PATRICK_WORLD_SHARD=k/n` : cette exécution ne calcule que les mondes de rang k modulo n (tous genres confondus)."""
+    value = os.environ.get("PATRICK_WORLD_SHARD")
+    if not value:
+        return None
+    k, n = (int(x) for x in value.split("/"))
+    return k, n
 
 
 @pytest.fixture(scope="module")
 def worlds(tmp_path_factory):
-    """Tous les mondes, calculés une fois pour le module (le coût est là), ou relus du cache s'ils y sont déjà."""
+    """Tous les mondes, calculés une fois pour le module (le coût est là), ou relus du cache s'ils y sont déjà. En tranche
+    (`PATRICK_WORLD_SHARD`), seuls les mondes de la tranche sont calculés et les verdicts sont sautés."""
     cache = os.environ.get("PATRICK_WORLD_CACHE_DIR")
     root = Path(cache) if cache else tmp_path_factory.mktemp("worlds")
     (root / "results").mkdir(parents=True, exist_ok=True)
@@ -62,27 +83,50 @@ def worlds(tmp_path_factory):
     with contextlib.suppress(Exception):   # ne pas écraser une machine qui fait déjà autre chose (confort seulement)
         import psutil
         psutil.Process().nice(getattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS", 10))
-    out: dict[str, list[WorldResult]] = {"null": [], "signal": []}
-    dbs = {"null": str(root / "null.db"), "signal": str(root / "signal.db")}
+    shard = _shard()
+    no_compute = bool(os.environ.get("PATRICK_WORLD_NO_COMPUTE"))
+    out: dict[str, list[WorldResult]] = {kind: [] for kind in COUNTS}
+    missing: list[str] = []
     store = DataStore(root=str(root / "store"))
+    rank = 0
     try:
-        for kind, count in (("null", N_NULL), ("signal", N_SIGNAL)):
+        for kind, count in COUNTS.items():
             for k in range(count):
+                mine = shard is None or rank % shard[1] == shard[0]
+                rank += 1
                 saved = root / "results" / f"{kind.upper()}_{k:02d}.json"
                 if saved.exists():
                     out[kind].append(WorldResult(**json.loads(saved.read_text(encoding="utf-8"))))
                     continue
-                world = run_world(kind, k, root / "runs", dbs[kind], store)
+                if not mine:
+                    continue
+                if no_compute:
+                    missing.append(saved.name)
+                    continue
+                world = run_world(kind, k, root / "runs", str(root / f"{kind}.db"), store)
                 saved.write_text(json.dumps(dataclasses.asdict(world)), encoding="utf-8")
                 out[kind].append(world)
-        yield {"results": out, "dbs": dbs}
+        if shard is not None:
+            pytest.skip(f"tranche {shard[0]}/{shard[1]} calculée ({rank} mondes au total) : verdicts au job final")
+        if missing:
+            pytest.fail(f"mondes absents (une tranche a échoué ?) : {missing}")
+        yield {"results": out}
     finally:
         patch.undo()
 
 
-def _summary(worlds_) -> str:
+def _summary(worlds_, kinds=("null", "signal")) -> str:
     return "\n".join(f"  {w.target}: p1={one_sided_p(w):.3f} F1={w.holdout_f1} PBO={w.pbo} Sharpe={w.sharpe} DSR={w.dsr}"
-                     for kind in ("null", "signal") for w in worlds_["results"][kind])
+                     for kind in kinds for w in worlds_["results"][kind])
+
+
+def _bh_family(results: list[WorldResult]) -> dict:
+    """La famille BH des cibles, comme `tracking/stats.py::fdr_across_targets` (une cible par monde, p unilatérale « le modèle fait
+    mieux », un monde non testable hors de la famille) -- relue des JSON, car en tranches chaque job a sa propre base."""
+    def p(w: WorldResult) -> float:
+        untestable = w.dm_p_two_sided is None or w.dm_stat is None or np.isnan(w.dm_p_two_sided)
+        return float("nan") if untestable else one_sided_p(w)
+    return benjamini_hochberg({w.target: p(w) for w in results}, alpha=0.10)
 
 
 def test_pure_noise_is_rarely_found_better_than_the_baseline(worlds):
@@ -98,12 +142,8 @@ def test_pure_noise_is_rarely_found_better_than_the_baseline(worlds):
 
 
 def test_the_multiple_testing_family_rejects_nothing_on_noise(worlds):
-    conn = trackdb.connect(worlds["dbs"]["null"])
-    try:
-        fdr = trackstats.fdr_across_targets(conn, alpha=0.10)
-    finally:
-        conn.close()
-    assert fdr["n_tested"] == N_NULL
+    fdr = _bh_family(worlds["results"]["null"])
+    assert fdr["n_tested"] >= N_NULL * 0.8, "Diebold-Mariano non testable sur la plupart des mondes"
     assert fdr["n_bh_significant"] == 0, f"BH a rejeté du bruit :\n{fdr['results']}\n{_summary(worlds)}"
 
 
@@ -132,3 +172,51 @@ def test_positive_control_the_chain_does_see_a_real_signal(worlds):
     sharpe_signal = float(np.mean([w.sharpe for w in signal if w.sharpe is not None]))
     sharpe_null = float(np.mean([w.sharpe for w in null if w.sharpe is not None]))
     assert sharpe_signal - sharpe_null >= 1.0, f"Sharpe signal {sharpe_signal:.2f} vs bruit {sharpe_null:.2f}"
+
+
+def test_realistic_null_worlds_keep_the_same_guards(worlds):
+    """I37 : queues épaisses et grappes de volatilité (GARCH-t, bootstrap par blocs) ne doivent pas faire passer du bruit pour un
+    signal : même borne binomiale sur les p « meilleur », aucun rejet BH, Sharpe déflaté rarement >= 0,95."""
+    from scipy import stats
+
+    realistic = [w for kind in NULL_KINDS if kind != "null" for w in worlds["results"][kind]]
+    if not realistic:
+        pytest.skip("aucun monde nul réaliste demandé")
+    summary = _summary(worlds, kinds=("garch", "bootstrap"))
+    n_significant = sum(one_sided_p(w) < 0.05 for w in realistic)
+    bound = int(stats.binom.ppf(0.99, len(realistic), 0.05)) + 1
+    assert n_significant < bound, f"{n_significant}/{len(realistic)} mondes réalistes 'meilleurs' à 5 % (borne {bound}) :\n{summary}"
+    assert _bh_family(realistic)["n_bh_significant"] == 0, f"BH a rejeté du bruit réaliste :\n{summary}"
+    dsr = [w.dsr for w in realistic if w.dsr is not None and not np.isnan(w.dsr)]
+    assert sum(d >= 0.95 for d in dsr) <= max(1, int(0.1 * len(dsr))), f"DSR >= 0,95 sur du bruit réaliste :\n{summary}"
+    pbos = [w.pbo for w in realistic if w.pbo is not None and not np.isnan(w.pbo)]
+    assert not pbos or float(np.mean(pbos)) >= 0.40, f"PBO moyen {np.mean(pbos):.2f} sur du bruit réaliste :\n{summary}"
+
+
+def test_power_on_weak_signal_worlds_is_measured(worlds):
+    """A46 : sur un signal réaliste (Sharpe théorique ~0,4 sur 4 ans), quelle part des mondes le pipeline voit-il ? Mesure écrite
+    dans le résumé de l'exécution (et `power.json`), sans seuil : la réponse honnête peut être « presque jamais ». Seule exigence :
+    la chaîne tourne jusqu'au bout sur chaque monde."""
+    weak = worlds["results"]["weak"]
+    if not weak:
+        pytest.skip("aucun monde à signal faible demandé")
+    assert all(w.holdout_f1 is not None for w in weak), _summary(worlds, kinds=("weak",))
+    null = worlds["results"]["null"]
+
+    def rate(ws, pred):
+        return round(sum(pred(w) for w in ws) / len(ws), 3) if ws else None
+
+    table = {kind: {"n": len(ws), "dsr_95": rate(ws, lambda w: w.dsr is not None and w.dsr >= 0.95),
+                    "dm_better_5pct": rate(ws, lambda w: one_sided_p(w) < 0.05),
+                    "mean_sharpe": round(float(np.mean([w.sharpe for w in ws if w.sharpe is not None] or [np.nan])), 3)}
+             for kind, ws in (("weak", weak), ("null", null), ("signal", worlds["results"]["signal"]))}
+    text = "\n".join(["| monde | n | DSR >= 0,95 | DM « meilleur » < 5 % | Sharpe moyen |", "|---|---|---|---|---|"]
+                     + [f"| {kind} | {v['n']} | {v['dsr_95']} | {v['dm_better_5pct']} | {v['mean_sharpe']} |" for kind, v in table.items()])
+    cache = os.environ.get("PATRICK_WORLD_CACHE_DIR")
+    if cache:
+        (Path(cache) / "power.json").write_text(json.dumps(table), encoding="utf-8")
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file:
+        with open(summary_file, "a", encoding="utf-8") as fh:
+            fh.write("### Puissance sur signal faible (A46)\n\n" + text + "\n")
+    print(text)

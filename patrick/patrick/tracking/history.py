@@ -17,6 +17,7 @@ from __future__ import annotations
 import html
 import json
 import sqlite3
+from datetime import date
 
 import numpy as np
 
@@ -188,13 +189,52 @@ def _dm_result_for_run(conn: sqlite3.Connection, run_id: str, kind: str = "class
     `"class_specific"` by default (the MAIN result shown everywhere except
     on explicit request for the common comparison)."""
     row = conn.execute(
-        "SELECT baseline, dm_stat, p_value, computed_at, sample, n_obs FROM dm_result "
+        "SELECT baseline, dm_stat, p_value, computed_at, sample, n_obs, gw_stat, gw_p_value, gw_slope FROM dm_result "
         "WHERE run_id = ? AND kind = ?",
         (run_id, kind),
     ).fetchone()
     if row is None:
         return None
-    return dm_reading(baseline=row[0], dm_stat=row[1], p_value=row[2], computed_at=row[3], sample=row[4], n_obs=row[5])
+    return dm_reading(baseline=row[0], dm_stat=row[1], p_value=row[2], computed_at=row[3], sample=row[4], n_obs=row[5],
+                      gw_stat=row[6], gw_p_value=row[7], gw_slope=row[8])
+
+
+def min_backtest_for_run(conn: sqlite3.Connection, trial_id: int, target: str, horizon: int, run_id: str) -> dict | None:
+    """I39 : `{"n_trials", "effective", "years_needed", "years_tested", "short"}`. Le nombre d'essais est le compteur cumulé de la cible
+    (ramené au nombre effectif, Li et Ji, quand il est mesuré) ; la période testée va de la première à la dernière prédiction de test
+    de l'essai (plis walk-forward)."""
+    from patrick.validation.history_length import minimum_backtest_length
+
+    n = trackstats.count_cumulative_trials(conn, target, horizon)
+    if not n:
+        return None
+    eff = trackstats.effective_cumulative_trials(conn, target, horizon, run_id)
+    used = int(eff["effective"]) if eff and eff.get("ratio") is not None else int(n)
+    first, last = conn.execute("SELECT MIN(ts), MAX(ts) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+                               "WHERE trial_id = ? AND split = 'test'", (trial_id,)).fetchone()
+    years = None
+    if first and last:
+        years = round((date.fromisoformat(str(last)[:10]) - date.fromisoformat(str(first)[:10])).days / 365.25, 2)
+    needed = minimum_backtest_length(max(used, 1))
+    return {"n_trials": int(n), "effective": used, "years_needed": needed, "years_tested": years,
+            "short": years is not None and years < needed}
+
+
+def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) -> dict[str, dict]:
+    """I13 et I38 sur les prédictions du holdout (chemin principal) de l'essai, dans l'ordre du temps : `{"holdout_ci":
+    metric_panel.bootstrap_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
+    from patrick.validation import metric_panel, placebo
+
+    rows = conn.execute(
+        "SELECT y_true, y_pred, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+        "WHERE trial_id = ? AND split = 'holdout' AND path_id = -1 AND y_true IS NOT NULL ORDER BY ts", (trial_id,)).fetchall()
+    if not rows:
+        return {"holdout_ci": {}, "holdout_placebo": {}}
+    y_true = [r[0] for r in rows]
+    y_pred = [r[1] for r in rows]
+    p_up = None if all(r[2] is None for r in rows) else [np.nan if r[2] is None else r[2] for r in rows]
+    return {"holdout_ci": metric_panel.bootstrap_intervals(y_true, y_pred, p_up, horizon=horizon),
+            "holdout_placebo": placebo.block_permutation(y_true, y_pred, p_up, horizon=horizon)}
 
 
 def phase_breakdown_for_run(conn: sqlite3.Connection, run_id: str) -> dict:
@@ -559,8 +599,14 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         # I40 : le même compteur ramené au nombre de paris distincts (essais du scan de ce run, Li et Ji)
         "effective_trials": None if lite else trackstats.effective_cumulative_trials(conn, run["target"], run["horizon"], run_id),
         "pbo": pbo,
+        # I39 : longueur minimale de backtest pour le nombre d'essais (effectif quand il est mesuré), contre la période de test du run
+        "min_backtest": None if lite or not best_trial else min_backtest_for_run(conn, best_trial["trial_id"], run["target"], run["horizon"], run_id),
         "pbo_label": "chemins CPCV" if is_cpcv else "blocs walk-forward",
         "dm_result": dm_result,
+        # I13 : intervalles à 95 % (bootstrap stationnaire) de l'AUC, du Brier et du F1 du holdout du meilleur essai ;
+        # I38 : placebo par permutation des étiquettes en blocs (loi nulle de l'AUC et du F1)
+        **({"holdout_ci": None, "holdout_placebo": None} if lite or not best_trial
+           else holdout_statistics(conn, best_trial["trial_id"], int(run["horizon"] or 1))),
         "holdout_f1_dir": holdout_metrics,
         "holdout_diag": holdout_diag,
         "holdout_reads": holdout_reads,

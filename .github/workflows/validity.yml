@@ -2,16 +2,61 @@ name: validity
 
 # Le pipeline complet sur des marches aléatoires (patrick/tests/pipeline/test_null_world_validity.py) : sur du bruit, la
 # correction BH ne doit rien rejeter, le PBO doit rester élevé, le Sharpe déflaté bas -- et un monde à signal doit
-# être vu (contrôle positif). ~1 min par monde, une quinzaine de mondes : hebdomadaire et à la demande, jamais à chaque push.
+# être vu (contrôle positif). ~1 min par monde : hebdomadaire et à la demande, jamais à chaque push.
+#
+# A47 (200 idées, 2026-12-08) : 12 mondes nuls laissaient au PBO moyen un écart-type de ~0,3 ; on en tire 50, plus les
+# mondes nuls réalistes (GARCH-t, bootstrap par blocs, I37) et les mondes à signal faible (puissance mesurée, A46).
+# Les 80 mondes sont répartis en tranches parallèles (chacune calcule ses mondes et publie leurs JSON), puis un dernier
+# job relit tous les JSON et rend les verdicts sur l'ensemble.
 on:
   schedule:
     - cron: "0 3 * * 1"      # lundi, 03:00 UTC
   workflow_dispatch:
 
+env:
+  PATRICK_NULL_WORLD_RUNS: "50"
+  PATRICK_SIGNAL_WORLD_RUNS: "6"
+  PATRICK_GARCH_WORLD_RUNS: "8"
+  PATRICK_BOOTSTRAP_WORLD_RUNS: "8"
+  PATRICK_WEAK_WORLD_RUNS: "8"
+  SHARDS: "8"
+
 jobs:
-  validity:
+  worlds:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies (pinned)
+        run: pip install -c .github/constraints-py311.txt -e "./patrick[dev,web]"
+
+      - name: Compute this shard's worlds
+        env:
+          PATRICK_WORLD_SHARD: "${{ matrix.shard }}/${{ env.SHARDS }}"
+          PATRICK_WORLD_CACHE_DIR: "${{ runner.temp }}/worlds"
+        run: pytest patrick/tests/pipeline/test_null_world_validity.py -q -m validity -rs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worlds-${{ matrix.shard }}
+          path: ${{ runner.temp }}/worlds/results/*.json
+          if-no-files-found: error
+
+  verdict:
+    needs: worlds
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -23,5 +68,14 @@ jobs:
       - name: Install dependencies (pinned)
         run: pip install -c .github/constraints-py311.txt -e "./patrick[dev,web]" pytest-github-actions-annotate-failures==0.4.2
 
-      - name: Null worlds and signal worlds
-        run: pytest patrick/tests/pipeline/test_null_world_validity.py -q -m validity
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: worlds-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/worlds/results
+
+      - name: Null worlds, realistic null worlds, signal worlds (verdicts on every world)
+        env:
+          PATRICK_WORLD_CACHE_DIR: "${{ runner.temp }}/worlds"
+          PATRICK_WORLD_NO_COMPUTE: "1"
+        run: pytest patrick/tests/pipeline/test_null_world_validity.py -q -m validity -s

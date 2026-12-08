@@ -24,6 +24,51 @@ N_BARS = 1000
 FACTOR_PERSISTENCE = 0.98   # persistance du facteur lent du monde à signal
 SIGNAL_LOADING = 0.004      # poids du facteur (de la veille) dans le rendement quotidien de la cible
 HORIZON = 5
+# Signal FAIBLE (A46, 2026-12-08) : même facteur lent, poids 13 fois moindre. Stratégie « signe du facteur » : Sharpe annualisé théorique
+# 0,8 x 0,0003 / 0,01 x √252 ≈ 0,4 (le monde à signal fort donne 2 à 9 sur le holdout).
+WEAK_SIGNAL_LOADING = 0.0003
+# Mondes nuls réalistes (I37, 2026-12-08) : GARCH(1,1) à innovations de Student (4 degrés de liberté), variance de long terme 1 %/jour
+# au carré ; les marches gaussiennes n'ont ni queues épaisses ni grappes de volatilité, deux sources de faux positifs.
+GARCH_OMEGA, GARCH_ALPHA, GARCH_BETA = 2e-6, 0.09, 0.89
+STUDENT_DF = 4
+BOOTSTRAP_MEAN_BLOCK = 20
+REFERENCE_SEED = 20261208
+REFERENCE_BARS = 6000
+SEEDS = {"null": 1000, "signal": 5000, "weak": 6000, "garch": 7000, "bootstrap": 8000}
+NULL_KINDS = ("null", "garch", "bootstrap")
+
+
+def garch_t_returns(rng: np.random.Generator, n: int) -> np.ndarray:
+    """Rendements GARCH(1,1) à innovations de Student réduites (variance 1) : queues épaisses et grappes de volatilité, aucune
+    prévisibilité du signe."""
+    z = rng.standard_t(STUDENT_DF, n) / np.sqrt(STUDENT_DF / (STUDENT_DF - 2))
+    out = np.empty(n)
+    var = GARCH_OMEGA / (1 - GARCH_ALPHA - GARCH_BETA)
+    for t in range(n):
+        out[t] = np.sqrt(var) * z[t]
+        var = GARCH_OMEGA + GARCH_ALPHA * out[t] ** 2 + GARCH_BETA * var
+    return out
+
+
+def block_bootstrap(rng: np.random.Generator, source: np.ndarray, n: int, mean_block: int = BOOTSTRAP_MEAN_BLOCK) -> np.ndarray:
+    """Bootstrap stationnaire (blocs de longueur géométrique, moyenne `mean_block`, circulaire) : la dépendance de `source` reste à
+    l'intérieur des blocs."""
+    out = np.empty(n)
+    i = 0
+    while i < n:
+        start = int(rng.integers(0, len(source)))
+        length = int(rng.geometric(1 / mean_block))
+        take = source[np.arange(start, start + length) % len(source)][: n - i]
+        out[i:i + len(take)] = take
+        i += len(take)
+    return out
+
+
+def reference_returns() -> np.ndarray:
+    """Série de référence des mondes « bootstrap » : le dépôt n'embarque aucun vrai rendement (CI hors ligne) ; une longue série
+    GARCH-t fixe en tient lieu. Chaque série d'un monde y tire ses blocs indépendamment : chacune garde ses queues et ses grappes,
+    aucune ne renseigne sur une autre."""
+    return garch_t_returns(np.random.default_rng(REFERENCE_SEED), REFERENCE_BARS)
 
 
 def make_raw(kind: str, seed: int, target: str, n: int = N_BARS) -> pd.DataFrame:
@@ -32,21 +77,33 @@ def make_raw(kind: str, seed: int, target: str, n: int = N_BARS) -> pd.DataFrame
     dépend, r_t = 0,004 a_{t-1} + bruit : environ 45 % de la variance du rendement à 5 jours est prévisible en lisant le
     niveau de WORLD_A. Le signal passe par un NIVEAU, pas par le rendement du jour de WORLD_A : un rendement de la veille
     corrélé au lendemain de la cible serait écarté par le garde anti-fuite d'alignement (`data/alignment.py`, seuil
-    0,30), à raison -- c'est ce qu'il doit faire, et ce n'est pas ce qu'on mesure ici."""
+    0,30), à raison -- c'est ce qu'il doit faire, et ce n'est pas ce qu'on mesure ici.
+
+    "weak" : le monde à signal avec un poids de 0,0003 (Sharpe théorique ~0,4, A46). "garch" : cible et variables GARCH-t
+    indépendantes ; "bootstrap" : cible et variables tirées par blocs, indépendamment, de `reference_returns()` (mondes nuls
+    réalistes, I37)."""
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range("2018-01-01", periods=n)
     eps = rng.normal(0, 0.01, n)
     drivers = {name: np.cumsum(rng.normal(0, 0.01, n)) for name in FEATURES}      # niveaux logarithmiques
-    if kind == "signal":
+    if kind in ("signal", "weak"):
+        loading = SIGNAL_LOADING if kind == "signal" else WEAK_SIGNAL_LOADING
         a = np.zeros(n)
         shocks = rng.normal(0, np.sqrt(1 - FACTOR_PERSISTENCE ** 2), n)
         for t in range(1, n):
             a[t] = FACTOR_PERSISTENCE * a[t - 1] + shocks[t]
         drivers["WORLD_A"] = 0.01 * a
         returns = eps.copy()
-        returns[1:] += SIGNAL_LOADING * a[:-1]
+        returns[1:] += loading * a[:-1]
     elif kind == "null":
         returns = eps
+    elif kind == "garch":
+        returns = garch_t_returns(rng, n)
+        drivers = {name: np.cumsum(garch_t_returns(rng, n)) for name in FEATURES}
+    elif kind == "bootstrap":
+        reference = reference_returns()
+        returns = block_bootstrap(rng, reference, n)
+        drivers = {name: np.cumsum(block_bootstrap(rng, reference, n)) for name in FEATURES}
     else:
         raise ValueError(f"unknown world kind {kind!r}")
     raw = pd.DataFrame({target: 100 * np.exp(np.cumsum(returns))}, index=idx)
@@ -89,7 +146,7 @@ def run_world(kind: str, k: int, tmp_dir: Path, db_path: str, store: DataStore) 
     """Un monde, un run complet du pipeline (walk-forward + holdout), puis la simulation de son modèle sur le holdout.
     Une cible par monde (`NULL_03`, `SIGNAL_01`...), toutes dans la même base : la correction BH porte sur la famille."""
     target = f"{kind.upper()}_{k:02d}"
-    raw = make_raw(kind, seed=(1000 if kind == "null" else 5000) + k, target=target)
+    raw = make_raw(kind, seed=SEEDS[kind] + k, target=target)
     store.save(f"raw_{target}", raw, meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
     result = engine.run_pipeline(make_config(target, tmp_dir), store=store, db_path=db_path)
 
