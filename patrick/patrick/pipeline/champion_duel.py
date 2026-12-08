@@ -95,6 +95,22 @@ def _champion_setup(st, champion: dict, horizon: int):
     return best_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode
 
 
+
+def same_predictions(a: dict | None, b: dict | None) -> bool:
+    """I35 : deux évaluations du holdout aux mêmes classes et mêmes P(hausse) -- le challenger reproduit le champion (même configuration
+    relancée sur le même instantané). Une telle « ombre » n'apprendrait rien : elle est élaguée comme un challenger battu."""
+    if not a or not b:
+        return False
+    ya, yb = a.get("y_pred"), b.get("y_pred")
+    if ya is None or yb is None or len(ya) != len(yb) or not np.array_equal(np.asarray(ya), np.asarray(yb)):
+        return False
+    pa, pb = a.get("p_up"), b.get("p_up")
+    if pa is None or pb is None:
+        return pa is None and pb is None
+    pa, pb = np.asarray(pa, dtype=float), np.asarray(pb, dtype=float)
+    return pa.shape == pb.shape and bool(np.allclose(pa, pb, rtol=0.0, atol=1e-12, equal_nan=True))
+
+
 def _describe(side_run_id: str, trial_id: int, cfg: dict, evaluation: dict | None) -> dict:
     metrics = (evaluation or {}).get("metrics")
     return {"run_id": side_run_id, "trial_id": trial_id, "algo": cfg["algo"], "N": int(cfg["N"]),
@@ -360,7 +376,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
         champions.promote(st.conn, target, horizon, champion["run_id"], champion["trial_id"],
                           reason="won_duel", holdout_f1_dir=champ_f1)
         champions.archive(st.conn, run_id, role="rejected_challenger", duel=duel)
-        if not live_override and champions.shadow_eligible(chal_score, champ_score):
+        if not live_override and champions.shadow_eligible(chal_score, champ_score) and not same_predictions(chal_eval, champ_eval):
             # I35 : battu de peu, il reste en ombre et se juge sur l'avenir (`champions.keep_as_shadow`).
             champions.keep_as_shadow(st.conn, target, horizon, run_id, trial_id, champion["run_id"], verdict["criterion"],
                                      None if chal_score is None or champ_score is None else round(champ_score - chal_score, 4))

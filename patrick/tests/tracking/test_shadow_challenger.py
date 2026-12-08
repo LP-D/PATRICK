@@ -136,3 +136,13 @@ def test_shadow_rows_never_reach_the_latest_signal_of_a_cell(cell):
     cell_ = history.latest_predictions_by_target_and_horizon(conn, ["^TEST"], [5])[("^TEST", 5)]
     assert (cell_["split"], cell_["trial_id"], cell_["direction"]) == ("live", champ_tid, "UP")
     assert history.latest_predictions_by_target(conn, ["^TEST"])["^TEST"]["split"] == "live"
+
+
+def test_a_challenger_that_reproduces_the_champion_is_not_kept_as_a_shadow():
+    from patrick.pipeline.champion_duel import same_predictions
+    a = {"y_pred": np.array([1, 2, 3]), "p_up": np.array([0.4, 0.6, 0.7])}
+    assert same_predictions(a, {"y_pred": [1, 2, 3], "p_up": [0.4, 0.6, 0.7]})              # même modèle relancé : rien à apprendre
+    assert not same_predictions(a, {"y_pred": [1, 2, 3], "p_up": [0.4, 0.6, 0.71]})
+    assert not same_predictions(a, {"y_pred": [1, 2, 2], "p_up": [0.4, 0.6, 0.7]})
+    assert not same_predictions(a, None) and not same_predictions({"y_pred": [1]}, {"y_pred": [1, 2]})
+    assert same_predictions({"y_pred": [1], "p_up": None}, {"y_pred": [1], "p_up": None})
