@@ -58,6 +58,21 @@ jobs:
           python scripts/mutation_summary.py mutmut-results.txt >> "$GITHUB_STEP_SUMMARY"
           python scripts/mutation_summary.py mutmut-results.txt --annotation --title "mutation: résultats"
 
+      # A16 (200 idées) : le diff de chaque mutant survivant, pour écrire le test qui le tue sans relancer mutmut chez soi
+      # (il ne tourne pas sous Windows). Dans le journal (groupes repliables) et en artefact.
+      - name: Surviving mutants (diffs)
+        if: always()
+        working-directory: patrick
+        run: |
+          python scripts/mutation_summary.py mutmut-results.txt --names survived > survivors.txt || true
+          : > survivors-diff.txt
+          while read -r m; do
+            [ -n "$m" ] || continue
+            echo "::group::$m"
+            { echo "=== $m"; mutmut show "$m" 2>&1 || true; } | tee -a survivors-diff.txt
+            echo "::endgroup::"
+          done < survivors.txt
+
       - name: Run log (on failure)
         if: failure()
         working-directory: patrick
@@ -71,5 +86,6 @@ jobs:
           path: |
             patrick/mutmut-run.log
             patrick/mutmut-results.txt
+            patrick/survivors-diff.txt
             patrick/mutants/**/*.meta
           if-no-files-found: ignore

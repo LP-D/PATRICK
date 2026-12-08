@@ -69,3 +69,13 @@ def test_no_result_is_said_plainly():
 def test_the_annotation_is_one_escaped_line():
     line = _load().annotation("a\nb 100%", title="t")
     assert line == "::notice title=t::a%0Ab 100%25" and "\n" not in line
+
+
+def test_names_lists_the_mutants_of_one_status_for_mutmut_show(tmp_path, capsys):
+    """A16 : le workflow affiche le diff de chaque survivant (`mutmut show`), à partir de cette liste."""
+    mod = _load()
+    results = tmp_path / "results.txt"
+    results.write_text(RESULTS, encoding="utf-8")
+    assert mod.main([str(results), "--names", "survived"]) == 0
+    assert capsys.readouterr().out.split() == ["patrick.validation.fdr.x_benjamini_hochberg__mutmut_1",
+                                               "patrick.validation.dsr.x_deflated_sharpe__mutmut_5"]

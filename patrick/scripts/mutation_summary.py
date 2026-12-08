@@ -6,6 +6,7 @@ publique) et dans le résumé de l'exécution : mutants par module et par statut
     python scripts/mutation_summary.py mutants/results.txt            # texte Markdown (résumé de l'exécution)
     python scripts/mutation_summary.py mutants/results.txt --annotation
     python scripts/mutation_summary.py --tail mutants/run.log --title "mutmut run"   # fin d'un journal, en annotation
+    python scripts/mutation_summary.py mutants/results.txt --names survived          # noms des survivants, un par ligne (`mutmut show`)
 """
 from __future__ import annotations
 
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--annotation", action="store_true", help="une annotation GitHub au lieu du texte")
     parser.add_argument("--tail", help="fichier dont la fin est émise en annotation (journal de `mutmut run`)")
     parser.add_argument("--title", default="mutation")
+    parser.add_argument("--names", help="statut (ex. survived) : n'écrit que les noms des mutants qui l'ont, un par ligne")
     parser.add_argument("--chars", type=int, default=3500)
     args = parser.parse_args(argv)
     if args.tail:
@@ -87,6 +89,10 @@ def main(argv: list[str] | None = None) -> int:
         print(annotation(text[-args.chars:], title=args.title))
         return 0
     text = Path(args.results).read_text(encoding="utf-8", errors="replace") if args.results and Path(args.results).exists() else ""
+    if args.names:
+        print("
+".join(name for _m, name, status in parse(text) if status == args.names))
+        return 0
     summary = summarize(text)
     print(annotation(summary[: args.chars], title=args.title) if args.annotation else summary)
     return 0
