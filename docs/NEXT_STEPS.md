@@ -39,5 +39,5 @@ Ordre proposé (par gain attendu, hypothèses à confirmer) :
 
 ## Anomalies notées (à traiter séparément)
 
-- `engine.run_pipeline` ne passe pas de `config_hash` indépendant du chemin : `config_hash` dépend de `output.dir`, donc les noms d'études Optuna changent avec le dossier de sortie (la reprise d'un run n'est possible que dans le même dossier).
+- (réglé le 2026-12-08 pour les runs neufs, C18 des 200 idées) `config_hash` ne dépend plus de `output.dir` (`output.dir_in_hash` faux pour un run neuf) ; un run enregistré garde son hachage. La base Optuna (`<output.dir>/optuna.db`) reste dans le dossier du run : reprendre ailleurs demande de la déplacer avec lui.
 - `SelectionCache` (SQLite) et `pool_cache` (disque) existent déjà : les « futurs caches » du brief doivent en tenir compte plutôt que les recréer.

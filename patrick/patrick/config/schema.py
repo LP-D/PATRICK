@@ -422,6 +422,17 @@ class TuningConfig(BaseModel):
 class OutputConfig(BaseModel):
     dir: str = "runs"
     seed: int = D.DEFAULT_SEED
+    # C18 (200 idées) : le dossier de sortie entre-t-il dans `config_hash` ? Vrai pour tout run enregistré (relu tel quel, hachage et noms
+    # d'études Optuna inchangés) ; un run neuf reçoit Faux (`run_pipeline`) : deux configurations identiques ont alors le même hachage
+    # quel que soit le dossier (le nom du run sépare déjà leurs études). Retiré du JSON quand il est vrai : même JSON qu'avant le champ.
+    dir_in_hash: bool = True
+
+    @model_serializer(mode="wrap")
+    def _omit_legacy_dir_flag(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("dir_in_hash", True):
+            data.pop("dir_in_hash", None)
+        return data
 
 
 class RunConfig(BaseModel):

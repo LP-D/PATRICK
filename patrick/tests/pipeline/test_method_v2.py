@@ -413,3 +413,20 @@ def test_dm_logloss_result_is_stored_per_run(tmp_path):
     trackdb.save_dm_logloss(conn, "r1", {"baseline": "train_up_rate", "logloss_model": 0.68, "logloss_baseline": 0.69,
                                          "dm_stat": -1.2, "p_value": 0.23, "n_obs": 250})
     assert trackdb.get_dm_logloss(conn, "r1")["p_value"] == 0.23 and trackdb.get_dm_logloss(conn, "r2") is None
+
+
+def test_a_new_run_hash_does_not_depend_on_its_output_folder_and_a_stored_run_keeps_its_hash():
+    """C18 (200 idées) : `config_hash` (donc les noms d'études Optuna) dépendait du dossier de sortie. Un run neuf ne le prend plus ;
+    un run enregistré (indicateur absent = vrai) garde son JSON et son hachage d'avant."""
+    from patrick.config.schema import RunConfig
+    from patrick.pipeline import identity
+
+    stored = RunConfig.model_validate({"objective": {"target_symbol": "^GSPC"}, "output": {"dir": "runs/a"}})
+    assert "dir_in_hash" not in stored.model_dump_json()
+    moved = stored.model_copy(deep=True)
+    moved.output.dir = "runs/b"
+    assert identity._config_hash(stored) != identity._config_hash(moved)          # règle d'avant, rejouée telle quelle
+    fresh_a, fresh_b = stored.model_copy(deep=True), moved.model_copy(deep=True)
+    fresh_a.output.dir_in_hash = fresh_b.output.dir_in_hash = False
+    assert identity._config_hash(fresh_a) == identity._config_hash(fresh_b)
+    assert RunConfig.model_validate_json(fresh_a.model_dump_json()).output.dir_in_hash is False

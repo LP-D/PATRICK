@@ -54,3 +54,13 @@ def test_a_dependency_is_pinned_at_a_version_its_specifier_accepts(req):
     assert req.specifier.contains(pinned, prereleases=True), (
         f"{req} refuse la version figée {req.name}=={pinned} : la suite lente ne pourra pas s'installer. "
         f"Garder le plancher à {pinned}, ou régénérer {CONSTRAINTS.name} avec `--upgrade-package {req.name}` dans la même PR")
+
+
+def test_the_deep_and_rl_extras_are_installed_on_windows_by_a_workflow():
+    """C48 (200 idées) : les extras `deep` et `rl` ne sont pas dans le fichier figé ; `extras-windows.yml` les installe sous Windows
+    (hebdomadaire et à chaque changement de `pyproject.toml`). Ce test garde le lien : un extra ajouté à l'un doit l'être à l'autre."""
+    workflow = (ROOT / ".github" / "workflows" / "extras-windows.yml").read_text(encoding="utf-8")
+    extras = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    assert "runs-on: windows-latest" in workflow and '"patrick/pyproject.toml"' in workflow
+    for extra in ("deep", "rl"):
+        assert extra in extras and extra in workflow.split("pip install -e", 1)[1].splitlines()[0]
