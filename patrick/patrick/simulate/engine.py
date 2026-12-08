@@ -314,8 +314,10 @@ def available_segments(conn: sqlite3.Connection, trial_id: int) -> dict[str, int
 
 
 def _load_predictions(conn: sqlite3.Connection, trial_id: int, segment: str) -> pd.DataFrame:
+    # Clé primaire imposée, comme `available_segments` : depuis les 4 colonnes de probabilités (migration 0066), la ligne de `prediction`
+    # est plus large et, avec les statistiques de la vraie base, SQLite préférait `idx_pred_split` (tout un échantillon parcouru).
     rows = conn.execute(
-        "SELECT ts, y_pred, y_proba, p_up FROM prediction "
+        "SELECT ts, y_pred, y_proba, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
         "WHERE trial_id = ? AND split = ? AND y_proba IS NOT NULL "
         "ORDER BY ts",
         (trial_id, segment),

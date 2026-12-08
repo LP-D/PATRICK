@@ -362,7 +362,7 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   taille) et produit des probabilités nulles (log-loss multiclasse 1,7 à 3,2 contre 1,1 à 1,2) ; Platt aussi. La température est la
   seule méthode qui ne le dégrade pas, mais elle ne corrige pas des proportions de classes faussées. Le défaut n'a pas changé (mesure
   sur données réelles à faire, décision à Léon) ; détail : `idees/suivi.md`, paquet 7. Les 4 probabilités (`p_cls0..3`) n'existent que
-  pour le holdout, l'essai réglé et le réel ; les ensembles Mondrian n'ont donc pas encore d'affichage.
+  pour le holdout, l'essai réglé et le réel ; les ensembles Mondrian s'affichent sur la page d'un run (test et holdout).
 - **CPCV, deux approximations documentées** : variables paramétriques (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique ;
   seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run

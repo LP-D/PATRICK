@@ -141,6 +141,7 @@ def ensure_planner_stats(conn: sqlite3.Connection, path: str) -> bool:
             return False
         try:
             if conn.execute("SELECT 1 FROM sqlite_stat1 WHERE tbl = 'prediction' LIMIT 1").fetchone():
+                realistic_split_stat(conn)     # statistiques d'avant le correctif du 08/12 : corrigées une fois
                 return False
         except sqlite3.OperationalError:       # pas de table sqlite_stat1 : jamais analysée
             pass
@@ -148,8 +149,40 @@ def ensure_planner_stats(conn: sqlite3.Connection, path: str) -> bool:
         conn.execute("ANALYZE")
         conn.execute("PRAGMA analysis_limit = 0")
         conn.commit()
+        realistic_split_stat(conn)
         return True
     except sqlite3.Error:                      # base verrouillée ou en lecture seule : les requêtes restent correctes, juste plus lentes
+        return False
+
+
+SPLIT_VALUES_ESTIMATE = 8          # test, holdout, live, test_path, scan, shadow... : ordre de grandeur des valeurs distinctes de `split`
+
+
+def realistic_split_stat(conn: sqlite3.Connection) -> bool:
+    """Corrige la ligne de `idx_pred_split` dans `sqlite_stat1` ; True si elle a été changée.
+
+    `ANALYZE` échantillonné (`analysis_limit`) plafonne à ~1 000 le nombre de lignes par valeur de `split` : la vraie base disait
+    « 33 119 060 lignes, 1 001 par échantillon » (08/12/2026), soit autant qu'un essai par la clé primaire. Sur une égalité, le moindre
+    changement du schéma (4 colonnes de probabilités, migration 0066) faisait basculer SQLite vers `idx_pred_split` pour une dizaine
+    de requêtes `WHERE trial_id = ? AND split = ...` : tout un échantillon parcouru au lieu des lignes d'un essai. On remet au moins
+    `lignes / SPLIT_VALUES_ESTIMATE` par valeur (le vrai ordre de grandeur), puis on recharge les statistiques ; une requête sur
+    `split` seul garde cet index, il reste bien plus sélectif qu'un parcours complet."""
+    try:
+        row = conn.execute("SELECT stat FROM sqlite_stat1 WHERE tbl = 'prediction' AND idx = 'idx_pred_split'").fetchone()
+        if row is None:
+            return False
+        parts = str(row[0]).split()
+        if len(parts) < 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+            return False
+        floor = int(parts[0]) // SPLIT_VALUES_ESTIMATE
+        if int(parts[1]) >= floor:
+            return False
+        parts[1] = str(floor)
+        conn.execute("UPDATE sqlite_stat1 SET stat = ? WHERE tbl = 'prediction' AND idx = 'idx_pred_split'", (" ".join(parts),))
+        conn.commit()
+        conn.execute("ANALYZE sqlite_schema")          # recharge les statistiques dans la connexion
+        return True
+    except sqlite3.Error:
         return False
 
 
