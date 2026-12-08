@@ -3,12 +3,21 @@
 Le champion en titre est dans `champion` (avec `promoted_at`) ; chaque champion détrôné est archivé dans `model_archive` avec le rôle
 `replaced_champion` et la date de sa défaite (`decided_at`). Son règne commençait à la défaite du précédent (le successeur est promu dans
 le même duel) ; le premier règne connu commence à la fin de son run. Lecture seule.
+
+D41 (200 idées, 2026-12-07) : chaque remplacement porte aussi son critère (`criterion`), l'écart de score au moment du duel (`gap`,
+challenger − champion, dans le sens où plus haut est meilleur), le test de DeLong enregistré avec le duel (`delong_p`, informatif) et le
+nombre de blocs indépendants du holdout (`n_blocks` ≈ séances / horizon). `noise` = True quand DeLong ne distingue pas les deux modèles
+(p ≥ `NOISE_ALPHA`) : le remplacement s'est joué sur un écart que le holdout ne permet pas de trancher (correction 27).
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
 import sqlite3
+
+import numpy as np
+
+NOISE_ALPHA = 0.05
 
 
 def _parse(text: str | None) -> dt.datetime | None:
@@ -22,7 +31,7 @@ def _parse(text: str | None) -> dt.datetime | None:
 
 def history(conn: sqlite3.Connection, target: str, now: dt.datetime | None = None) -> dict[int, list[dict]]:
     """`{horizon: [règne, ...]}` du plus ancien au plus récent ; un règne = `run_id`, `algo`, `start`, `end` (None = en titre), `days`,
-    `current`, `lost_by` (règle du duel qui l'a détrôné, si connue)."""
+    `current`, `lost_by` (règle du duel qui l'a détrôné, si connue) et le détail du duel (`duel_detail`)."""
     now = (now or dt.datetime.now(dt.UTC)).astimezone(dt.UTC).replace(tzinfo=None)      # les dates de la base sont en UTC sans fuseau
     out: dict[int, list[dict]] = {}
     rows = conn.execute(
@@ -31,19 +40,19 @@ def history(conn: sqlite3.Connection, target: str, now: dt.datetime | None = Non
     for horizon, run_id, algo, decided_at, finished_at, duel_json in rows:
         reigns = out.setdefault(int(horizon), [])
         start = _parse(reigns[-1]["end_raw"]) if reigns else _parse(finished_at)
-        rule = None
+        duel = None
         if duel_json:
             try:
-                rule = (json.loads(duel_json) or {}).get("rule")
+                duel = json.loads(duel_json) or {}
             except ValueError:
-                rule = None
+                duel = None
         reigns.append({"run_id": run_id, "algo": algo, "start_raw": start.isoformat(sep=" ") if start else None, "end_raw": decided_at,
-                       "current": False, "lost_by": rule})
+                       "current": False, "lost_by": (duel or {}).get("rule"), **duel_detail(duel, int(horizon))})
     for horizon, run_id, promoted_at, reason, algo in conn.execute(
             "SELECT c.horizon, c.run_id, c.promoted_at, c.reason, t.algo FROM champion c LEFT JOIN trial t ON t.trial_id = c.trial_id "
             "WHERE c.target = ? ORDER BY c.horizon", (target,)):
         out.setdefault(int(horizon), []).append({"run_id": run_id, "algo": algo, "start_raw": promoted_at, "end_raw": None,
-                                                  "current": True, "lost_by": None, "reason": reason})
+                                                  "current": True, "lost_by": None, "reason": reason, **duel_detail(None, int(horizon))})
     for reigns in out.values():
         for r in reigns:
             start, end = _parse(r.pop("start_raw")), _parse(r.pop("end_raw"))
@@ -51,3 +60,36 @@ def history(conn: sqlite3.Connection, target: str, now: dt.datetime | None = Non
             r["end"] = end.date().isoformat() if end else None
             r["days"] = max(0, ((end or now) - start).days) if start else None
     return dict(sorted(out.items()))
+
+
+def duel_detail(duel: dict | None, horizon: int) -> dict:
+    """Ce que le duel enregistré dit du remplacement (D41) : critère, écart, DeLong et blocs indépendants. Valeurs None si inconnues."""
+    out = {"criterion": None, "gap": None, "delong_p": None, "n_blocks": None, "noise": None, "live_override": False}
+    if not duel:
+        return out
+    out["criterion"] = duel.get("criterion")
+    out["live_override"] = bool(duel.get("champion_live") and (duel.get("champion_live") or {}).get("failing")
+                                and str(duel.get("rule", "")).startswith("champion clearly below chance"))
+    chal, champ = duel.get("challenger_score"), duel.get("champion_score")
+    if isinstance(chal, (int, float)) and isinstance(champ, (int, float)):
+        out["gap"] = float(chal) - float(champ)
+    start, end = duel.get("holdout_start"), duel.get("holdout_end")
+    if start and end:
+        try:
+            sessions = int(np.busday_count(str(start)[:10], str(end)[:10])) + 1
+            out["n_blocks"] = max(1, sessions // max(1, int(horizon)))
+        except ValueError:
+            pass
+    delong = duel.get("delong") or {}
+    p = delong.get("p_value")
+    if isinstance(p, (int, float)) and np.isfinite(p):
+        out["delong_p"] = float(p)
+        out["noise"] = bool(p >= NOISE_ALPHA)
+    return out
+
+
+def noise_summary(reigns: list[dict]) -> dict:
+    """Remplacements d'un horizon : combien ont été testés par DeLong et combien se sont joués dans le bruit."""
+    replaced = [r for r in reigns if not r.get("current")]
+    tested = [r for r in replaced if r.get("noise") is not None]
+    return {"replaced": len(replaced), "tested": len(tested), "noise": sum(1 for r in tested if r["noise"])}

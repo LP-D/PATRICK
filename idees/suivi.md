@@ -22,7 +22,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 1 | Comptage des essais, DSR, famille BH | C14, C22, C26, C35, C43, C44, C50 | fait (PR du paquet 1) |
 | 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | fait (PR du paquet 2) |
 | 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | fait (PR du paquet 3) |
-| 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | à faire |
+| 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | fait (PR du paquet 4) |
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | à faire |
 | 6 | Duel et sélection | I1, I35/A35, I40, A7, A9, A10, A11, A24 | à faire |
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | à faire |
@@ -80,3 +80,17 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | I14 | fait | intervalle du Sharpe Newey-West (Lo 2002) au résultat |
 | I15 | fait | PSR au résultat ; `strategylab.robustness.psr` passe par la même fonction |
 | I47 | fait | seuils de P(hausse) par les coûts (analytiques, sans recherche sur les signaux) au résultat et mode `cost_threshold` |
+
+## Paquet 4 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| C27 → D41 | fait (affichage) ; DeLong décisif reste à Léon | frise des champions : critère, écart, DeLong p et blocs indépendants de chaque remplacement, badge « dans le bruit » (p ≥ 0,05) et bilan par horizon. Aucun des 400 derniers duels en base n'a de DeLong (enregistré depuis la PR 126, l'appli installée est à la PR 121) : « écart non testé » s'affiche |
+| C30 | fait | dérive : « données stables · concept non testable » (badge neutre) tant que les 30 appels indépendants manquent, avec les années de live encore nécessaires |
+| C33 | fait | avis d'ensemble de /reel : « k/n non calibrée(s) ». Mesuré : 866 champions configurés avec calibration n'ont aucune P(hausse) live calibrée (exports sans calibrateur : valeur exacte, réseau, classes absentes, export d'avant le 18/10) |
+| C34 | fait | balises de méthode sur la page d'un run (`tracking/method_tags.py`) : règles plus anciennes qu'un run neuf (1-SE, critère F1, méthode v1, classes par bornes, jours figés, Kalman d'origine) |
+| C47 | confirmé, corrigé | 263 des 519 news étaient périmées (vues > 72 h après parution) et servaient de référence à la nouveauté des vraies news ; elles n'en servent plus (`novelty.VERSION` 2). Aucune variable d'entraînement n'en dépendait encore (porte de l'historique fermée) |
+| C49 | fait | 31 des 33 termes orphelins rattachés (`glossary_terms`), 2 retirés (rejeu sur patrimoine, sans page) ; 12 termes d'exploration rattachés aussi ; test de garde |
+| D20 | fait | taux de base (hausses réelles, test et holdout) sous les chiffres de tête d'un run et dans la comparaison |
+| D38 | fait | appels de note DSR, PBO, BH-FDR, p-values, persistance, Acc_dir… sous les chiffres de tête d'un run |
+| D47 | fait | comparaison de runs : ligne « Méthode » et bandeau qui nomme les règles qui diffèrent |

@@ -179,4 +179,5 @@ def register(app: FastAPI, templates, i18n_context) -> None:
             conn.close()
         longest = max((r["days"] or 0 for reigns in by_horizon.values() for r in reigns), default=0)
         return templates.TemplateResponse(request, "_champion_history.html",
-                                          {**i18n_context(request), "by_horizon": by_horizon, "longest": max(longest, 1), "diffs": diffs})
+                                          {**i18n_context(request), "by_horizon": by_horizon, "longest": max(longest, 1), "diffs": diffs,
+                                           "noise": {h: champion_history.noise_summary(r) for h, r in by_horizon.items()}})

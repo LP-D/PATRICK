@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric, data_table, empty_state %}
+{% from "_components.html" import metric, data_table, empty_state, glossary_terms %}
 {% block title %}PATRICK — {{ t('lb_title') }}{% endblock %}
 
 {# Résultat réel des champions (`tracking/live_board.py`) : rendu serveur, aucune donnée chargée après coup. #}
@@ -8,6 +8,7 @@
 
 {% block content %}
 <h1 class="page-title">{{ t('lb_title') }}</h1>
+{{ glossary_terms(['live_tracking'], t) }}
 {% include "_snapshot_line.html" %}
 <p class="page-subtitle">{{ t('lb_subtitle') }}</p>
 
@@ -77,7 +78,9 @@
   <p class="hint">{{ t('lb_h_consensus') }}</p>
   {% set ns = namespace(out=[]) %}
   {% for c in board.consensus %}
-    {% set ns.out = ns.out + [[c.target, t('mkt_' ~ c.asset_class), t('lb_dir_up') if c.direction == 'UP' else t('lb_dir_down'), pct(c.score),
+    {# C33 : une P(hausse) live sans calibrateur d'export est un score brut ; la moyenne le dit. #}
+    {% set score_cell = pct(c.score) ~ ((' · ' ~ t('lb_uncal', k=c.n_uncalibrated, n=c.n_scores)) if c.n_uncalibrated else '') %}
+    {% set ns.out = ns.out + [[c.target, t('mkt_' ~ c.asset_class), t('lb_dir_up') if c.direction == 'UP' else t('lb_dir_down'), score_cell,
                                c.n_up ~ ' / ' ~ c.n_horizons, c.horizons | join(', '), c.last]] %}
   {% endfor %}
   {{ data_table([t('lb_c_target'), t('lb_c_class'), t('lb_c_direction'), t('lb_c_score'), t('lb_c_votes'), t('lb_c_horizons'), t('lb_c_last')], ns.out,

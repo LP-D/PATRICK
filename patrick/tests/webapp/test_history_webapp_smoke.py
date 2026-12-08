@@ -160,6 +160,24 @@ def test_run_comparison_renders_metrics_and_configuration(tmp_path, monkeypatch)
     assert "XGBoost" in response.text
 
 
+def test_comparison_names_the_method_rules_that_differ_and_shows_the_base_rate(tmp_path, monkeypatch):
+    """D47 / D20 (200 idées) : deux runs de méthodes différentes (ici, 1-SE activée sur l'un seulement) font apparaître un bandeau qui
+    nomme la règle ; le taux de base (part de hausses réelles) a sa ligne."""
+    _seed_db(tmp_path, monkeypatch)
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    cfg = json.loads(conn.execute("SELECT config_json FROM run WHERE run_id = 'run2'").fetchone()[0])
+    cfg["selection"]["one_se_rule"] = not json.loads(conn.execute("SELECT config_json FROM run WHERE run_id = 'run1'").fetchone()[0])["selection"].get("one_se_rule", False)
+    conn.execute("UPDATE run SET config_json = ? WHERE run_id = 'run2'", (json.dumps(cfg),))
+    trial = conn.execute("SELECT trial_id FROM trial WHERE run_id = 'run1'").fetchone()[0]
+    conn.executemany("INSERT INTO prediction (trial_id, ts, fold_index, split, y_true, y_pred, y_proba) VALUES (?, ?, 1, 'test', ?, 2, 0.6)",
+                     [(trial, f"2024-01-{d:02d}", y) for d, y in ((2, 3), (3, 2), (4, 0), (5, 3))])
+    conn.commit()
+    conn.close()
+    text = TestClient(app).get("/compare-runs", params={"run_ids": ["run1", "run2"]}).text
+    assert 'data-method-mismatch="one_se_rule"' in text
+    assert "Taux de base" in text and "75 %" in text
+
+
 def test_run_comparison_requires_two_to_four_existing_runs(tmp_path, monkeypatch):
     _seed_db(tmp_path, monkeypatch)
     client = TestClient(app)
@@ -490,3 +508,11 @@ def test_the_pbo_reading_names_the_trials_and_runs_it_left_out(tmp_path, monkeyp
     page = TestClient(app).get("/runs/run1/detail")
     assert page.status_code == 200
     assert "exclus : 4 essai(s) incomplet(s)" in page.text and "1 run(s) d" in page.text
+
+
+def test_run_page_tags_older_method_rules_and_links_its_statistics_to_the_glossary(tmp_path, monkeypatch):
+    """C34 / D38 (200 idées) : un run enregistré sans les règles d'un run neuf le dit ; ses statistiques renvoient au glossaire."""
+    _seed_db(tmp_path, monkeypatch)
+    text = TestClient(app).get("/runs/run1/detail").text
+    assert "data-method-tags=" in text
+    assert 'data-term="deflated_sharpe"' in text and 'data-term="bh_fdr"' in text and 'data-term="walk_forward"' in text

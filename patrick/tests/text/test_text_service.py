@@ -73,14 +73,29 @@ def test_a_failing_source_is_reported_and_the_others_still_land(conn, linker):
 
 def test_novelty_of_a_reprint_is_low_and_the_original_is_not_rewritten(conn, linker):
     service.refresh(conn, feeds=FEEDS[:1], fetch=lambda u: PRESS, now=NOW, linker=linker, with_gdelt=False)
-    before = store.load_scores(conn, "novelty", "1").set_index("item_id")["score"].to_dict()
+    before = store.load_scores(conn, "novelty", service.NOVELTY_VERSION).set_index("item_id")["score"].to_dict()
     reprint = _rss(("Apple shares surge as profit beats forecasts!", "Strong iPhone demand", "Sat, 17 Oct 2026 09:00:00 GMT"))
     service.refresh(conn, feeds=[sources.Feed("wire", "https://wire.example/rss", "news")], fetch=lambda u: reprint,
                     now=NOW + pd.Timedelta(days=1), linker=linker, with_gdelt=False)
-    after = store.load_scores(conn, "novelty", "1").set_index("item_id")["score"]
+    after = store.load_scores(conn, "novelty", service.NOVELTY_VERSION).set_index("item_id")["score"]
     assert all(after[i] == v for i, v in before.items())
     new_id = next(i for i in after.index if i not in before)
     assert after[new_id] < 0.2
+
+
+def test_a_stale_reprint_does_not_lower_the_novelty_of_the_fresh_news_that_follow(conn, linker):
+    """C47 : une news relue des mois après sa parution porte l'heure de sa première observation ; elle reçoit un score mais ne sert
+    plus d'antériorité aux vraies news de la semaine (elle les faisait passer pour des reprises)."""
+    stale = _rss(("Apple shares surge as profit beats forecasts", "Strong iPhone demand", "Mon, 01 Jun 2026 14:00:00 GMT"))
+    service.refresh(conn, feeds=[sources.Feed("old", "https://old.example/rss", "news")], fetch=lambda u: stale,
+                    now=NOW - pd.Timedelta(hours=6), linker=linker, with_gdelt=False)
+    service.refresh(conn, feeds=FEEDS[:1], fetch=lambda u: PRESS, now=NOW, linker=linker, with_gdelt=False)
+    items = store.load_items(conn).set_index("title")
+    scores = store.load_scores(conn, "novelty", service.NOVELTY_VERSION).set_index("item_id")["score"]
+    fresh = items.loc["Apple shares surge as profit beats forecasts"]
+    fresh_id = int(fresh.loc[fresh["lag_hours"] <= service.MAX_LAG_HOURS, "item_id"].iloc[0])
+    assert scores[fresh_id] == 1.0                                      # l'ancienne règle donnait ≈ 0 (reprise de la news périmée)
+    assert len(scores) == 3                                             # la news périmée a quand même son score
 
 
 def test_yahoo_headlines_are_linked_to_the_queried_symbol(conn, linker):

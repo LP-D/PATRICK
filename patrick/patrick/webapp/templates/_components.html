@@ -14,6 +14,9 @@
 {# Maillon du fil de localisation (barre du haut) pour une page enfant : à placer dans `{% block crumb_trail %}`. Sans `href`, c'est un texte. #}
 {% macro crumb(label, href=none) %}{{ icon('chevron-right', 14) }}{% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}<span>{{ label }}</span>{% endif %}{% endmacro %}
 
+{# C49 / D38 : appels de note vers le glossaire groupés sous une carte (« Termes : DSR ? · BH-FDR ? »). `t` est passé : une macro
+   importée ne voit pas le contexte. Les libellés courts sont les clés `gt_<terme>`. #}
+{% macro glossary_terms(terms, t) %}<p class="hint glossary-terms">{{ t('gt_see') }} {% for k in terms %}<span class="glossary-term">{{ t('gt_' ~ k) }} <button type="button" class="info-icon" data-term="{{ k }}" data-term-label="{{ t('gt_' ~ k) }}" aria-label="{{ t('glossary_open_aria', term=t('gt_' ~ k)) }}">?</button></span>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endmacro %}
 {% macro help_icon(term, label, aria_label) %}<button type="button" class="info-icon" data-term="{{ term }}" data-term-label="{{ label }}" aria-label="{{ aria_label }}">?</button>{% endmacro %}
 
 {% macro metric(label, value, reliability, state='neutral') %}

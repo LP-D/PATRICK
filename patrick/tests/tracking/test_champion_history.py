@@ -41,3 +41,32 @@ def test_reigns_follow_each_other_and_the_current_champion_ends_the_list(conn):
 
 def test_an_asset_without_champion_has_no_history(conn):
     assert champion_history.history(conn, "MSFT") == {}
+
+
+def test_each_replacement_shows_its_criterion_gap_and_delong_test(conn):
+    """D41 : le critère et l'écart du duel perdu, le DeLong enregistré et le nombre de blocs indépendants du holdout ; un remplacement
+    que DeLong ne tranche pas (p ≥ 0,05) est marqué « dans le bruit »."""
+    _run(conn, "r1", algo="LightGBM")
+    _run(conn, "r2", algo="XGBoost")
+    t3 = _run(conn, "r3", algo="CatBoost")
+    base = {"rule": "AUC_dir strictly greater", "criterion": "AUC_dir+Brier_up", "holdout_start": "2025-01-01", "holdout_end": "2025-12-31"}
+    conn.executemany("INSERT INTO model_archive (target, horizon, run_id, role, decided_at, algo, run_finished_at, duel_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        ("AAPL", 20, "r1", "replaced_champion", "2026-02-01 08:00:00", "LightGBM", "2026-01-01 10:00:00",
+         json.dumps({**base, "challenger_score": 0.561, "champion_score": 0.552, "delong": {"p_value": 0.41}})),
+        ("AAPL", 20, "r2", "replaced_champion", "2026-03-01 08:00:00", "XGBoost", "2026-01-20 10:00:00",
+         json.dumps({**base, "challenger_score": 0.64, "champion_score": 0.561, "delong": {"p_value": 0.003}})),
+    ])
+    conn.execute("INSERT INTO champion (target, horizon, run_id, trial_id, promoted_at, reason) VALUES ('AAPL', 20, 'r3', ?, '2026-03-01 08:00:00', 'won_duel')", (t3,))
+    conn.commit()
+
+    reigns = champion_history.history(conn, "AAPL", now=dt.datetime(2026, 3, 11, tzinfo=dt.UTC))[20]
+    first, second, current = reigns
+    assert first["criterion"] == "AUC_dir+Brier_up" and abs(first["gap"] - 0.009) < 1e-9
+    assert first["delong_p"] == 0.41 and first["noise"] is True and first["n_blocks"] == 261 // 20
+    assert second["noise"] is False and current["gap"] is None and current["noise"] is None
+    assert champion_history.noise_summary(reigns) == {"replaced": 2, "tested": 2, "noise": 1}
+
+
+def test_a_duel_without_delong_is_reported_as_untested():
+    detail = champion_history.duel_detail({"criterion": "IC+R2_oos", "challenger_score": -0.02, "champion_score": -0.025}, 5)
+    assert detail["noise"] is None and detail["delong_p"] is None and abs(detail["gap"] - 0.005) < 1e-9

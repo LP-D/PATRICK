@@ -60,7 +60,7 @@ def _rows(conn: sqlite3.Connection, trial_ids: list[int], where: str, params: tu
         chunk = ids[start:start + _CHUNK]
         # INDEXED BY : sans lui SQLite part de l'index sur `split` et parcourt toutes les lignes `live` de la base
         out += conn.execute(
-            "SELECT trial_id, ts, y_pred, y_true, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+            "SELECT trial_id, ts, y_pred, y_true, p_up, p_up_calibrated FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
             f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split = 'live' AND {where}", (*chunk, *params)).fetchall()
     return out
 
@@ -120,12 +120,15 @@ def _consensus(conn: sqlite3.Connection, champions: dict[int, dict], today: dt.d
     """Un avis par cible : moyenne de la P(hausse) du dernier signal de chaque horizon (à défaut, la part d'horizons haussiers)."""
     cutoff = (today - dt.timedelta(days=CONSENSUS_DAYS)).isoformat()
     latest: dict[int, tuple] = {}
-    for trial_id, ts, y_pred, _y_true, p_up in _rows(conn, list(champions), "ts >= ?", (cutoff,)):
+    for trial_id, ts, y_pred, _y_true, p_up, calibrated in _rows(conn, list(champions), "ts >= ?", (cutoff,)):
         if trial_id not in latest or str(ts) > str(latest[trial_id][0]):
-            latest[trial_id] = (ts, y_pred, p_up)
+            latest[trial_id] = (ts, y_pred, p_up, calibrated)
     by_target: dict[str, list[tuple]] = defaultdict(list)
-    for trial_id, (ts, y_pred, p_up) in latest.items():
+    uncalibrated: dict[str, int] = defaultdict(int)
+    for trial_id, (ts, y_pred, p_up, calibrated) in latest.items():
         by_target[champions[trial_id]["target"]].append((champions[trial_id]["horizon"], ts, y_pred, p_up))
+        if p_up is not None and not calibrated:
+            uncalibrated[champions[trial_id]["target"]] += 1     # C33 : score brut, pas une probabilité calibrée
     out = []
     for target, signals in by_target.items():
         if len(signals) < 2:
@@ -136,7 +139,8 @@ def _consensus(conn: sqlite3.Connection, champions: dict[int, dict], today: dt.d
         out.append({"target": target, "asset_class": classify_asset_class(split_run_label(target)[0]), "n_horizons": len(signals), "n_up": ups,
                     "score": score, "direction": "UP" if score >= 0.5 else "DOWN",
                     "agreement": max(ups, len(signals) - ups) / len(signals),
-                    "horizons": sorted(h for h, *_ in signals), "last": max(str(ts)[:10] for _, ts, *_ in signals)})
+                    "horizons": sorted(h for h, *_ in signals), "last": max(str(ts)[:10] for _, ts, *_ in signals),
+                    "n_scores": len(scores), "n_uncalibrated": uncalibrated[target] if scores else 0})
     out.sort(key=lambda c: (-abs(c["score"] - 0.5), c["target"]))
     return out
 
@@ -186,7 +190,7 @@ def board(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
     today = today or utc_today()
     champions = _champions(conn)
     judged = []
-    for trial_id, ts, y_pred, y_true, p_up in _rows(conn, list(champions), "y_true IS NOT NULL"):
+    for trial_id, ts, y_pred, y_true, p_up, _calibrated in _rows(conn, list(champions), "y_true IS NOT NULL"):
         meta = champions[trial_id]
         up, pred_up = int(float(y_true) >= 0.5), int(round(y_pred) >= 2)
         judged.append({**meta, "trial_id": trial_id, "week": _week(ts), "up": up, "pred_up": pred_up, "hit": int(up == pred_up), "p_up": p_up})

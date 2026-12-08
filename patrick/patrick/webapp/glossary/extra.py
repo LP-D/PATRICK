@@ -330,6 +330,6 @@ TERM_CATEGORY: dict[str, str] = {
                              "technical_lookbacks", "staged_screening", "optuna_bounds")},
     **{k: "portfolio" for k in ("hrp", "ledoit_wolf", "portfolio_contradictions", "portfolio_pairs",
                                 "wealth_summary", "wealth_account_rules", "wealth_movements", "wealth_csv_import",
-                                "wealth_simulation", "wealth_simulation_trials", "twr", "xirr", "pea", "cto", "dat")},
+                                "twr", "xirr", "pea", "cto", "dat")},
     **{k: "app" for k in ("champion", "live_tracking", "prediction_overview")},
 }

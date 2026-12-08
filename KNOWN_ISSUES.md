@@ -249,7 +249,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
   - `wealth/signal_replay.py` : rejeu des signaux sur un patrimoine, dont `_winning_trial` sert encore à des tests ;
   - les fonctions d'accès aux données de `tracking/db.py` sans appelant (`exclude_symbol`, `list_drift_psi_history`,
     `list_phase9_snapshots`) : elles forment avec leurs tables des fonctionnalités à moitié branchées ;
-  - les 33 termes de glossaire non rattachés à une icône d'aide : ils restent trouvables par la recherche du glossaire.
+  - (réglé le 2026-12-07, paquet 4 des 200 idées) les termes de glossaire sans icône d'aide : 43 rattachés, 2 retirés ;
+    `tests/webapp/test_glossary_orphans.py` empêche un nouvel orphelin.
 
 ---
 
@@ -282,7 +283,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
 ## Analyse textuelle des news et Black-Litterman — limites assumées (2026-10-18)
 
 - **News** (`patrick/text/`, page `/news`) : aucune variable textuelle n'entre dans un entraînement ; l'historique commence à la
-  première collecte. Les flux relus après coup (publiés plus de 72 h avant d'être vus) sont stockés mais écartés des agrégats. Le
+  première collecte. Les flux relus après coup (publiés plus de 72 h avant d'être vus) sont stockés mais écartés des agrégats,
+  et depuis le 2026-12-07 (C47) ils ne servent plus de référence au score de nouveauté des autres news (`text/novelty.py`, version 2). Le
   lexique intégré est réduit (anglais, français) ; la polarité d'un mot ne dépend pas de l'actif. Le rattachement privilégie la
   précision (un lien manqué vaut mieux qu'un faux lien). GDELT n'a pas pu être vérifié en réel (HTTP 429 depuis ce poste) ; la BCE
   (certificat refusé par Python ici), l'USDA et l'OPEP (403) ne sont pas dans les flux par défaut (réglage `news_extra_feeds`).

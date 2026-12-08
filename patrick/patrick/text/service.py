@@ -34,6 +34,7 @@ VERSION = "1"
 TONE_VERSION = "3"        # 3 : texte complet de la page + expressions Fed/BoE + filtre de pertinence (central_bank.py)
 LINKS_VERSION = "2"       # 2 : orthographes de presse, tickers de place de cotation, indices, devises, taux (entities.py)
 NOVELTY_WINDOW_DAYS = 7.0
+NOVELTY_VERSION = novelty.VERSION
 
 
 def lexicon_from_settings(settings: dict | None = None) -> lexicon.Lexicon:
@@ -96,13 +97,14 @@ def score_pending(conn: sqlite3.Connection, linker: EntityLinker | None = None, 
     tags = {i: (None, {"tags": events.extract_events(_text(rows[i]))}) for i in store.unscored_item_ids(conn, EVENTS, VERSION)}
     store.save_scores(conn, EVENTS, VERSION, tags)
 
-    pending_nov = store.unscored_item_ids(conn, NOVELTY, VERSION)
+    pending_nov = store.unscored_item_ids(conn, NOVELTY, NOVELTY_VERSION)
     if pending_nov:
         floor = items.loc[items["item_id"].isin(pending_nov), "known_at"].min() - pd.Timedelta(days=NOVELTY_WINDOW_DAYS)
         ctx = items[items["known_at"] >= floor]
         series = novelty.novelty_scores([_text(r) for _, r in ctx.iterrows()], ctx["known_at"],
-                                        window_days=NOVELTY_WINDOW_DAYS, index=ctx["item_id"])
-        store.save_scores(conn, NOVELTY, VERSION, {int(i): (float(series[i]), None) for i in pending_nov})
+                                        window_days=NOVELTY_WINDOW_DAYS, index=ctx["item_id"],
+                                        reference=(ctx["lag_hours"] <= MAX_LAG_HOURS).to_numpy())       # C47
+        store.save_scores(conn, NOVELTY, NOVELTY_VERSION, {int(i): (float(series[i]), None) for i in pending_nov})
 
     links = []
     pending_links = store.unscored_item_ids(conn, LINKS, LINKS_VERSION)
@@ -194,7 +196,7 @@ def asset_overview(conn: sqlite3.Connection, since, now=None) -> pd.DataFrame:
     items = items[items["known_at"] <= now]
     links = store.load_links(conn)
     score = store.load_scores(conn, LEXICON, lexicon_version())[["item_id", "score"]]
-    nov = store.load_scores(conn, NOVELTY, VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
+    nov = store.load_scores(conn, NOVELTY, NOVELTY_VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
     df = links.merge(items[["item_id", "known_at"]], on="item_id").merge(score, on="item_id", how="left") \
               .merge(nov, on="item_id", how="left")
     cols = ["symbol", "n_items", "n_scored", "mean_score", "share_positive", "mean_novelty", "last_known_at"]
@@ -224,7 +226,7 @@ def item_feed(conn: sqlite3.Connection, symbol: str | None = None, limit: int = 
         df = store.load_scores(conn, scorer, version)
         return df.set_index("item_id") if not df.empty else df
 
-    lex, tone, nov, ev = (by_id(LEXICON, lexicon_version()), by_id(TONE, TONE_VERSION), by_id(NOVELTY, VERSION),
+    lex, tone, nov, ev = (by_id(LEXICON, lexicon_version()), by_id(TONE, TONE_VERSION), by_id(NOVELTY, NOVELTY_VERSION),
                           by_id(EVENTS, VERSION))
 
     def val(df, i, col="score"):
@@ -268,6 +270,6 @@ def scored_items_for_symbol(conn: sqlite3.Connection, symbol: str) -> pd.DataFra
     ids = set(links.loc[links["symbol"] == symbol, "item_id"])
     items = items[items["item_id"].isin(ids)]
     score = store.load_scores(conn, LEXICON, lexicon_version())[["item_id", "score"]]
-    nov = store.load_scores(conn, NOVELTY, VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
+    nov = store.load_scores(conn, NOVELTY, NOVELTY_VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
     return items.merge(score, on="item_id", how="left").merge(nov, on="item_id", how="left")[
         ["item_id", "title", "known_at", "score", "novelty"]]

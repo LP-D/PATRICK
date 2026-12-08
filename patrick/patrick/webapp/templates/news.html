@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import help_icon, metric, lazy_block %}
+{% from "_components.html" import help_icon, metric, lazy_block, glossary_terms %}
 {% block title %}PATRICK — {{ t('news_title') }}{% endblock %}
 
 {# Page /news : le cadre (titre, chiffres de tête, fenêtre, bouton) s'affiche tout de suite ; les tableaux arrivent par
@@ -65,6 +65,7 @@
 
 <section class="card">
 <h2>{{ t('news_method_title') }}</h2>
+{{ glossary_terms(['news_novelty', 'news_attention', 'llm_leakage'], t) }}
 <p class="hint">{{ t('news_method') }}</p>
 </section>
 <script src="{{ asset('news.js') }}" defer></script>

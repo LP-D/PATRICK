@@ -77,6 +77,7 @@ LIVE_STRINGS: dict[str, dict[str, str]] = {
     "lb_c_target": _s("Cible", "Target"),
     "lb_c_direction": _s("Avis", "View"),
     "lb_c_score": _s("P(hausse) moyenne", "Mean P(up)"),
+    "lb_uncal": _s("{k}/{n} non calibrée(s)", "{k}/{n} uncalibrated"),
     "lb_c_votes": _s("Horizons haussiers", "Horizons up"),
     "lb_c_horizons": _s("Horizons (jours)", "Horizons (days)"),
     "lb_c_last": _s("Dernier signal", "Latest signal"),
