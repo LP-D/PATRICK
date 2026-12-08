@@ -340,6 +340,10 @@ def test_phase2_holdout_dm_cumulative_trials_and_pbo_are_populated(tiny_config, 
     holdout_preds = conn.execute(
         "SELECT count(*) FROM prediction WHERE split = 'holdout'").fetchone()[0]
     assert holdout_preds > 0
+    # I3 (migration 0066) : les 4 probabilités du holdout sont gardées et somment à 1
+    sums = [r[0] for r in conn.execute(
+        "SELECT p_cls0 + p_cls1 + p_cls2 + p_cls3 FROM prediction WHERE split = 'holdout'").fetchall()]
+    assert sums and all(abs(v - 1.0) < 1e-6 for v in sums)
     conn.close()
 
 

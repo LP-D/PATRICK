@@ -129,7 +129,8 @@ def _live(tmp_path, monkeypatch, with_calibrator: bool):
     predict_module.predict_live("r", db_path=db_path)
     conn = trackdb.connect(db_path)
     try:
-        return conn.execute("SELECT p_up, p_up_calibrated FROM prediction WHERE split = 'live' ORDER BY ts DESC").fetchall()
+        return conn.execute("SELECT p_up, p_up_calibrated, p_cls0, p_cls1, p_cls2, p_cls3 FROM prediction "
+                            "WHERE split = 'live' ORDER BY ts DESC").fetchall()
     finally:
         conn.close()
 
@@ -138,12 +139,31 @@ def test_live_p_up_comes_from_the_calibrator_and_is_flagged(tmp_path, monkeypatc
     rows = _live(tmp_path, monkeypatch, with_calibrator=True)
     assert rows and rows[0][0] == np.float64(0.65) or abs(rows[0][0] - 0.65) < 1e-9
     assert rows[0][1] == 1
+    # I3 : les 4 probabilités gardées sont celles du calibrateur, cohérentes avec P(hausse)
+    assert abs(sum(rows[0][2:]) - 1.0) < 1e-9 and abs(rows[0][4] + rows[0][5] - rows[0][0]) < 1e-9
 
 
 def test_without_a_calibrator_the_live_p_up_is_raw_and_not_flagged(tmp_path, monkeypatch):
     rows = _live(tmp_path, monkeypatch, with_calibrator=False)
     assert rows and 0.0 <= rows[0][0] <= 1.0
     assert not rows[0][1]
+    assert abs(rows[0][4] + rows[0][5] - rows[0][0]) < 1e-9
+
+
+def test_add_predictions_stores_the_four_class_probabilities_only_when_given(tmp_path):
+    """I3 (migration 0066) : `proba4` -> `p_cls0..3` ; sans elles, NULL (prédictions de scan)."""
+    conn = trackdb.connect(str(tmp_path / "patrick.db"))
+    trackdb.upsert_snapshot(conn, "s", "h", 0, 0, None)
+    trackdb.create_run(conn, "r", target="^T", horizon=1, snapshot_id="s", config_json="{}", config_hash="h",
+                       git_sha="g", seed=1)
+    tid = trackdb.create_trial(conn, "r", "GLOBAL", "XGBoost", "none", 4, "shap")
+    trackdb.add_predictions(conn, tid, 0, "holdout", ["2020-01-01", "2020-01-02"], [1, 3], [2, 3], [0.4, 0.7],
+                            p_up=[0.6, 0.8], proba4=np.array([[0.1, 0.3, 0.4, 0.2], [0.05, 0.15, 0.1, 0.7]]))
+    trackdb.add_predictions(conn, tid, 1, "test", ["2020-01-03"], [1], [2], [0.5], p_up=[0.6])
+    rows = conn.execute("SELECT split, p_cls0, p_cls1, p_cls2, p_cls3 FROM prediction ORDER BY ts").fetchall()
+    assert rows[0] == ("holdout", 0.1, 0.3, 0.4, 0.2) and rows[1][4] == 0.7
+    assert rows[2] == ("test", None, None, None, None)
+    conn.close()
 
 
 def test_walk_forward_predictions_are_not_flagged_as_live_calibrated(tmp_path):

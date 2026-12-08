@@ -1153,7 +1153,7 @@ def add_baseline_metrics(conn: sqlite3.Connection, run_id: str, baseline: str,
 
 def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, split: str,
                      ts: list[str], y_true, y_pred, y_proba=None, path_id: int = -1, p_up=None,
-                     p_up_calibrated: bool | None = None, y_value=None) -> None:
+                     p_up_calibrated: bool | None = None, y_value=None, proba4=None) -> None:
     """`y_true` can contain `None` (Phase 4.6, `split='live'`: the prediction
     is written BEFORE the outcome is known) -- stored as NULL rather than
     crashing on `float(None)`, backfilled later by
@@ -1168,7 +1168,8 @@ def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, sp
     `p_up` (roadmap bloc 3, migration 0024): P(slight up) + P(strong up),
     calibrated when the run calibrates -- optional, NULL otherwise.
     `p_up_calibrated` (migration 0037): True only for a live row whose `p_up` went through the export-time calibrator;
-    None (NULL) everywhere else -- a raw score must never pass for a calibrated probability."""
+    None (NULL) everywhere else -- a raw score must never pass for a calibrated probability.
+    `proba4` (migration 0066, I3) : (n, 4) probabilités des classes 0..3 (`align_proba`) -> `p_cls0`..`p_cls3` ; None les laisse NULL."""
     proba = y_proba if y_proba is not None else [None] * len(ts)
     ups = p_up if p_up is not None else [None] * len(ts)
 
@@ -1189,6 +1190,11 @@ def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, sp
             # Valeur exacte (migration 0055) : rendement prédit, écrit à part pour laisser l'insertion commune inchangée.
             conn.executemany("UPDATE prediction SET y_value = ? WHERE trial_id = ? AND ts = ? AND path_id = ?",
                              [(_f(v), trial_id, str(t), path_id) for t, v in zip(ts, y_value, strict=True)])
+        if proba4 is not None and len(proba4) == len(ts):
+            # Les 4 probabilités (migration 0066), écrites à part comme `y_value`.
+            conn.executemany("UPDATE prediction SET p_cls0 = ?, p_cls1 = ?, p_cls2 = ?, p_cls3 = ? "
+                             "WHERE trial_id = ? AND ts = ? AND path_id = ?",
+                             [(*(_f(v) for v in row), trial_id, str(t), path_id) for t, row in zip(ts, proba4, strict=True)])
     if split == "live":
         # Journal chaîné (migration 0040) : le signal est scellé AVANT son issue, le premier écrit gagne. Une erreur du journal n'empêche pas la prédiction.
         from patrick.tracking import journal

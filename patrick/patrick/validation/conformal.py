@@ -88,3 +88,35 @@ def direction_sets(p_up, y_up, alpha: float = 0.2, method: str = "split", gamma:
         "called_accuracy": float((call_up[single] == (y[single] == 1)).mean()) if n_single else math.nan,
         "method": method,
     }
+
+
+def class_sets(proba, y_class, alpha: float = 0.2, window: int | None = 500, min_calibration: int = 20) -> dict:
+    """I18 (200 idées, 2026-12-08) : ensembles conformes Mondrian sur les 4 classes, un seuil PAR CLASSE.
+
+    `proba` : (n, 4) probabilités hors échantillon dans l'ordre des classes 0..3 (`prediction.p_cls0`..`p_cls3`, migration 0066) ;
+    `y_class` : classe réalisée. Score de non-conformité d'une observation : 1 - p(classe réalisée). Mondrian : la classe k entre dans
+    l'ensemble de la prédiction t quand 1 - p_t(k) ne dépasse pas le quantile conforme des scores PASSÉS des seules observations de classe
+    k (`window` dernières) -- la couverture vaut alors 1 - alpha classe par classe, y compris pour les classes fortes, rares, qu'un seuil
+    commun sacrifierait. Une classe sans `min_calibration` observations passées entre toujours (pas d'appel). Même hypothèse
+    d'échangeabilité que `direction_sets` : la couverture empirique est rapportée, jamais supposée."""
+    p = np.clip(np.asarray(proba, dtype=float), 0.0, 1.0)
+    y = np.asarray(y_class, dtype=int)
+    n, k_classes = p.shape if p.ndim == 2 else (0, 4)
+    member = np.ones((n, k_classes), dtype=bool)
+    scores = 1.0 - p[np.arange(n), np.clip(y, 0, k_classes - 1)] if n else np.empty(0)
+    for t in range(n):
+        lo = max(0, t - window) if window else 0
+        past_y, past_s = y[lo:t], scores[lo:t]
+        for k in range(k_classes):
+            s_k = past_s[past_y == k]
+            if len(s_k) >= min_calibration:
+                member[t, k] = (1.0 - p[t, k]) <= _conformal_quantile(s_k, alpha)
+    covered = member[np.arange(n), np.clip(y, 0, k_classes - 1)] if n else np.empty(0, dtype=bool)
+    size = member.sum(axis=1)
+    by_class = {}
+    for k in range(k_classes):
+        m = y == k
+        by_class[k] = {"n": int(m.sum()), "coverage": float(covered[m].mean()) if m.any() else math.nan}
+    return {"member": member, "coverage": float(covered.mean()) if n else math.nan, "nominal": 1.0 - alpha,
+            "mean_size": float(size.mean()) if n else math.nan, "singleton_rate": float((size == 1).mean()) if n else math.nan,
+            "by_class": by_class, "n": int(n)}

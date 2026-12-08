@@ -310,7 +310,7 @@ TERM_CATEGORY: dict[str, str] = {
     **{k: "targets" for k in ("target_directional", "target_alpha", "benchmark", "beta", "four_moves",
                               "direction_vs_intensity", "horizon", "flat_thr", "persistence_baseline", "regime")},
     **{k: "metrics" for k in ("auc", "f1", "f1_dir", "acc_dir", "balanced_accuracy", "mcc", "brier", "ece", "hit_rate",
-                              "live_reliability", "calibration")},
+                              "live_reliability", "calibration", "calibration_method")},
     **{k: "stats" for k in ("p_value", "p_value_dm", "p_value_adjusted", "bh_fdr", "alpha_level", "spearman_holdout",
                             "n_trials", "diebold_mariano", "deflated_sharpe", "pbo", "conformal")},
     **{k: "validation" for k in ("walk_forward", "fold", "data_leak", "alignment", "publication_lag", "vintage", "alfred", "revision_vs_move",

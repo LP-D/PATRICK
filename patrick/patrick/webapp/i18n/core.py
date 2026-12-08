@@ -333,6 +333,11 @@ STRINGS: dict[str, dict[str, str]] = {
 
     "section_models": {"fr": "Modèles", "en": "Models"},
     "field_calibration": {"fr": "Calibration (probabilités)", "en": "Calibration (probabilities)"},
+    "field_calibration_method": {"fr": "Méthode de calibration", "en": "Calibration method"},
+    "calibration_method_isotonic": {"fr": "Isotone", "en": "Isotonic"},
+    "calibration_method_sigmoid": {"fr": "Platt (sigmoïde)", "en": "Platt (sigmoid)"},
+    "calibration_method_temperature": {"fr": "Température (1 paramètre)", "en": "Temperature (1 parameter)"},
+    "calibration_method_venn_abers": {"fr": "Venn-Abers", "en": "Venn-Abers"},
     "field_stacking": {"fr": "Stacking", "en": "Stacking"},
     "field_stacking_n_models": {"fr": "Stacking : nombre de modèles de base", "en": "Stacking: number of base models"},
     "stacking_n_models_hint": {

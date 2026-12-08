@@ -125,7 +125,7 @@ def _avg_metric(conn: sqlite3.Connection, trial_id: int, splits: tuple[str, ...]
 
 
 # Display order of the fold-level metrics: the metric panel first (ADR 0023: AUC_dir, Brier_up, MCC_4cls, Acc_dir_p), then the rest by family.
-METRIC_ORDER = (*metric_panel.PANEL_KEYS, "F1_dir_p", "ECE_up", "AUC_ovr_4cls", "BalAcc_4cls", "Acc_dir", "F1_dir", "F1_4cls",
+METRIC_ORDER = (*metric_panel.PANEL_KEYS, "F1_dir_p", "ECE_up", "ECE_up_q", "RPS_4cls", "LogLoss_4cls", "AUC_ovr_4cls", "BalAcc_4cls", "Acc_dir", "F1_dir", "F1_4cls",
                 "F1_DOWN_FORT", "F1_UP_FORT")
 N_HEADLINE = len(metric_panel.PANEL_KEYS)
 SPLIT_ORDER = ("test", "test_path", "holdout", "valid")
@@ -431,7 +431,29 @@ def conformal_for_trial(conn: sqlite3.Connection, trial_id: int, alpha: float = 
         res = conformal.direction_sets(p_up, y_up, alpha=alpha, method=method)
         out[method] = {k: res[k] for k in ("coverage", "nominal", "no_call_rate", "n_called", "called_accuracy")}
     out["base_rate_up"] = float(y_up.mean())
+    out["classes"] = _mondrian_for_trial(conn, trial_id, alpha, min_predictions)
     return out
+
+
+def _mondrian_for_trial(conn: sqlite3.Connection, trial_id: int, alpha: float, min_predictions: int) -> dict | None:
+    """I18 : ensembles conformes Mondrian sur les 4 classes (`conformal.class_sets`), à partir des lignes qui gardent les 4 probabilités
+    (`p_cls0..3`, migration 0066 : holdout, essai réglé). Le réel n'y entre pas : son issue n'est gardée qu'en direction (hausse /
+    baisse), pas en classe. None sous `min_predictions` lignes (runs antérieurs, essai de scan)."""
+    from patrick.validation import conformal
+
+    try:
+        rows = conn.execute(
+            "SELECT y_true, split, p_cls0, p_cls1, p_cls2, p_cls3 FROM prediction WHERE trial_id = ? AND p_cls0 IS NOT NULL "
+            "AND y_true IS NOT NULL AND split IN ('test', 'holdout') ORDER BY ts, split", (trial_id,)).fetchall()
+    except sqlite3.OperationalError:          # base pas encore migrée (0066)
+        return None
+    if len(rows) < min_predictions:
+        return None
+    res = conformal.class_sets(np.array([r[2:] for r in rows], dtype=float),
+                               np.array([_outcome_class(r[0], r[1]) for r in rows], dtype=int), alpha=alpha)
+    return {"n": res["n"], "coverage": res["coverage"], "nominal": res["nominal"], "mean_size": res["mean_size"],
+            "singleton_rate": res["singleton_rate"], "by_class": [res["by_class"][k]["coverage"] for k in range(4)],
+            "by_class_text": " / ".join("—" if np.isnan(c) else f"{c * 100:.0f} %" for c in (res["by_class"][k]["coverage"] for k in range(4)))}
 
 
 def meta_labeling_for_trial(conn: sqlite3.Connection, trial_id: int, horizon: int,

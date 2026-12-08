@@ -24,10 +24,13 @@ import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
 
+from patrick.config import defaults as D
 from patrick.validation.metrics import metrics
 
 DEFAULT_THRESHOLDS = np.arange(0.30, 0.71, 0.05)
-CALIBRATION_METHODS = ("isotonic", "sigmoid")
+# I17 / I16 (2026-12-08) : `temperature` (une température pour les 4 classes) et `venn_abers` ([S], Venn-Abers inductif un contre tous)
+# en options, `models/multiclass_calibration.py`.
+CALIBRATION_METHODS = D.CALIBRATION_METHODS
 UP_CLASSES = (2, 3)
 
 
@@ -88,6 +91,11 @@ def fit_prefit_calibrator(clf, X_cal: np.ndarray, y_cal: np.ndarray, method: str
     maps, renormalised)."""
     if method not in CALIBRATION_METHODS:
         raise ValueError(f"unknown calibration method {method!r} ({CALIBRATION_METHODS})")
+    if method in ("temperature", "venn_abers"):
+        from patrick.models import multiclass_calibration as mc
+
+        wrapper = mc.TemperatureCalibrated(clf) if method == "temperature" else mc.VennAbersCalibrated(clf)
+        return wrapper.fit(X_cal, y_cal)
     return CalibratedClassifierCV(FrozenEstimator(clf), method=method).fit(X_cal, y_cal)
 
 
@@ -105,10 +113,25 @@ def brier_score(p: np.ndarray, y_binary: np.ndarray) -> float:
     return float(np.mean((p - y) ** 2))
 
 
-def expected_calibration_error(p: np.ndarray, y_binary: np.ndarray, n_bins: int = 10) -> float:
+def expected_calibration_error(p: np.ndarray, y_binary: np.ndarray, n_bins: int = 10, strategy: str = "uniform") -> float:
     """Weighted mean |mean predicted - observed frequency| over equal-width
-    probability bins (empty bins skipped)."""
+    probability bins (empty bins skipped).
+
+    `strategy="quantile"` (A27, 2026-12-08) : bacs à EFFECTIF égal (ECE adaptative, Nixon et al. 2019). Les P(hausse) d'un modèle
+    financier tiennent presque toutes entre 0,4 et 0,6 : sur 10 bacs de largeur égale, 8 sont vides et deux portent tout, l'ECE dépend
+    alors surtout du découpage. Les bacs à effectif égal suivent la distribution des probabilités."""
     p, y = np.asarray(p, dtype=float), np.asarray(y_binary, dtype=float)
+    if strategy == "quantile":
+        if not len(p):
+            return float("nan")
+        order = np.argsort(p, kind="mergesort")
+        ece = 0.0
+        for chunk in np.array_split(order, min(n_bins, len(p))):
+            if len(chunk):
+                ece += len(chunk) / len(p) * abs(p[chunk].mean() - y[chunk].mean())
+        return float(ece)
+    if strategy != "uniform":
+        raise ValueError(f"unknown ECE strategy {strategy!r} (uniform | quantile)")
     edges = np.linspace(0.0, 1.0, n_bins + 1)
     idx = np.clip(np.digitize(p, edges[1:-1], right=False), 0, n_bins - 1)
     ece = 0.0

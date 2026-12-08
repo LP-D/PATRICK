@@ -678,6 +678,10 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         screening_finalists = 1
     if cv_splits < 2:
         errors.append("« Folds CV » doit être un entier >= 2.")
+    calibration_method = form.get("calibration_method", "isotonic") or "isotonic"
+    if calibration_method not in D.CALIBRATION_METHODS:
+        errors.append("« Méthode de calibration » : choix invalide.")
+        calibration_method = "isotonic"
     stacking_lo, stacking_hi = D.STACKING_N_MODELS_BOUNDS
     if not stacking_lo <= stacking_n_models <= stacking_hi:
         if _checked(form, "stacking"):
@@ -775,6 +779,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "algos": algos,
             **({"deep": deep} if deep is not None else {}),
             "calibration": _checked(form, "calibration"),
+            "calibration_method": calibration_method,
             "stacking": _checked(form, "stacking"),
             "stacking_n_models": stacking_n_models,
         },
@@ -872,6 +877,7 @@ def to_view(cfg: dict) -> dict:
         "algos": mod.get("algos", []),
         **{f"dl_{key}": (mod.get("deep") or {}).get(key, default) for key, default in D.DEFAULT_DEEP.items()},
         "calibration": bool(mod.get("calibration", False)),
+        "calibration_method": mod.get("calibration_method", "isotonic"),
         "stacking": bool(mod.get("stacking", False)),
         "stacking_n_models": mod.get("stacking_n_models", D.DEFAULT_STACKING_N_MODELS),
         "tuning_enabled": bool(tun.get("enabled", True)),

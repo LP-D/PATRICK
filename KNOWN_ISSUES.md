@@ -291,7 +291,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
 - **P(hausse) du jour** : avant le 2026-10-18, le modèle exporté n'était pas calibré, la `p_up` des prédictions live était un score
   brut. Seuls les exports faits depuis (calibrateur dans le bundle, `prediction.p_up_calibrated = 1`) donnent une probabilité calibrée ;
   les 11 runs avec calibration déjà en base doivent être relancés pour l'obtenir. La classe prédite et sa confiance restent celles
-  du modèle refit sur tout l'historique ; seul `p_up` passe par le calibrateur : son modèle sous-jacent est ajusté sur les ~85 % les plus anciens
+  du modèle refit sur tout l'historique ; seuls `p_up` et, depuis le 2026-12-08, les 4 probabilités gardées (`p_cls0..3`, I3) passent
+  par le calibrateur : son modèle sous-jacent est ajusté sur les ~85 % les plus anciens
   de l'historique et sa carte isotonique/Platt sur les ~7,5 % suivants (même découpage que dans le walk-forward, un trou d'une longueur
   d'horizon entre les deux) ; les lignes les plus récentes ne servent donc pas à cette probabilité.
 - **Black-Litterman** : conversion P(hausse) -> rendement attendu par les tailles moyennes de hausse et de baisse à l'horizon mesurées
@@ -356,6 +357,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - **Nombre effectif d'essais (I40, A7)** : mesuré sur les prédictions de test des essais du scan, il n'existe pas pour un run à
   présélection (seuls les finalistes ont des prédictions) ni pour un run élagué ; le compteur brut reste alors. Les runs antérieurs d'une
   cible, élagués, se voient prêter la redondance du run mesuré. Le DSR effectif est affiché à côté du DSR habituel, il ne le remplace pas.
+- **Calibration sur peu de lignes (A38, I16, I17)** : la calibration est ajustée sur ~7,5 % de l'entraînement. Sur données synthétiques, la
+  carte isotone (méthode par défaut) y dégrade le Brier de P(hausse) par rapport à un modèle non calibré (+0,005 à +0,020 selon la
+  taille) et produit des probabilités nulles (log-loss multiclasse 1,7 à 3,2 contre 1,1 à 1,2) ; Platt aussi. La température est la
+  seule méthode qui ne le dégrade pas, mais elle ne corrige pas des proportions de classes faussées. Le défaut n'a pas changé (mesure
+  sur données réelles à faire, décision à Léon) ; détail : `idees/suivi.md`, paquet 7. Les 4 probabilités (`p_cls0..3`) n'existent que
+  pour le holdout, l'essai réglé et le réel ; les ensembles Mondrian n'ont donc pas encore d'affichage.
 - **CPCV, deux approximations documentées** : variables paramétriques (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique ;
   seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run
