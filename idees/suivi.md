@@ -28,7 +28,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | fait (PR du paquet 7) ; méthode de calibration par défaut à Léon |
 | 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | fait (PR du paquet 8) ; promotion automatique d'une ombre à Léon |
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | fait (PR du paquet 9) |
-| 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
+| 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | fait (PR du paquet 10) ; D10 reporté |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
 | 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | à faire |
 | 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | à faire |
@@ -214,3 +214,30 @@ Mesures (simulations, `scratchpad` de la session) :
 | A46 | mesuré | monde `weak` (même facteur lent, poids 0,0003) ; `test_power_on_weak_signal_worlds_is_measured` écrit la part des mondes vus (DSR ≥ 0,95, DM « meilleur » < 5 %) dans le résumé de l'exécution, sans seuil |
 | A47 | fait | `validity.yml` : 50 mondes nuls, 6 à signal, 8 GARCH, 8 bootstrap, 8 faibles, en 8 tranches parallèles (`PATRICK_WORLD_SHARD`) puis un job de verdict qui relit les JSON (`PATRICK_WORLD_NO_COMPUTE`) ; la famille BH est relue des JSON (une base par tranche) |
 | A50 | fait | `tests/features/test_target_properties.py` (Hypothesis) : seuils et étiquettes d'entraînement indépendants des prix postérieurs à la coupe, aucune étiquette sur les `h` derniers points, classes dans 0..3, signe et ordre des classes respectés |
+
+## Paquet 10 : détail
+
+Mesures sur la vraie base (lecture seule, 2026-12-08) :
+- D2 : 4 060 champions ont une AUC de holdout et des prédictions du holdout ; 1 485 ont un holdout lu par plusieurs runs (registre
+  `holdout_access`, tenu depuis l'ADR 0005) et 138 d'entre eux cessent de battre le hasard de façon sûre une fois le gain attendu du
+  meilleur lecteur retiré. Calcul : ~9 ms par champion (37 s pour les 4 060), donc ~50 ms pour la fiche d'un actif.
+- D8 : la cible la plus lue (^VIX à 10 jours) compte 77 lectures du holdout ; la frise se lit en 4 ms.
+- D19 : la carte de régimes des 6 champions du VIX prend 35 s (chargement de la frame et HMM par run, 5 à 10 s chacun) : elle n'est
+  demandée qu'à l'ouverture de son bloc (`lazy_block(..., on_open=true)`, nouveau dans `static/lazy.js`).
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| D1 | fait | bandeau « niveau de preuve » en tête de la page d'un run : PBO et son IC, DM unilatéral du holdout, lectures du holdout ; Sharpe déflaté et place dans l'ensemble de confiance (MCS) chargés après la page (`/fragments/run-evidence/{run}`) |
+| D2 | fait | AUC du holdout corrigée du biais du gagnant (`champions.winner_bias`, ADR 0005) à côté du champion sur la fiche d'un actif et sur la page d'un run, quand plus d'un run a lu le holdout ; signalée quand elle ne bat plus le hasard |
+| D3 | fait | page d'analyse, onglet calibration : une courbe de fiabilité par pli de test (5 tranches de même effectif) et le holdout en épais, sur le même graphique |
+| D4 | fait | matrice de confusion 4×4 colorée par direction : exacte (vert), bonne direction mais mauvaise force (orange), mauvaise direction (rouge), avec légende |
+| D5 | fait | histogramme des logits des partitions du PBO (rouge ≤ 0 : surapprentissage), à côté du PBO et de son IC ; calculé seulement pour la page complète (`with_logits`), le golden du pipeline ne bouge pas |
+| D6 | fait | table de l'ensemble de confiance triée par perte moyenne, p du MCS, barre de perte, « indiscernable / distinguable » |
+| D7 | fait | entonnoir des essais : présélectionnés → finalistes (ou essais de la grille) → essais d'Optuna → retenu, et compteur d'essais brut contre effectif |
+| D8 | fait | frise des lectures du holdout de la cible (évaluation finale, diagnostic, duels, simulateur) avec le tableau des lectures, la ligne du run en gras (`stats.holdout_access_log`) |
+| D9 | fait | carte de chaleur des Jaccard pli × pli des variables retenues (migration 0070 : `run_feature_stability.pairwise_json`, runs neufs) |
+| D10 | reporté | aucune valeur SHAP par pli n'est gardée : la sélection ne garde que l'ordre des variables (`shap_order`) et les modèles des plis ne sont pas exportés. Un beeswarm demanderait de stocker les SHAP de chaque pli pendant le run (disque et chemin du golden) : à décider avant de l'écrire |
+| D11 | fait | page de comparaison : clés de configuration qui diffèrent (YAML d'une ligne par run), et pour deux runs le diff unifié des YAML complets (`tracking/config_diff.py`) |
+| D19 | fait | fiche d'un actif : carte de régimes de chaque champion (calme / normal / stress du HMM filtré), bonne direction avec intervalle de Wilson, effectif et écart au taux de base, chargée à l'ouverture |
+| D48 | fait | coût de calcul d'un run : temps CPU de l'invocation, cœurs occupés en moyenne et mémoire de pointe du processus (migration 0069, `core/compute_cost.py`), sous les durées des étapes ; « non mesuré » pour les runs antérieurs |
+

@@ -145,10 +145,61 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         conn = trackdb.connect()
         try:
             trial = champions.best_trial(conn, run_id) or {}
+            trials = feature_funnel.trial_funnel(conn, run_id)             # D7 : essais du run, compteur cumulé brut et effectif
         finally:
             conn.close()
         out = feature_funnel.funnel(champions.model_meta(trial.get("artifact_path")))
-        return templates.TemplateResponse(request, "_run_funnel.html", {**i18n_context(request), "funnel": out})
+        return templates.TemplateResponse(request, "_run_funnel.html", {**i18n_context(request), "funnel": out, "trials": trials})
+
+    @app.get("/fragments/run-evidence/{run_id}")
+    def run_evidence_fragment(request: Request, run_id: str):
+        """D1 (200 idées, 2026-12-08) : les deux pièces lentes du bandeau « niveau de preuve » d'un run, chargées après la page :
+        le Sharpe déflaté de la stratégie long/short des prédictions (section « equity » de l'analyse, coûts compris, compteur cumulé
+        d'essais) et la place du run dans l'ensemble de confiance de modèles (MCS) de sa cible et de son horizon."""
+        from patrick.analysis import registry as analysis_registry
+        from patrick.validation import model_set
+        conn = trackdb.connect()
+        try:
+            run = trackdb.get_run(conn, run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run inconnu")
+            dsr = None
+            try:
+                equity = analysis_registry.build(conn, run_id, "equity") or {}
+                dsr = (equity.get("dsr") or {}).get("dsr") if equity.get("available") else None
+            except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError):   # run sans niveaux de prix ni prédiction : pas de DSR
+                dsr = None
+            mcs = model_set.evaluate(conn, run["target"], int(run["horizon"]), reps=500)
+        finally:
+            conn.close()
+        in_set = None if not mcs.get("mcs") else run_id in mcs["mcs"]["included"]
+        return templates.TemplateResponse(request, "_run_evidence.html", {**i18n_context(request), "dsr": dsr, "mcs": mcs, "in_set": in_set})
+
+    @app.get("/fragments/champion-regimes/{symbol}")
+    def champion_regimes_fragment(request: Request, symbol: str):
+        """D19 (200 idées, 2026-12-08) : la carte de régimes de chaque champion de l'actif -- bonne direction par régime calme, normal
+        et stress (HMM filtré sur les niveaux de la cible, section « régimes » de l'analyse), avec effectifs, intervalle de Wilson et
+        écart au taux de base."""
+        from patrick.analysis import registry as analysis_registry
+        from patrick.tracking import champions as trackchampions
+        if symbol not in forms.TARGET_SOURCE_BY_SYMBOL:
+            raise HTTPException(status_code=404, detail="Cible inconnue")
+        conn = trackdb.connect()
+        try:
+            maps = []
+            for c in trackchampions.list_champions(conn):
+                if c["target"] != symbol:
+                    continue
+                try:
+                    reg = analysis_registry.build(conn, c["run_id"], "regimes") or {}
+                except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError):
+                    reg = {}
+                maps.append({"horizon": c["horizon"], "run_id": c["run_id"], "algo": c["algo"],
+                             "table": reg.get("table") if reg.get("available") else None, "share": reg.get("share"),
+                             "reason": None if reg.get("available") else reg.get("reason", "regime_failed")})
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_champion_regimes.html", {**i18n_context(request), "maps": maps})
 
     @app.get("/fragments/model-set/{symbol}")
     def model_set_fragment(request: Request, symbol: str):

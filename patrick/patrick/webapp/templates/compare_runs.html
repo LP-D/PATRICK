@@ -53,5 +53,28 @@
     </tbody>
 </table>
 </div>
+{# D11 (2026-12-08) : ce qui diffère dans les configurations, clé par clé (YAML) #}
+<details class="card cfg-diff" id="config-diff">
+<summary><strong>{{ t('cmp_cfg_h', n=config_diff | length) }}</strong></summary>
+{% if config_diff %}
+<div class="compare-runs-table-wrap">
+<table class="data-table cfg-diff-table">
+<thead><tr><th>{{ t('cmp_cfg_key') }}</th>{% for run in runs %}<th>{{ run.name }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for d in config_diff %}<tr><th class="pk-mono">{{ d.path }}</th>{% for v in d.cells %}<td class="pk-mono">{{ v }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% if config_unified %}
+<details><summary>{{ t('cmp_cfg_unified') }}</summary>
+<pre class="cfg-unified">{% for line in config_unified.splitlines() %}<span class="{{ 'cfg-add' if line.startswith('+') and not line.startswith('+++') else ('cfg-del' if line.startswith('-') and not line.startswith('---') else '') }}">{{ line }}</span>
+{% endfor %}</pre>
+</details>
+{% endif %}
+{% else %}
+<p class="hint">{{ t('cmp_cfg_same') }}</p>
+{% endif %}
+</details>
 <script src="{{ asset('compare_diff.js') }}" defer></script>
 {% endblock %}

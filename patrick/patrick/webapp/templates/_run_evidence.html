@@ -1,0 +1,4 @@
+{# D1 (2026-12-08) : Sharpe déflaté et MCS du bandeau « niveau de preuve » (chargés après la page). #}
+{% from "_components.html" import status_badge %}
+{% if dsr is not none %}{{ status_badge(t('ev_dsr', v='%.2f' | format(dsr)), 'ok' if dsr >= 0.95 else ('warning' if dsr < 0.5 else 'neutral')) }}{% else %}{{ status_badge(t('ev_dsr_none'), 'disabled') }}{% endif %}
+{% if in_set is true %}{{ status_badge(t('ev_mcs_in', k=mcs.mcs.included | length, m=mcs.n_models), 'ok') }}{% elif in_set is false %}{{ status_badge(t('ev_mcs_out', k=mcs.mcs.included | length, m=mcs.n_models), 'warning') }}{% else %}{{ status_badge(t('ev_mcs_none'), 'disabled') }}{% endif %}

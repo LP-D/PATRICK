@@ -9,6 +9,7 @@ through SQLAlchemy).
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import math
@@ -707,7 +708,7 @@ def list_phase9_journal_entries(conn: sqlite3.Connection, limit: int = 50) -> li
 
 
 def save_feature_stability(conn: sqlite3.Connection, run_id: str, mean_jaccard: float,
-                            n_folds: int, selection_freq: dict[str, float]) -> None:
+                            n_folds: int, selection_freq: dict[str, float], pairwise: dict | None = None) -> None:
     """Phase 6.3 (P6.3). `mean_jaccard` can be NaN (fewer than 2 usable
     folds) -- converted to SQL NULL before storage (nullable column, see
     migration 0006; sqlite3/the Python driver does not guarantee a Python
@@ -716,10 +717,10 @@ def save_feature_stability(conn: sqlite3.Connection, run_id: str, mean_jaccard: 
     mean_jaccard_sql = None if is_nan(mean_jaccard) else mean_jaccard
     with conn:
         conn.execute(
-            "INSERT INTO run_feature_stability (run_id, mean_jaccard, n_folds) VALUES (?, ?, ?) "
+            "INSERT INTO run_feature_stability (run_id, mean_jaccard, n_folds, pairwise_json) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(run_id) DO UPDATE SET mean_jaccard = excluded.mean_jaccard, "
-            "n_folds = excluded.n_folds",
-            (run_id, mean_jaccard_sql, n_folds),
+            "n_folds = excluded.n_folds, pairwise_json = excluded.pairwise_json",
+            (run_id, mean_jaccard_sql, n_folds, json.dumps(pairwise) if pairwise else None),
         )
         conn.execute("DELETE FROM feature_stability WHERE run_id = ?", (run_id,))
         if selection_freq:
@@ -735,14 +736,18 @@ def get_feature_stability(conn: sqlite3.Connection, run_id: str) -> dict | None:
     the Python side so existing numeric comparisons (`mj == mj`) remain
     valid without handling `None` separately everywhere."""
     row = conn.execute(
-        "SELECT mean_jaccard, n_folds FROM run_feature_stability WHERE run_id = ?", (run_id,)).fetchone()
+        "SELECT mean_jaccard, n_folds, pairwise_json FROM run_feature_stability WHERE run_id = ?", (run_id,)).fetchone()
     if row is None:
         return None
+    pairwise = None
+    if row[2]:
+        with contextlib.suppress(TypeError, ValueError):
+            pairwise = json.loads(row[2])
     mean_jaccard = row[0] if row[0] is not None else float("nan")
     freq_rows = conn.execute(
         "SELECT feature, selection_freq FROM feature_stability WHERE run_id = ? "
         "ORDER BY selection_freq DESC, feature", (run_id,)).fetchall()
-    return {"mean_jaccard": mean_jaccard, "n_folds": row[1],
+    return {"mean_jaccard": mean_jaccard, "n_folds": row[1], "pairwise": pairwise,
             "selection_freq": [{"feature": f, "selection_freq": freq} for f, freq in freq_rows]}
 
 
@@ -820,6 +825,13 @@ def finish_run(conn: sqlite3.Connection, run_id: str, status: str,
             "error = ? WHERE run_id = ?",
             (status, n_trials, error, run_id),
         )
+
+
+def record_compute_cost(conn: sqlite3.Connection, run_id: str, cpu_s: float | None, peak_rss_mb: float | None) -> None:
+    """D48 (migration 0069) : temps CPU et mémoire de pointe d'un run terminé."""
+    with conn:
+        conn.execute("UPDATE run SET cpu_s = ?, peak_rss_mb = ? WHERE run_id = ?",
+                     (None if cpu_s is None else round(float(cpu_s), 1), peak_rss_mb, run_id))
 
 
 def record_phase_timing(conn: sqlite3.Connection, run_id: str, phase: str,

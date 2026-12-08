@@ -77,6 +77,13 @@
     {{ lazy_block('/fragments/champion-history/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
 
+<section id="regimes-champions" class="card">
+    <details class="cr-details">
+    <summary><h2 class="cr-h2">{{ t('cr_title') }}</h2> <span class="hint">{{ t('cr_open_hint') }}</span></summary>
+    {{ lazy_block('/fragments/champion-regimes/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry'), on_open=true) }}
+    </details>
+</section>
+
 <section id="ensemble-modeles" class="card">
     <h2>{{ t('ms_title') }}</h2>
     <p class="hint">{{ t('ms_hint') }}</p>

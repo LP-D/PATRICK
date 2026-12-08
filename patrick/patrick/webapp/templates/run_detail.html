@@ -32,6 +32,18 @@
 <a class="btn-secondary" href="/ml?run_id={{ run.run_id | urlencode }}">{{ t('rd_duplicate') }}</a>
 <a class="btn-secondary" href="/runs/{{ run.run_id | urlencode }}/analyse">{{ t('ra_open_analysis') }}</a>
 
+{# D1 (2026-12-08) : le niveau de preuve en une ligne -- PBO et son intervalle, DM unilatéral du holdout, lectures du holdout ; le
+   Sharpe déflaté et la place dans l'ensemble de confiance de modèles (MCS) arrivent après la page (calculs plus longs). #}
+<div class="evidence-banner" data-evidence>
+<span class="evidence-label">{{ t('ev_title') }}</span>
+{% set rel = detail.pbo.reliability if detail.pbo else none %}
+{% if rel and rel.ok %}{{ status_badge(t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high)), 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral')) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
+{% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{{ status_badge(t('ev_dm', p='%.3f' | format(detail.dm_result.p_value)), 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral')) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
+{% set hr = detail.holdout_reads %}
+{% if hr and hr.total %}{{ status_badge(t('ev_reads', n=hr.total), 'warning' if hr.total > 10 else 'neutral') }}{% endif %}
+<span class="evidence-lazy">{{ lazy_block('/fragments/run-evidence/' ~ (run.run_id | urlencode), 1, t('sb_loading'), t('lazy_retry')) }}</span>
+<a class="hint" href="#resume">{{ t('ev_details') }}</a>
+</div>
 {% if detail.suspect %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('suspect_banner_body', reason=detail.suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
 {{ glossary_terms(['suspect_result', 'data_leak'], t) }}
@@ -92,6 +104,17 @@
           ~ ((' · ' ~ t('pbo_exclusions', k=(detail.pbo.n_trials_incomplete or 0), r=(detail.pbo.n_runs_excluded or 0)))
              if (detail.pbo.n_trials_incomplete or detail.pbo.n_runs_excluded) else ''),
           "ok") }}
+{# D5 (2026-12-08) : la distribution des logits CSCV dont le PBO est la part <= 0 (barres rouges) -- un nombre seul cache si les
+   partitions sont toutes justes au-dessus de zéro ou très étalées. #}
+{% set lh = detail.pbo.logit_hist %}
+{% if lh and lh.n %}
+<figure class="metric pbo-hist">
+<figcaption class="metric-label">{{ t('rd_pbo_hist', k=lh.n_overfit, n=lh.n) }}</figcaption>
+{% set top = lh.counts | max %}
+<div class="pbo-hist-bars" role="img" aria-label="{{ t('rd_pbo_hist', k=lh.n_overfit, n=lh.n) }}">{% for c in lh.counts %}<span class="pbo-hist-bar{{ ' is-overfit' if lh.edges[loop.index0 + 1] <= 0 else '' }}" style="--h: {{ (100 * c / (top or 1)) | round(1) }}%" title="[{{ lh.edges[loop.index0] }} ; {{ lh.edges[loop.index0 + 1] }}] : {{ c }}"></span>{% endfor %}</div>
+<div class="pbo-hist-axis hint"><span>≤ {{ lh.edges[0] | int }}</span><span>0</span><span>≥ {{ lh.edges[-1] | int }}</span></div>
+</figure>
+{% endif %}
 {% else %}
 {# La justification complète du refus (C5) fait ~500 caractères : dans une
    colonne de mesure elle écrase toute la rangée. Elle part donc en NOTE sous
@@ -136,6 +159,12 @@
 {% elif detail.headline and detail.headline.holdout and detail.headline.holdout.get('AUC_dir') is not none %}
 {% set ho = detail.headline.holdout %}
 {{ metric(t('rd_holdout_auc'), ho.AUC_dir | pmfmt('AUC_dir'), t('rd_holdout_panel_rel', b=ho.get('Brier_up') | pmfmt('Brier_up'), m=ho.get('MCC_4cls') | pmfmt('MCC_4cls'), a=ho.get('Acc_dir_p') | pmfmt('Acc_dir_p')), "ok") }}
+{# D2 (2026-12-08) : la même AUC une fois retiré le gain attendu du meilleur des runs qui ont lu ce holdout #}
+{% set wb = detail.winner_bias %}
+{% if wb and wb.n_readers > 1 %}
+{{ metric(t('wb_title'), "%.3f" | format(wb.adjusted), t('wb_rel', k=wb.n_readers, g="%.3f" | format(wb.expected_gain)) ~ ('' if wb.beats_chance else t('wb_chance')),
+          "ok" if wb.beats_chance else "warning") }}
+{% endif %}
 {% elif detail.headline and detail.headline.holdout and detail.headline.holdout.get('MCC_4cls') is not none %}
 {% set ho = detail.headline.holdout %}
 {{ metric(t('rd_holdout_mcc'), ho.MCC_4cls | pmfmt('MCC_4cls'), t('rd_holdout_panel_rel', b=ho.get('Brier_up') | pmfmt('Brier_up'), m=ho.get('MCC_4cls') | pmfmt('MCC_4cls'), a=ho.get('Acc_dir_p') | pmfmt('Acc_dir_p')), "ok") }}
@@ -219,6 +248,26 @@
 </div>
 {% if refus_rest is defined and refus_rest %}
 <p class="block-note"><span class="block-note-marker">†</span> {{ refus_rest }}</p>
+{% endif %}
+{# D8 (2026-12-08) : frise des lectures du holdout de la cible -- chaque lecture use un peu plus la seule preuve hors échantillon. #}
+{% set ha = detail.holdout_access_log %}
+{% if ha and ha.rows %}
+<details class="ha-frise">
+<summary>{{ t('ha_title', n=ha.rows | length, a=ha.first[:10], b=ha.last[:10]) }}{% if ha.truncated %} {{ t('ha_truncated') }}{% endif %}</summary>
+<div class="ha-strip" role="img" aria-label="{{ t('ha_title', n=ha.rows | length, a=ha.first[:10], b=ha.last[:10]) }}">
+{% for r in ha.rows %}<span class="ha-dot ha-{{ r.purpose }}{{ ' ha-this' if r.run_id == run.run_id else '' }}" style="left: {{ r.pos }}%" title="{{ r.accessed_at[:16] }} · {{ t('ha_p_' ~ r.purpose) }}{{ (' · ' ~ r.run_id) if r.run_id else '' }}"></span>{% endfor %}
+</div>
+<table class="data-table ha-table">
+<thead><tr><th>{{ t('ha_t_when') }}</th><th>{{ t('ha_t_purpose') }}</th><th>Run</th><th>{{ t('ha_t_window') }}</th><th class="num">{{ t('ha_t_rows') }}</th></tr></thead>
+<tbody>
+{% for r in ha.rows | reverse %}
+<tr{% if r.run_id == run.run_id %} class="ha-this-row"{% endif %}><td class="pk-mono">{{ r.accessed_at[:16] }}</td><td><span class="ha-key ha-{{ r.purpose }}"></span> {{ t('ha_p_' ~ r.purpose) }}</td>
+<td class="pk-mono">{% if r.run_id %}<a href="/runs/{{ r.run_id | urlencode }}/detail">{{ r.run_id }}</a>{% else %}—{% endif %}</td>
+<td class="pk-mono">{{ (r.holdout_start or '')[:10] }} → {{ (r.holdout_end or '')[:10] }}</td><td class="num">{{ r.n_rows if r.n_rows is not none else '—' }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</details>
 {% endif %}
 </section>
 
@@ -348,6 +397,10 @@
                      ~ (detail.phase_breakdown.unaccounted_s ~ " s" if detail.phase_breakdown.unaccounted_s is not none else "—")
                      ~ t('rd_ph_fits') ~ detail.phase_breakdown.scan_model_fits
                      ~ t('rd_ph_optuna') ~ detail.phase_breakdown.optuna_trials)) }}
+{# D48 (2026-12-08) : coût de calcul -- CPU de l'invocation, parallélisme moyen, mémoire de pointe du processus #}
+{% set pb = detail.phase_breakdown %}
+<p class="block-note">{% if pb.cpu_s is not none %}{{ t('rd_cost', cpu=(pb.cpu_s | round(0) | int), cores=(pb.cores if pb.cores is not none else '—'),
+  ram=(pb.peak_rss_mb | round(0) | int if pb.peak_rss_mb is not none else '—')) }}{% else %}{{ t('rd_cost_none') }}{% endif %}</p>
 {% if detail.screening_decisions %}
 <h3>{{ t('rd_scr_h') }}</h3>
 {% set screening_rows = [] %}
@@ -366,7 +419,7 @@
 {# VI8 (26/11) : entonnoir de sélection des variables du modèle retenu #}
 {% if detail.best_trial %}
 <section id="entonnoir" class="card">
-<h2>{{ t('rd_funnel_h') }}</h2>
+<h2>{{ t('rd_funnels_h') }}</h2>
 {{ lazy_block('/fragments/run-funnel/' ~ (run.run_id | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
 {% endif %}
@@ -418,6 +471,19 @@
    {{ status_badge(t('rd_p6_ncb'), 'disabled') }}
    {% endif %}
 </p>
+{# D9 (2026-12-08) : carte de chaleur des Jaccard pli × pli -- un pli isolé (ligne pâle) trahit une période où la sélection change #}
+{% set pw = detail.feature_stability.pairwise %}
+{% if pw and pw.folds | length > 1 %}
+<table class="jacc-map" aria-label="{{ t('rd_jacc_map') }}">
+<caption class="hint">{{ t('rd_jacc_map') }}</caption>
+<thead><tr><th></th>{% for f in pw.folds %}<th>{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in pw.matrix %}{% set fa = pw.folds[loop.index0] %}
+<tr><th>{{ t('rd_jacc_fold', n=fa) }}</th>{% for v in row %}<td class="pk-mono" style="--j: {{ v }}" title="{{ t('rd_jacc_fold', n=fa) }} × {{ t('rd_jacc_fold', n=pw.folds[loop.index0]) }} : {{ '%.2f' | format(v) }}">{{ '%.2f' | format(v) }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
 {% endif %}
 </section>
 

@@ -1,4 +1,16 @@
 {# VI8 (26/11, analysis/feature_funnel.py) : de l'univers de séries aux variables du modèle retenu (largeurs en échelle logarithmique). #}
+{# D7 (2026-12-08) : entonnoir des essais, et le compteur cumulé de la cible en brut et en paris distincts (Li et Ji, I40). #}
+{% if trials %}
+<h3>{{ t('rd_tfunnel_h') }}</h3>
+<ol class="funnel">
+  {% for s in trials.steps %}
+  <li class="funnel-step"><span class="funnel-bar" style="--w: {{ s.width }}%"><span class="pk-mono">{{ s.n }}</span></span>
+    <span class="funnel-label">{{ t('rd_tfunnel_' ~ s.key) }}</span></li>
+  {% endfor %}
+</ol>
+<p class="hint">{% if trials.cumulative.ratio is not none %}{{ t('rd_tfunnel_cum_eff', raw=trials.cumulative.raw, eff=trials.cumulative.effective) }}{% else %}{{ t('rd_tfunnel_cum', raw=trials.cumulative.raw) }}{% endif %}</p>
+<h3>{{ t('rd_funnel_h') }}</h3>
+{% endif %}
 {% if not funnel %}
 <p class="hint">{{ t('rd_funnel_none') }}</p>
 {% else %}

@@ -255,8 +255,15 @@
                 var v = mat[r][c], rn = sp.cm_row[r][c], cn = sp.cm_col[r][c];
                 var shown = norm === "row" ? pct(rn, 0) : (norm === "col" ? pct(cn, 0) : int(v));
                 var inten = norm === "row" ? rn : (norm === "col" ? cn : v / (maxN || 1));
-                return { text: shown, intensity: inten, base: r === c ? "var(--pos)" : "var(--neg)", cls: r === c ? "ra-diag" : "", title: T("ra_cf_cell", { n: v, r: pct(rn, 1), c: pct(cn, 1), tc: labels[r], pc: labels[c] }) };
+                // D4 : la direction se lit d'un coup d'œil -- bonne classe en vert, bonne direction mais mauvaise force en orange, mauvaise
+                // direction en rouge (une hausse étiquetée « baisse forte » ressort)
+                var sameDir = (r >= 2) === (c >= 2);
+                var base = r === c ? "var(--pos)" : (sameDir ? "var(--warn)" : "var(--neg)");
+                return { text: shown, intensity: inten, base: base, cls: r === c ? "ra-diag" : (sameDir ? "ra-samedir" : ""), title: T("ra_cf_cell", { n: v, r: pct(rn, 1), c: pct(cn, 1), tc: labels[r], pc: labels[c] }) };
             }, { corner: T("ra_cf_corner") });
+        }
+        function dirLegend() {
+            return PK.legend([{ color: "var(--pos)", label: T("ra_cf_lg_exact") }, { color: "var(--warn)", label: T("ra_cf_lg_dir") }, { color: "var(--neg)", label: T("ra_cf_lg_wrong") }]);
         }
         function bin2(sp) {
             var lab = [T("ra_down"), T("ra_up")], b = sp.bin_cm, tot = b[0][0] + b[0][1] + b[1][0] + b[1][1];
@@ -271,6 +278,7 @@
                 var sp = d.splits[name], b = sp.binary, card = h("div", { class: "ra-subcard" });
                 card.appendChild(h("h3", { text: splitLabel(name) + " · n=" + int(sp.n) }));
                 card.appendChild(titled(T("ra_cf_4"), cm4(sp)));
+                card.appendChild(dirLegend());
                 card.appendChild(row2(titled(T("ra_cf_class"), PK.table([T("ra_cf_class"), T("ra_m_prec"), T("ra_m_rec"), "F1", T("ra_cf_support"), T("ra_cf_predicted")],
                     sp.classes.map(function (c) { return [T("ra_cls" + c["class"]), pct(c.precision, 1), pct(c.recall, 1), num(c.f1, 3), int(c.support), int(c.predicted)]; }), { num: [1, 2, 3, 4, 5] })), titled(T("ra_cf_2"), bin2(sp))));
                 var chips = h("div", { class: "ra-chips" });
@@ -337,6 +345,19 @@
             host.appendChild(PK.legend([{ color: "var(--pos)", label: T("ra_ca_lg_up") }, { color: "var(--neg)", label: T("ra_ca_lg_down") }]));
             if (d.by_fold.length) host.appendChild(titled(T("ra_ca_byfold"), PK.table([T("ra_pr_h_fold"), T("ra_sc_t_n"), "Brier", "ECE", T("ra_ca_meanp"), T("ra_m_baseup")],
                 d.by_fold.map(function (f) { return [f.split === "holdout" ? T("ra_pr_holdout") : T("ra_pr_fold", { n: f.fold }), int(f.n), num(f.brier, 4), num(f.ece, 3), pct(f.mean_p, 1), pct(f.base_rate, 1)]; }), { num: [1, 2, 3, 4, 5] })));
+            // D3 (2026-12-08) : une courbe de fiabilité par pli (fines), le holdout en épais -- un pli qui s'écarte se voit d'un coup d'œil
+            var folds = d.by_fold.filter(function (f) { return f.bins && f.bins.length > 1; });
+            if (folds.length > 1) {
+                var F = PK.plot({ w: 500, h: 340, x: { type: "linear", domain: [0, 1], fmt: function (v) { return num(v, 1); }, label: T("ra_ca_x") }, y: { domain: [0, 1], fmt: function (v) { return num(v, 1); }, label: T("ra_ca_y") }, title: T("ra_ca_folds_h") });
+                F.add(PK.s("line", { x1: F.X(0), y1: F.Y(0), x2: F.X(1), y2: F.Y(1), stroke: "var(--text-3)", "stroke-dasharray": "4 4" }));
+                folds.forEach(function (f) {
+                    var ho = f.split === "holdout";
+                    PK.line(F, f.bins.map(function (b) { return b.p_mean; }), f.bins.map(function (b) { return b.freq; }),
+                        { color: ho ? "var(--warn)" : "var(--brand)", width: ho ? 2.6 : 1.1, opacity: ho ? 0.95 : 0.45 });
+                });
+                host.appendChild(titled(T("ra_ca_folds_h"), F.node, T("ra_ca_folds_hint")));
+                host.appendChild(PK.legend([{ color: "var(--brand)", label: T("ra_ca_lg_fold") }, { color: "var(--warn)", label: T("ra_pr_holdout") }]));
+            }
             if (d.live) host.appendChild(titled(T("ra_ca_live", { n: d.live.n }), reliabilityChart(d.live.reliability, T("ra_ca_live", { n: d.live.n }), true), T("ra_ca_live_hint")));
         }
     };

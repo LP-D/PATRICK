@@ -98,5 +98,17 @@
         var form = e.target.closest && e.target.closest("form[data-lazy-form]");
         if (form) { e.preventDefault(); reloadWith(form); }
     });
+    /* D19 (2026-12-08) : un bloc `[data-lazy-open]` (calcul de plusieurs secondes) n'est demandé qu'à l'ouverture de son <details>.
+       `toggle` ne remonte pas : écouté en phase de capture. */
+    document.addEventListener("toggle", function (e) {
+        var details = e.target;
+        if (!details.open || !details.querySelectorAll) return;
+        details.querySelectorAll("[data-lazy-open]").forEach(function (el) {
+            if (el.closest("details") !== details) return;
+            el.dataset.lazyUrl = el.dataset.lazyOpen;
+            el.removeAttribute("data-lazy-open");
+            load(el);
+        });
+    }, true);
     document.querySelectorAll("[data-lazy-url]").forEach(load);
 })();

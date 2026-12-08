@@ -56,7 +56,13 @@ def champions_by_horizon(conn: sqlite3.Connection, symbol: str) -> dict[int, dic
     """Le champion de chaque horizon de `symbol` : `{horizon: {run_id, algo, n_features, holdout_panel, promoted_at}}`."""
     mine = [c for c in trackchampions.list_champions(conn) if c["target"] == symbol]
     panels = trackchampions.holdout_panels(conn, [c["trial_id"] for c in mine])
-    return {c["horizon"]: {**c, "holdout_panel": panels.get(c["trial_id"])} for c in mine}
+    out = {}
+    for c in mine:
+        panel = panels.get(c["trial_id"])
+        # D2 : l'AUC du champion corrigée du biais du gagnant (meilleur des runs qui ont lu le même holdout)
+        winner = trackchampions.winner_bias(conn, c["trial_id"], symbol, c["horizon"], (panel or {}).get("AUC_dir"))
+        out[c["horizon"]] = {**c, "holdout_panel": panel, "winner": winner}
+    return out
 
 
 def value_champions(conn: sqlite3.Connection, symbol: str) -> dict[int, dict]:

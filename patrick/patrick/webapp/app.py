@@ -1682,10 +1682,15 @@ def compare_runs(request: Request, run_ids: Annotated[list[str] | None, Query()]
             "horizons": horizons if isinstance(horizons, list) else [run.get("horizon")],
             "duration_s": _run_duration_seconds(run),
         })
+    # D11 (2026-12-08) : les clés de configuration qui diffèrent, et pour deux runs le diff unifié des YAML complets
+    from patrick.tracking import config_diff
+    configs = [r["config_dict"] for r in selected_runs]
+    config_unified = (config_diff.unified(configs[0], configs[1], selected_runs[0]["name"], selected_runs[1]["name"])
+                      if len(configs) == 2 else "")
     return templates.TemplateResponse(
         request, "compare_runs.html",
-        {"runs": selected_runs, "method_mismatch": method_tags.mismatched([r["config_dict"] for r in selected_runs]),
-         **_i18n_context(request)},
+        {"runs": selected_runs, "method_mismatch": method_tags.mismatched(configs),
+         "config_diff": config_diff.differences(configs), "config_unified": config_unified, **_i18n_context(request)},
     )
 
 

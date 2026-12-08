@@ -66,5 +66,9 @@ def feature_selection_stability(fold_feature_sets: dict[int, list[str]]) -> dict
             "correction report). The signal identified by this run is not shown to be reproducible."
         )
 
+    # D9 (200 idées, 2026-12-08) : la matrice pli × pli, pour la carte de chaleur de la page d'un run
+    folds = sorted(sets)
+    matrix = [[round(jaccard(sets[a], sets[b]), 4) for b in folds] for a in folds]
     return {"mean_jaccard": mean_jaccard, "pairwise_jaccard": pairwise,
-            "selection_freq": selection_freq, "n_folds": n_folds, "warning": warning}
+            "selection_freq": selection_freq, "n_folds": n_folds, "warning": warning,
+            "pairwise_matrix": {"folds": [int(f) for f in folds], "matrix": matrix}}

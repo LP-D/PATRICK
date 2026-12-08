@@ -1,0 +1,24 @@
+{# D19 (2026-12-08) : carte de régimes de chaque champion (`/fragments/champion-regimes/{symbol}`). `maps` = [{horizon, run_id, algo,
+   table: lignes de `sec_perf._group_table` par régime ou None, share: part du temps dans chaque régime, reason}]. #}
+{% if not maps %}
+<p class="hint">{{ t('cr_none') }}</p>
+{% else %}
+<div class="table-scroll">
+<table class="data-table cr-table">
+<thead><tr><th>{{ t('col_horizon') }}</th><th>{{ t('as_col_champion') }}</th>
+{% for r in ['calme', 'normal', 'stress'] %}<th class="num">{{ t('cr_reg_' ~ r) }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for m in maps %}{% set by = {} %}{% for row in (m.table or []) %}{% set _ = by.update({row.key: row}) %}{% endfor %}
+<tr><td class="pk-mono">{{ m.horizon | hlabel }}</td><td><a href="/runs/{{ m.run_id | urlencode }}/analyse">{{ m.algo or m.run_id }}</a></td>
+{% if m.table is none %}<td colspan="3" class="hint">{{ t('cr_reason_' ~ m.reason) if m.reason in ('no_returns', 'not_enough', 'regime_failed') else t('cr_reason_regime_failed') }}</td>
+{% else %}{% for r in ['calme', 'normal', 'stress'] %}{% set row = by.get(r) %}
+<td class="num pk-mono">{% if row %}<span class="{{ 'pos' if row.lo > row.base else ('neg' if row.hi < row.base else '') }}"
+  title="{{ t('cr_tip', n=row.n, lo='%.0f' | format(row.lo * 100), hi='%.0f' | format(row.hi * 100), b='%.0f' | format(row.base * 100), s='%.0f' | format(((m.share or {}).get(r) or 0) * 100)) }}">{{ '%.0f' | format(row.acc * 100) }} %</span>
+  <span class="hint">[{{ '%.0f' | format(row.lo * 100) }}–{{ '%.0f' | format(row.hi * 100) }}] · {{ row.n }}</span>{% else %}<span class="na">—</span>{% endif %}</td>
+{% endfor %}{% endif %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p class="hint">{{ t('cr_foot') }}</p>
+{% endif %}
