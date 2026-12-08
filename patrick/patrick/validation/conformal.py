@@ -120,3 +120,26 @@ def class_sets(proba, y_class, alpha: float = 0.2, window: int | None = 500, min
     return {"member": member, "coverage": float(covered.mean()) if n else math.nan, "nominal": 1.0 - alpha,
             "mean_size": float(size.mean()) if n else math.nan, "singleton_rate": float((size == 1).mean()) if n else math.nan,
             "by_class": by_class, "n": int(n)}
+
+
+def live_set(p_up: float | None, past_p_up, past_y_up, alpha: float = 0.2, window: int | None = 500,
+             min_calibration: int = 30) -> str | None:
+    """I48 (200 idées, 2026-12-08) : ensemble conforme de direction d'un signal du jour, calibré sur les P(hausse) hors échantillon
+    PASSÉES du même modèle (plis de test, holdout, signaux réels déjà jugés ; les `window` plus récentes), même score que
+    `direction_sets`. 'up' ou 'down' : la direction est soutenue ; 'both' : « pas d'avis » (le modèle ne sait pas trancher à ce niveau) ;
+    'none' : les deux rejetées (lu aussi comme pas d'avis). None sans `min_calibration` passés ni P(hausse).
+
+    Approximation documentée : les P(hausse) des plis et du holdout viennent de modèles ajustés sur moins d'historique que le modèle
+    exporté, et une série financière n'est pas échangeable ; la couverture réelle est suivie, jamais supposée (`direction_sets`)."""
+    if p_up is None or not np.isfinite(p_up):
+        return None
+    p_hist = np.clip(np.asarray(past_p_up, dtype=float), 0.0, 1.0)
+    y_hist = np.asarray(past_y_up, dtype=int)
+    if window:
+        p_hist, y_hist = p_hist[-window:], y_hist[-window:]
+    if len(p_hist) < min_calibration:
+        return None
+    q = _conformal_quantile(_scores(p_hist, y_hist), alpha)
+    p = float(np.clip(p_up, 0.0, 1.0))
+    up, down = (1.0 - p) <= q, p <= q
+    return "both" if up and down else "up" if up else "down" if down else "none"

@@ -113,7 +113,7 @@ def limits(card_parts: dict) -> list[dict]:
     live = g.get("live") or {}
     if live.get("judged", 0) < MIN_LIVE_JUDGED:
         out.append({"level": "info", "key": "few_live", "params": {"n": live.get("judged", 0), "m": MIN_LIVE_JUDGED}})
-    if g.get("drift") in ("retrain", "watch"):
+    if g.get("drift") in ("retrain", "rupture", "watch"):
         out.append({"level": "warn", "key": "drift_" + g["drift"], "params": {}})
     age = g.get("age_days")
     if age is not None and age > STALE_MODEL_DAYS:

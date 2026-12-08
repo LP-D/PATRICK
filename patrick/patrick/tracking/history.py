@@ -778,7 +778,7 @@ def latest_prediction_for_target(conn: sqlite3.Connection, target: str) -> dict 
         "FROM prediction "
         "JOIN trial ON trial.trial_id = prediction.trial_id "
         "JOIN run ON run.run_id = trial.run_id "
-        "WHERE run.target = ? "
+        "WHERE run.target = ? AND prediction.split != 'shadow' "
         "ORDER BY (prediction.split = 'live') DESC, prediction.ts DESC LIMIT 1",
         (target,),
     ).fetchone()
@@ -833,7 +833,7 @@ def latest_predictions_by_target(conn: sqlite3.Connection, targets: list[str]) -
         "    SELECT p.rowid FROM prediction p "
         "    JOIN trial t2 ON t2.trial_id = p.trial_id "
         "    JOIN run r2 ON r2.run_id = t2.run_id "
-        "    WHERE r2.target = tl.target "
+        "    WHERE r2.target = tl.target AND p.split != 'shadow' "
         "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
         "  ) AS pred_rowid "
         "  FROM target_list tl"
@@ -887,13 +887,14 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
         "    SELECT p.rowid FROM prediction p "
         "    JOIN trial t2 ON t2.trial_id = p.trial_id "
         "    JOIN run r2 ON r2.run_id = t2.run_id "
-        "    WHERE r2.target = thl.target AND r2.horizon = thl.horizon "
+        "    WHERE r2.target = thl.target AND r2.horizon = thl.horizon AND p.split != 'shadow' "
         "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
         "  ) AS pred_rowid "
         "  FROM target_horizon_list thl"
         ") "
         "SELECT winner.target, winner.horizon, prediction.ts, prediction.split, prediction.y_pred, "
-        "       prediction.y_proba, trial.trial_id, run.run_id, prediction.live_bar_final, prediction.live_ref_price "
+        "       prediction.y_proba, trial.trial_id, run.run_id, prediction.live_bar_final, prediction.live_ref_price, "
+        "       prediction.live_extrapolation, prediction.live_conformal "
         "FROM winner "
         "JOIN prediction ON prediction.rowid = winner.pred_rowid "
         "JOIN trial ON trial.trial_id = prediction.trial_id "
@@ -901,7 +902,7 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
         tuple(targets) + tuple(horizons),
     ).fetchall()
     out: dict[tuple[str, int], dict] = {}
-    for target, horizon, ts, split, y_pred, y_proba, trial_id, run_id, bar_final, ref_price in rows:
+    for target, horizon, ts, split, y_pred, y_proba, trial_id, run_id, bar_final, ref_price, extrapolation, conformal_set in rows:
         cls = round(y_pred)
         out[(target, horizon)] = {
             "ts": ts, "split": split, "trial_id": trial_id, "run_id": run_id, "horizon": horizon,
@@ -912,6 +913,10 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
             "bar_final": None if bar_final is None else bool(bar_final),
             # Cours de départ du signal tel que le modèle l'a vu (migration 0034), None = inconnu.
             "ref_price": ref_price,
+            # I24 / D12 : part des jours d'entraînement plus proches du centre que celui-ci ; au-delà de 0,99, extrapolation.
+            "extrapolation": extrapolation,
+            # I48 / D13 : ensemble conforme de direction ('up', 'down', 'both' = pas d'avis, 'none'), None = non calculé.
+            "conformal": conformal_set,
         }
     skill = holdout_brier_skill(conn, [c["trial_id"] for c in out.values()])
     for cell in out.values():
@@ -1062,7 +1067,7 @@ def drift_badges(conn: sqlite3.Connection, targets: list[str], horizons: list[in
     - concept drift: Page-Hinkley on the resolved LIVE calls' hits, oldest
       first, thinned to independent calls.
 
-    The action (`retrain` / `watch` / `ok` / `unmeasured`), levels and
+    The action (`retrain` / `rupture` / `watch` / `ok` / `unmeasured`), levels and
     staleness follow `validation.drift_policy.assess` (policy of
     2026-09-26). `state`: `insufficient_data` (no PSI measured),
     `provisional` (PSI, concept drift not testable yet), `confirmed` (both)
@@ -1076,14 +1081,19 @@ def drift_badges(conn: sqlite3.Connection, targets: list[str], horizons: list[in
         return {}
     ph_t, ph_h = ",".join("?" for _ in targets), ",".join("?" for _ in horizons)
     latest = conn.execute(
-        f"SELECT d.symbol, d.horizon, d.feature, d.psi, d.computed_at FROM drift_psi_history d "
+        f"SELECT d.symbol, d.horizon, d.feature, d.psi, d.computed_at, d.threshold FROM drift_psi_history d "
         f"JOIN (SELECT symbol, horizon, MAX(computed_at) AS m FROM drift_psi_history "
         f"      WHERE symbol IN ({ph_t}) AND horizon IN ({ph_h}) GROUP BY symbol, horizon) x "
         f"ON d.symbol = x.symbol AND d.horizon = x.horizon AND d.computed_at = x.m",
         (*targets, *horizons)).fetchall()
     psi_by_pair: dict[tuple[str, int], list] = {}
-    for sym, h, feature, psi, at in latest:
-        psi_by_pair.setdefault((sym, int(h)), []).append((feature, float(psi), at))
+    for sym, h, feature, psi, at, threshold in latest:
+        psi_by_pair.setdefault((sym, int(h)), []).append((feature, float(psi), at, threshold))
+    breaks = {(r[0], int(r[1])): {"break_date": r[2], "after_training": bool(r[3]), "level_before": r[4], "level_after": r[5],
+                                  "trained_until": r[6]}
+              for r in conn.execute(
+                  f"SELECT symbol, horizon, break_date, after_training, level_before, level_after, trained_until FROM drift_break "
+                  f"WHERE symbol IN ({ph_t}) AND horizon IN ({ph_h})", (*targets, *horizons))}
     live = conn.execute(
         f"SELECT run.target, run.horizon, p.ts, p.y_pred, p.y_true FROM prediction p "
         f"JOIN trial ON trial.trial_id = p.trial_id AND trial.is_best = 1 "
@@ -1102,11 +1112,12 @@ def drift_badges(conn: sqlite3.Connection, targets: list[str], horizons: list[in
             badge = {"psi": None, "status": "insufficient_data", "worst_feature": None, "measured_at": None,
                      "n_features": 0, "concept_drift": None, "n_hits": len(hits), "state": "insufficient_data"}
             if psis:
-                feature, psi, at = max(psis, key=lambda x: x[1])
+                feature, psi, at, _thr = max(psis, key=lambda x: x[1])
                 badge.update(psi=psi, status=drift_lib.data_drift_status(psi), worst_feature=feature,
                              measured_at=at, n_features=len(psis), state="provisional")
-            policy = drift_policy.assess([p for _, p, _ in psis] if psis else None, badge["measured_at"],
-                                         hits, h, today)
+            policy = drift_policy.assess([p for _, p, _, _ in psis] if psis else None, badge["measured_at"],
+                                         hits, h, today, thresholds=[t for _, _, _, t in psis] if psis else None,
+                                         rupture=breaks.get((sym, h)))
             badge.update(policy)
             if psis and policy["concept_drift"] is not None:
                 badge["state"] = "confirmed"

@@ -408,6 +408,22 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   `test_settings_routes` sous Linux (3) : la suppression de la tâche de synchro suivait `os.name` (d220bee) ; (3) le test d'import
   paresseux de `phase9` (3) et `test_refonte_pages` (1) dépendaient du dossier courant de pytest (09d1eef). Point clos.
 
+## Dérive et live — limites assumées (2026-12-08, paquet 8 des 200 idées)
+
+- **Seuil propre du PSI (A29)** : calculé sur le passé de la variable dans le pool du jour, donc sur des fenêtres qui ont en partie
+  servi à l'entraînement ; il mesure ce qu'une fenêtre de 30 lignes peut faire varier le PSI, pas une loi « sans dérive » certifiée.
+  Moins de 20 fenêtres passées : pas de seuil propre, 0,25 s'applique.
+- **Extrapolation (I24)** et **ensemble conforme du jour (I48)** : informatifs. La distance de Mahalanobis suppose une forme
+  elliptique ; l'ensemble conforme est calibré sur des P(hausse) de plis et du holdout produites par des modèles ajustés sur moins
+  d'historique que le modèle exporté, et une série financière n'est pas échangeable : sa couverture réelle se suit, elle n'est pas
+  garantie. Calculés pour les signaux réels à partir du 2026-12-08 seulement.
+- **Challenger en ombre (I35)** : une ombre par cellule, remplacée au duel suivant perdu de peu. Son bilan contre le champion est
+  affiché, il ne promeut rien : un McNemar sur 30 appels indépendants demande des mois de réel. Ses prédictions `shadow` partagent la
+  clé (essai, jour) de la table : une ombre ne doit jamais être aussi le champion de sa cellule (`promote` lui retire le statut,
+  `run_shadow_predictions` la saute).
+- **Rupture de régime (I22)** : cherchée sur la seule volatilité de la cible (pas sur sa tendance ni sur les variables), à chaque mesure
+  du PSI ; elle signale, elle ne ré-entraîne rien.
+
 ## Horaires de cotation — limites assumées (2026-12-07, ADR 0037)
 
 - **Approximations** : pauses de midi des places asiatiques, demi-séances et jours fériés à l'avance non modélisés ; fenêtres par

@@ -63,6 +63,7 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     refresh_predictions_snapshot,
     run_autopilots,
     run_daily_predictions,
+    run_shadow_predictions,
     split_for_funds,
     summary_figures,
     tracked_pass,
@@ -225,6 +226,11 @@ def main(argv: list[str] | None = None) -> int:
     # ni cycle des fonds, ni dérive, ni vues ce soir-là, et la sauvegarde de 22 h 30 est partie le lendemain à 13 h 30.
     with keep_awake():
         code = _predict_and_report(args, candidates)
+        if code != EXIT_DISK_FULL and not args.funds_only:
+            # I35 : les challengers en ombre prédisent après les champions (jamais avant les fonds) ; une erreur n'est que journalisée.
+            shadows = run_shadow_predictions(args.db_path)
+            if shadows["n"]:
+                logger.info("Challengers en ombre : %d signal(aux), %d échec(s)", shadows["ok"], shadows["failed"])
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code

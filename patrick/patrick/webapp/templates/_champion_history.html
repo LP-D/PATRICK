@@ -25,6 +25,14 @@
   </li>
   {% endfor %}
 </ol>
+{# I35 : challenger battu de peu, gardé en ombre : il prédit sans décider et se compare au champion sur des données postérieures au duel. #}
+{% set sh = (shadows or {}).get(horizon) %}
+{% if sh %}
+<p class="hint">{{ t('ch_shadow', algo=(sh.algo | algo_tag) if sh.algo else sh.run_id, since=(sh.since or '')[:10], n=sh.n_common, k=sh.n_independent) }}
+  {%- if sh.hit_shadow is not none %} {{ t('ch_shadow_hits', s='%.0f' | format(sh.hit_shadow * 100), c='%.0f' | format(sh.hit_champion * 100)) }}{% endif %}
+  {%- if sh.brier_shadow is not none %} {{ t('ch_shadow_brier', s='%.3f' | format(sh.brier_shadow), c='%.3f' | format(sh.brier_champion)) }}{% endif %}
+  {{ status_badge(t('ch_shadow_' ~ sh.verdict), 'warning' if sh.verdict == 'shadow_ahead' else 'neutral') }}</p>
+{% endif %}
 {# FO18 (25/11) : ce qui a changé entre le champion en titre et celui qu'il a remplacé (tracking/retrain_diff.py) #}
 {% set d = (diffs or {}).get(horizon) %}
 {% if d %}

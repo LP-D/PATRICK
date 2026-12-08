@@ -96,3 +96,35 @@ def test_drift_pages_and_api(seeded):
     assert ov.status_code == 200 and "NaN" not in ov.text and ov.json()["n"] >= 1
     det = c.get(f"/api/derive/detail?target=TST&horizon={info['horizon']}")
     assert det.status_code == 200 and det.json()["live"]["n_resolved"] == 3 * info["horizon"]
+
+
+def test_pair_detail_draws_the_binomial_band_the_base_rate_adwin_and_own_thresholds(seeded):
+    """Paquet 8 : D28 (bande de Wilson et taux de base), D29 / I23 (ADWIN à côté de Page-Hinkley), D30 (seuil propre de chaque variable)."""
+    conn, info = seeded
+    trackdb.record_drift_psi_batch(conn, "TST", info["horizon"], {"f0": 0.5, "f1": 0.3, "f2": 0.05}, thresholds={"f0": 0.6, "f1": 0.28, "f2": None})
+    rng = np.random.default_rng(2)
+    hits = list(np.r_[(rng.random(60 * info["horizon"]) < 0.9).astype(int), (rng.random(60 * info["horizon"]) < 0.1).astype(int)])
+    _live(conn, info, hits)
+    d = dm.pair_detail(conn, "TST", info["horizon"])
+    feats = {f["feature"]: f for f in d["latest"]["features"]}
+    assert feats["f0"]["threshold"] == pytest.approx(0.6) and feats["f0"]["over_own"] is False
+    assert feats["f1"]["over_own"] is True and feats["f2"]["threshold"] is None
+    live = d["live"]
+    n = live["n_independent"]
+    assert len(live["rolling_lo"]) == len(live["rolling_hi"]) == len(live["base_rate"]) == n
+    i = n - 1
+    assert live["rolling_lo"][i] <= live["rolling"][i] <= live["rolling_hi"][i]
+    # toujours « hausse » annoncée : le taux de base (part des hausses réalisées) se confond avec la réussite
+    assert live["base_rate"][i] == pytest.approx(live["rolling"][i], abs=1e-4)
+    assert live["adwin_detected_at"] is not None and live["adwin_cut"] is not None
+    assert d["params"]["psi_warn"] == drift_lib.PSI_WARN_THRESHOLD and d["params"]["adwin_delta"] == drift_lib.ADWIN_DELTA
+
+
+def test_a_volatility_break_after_training_is_its_own_action(seeded):
+    conn, info = seeded
+    _live(conn, info, [1, 0, 1])
+    trackdb.record_drift_break(conn, "TST", info["horizon"], {"n_breaks": 1, "break_date": "2027-01-10", "after_training": True,
+                                                             "level_before": 0.01, "level_after": 0.03, "trained_until": "2026-12-31"})
+    row = next(r for r in dm.overview(conn)["items"] if r["target"] == "TST")
+    assert row["action"] == "rupture" and "rupture de la volatilité" in row["reason"]
+    assert dm.overview(conn)["counts"]["rupture"] == 1

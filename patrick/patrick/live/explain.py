@@ -376,10 +376,13 @@ def compute_drift_for_ticker_horizon(target: str, horizon: int, db_path: str | N
         if missing:
             return None
 
-        psi_values = drift_measure.psi_of_pool(conn, target, horizon, full_pool, feature_names, recent_window)    # même calcul que la prédiction du jour
-        if not psi_values:
+        measured = drift_measure.measure_pool(conn, target, horizon, full_pool, feature_names, recent_window)    # même calcul que la prédiction du jour
+        if not measured:
             return None
-        trackdb.record_drift_psi_batch(conn, target, horizon, psi_values)
-        return {feature: {"psi": psi, "status": drift.data_drift_status(psi)} for feature, psi in psi_values.items()}
+        psi_values, thresholds = measured
+        trackdb.record_drift_psi_batch(conn, target, horizon, psi_values, thresholds)
+        return {feature: {"psi": psi, "threshold": thresholds.get(feature),
+                          "status": drift.data_drift_status(psi, alert=max(drift.PSI_ALERT_THRESHOLD, thresholds.get(feature) or 0.0))}
+                for feature, psi in psi_values.items()}
     finally:
         conn.close()

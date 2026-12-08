@@ -20,8 +20,17 @@ import os
 import sqlite3
 import time
 
+from patrick.tracking.db import SHADOW_ERROR
+
 _CLASS_UP = {2, 3}  # 4-class index -> UP (UP_FAIBLE, UP_FORT), as in history._CLASS_DIRECTION
 _PRUNE_BATCH = 2000
+# I35 (200 idées, 2026-12-08) : un challenger battu d'au plus `SHADOW_MAX_GAP` sur le critère du duel (ou battu par la seule tolérance de
+# Brier) reste en OMBRE : il prédit chaque jour sans décider (`split='shadow'`) et se compare au champion sur des données réellement
+# postérieures au duel. Le duel décide sur le holdout, qui a servi à choisir (KNOWN_ISSUES) ; seule l'ombre juge sur l'avenir. Un par
+# cellule (le plus récent remplace le précédent, alors élagué). INFORMATIF : l'ombre ne prend jamais le titre d'elle-même.
+SHADOW_MAX_GAP = 0.01
+SHADOW_MIN_INDEPENDENT = 30
+SHADOW_ALPHA = 0.05
 
 
 def current(conn: sqlite3.Connection, target: str, horizon: int,
@@ -61,6 +70,10 @@ def promote(conn: sqlite3.Connection, target: str, horizon: int, run_id: str, tr
             "run_id = excluded.run_id, trial_id = excluded.trial_id, reason = excluded.reason, "
             "holdout_f1_dir = excluded.holdout_f1_dir, promoted_at = datetime('now')",
             (target, horizon, run_id, trial_id, reason, holdout_f1_dir))
+        # I35 : une ombre promue cesse d'en être une -- sinon elle serait prédite deux fois par jour, et ses lignes `shadow` (même clé
+        # essai + jour) écraseraient ses lignes `live`. Son statut redevient « done ».
+        if conn.execute("DELETE FROM shadow_challenger WHERE run_id = ?", (run_id,)).rowcount:
+            conn.execute("UPDATE run SET status = 'done', error = NULL WHERE run_id = ? AND error = ?", (run_id, SHADOW_ERROR))
 
 
 def best_trial(conn: sqlite3.Connection, run_id: str) -> dict | None:
@@ -150,9 +163,11 @@ def _delete_in_batches(conn: sqlite3.Connection, table: str, column: str, value)
 
 def prune_run(conn: sqlite3.Connection, run_id: str) -> dict:
     """Deletes a run's heavy rows and model files, never its `trial_registry`
-    entries. Refuses the champion in title."""
+    entries. Refuses the champion in title. A shadow challenger (I35) stops being one."""
     if conn.execute("SELECT 1 FROM champion WHERE run_id = ?", (run_id,)).fetchone():
         raise ValueError(f"{run_id} is a champion in title: never pruned")
+    with conn:
+        conn.execute("DELETE FROM shadow_challenger WHERE run_id = ?", (run_id,))
     trials = conn.execute("SELECT trial_id, artifact_path FROM trial WHERE run_id = ?", (run_id,)).fetchall()
     counts = dict.fromkeys(("prediction", "fold_metric", "holdout_diagnostic", "simulation"), 0)
     for trial_id, _path in trials:
@@ -168,6 +183,92 @@ def prune_run(conn: sqlite3.Connection, run_id: str) -> dict:
     with conn:
         conn.execute("UPDATE model_archive SET pruned = 1 WHERE run_id = ?", (run_id,))
     return counts
+
+
+def shadow_eligible(challenger_score: float | None, champion_score: float | None) -> bool:
+    """I35 : le challenger battu l'a-t-il été de peu (au plus `SHADOW_MAX_GAP` ; un écart négatif = battu par la tolérance de Brier) ?"""
+    if challenger_score is None or champion_score is None:
+        return False
+    return float(champion_score) - float(challenger_score) <= SHADOW_MAX_GAP
+
+
+def keep_as_shadow(conn: sqlite3.Connection, target: str, horizon: int, run_id: str, trial_id: int, champion_run_id: str | None,
+                   criterion: str | None = None, gap: float | None = None) -> None:
+    """I35 : garde le challenger battu `run_id` en ombre de la cellule. Élagage léger (ses autres essais et leurs lignes lourdes ; son
+    essai gagnant, son modèle et ses prédictions hors échantillon restent), statut « failed » + `SHADOW_ERROR` (hors des sélections du
+    dernier run terminé d'une cellule : jamais pris pour son modèle ; affiché « shadow »), et l'ombre précédente de la cellule est élaguée."""
+    previous = conn.execute("SELECT run_id FROM shadow_challenger WHERE target = ? AND horizon = ?", (target, int(horizon))).fetchone()
+    if previous is not None and previous[0] != run_id:
+        archive(conn, previous[0], role="retired_shadow")
+        prune_run(conn, previous[0])
+    for (other,) in conn.execute("SELECT trial_id FROM trial WHERE run_id = ? AND trial_id != ?", (run_id, trial_id)).fetchall():
+        for table in ("prediction", "fold_metric", "holdout_diagnostic", "simulation"):
+            _delete_in_batches(conn, table, "trial_id", other)
+    with conn:
+        conn.execute("DELETE FROM trial WHERE run_id = ? AND trial_id != ?", (run_id, trial_id))
+        conn.execute("UPDATE run SET status = 'failed', error = ? WHERE run_id = ?", (SHADOW_ERROR, run_id))
+        conn.execute(
+            "INSERT INTO shadow_challenger (target, horizon, run_id, trial_id, champion_run_id, criterion, score_gap) VALUES "
+            "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(target, horizon) DO UPDATE SET run_id = excluded.run_id, trial_id = excluded.trial_id, "
+            "champion_run_id = excluded.champion_run_id, since = datetime('now'), criterion = excluded.criterion, "
+            "score_gap = excluded.score_gap",
+            (target, int(horizon), run_id, int(trial_id), champion_run_id, criterion, gap))
+
+
+def list_shadows(conn: sqlite3.Connection) -> list[dict]:
+    try:
+        rows = conn.execute("SELECT target, horizon, run_id, trial_id, champion_run_id, since, criterion, score_gap "
+                            "FROM shadow_challenger ORDER BY target, horizon").fetchall()
+    except sqlite3.OperationalError:          # base pas encore migrée (0067)
+        return []
+    keys = ("target", "horizon", "run_id", "trial_id", "champion_run_id", "since", "criterion", "score_gap")
+    return [dict(zip(keys, r, strict=True)) for r in rows]
+
+
+def _judged_calls(conn: sqlite3.Connection, trial_id: int, split: str) -> dict[str, tuple[bool, float | None, bool]]:
+    """`{jour: (bonne direction, P(hausse), hausse réalisée)}` des signaux jugés d'un essai."""
+    rows = conn.execute("SELECT ts, y_pred, y_true, p_up FROM prediction WHERE trial_id = ? AND split = ? AND y_true IS NOT NULL",
+                        (trial_id, split)).fetchall()
+    return {str(ts)[:10]: ((round(y_pred) >= 2) == (float(y_true) >= 0.5), p_up, float(y_true) >= 0.5) for ts, y_pred, y_true, p_up in rows}
+
+
+def shadow_record(conn: sqlite3.Connection, target: str, horizon: int) -> dict | None:
+    """I35 : l'ombre de la cellule contre le champion en titre, sur les signaux jugés des MÊMES jours (postérieurs à l'entraînement de
+    l'ombre, donc au duel) : réussite et Brier de P(hausse) ; test de McNemar exact sur les appels indépendants (un tous les `horizon`
+    jours) où l'un des deux seulement a raison. None sans ombre."""
+    from scipy import stats
+
+    shadow = next((s for s in list_shadows(conn) if s["target"] == target and s["horizon"] == int(horizon)), None)
+    if shadow is None:
+        return None
+    champ = current(conn, target, int(horizon))
+    out = {**shadow, "algo": (best_trial(conn, shadow["run_id"]) or {}).get("algo"), "n_common": 0, "n_independent": 0,
+           "hit_shadow": None, "hit_champion": None, "brier_shadow": None, "brier_champion": None, "p_value": None, "verdict": "too_early"}
+    if champ is None:
+        return out
+    mine, theirs = _judged_calls(conn, shadow["trial_id"], "shadow"), _judged_calls(conn, champ["trial_id"], "live")
+    common = sorted(set(mine) & set(theirs))
+    out["n_common"] = len(common)
+    if not common:
+        return out
+    indep = common[::max(1, int(horizon))]
+    a = [mine[d][0] for d in indep]
+    b = [theirs[d][0] for d in indep]
+    out.update(n_independent=len(indep), hit_shadow=round(sum(a) / len(a), 4), hit_champion=round(sum(b) / len(b), 4))
+    with_p = [(mine[d][1], theirs[d][1], float(mine[d][2])) for d in common if mine[d][1] is not None and theirs[d][1] is not None]
+    if with_p:
+        out["brier_shadow"] = round(sum((ps - up) ** 2 for ps, _pc, up in with_p) / len(with_p), 4)
+        out["brier_champion"] = round(sum((pc - up) ** 2 for _ps, pc, up in with_p) / len(with_p), 4)
+    only_shadow = sum(1 for x, y in zip(a, b, strict=True) if x and not y)
+    only_champ = sum(1 for x, y in zip(a, b, strict=True) if y and not x)
+    if only_shadow + only_champ:
+        out["p_value"] = round(float(stats.binomtest(only_shadow, only_shadow + only_champ, 0.5).pvalue), 4)
+    if len(indep) >= SHADOW_MIN_INDEPENDENT:
+        if out["p_value"] is not None and out["p_value"] < SHADOW_ALPHA:
+            out["verdict"] = "shadow_ahead" if only_shadow > only_champ else "champion_ahead"
+        else:
+            out["verdict"] = "no_difference"
+    return out
 
 
 def delete_non_champion_run(conn: sqlite3.Connection, run_id: str) -> dict:

@@ -20,7 +20,7 @@ from pathlib import Path
 from patrick.webapp import view_cache
 from patrick.webapp.view_cache import Snapshot
 
-VERSION = 2                                  # à incrémenter quand la forme du tableau change : l'ancien instantané est alors ignoré
+VERSION = 3                                  # à incrémenter quand la forme du tableau change : l'ancien instantané est alors ignoré
 MAX_AGE = timedelta(hours=24)                # au-delà, recalcul même sans nouveau signal
 MIN_INTERVAL = timedelta(minutes=30)         # entre deux recalculs déclenchés par de nouveaux signaux
 FIRST_BUILD_WAIT_S = view_cache.FIRST_BUILD_WAIT_S

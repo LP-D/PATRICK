@@ -82,7 +82,7 @@
     <label>{{ t('col_status') }}
         <select name="status" onchange="this.form.submit()">
             <option value="">— {{ t('rl_filter_all_m') }} —</option>
-            {% for s in ["done", "running", "queued", "failed", "stopped"] %}
+            {% for s in ["done", "running", "queued", "failed", "stopped", "shadow"] %}
             <option value="{{ s }}" {% if s == filter_status %}selected{% endif %}>{{ s }}</option>
             {% endfor %}
         </select>

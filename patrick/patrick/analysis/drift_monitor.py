@@ -15,10 +15,11 @@ import sqlite3
 import numpy as np
 
 from patrick.analysis import stats_core as sc
+from patrick.tracking import live_record
 from patrick.validation import drift as drift_lib
 from patrick.validation import drift_policy
 
-ACTION_ORDER = {"retrain": 0, "watch": 1, "unmeasured": 2, "ok": 3}
+ACTION_ORDER = {"retrain": 0, "rupture": 1, "watch": 2, "unmeasured": 3, "ok": 4}          # « rupture » : I22, volatilité de la cible
 
 
 def _pairs(conn: sqlite3.Connection) -> list[tuple[str, int]]:
@@ -55,27 +56,21 @@ def overview(conn: sqlite3.Connection) -> dict:
 
 
 def ph_curve(hits: list[int], delta: float, lam: float) -> dict:
-    """Statistique de Page-Hinkley après chaque appel (même récurrence que `validation.drift.page_hinkley_test`), pour la tracer."""
-    mean_err = cum = min_cum = 0.0
-    values, detected = [], None
-    for n, h in enumerate(hits, 1):
-        err = 1 - h
-        mean_err += (err - mean_err) / n
-        cum += err - mean_err - delta
-        min_cum = min(min_cum, cum)
-        v = cum - min_cum
-        values.append(v)
-        if detected is None and v > lam:
-            detected = n - 1
-    return {"values": values, "detected_at": detected}
+    """Statistique de Page-Hinkley après chaque appel, pour la tracer avec son seuil (D29) : le chemin de
+    `validation.drift.page_hinkley_test` lui-même, plus de seconde récurrence à tenir à jour."""
+    res = drift_lib.page_hinkley_test(hits, delta, lam, return_path=True)
+    return {"values": res["path"], "detected_at": res["detected_at"]}
 
 
 def pair_detail(conn: sqlite3.Connection, target: str, horizon: int) -> dict:
-    psi_rows = conn.execute("SELECT computed_at, feature, psi FROM drift_psi_history WHERE symbol = ? AND horizon = ? ORDER BY computed_at",
-                            (target, horizon)).fetchall()
+    psi_rows = conn.execute("SELECT computed_at, feature, psi, threshold FROM drift_psi_history WHERE symbol = ? AND horizon = ? "
+                            "ORDER BY computed_at", (target, horizon)).fetchall()
     by_time: dict[str, list[tuple[str, float]]] = {}
-    for at, feat, psi in psi_rows:
+    own: dict[tuple[str, str], float] = {}            # A29 / D30 : seuil propre de la variable à cette mesure (NULL avant la migration 0067)
+    for at, feat, psi, thr in psi_rows:
         by_time.setdefault(at, []).append((feat, float(psi)))
+        if thr is not None:
+            own[(at, feat)] = float(thr)
     history = []
     for at in sorted(by_time):
         v = np.array([p for _, p in by_time[at]])
@@ -88,15 +83,23 @@ def pair_detail(conn: sqlite3.Connection, target: str, horizon: int) -> dict:
     hits = [int((yp >= 2) == (float(yt) >= 0.5)) for _, yp, yt, _ in live]
     indep_idx = list(range(0, len(hits), max(1, horizon)))
     indep = [hits[i] for i in indep_idx]
+    ups = [int(float(live[i][2]) >= 0.5) for i in indep_idx]
     ph = ph_curve(indep, drift_lib.PAGE_HINKLEY_DELTA, drift_lib.PAGE_HINKLEY_LAMBDA)
+    adwin = drift_lib.adwin_test(indep)                # I23 : informatif, tracé à côté de Page-Hinkley
     win = min(20, max(5, len(indep) // 3)) if indep else 0
     roll = sc.rolling_mean(np.array(indep, dtype=float), win) if win and len(indep) >= win else np.array([])
+    band = live_record.rolling_record(indep, ups, win) if win else {"lo": [], "hi": [], "base": []}
+    latest_at = max(by_time) if by_time else None
     return sc.jsonable({
         "target": target, "horizon": horizon, "psi_history": history,
-        "latest": {"at": max(by_time) if by_time else None, "features": [{"feature": f, "psi": p, "level": drift_lib.data_drift_status(p)} for f, p in latest[:60]],
-                   "n": len(latest)},
+        "latest": {"at": latest_at, "n": len(latest),
+                   "features": [{"feature": f, "psi": p, "level": drift_lib.data_drift_status(p), "threshold": own.get((latest_at, f)),
+                                 "over_own": (own.get((latest_at, f)) is not None and p > own[(latest_at, f)])} for f, p in latest[:60]]},
         "live": {"n_resolved": len(hits), "n_independent": len(indep), "hit_rate": float(np.mean(hits)) if hits else None,
                  "dates": [live[i][0][:10] for i in indep_idx], "hits": indep, "rolling": roll, "window": win, "ph": ph["values"], "detected_at": ph["detected_at"],
+                 "rolling_lo": band["lo"], "rolling_hi": band["hi"], "base_rate": band["base"],
+                 "base_rate_all": float(np.mean(ups)) if ups else None,
+                 "adwin_cut": adwin["cut"], "adwin_detected_at": adwin["detected_at"],
                  "detected_date": live[indep_idx[ph["detected_at"]]][0][:10] if ph["detected_at"] is not None else None},
         "params": {"delta": drift_lib.PAGE_HINKLEY_DELTA, "lambda": drift_lib.PAGE_HINKLEY_LAMBDA, "min_independent": drift_policy.MIN_INDEPENDENT_CALLS,
-                   "psi_alert": drift_policy.SIGNIFICANT_PSI}})
+                   "psi_alert": drift_policy.SIGNIFICANT_PSI, "psi_warn": drift_lib.PSI_WARN_THRESHOLD, "adwin_delta": drift_lib.ADWIN_DELTA}})
