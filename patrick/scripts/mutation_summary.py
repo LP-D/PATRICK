@@ -90,8 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     text = Path(args.results).read_text(encoding="utf-8", errors="replace") if args.results and Path(args.results).exists() else ""
     if args.names:
-        print("
-".join(name for _m, name, status in parse(text) if status == args.names))
+        print("\n".join(name for _m, name, status in parse(text) if status == args.names))
         return 0
     summary = summarize(text)
     print(annotation(summary[: args.chars], title=args.title) if args.annotation else summary)
