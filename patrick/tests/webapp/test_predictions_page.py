@@ -294,7 +294,7 @@ def test_a_cell_says_no_call_flags_extrapolation_and_explains_a_missing_signal(t
     text = TestClient(app).get("/predictions").text
     assert "Pas d&#39;avis" in text or "Pas d'avis" in text
     assert 'class="pred-extra"' in text and "hors du domaine d" in text and "99.5" in text
-    assert "{hausse, baisse}" in text
+    assert "hausse et baisse" in text
     assert "Aucun modèle entraîné pour cette cible à cet horizon." in text           # ^VIX aux autres horizons
     assert "/derive?target=" not in text or "horizon=" in text
 
@@ -306,4 +306,4 @@ def test_a_sharp_cell_keeps_its_class_and_shows_no_icon(tmp_path, monkeypatch):
         conn.execute("UPDATE prediction SET live_extrapolation = 0.40, live_conformal = 'up' WHERE split = 'live'")
     conn.close()
     text = TestClient(app).get("/predictions").text
-    assert "Hausse forte" in text and 'class="pred-extra"' not in text and "{hausse}" in text
+    assert "Hausse forte" in text and 'class="pred-extra"' not in text and "hausse seule" in text

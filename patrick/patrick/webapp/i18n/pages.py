@@ -541,9 +541,9 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "pb_no_opinion_title": _s("Les deux directions restent plausibles ; mouvement le plus probable : {m}.",
                               "Both directions remain plausible; most likely move: {m}."),
     "pb_conformal": _s("Ensemble conforme (80 %)", "Conformal set (80%)"),
-    "pb_conformal_up": _s("{hausse}", "{up}"),
-    "pb_conformal_down": _s("{baisse}", "{down}"),
-    "pb_conformal_both": _s("{hausse, baisse} : pas d'avis", "{up, down}: no call"),
+    "pb_conformal_up": _s("hausse seule", "up only"),
+    "pb_conformal_down": _s("baisse seule", "down only"),
+    "pb_conformal_both": _s("hausse et baisse : pas d'avis", "up and down: no call"),
     "pb_conformal_none": _s("vide : pas d'avis", "empty: no call"),
     "pb_conformal_help": _s("Directions plausibles à 80 % au vu des 500 derniers signaux jugés du modèle. Deux directions : le modèle "
                             "n'a pas d'avis, le mouvement affiché n'est que le plus probable.",
