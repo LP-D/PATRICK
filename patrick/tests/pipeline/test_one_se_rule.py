@@ -163,7 +163,7 @@ def test_feature_stability_is_measured_on_the_rules_winner(monkeypatch):
                       features="|".join(f"f{i}" for i in range(n_feat)))
     seen = {}
     monkeypatch.setattr(engine.trackdb, "save_feature_stability",
-                        lambda conn, run_id, mean_jaccard, n_folds, freq: seen.update(n_features=len(freq)))
+                        lambda conn, run_id, mean_jaccard, n_folds, freq, pairwise=None: seen.update(n_features=len(freq)))
     monkeypatch.setattr(engine.trackdb, "record_phase_timing", lambda *args, **kwargs: None)
     for flag, expected in ((False, 12), (True, 5)):
         config = _config(flag)

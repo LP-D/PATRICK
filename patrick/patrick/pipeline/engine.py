@@ -2181,7 +2181,7 @@ def _track_stability(st: _RunState) -> None:
                 fold_feature_sets.setdefault(r["fold"], r["features"].split("|") if r["features"] else [])
         stability = feature_selection_stability(fold_feature_sets)
         trackdb.save_feature_stability(st.conn, st.run_ids[horizon], stability["mean_jaccard"],
-                                       stability["n_folds"], stability["selection_freq"], stability.get("pairwise_matrix"))
+                                       stability["n_folds"], stability["selection_freq"], pairwise=stability.get("pairwise_matrix"))
         if stability["warning"]:
             print(f"  [STABILITY] h={horizon}d: {stability['warning']}")
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "stability", t_start, time.time())
