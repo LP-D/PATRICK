@@ -394,6 +394,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   `fisher=False` -> `None` (même valeur fausse), les six gardes `np.nan if is_nan(x) else round(x, k)` (`round(nan, k)` vaut déjà nan),
   `d[0]` -> `d[1]` dans le test de différentiel constant, et `dtype=float` retiré d'un seul côté de la différence des pertes (l'autre
   côté force déjà le flottant).
+  **Mis à jour le 2026-12-08 (A16 des 200 idées)** : le diff de chaque survivant sort désormais dans le journal et l'artefact
+  `survivors-diff.txt` ; `tests/validation/test_mutation_survivors.py`, écrit d'après eux, porte l'ensemble à **1 103 / 1 151 (96 %)** :
+  fdr 130/131, pbo 146/147, purge 60/64, cpcv 257/265, embargo 13/14 (dsr et diebold_mariano inchangés). Les 15 survivants de ces cinq
+  modules sont équivalents : valeurs initiales toutes réécrites (`adjusted`), borne de tranche au-delà de la fin, `None` écrit dans un
+  masque booléen (devient False), `float("NAN")`, `side="left"` (la valeur par défaut), `popitem(last=None)`, une position retrouvée
+  par `searchsorted` au lieu du dictionnaire (même valeur), et `or` changé en `and` sur une matrice vide (même résultat).
 - **Licence** : tous droits réservés, dite explicitement dans `LICENSE` (décision du 2026-10-20) ; aucune licence libre. À rouvrir si le projet doit être partagé ou réutilisé.
 - **Dépendances** : le seul verrou est `.github/constraints-py311.txt` (suite lente de la CI, Linux, Python 3.11) ; pas de verrou pour
   Windows / Python 3.12+. Dependabot propose des mises à jour d'actions et de dépendances, jamais fusionnées sans lecture.
