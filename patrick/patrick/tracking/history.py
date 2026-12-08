@@ -561,6 +561,8 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
     regime = best_trial["regime"] if best_trial else (trials[0]["regime"] if trials else "GLOBAL")
     pbo = (trackstats.pbo_for_target_cpcv(conn, run["target"], run["horizon"], regime, with_logits=not lite)
            if is_cpcv else trackstats.pbo_for_target(conn, run["target"], run["horizon"], regime, with_logits=not lite))
+    if pbo and "pbo" in pbo:
+        pbo.setdefault("logit_hist", None)       # D5 : même forme dans la vue allégée (histogramme non calculé) que dans la complète
 
     dm_result = None if is_cpcv else _dm_result_for_run(conn, run_id)
     holdout_metrics = None if is_cpcv else (best_trial["holdout_f1_dir"] if best_trial else None)
