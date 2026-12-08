@@ -570,7 +570,8 @@ def register(app: FastAPI, templates, context) -> None:
             provider = wealth_prices.make_provider(allow_network=False)
             series.update({s: provider(s) for s in missing})
         corr = fund_visuals.correlation(series)
-        return templates.TemplateResponse(request, "_fund_correlation.html", {**context(request), "corr": corr})
+        risk = fund_visuals.risk_shares(snap["positions"], series)          # D36 : part de chaque ligne dans le risque
+        return templates.TemplateResponse(request, "_fund_correlation.html", {**context(request), "corr": corr, "risk": risk})
 
     @app.get("/api/fund/strategies/{strategy_id}/report.pdf")
     def api_fund_monthly_report(strategy_id: str, month: str | None = None):

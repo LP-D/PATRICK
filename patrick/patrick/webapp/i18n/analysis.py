@@ -274,6 +274,7 @@ ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_cf_4": _s("4 classes", "4 classes"),
     "ra_cf_2": _s("Haut / bas", "Up / down"),
     "ra_cf_corner": _s("réel ↓ · prédit →", "actual ↓ · predicted →"),
+    "ra_sc_iso": _s("régression isotone (rendement moyen croissant selon P(hausse))", "isotonic regression (mean return increasing in P(up))"),
     "ra_ca_folds_h": _s("Fiabilité pli par pli", "Reliability fold by fold"),
     "ra_ca_folds_hint": _s("Une courbe par pli de test (5 tranches de même effectif), le holdout en épais. Des courbes qui s'écartent : la calibration dépend de la période.",
                            "One curve per test fold (5 equal-count bins), the holdout in bold. Curves that spread out: calibration depends on the period."),

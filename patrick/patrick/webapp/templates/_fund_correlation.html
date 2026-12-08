@@ -15,3 +15,26 @@
 </div>
 <p class="hint">{{ t('fund_corr_hint', n=corr.n) }}</p>
 {% endif %}
+{# D36 (2026-12-08, webapp/fund_visuals.risk_shares) : poids dans l'exposition contre part dans le risque, en barres empilées #}
+{% if risk %}
+<h4>{{ t('fund_risk_title') }}</h4>
+{% set pos_risk = risk.rows | selectattr('risk', 'gt', 0) | list %}
+{% set risk_total = pos_risk | sum(attribute='risk') or 1 %}
+<div class="risk-stack" role="img" aria-label="{{ t('fund_risk_title') }}">
+  <div class="risk-row"><span class="risk-lbl">{{ t('fund_risk_weight') }}</span><div class="risk-bar">
+  {% for r in risk.rows %}<span class="risk-seg risk-c{{ loop.index0 % 8 }}" style="width: {{ (100 * r.weight) | round(2) }}%" title="{{ r.symbol }} : {{ r.weight | pct(1) }}">{% if r.weight >= 0.08 %}{{ r.symbol }}{% endif %}</span>{% endfor %}
+  </div></div>
+  <div class="risk-row"><span class="risk-lbl">{{ t('fund_risk_risk') }}</span><div class="risk-bar">
+  {% for r in risk.rows %}{% if r.risk > 0 %}<span class="risk-seg risk-c{{ loop.index0 % 8 }}" style="width: {{ (100 * r.risk / risk_total) | round(2) }}%" title="{{ r.symbol }} : {{ r.risk | pct(1) }}">{% if r.risk / risk_total >= 0.08 %}{{ r.symbol }}{% endif %}</span>{% endif %}{% endfor %}
+  </div></div>
+</div>
+<table class="data-table risk-table">
+  <thead><tr><th>{{ t('fund_pcol_instrument') }}</th><th class="num">{{ t('fund_risk_weight') }}</th><th class="num">{{ t('fund_risk_risk') }}</th><th class="num">{{ t('fund_risk_ratio') }}</th></tr></thead>
+  <tbody>
+  {% for r in risk.rows %}<tr><td title="{{ r.symbol | iname }}"><span class="risk-key risk-c{{ loop.index0 % 8 }}"></span> {{ r.symbol }}{% if r.side == 'short' %} <span class="hint">({{ t('fund_risk_short') }})</span>{% endif %}</td>
+    <td class="num pk-mono">{{ r.weight | pct(1) }}</td><td class="num pk-mono{{ ' neg' if r.risk < 0 else '' }}">{{ r.risk | pct(1) }}</td>
+    <td class="num pk-mono">{{ '%.2f' | format(r.risk / r.weight) if r.weight else '—' }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p class="hint">{{ t('fund_risk_hint', n=risk.n) }}</p>
+{% endif %}

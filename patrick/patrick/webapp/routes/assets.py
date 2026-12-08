@@ -175,6 +175,31 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         in_set = None if not mcs.get("mcs") else run_id in mcs["mcs"]["included"]
         return templates.TemplateResponse(request, "_run_evidence.html", {**i18n_context(request), "dsr": dsr, "mcs": mcs, "in_set": in_set})
 
+    @app.get("/fragments/price-signals/{symbol}")
+    def price_signals_fragment(request: Request, symbol: str, horizon: int | None = None):
+        """D31 (200 idées, 2026-12-08) : cours de l'actif et signaux réels du champion d'un horizon (le plus court par défaut), flèches
+        colorées selon la réussite (`webapp/price_signals.py`). Cours et signaux viennent de la frame d'analyse du champion : aucun réseau."""
+        from patrick.analysis import registry as analysis_registry
+        from patrick.tracking import champions as trackchampions
+        from patrick.webapp import price_signals
+        if symbol not in forms.TARGET_SOURCE_BY_SYMBOL:
+            raise HTTPException(status_code=404, detail="Cible inconnue")
+        conn = trackdb.connect()
+        try:
+            mine = sorted((c for c in trackchampions.list_champions(conn) if c["target"] == symbol), key=lambda c: c["horizon"])
+            chosen = next((c for c in mine if horizon is not None and c["horizon"] == horizon), mine[0] if mine else None)
+            chart = None
+            if chosen is not None:
+                try:
+                    fr = analysis_registry.get_frame(conn, chosen["run_id"], chosen["trial_id"])
+                except (ValueError, KeyError, TypeError, IndexError):
+                    fr = None
+                chart = price_signals.build(fr.levels, fr.df, int(chosen["horizon"])) if fr is not None else None
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_price_signals.html", {
+            **i18n_context(request), "symbol": symbol, "chart": chart, "chosen": chosen, "horizons": [c["horizon"] for c in mine]})
+
     @app.get("/fragments/champion-regimes/{symbol}")
     def champion_regimes_fragment(request: Request, symbol: str):
         """D19 (200 idées, 2026-12-08) : la carte de régimes de chaque champion de l'actif -- bonne direction par régime calme, normal

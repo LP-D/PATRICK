@@ -140,6 +140,18 @@ def rolling(ctx: Ctx) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------------------ nuage
+def _isotonic(p: np.ndarray, r: np.ndarray, n_grid: int = 60) -> dict | None:
+    """D32 (200 idées, 2026-12-08) : régression isotone (croissante) du rendement réalisé sur P(hausse), lue sur une grille de `n_grid`
+    points -- la courbe que suivrait un score parfaitement ordonné ; plate, le score n'ordonne pas les rendements."""
+    from sklearn.isotonic import IsotonicRegression
+
+    if len(p) < 30 or np.ptp(p) <= 0:
+        return None
+    iso = IsotonicRegression(increasing=True, out_of_bounds="clip").fit(p, r)
+    grid = np.linspace(float(np.quantile(p, 0.005)), float(np.quantile(p, 0.995)), n_grid)
+    return {"p": np.round(grid, 4), "ret": np.round(iso.predict(grid), 6)}
+
+
 def scatter(ctx: Ctx) -> dict:
     """P(hausse) annoncée contre rendement réalisé à l'horizon : nuage échantillonné, déciles de P(hausse) (rendement moyen, part de
     hausses, effectif), corrélation de rang (information coefficient) globale et par échantillon."""
@@ -174,7 +186,7 @@ def scatter(ctx: Ctx) -> dict:
         fold_ic.append({"fold": int(fold), "split": split, "rho": s["rho"], "n": s["n"]})
     lim = float(np.quantile(np.abs(r), 0.995)) if len(r) else 0.0
     return {"available": True, "n": len(d), "ic": sc.spearman(p, r), "ic_by_split": by_split, "ic_by_fold": fold_ic,
-            "deciles": deciles, "spread_top_bottom": spread, "is_alpha": fr.is_alpha, "horizon": fr.horizon,
+            "deciles": deciles, "spread_top_bottom": spread, "is_alpha": fr.is_alpha, "horizon": fr.horizon, "isotonic": _isotonic(p, r),
             "points": {"p": np.round(p[pick], 4), "ret": np.clip(np.round(r[pick], 5), -lim, lim),
                        "split": d["split_name"].to_numpy()[pick].tolist()},
             "clip": lim}

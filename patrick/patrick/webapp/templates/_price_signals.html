@@ -1,0 +1,24 @@
+{# D31 (2026-12-08) : cours et signaux du champion (`/fragments/price-signals/{symbol}`, webapp/price_signals.py) #}
+{% if not chosen %}
+<p class="hint">{{ t('ps_no_champion') }}</p>
+{% elif not chart %}
+<p class="hint">{{ t('ps_no_data') }}</p>
+{% else %}
+{% if horizons | length > 1 %}
+<form class="inline-form" data-lazy-form action="/fragments/price-signals/{{ symbol | urlencode }}">
+  <label>{{ t('col_horizon') }} <select name="horizon">{% for h in horizons %}<option value="{{ h }}"{% if h == chosen.horizon %} selected{% endif %}>{{ h | hlabel }}</option>{% endfor %}</select></label>
+</form>
+{% endif %}
+<svg class="ps-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ t('ps_title') }}">
+  {% for tk in chart.y_ticks %}<line class="ps-grid" x1="{{ chart.pad }}" x2="{{ chart.width - chart.pad }}" y1="{{ tk.y }}" y2="{{ tk.y }}"/><text class="ps-tick" x="{{ chart.width - chart.pad + 2 }}" y="{{ tk.y + 3 }}">{{ tk.label }}</text>{% endfor %}
+  {% for tk in chart.x_ticks %}<text class="ps-tick" x="{{ tk.x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ tk.label }}</text>{% endfor %}
+  <path class="ps-price" d="{{ chart.path }}"/>
+  {% for m in chart.markers %}
+  <g class="ps-sig ps-{{ m.state }}"><title>{{ m.date }} · {{ t('ps_up') if m.up else t('ps_down') }}{% if m.p_up is not none %} · P(hausse) {{ '%.2f' | format(m.p_up) }}{% endif %} · {{ t('ps_state_' ~ m.state) }}</title>
+    <line class="ps-hold" x1="{{ m.x }}" y1="{{ m.y }}" x2="{{ m.x_exit }}" y2="{{ m.y_exit }}"/>
+    {% if m.up %}<polygon points="{{ m.x - 4 }},{{ m.y + 11 }} {{ m.x + 4 }},{{ m.y + 11 }} {{ m.x }},{{ m.y + 3 }}"/>{% else %}<polygon points="{{ m.x - 4 }},{{ m.y - 11 }} {{ m.x + 4 }},{{ m.y - 11 }} {{ m.x }},{{ m.y - 3 }}"/>{% endif %}
+  </g>
+  {% endfor %}
+</svg>
+<p class="hint">{{ t('ps_hint', h=chosen.horizon | hlabel, n=chart.n, k=chart.hits, m=chart.misses, p=chart.pending, src=t('ps_src_' ~ chart.source)) }}</p>
+{% endif %}

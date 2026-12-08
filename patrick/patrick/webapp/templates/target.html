@@ -60,6 +60,11 @@
     {{ lazy_block('/fragments/asset-signals/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
 </section>
 
+<section id="cours-signaux" class="card">
+    <h2>{{ t('ps_title') }}</h2>
+    {{ lazy_block('/fragments/price-signals/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
+</section>
+
 {% if fiche.context %}
 <section id="valorisation" class="card">
     <h2>{{ t('val_title') }}</h2>

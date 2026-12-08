@@ -663,6 +663,8 @@
         function tr(v) { return v === null ? null : (useLog ? Math.log10(v) : v); }
         var series = [{ name: r.spec.name, color: "--brand", width: 2.2, values: se.equity.map(tr) }];
         if (se.benchmark) series.push({ name: t("st_bench") + " · " + r.benchmark.label, color: "--text-3", width: 1.4, dash: "5 4", values: se.benchmark.map(tr) });
+        // D39 (2026-12-08) : la même stratégie sans aucun frais, en pointillés -- l'écart entre les deux courbes est ce que coûtent les ordres
+        if (se.equity_gross) series.push({ name: t("st_before_costs"), color: "--pos", width: 1.3, dash: "2 3", values: se.equity_gross.map(tr) });
         var vlines = r.spec.oos_start ? [{ x: Date.parse(r.spec.oos_start), label: t("st_oos_line"), color: "--warn" }] : [];
         var eqHost = paint(chartBox(t("st_equity_h"), "st-chart-tall"), { type: "line", xKind: "time", xs: xs, series: series, height: 320, legend: true, markers: false, finance: false, vlines: vlines,
             yFmt: function (v, d) { return useLog ? money(Math.pow(10, v)) : money(v); }, tipFmt: function (v) { return useLog ? money(Math.pow(10, v)) : money(v); } });
@@ -687,6 +689,8 @@
         var logToggle = h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: useLog, onchange: function (e) { state.logScale = e.target.checked; renderResult(); } }), t("st_log")]);
         return h("div", { class: "st-pane" }, [
             h("div", { class: "st-pane-h" }, [h("h3", { text: t("st_equity_h") }), logToggle]), eqHost, hint(t("st_equity_hint", { c: money(cap) })),
+            se.equity_gross ? hint(t("st_before_costs_line", { g: money(se.equity_gross[se.equity_gross.length - 1]), n: money(se.equity[se.equity.length - 1]),
+                c: money(se.equity_gross[se.equity_gross.length - 1] - se.equity[se.equity.length - 1]) })) : null,
             h("h3", { text: t("st_dd_h") }), ddHost,
             h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_annual_h") }), annHost]), h("div", {}, [h("h3", { text: t("st_exposure_h") }), expHost])]),
             h("h3", { text: t("st_monthly_h") }), monthlyTable(r.periodic),
@@ -719,6 +723,18 @@
         var contrib = r.contributions.slice(0, 30);
         var cHost = contrib.length > 1 ? paint(chartBox(t("st_contrib_h")), { type: "bar", values: contrib.map(function (c) { return c.pnl; }), labels: contrib.map(function (c) { return c.symbol; }), height: 200,
             yFmt: function (v) { return money(v); }, tipFmt: function (v) { return money(v); } }) : null;
+        // D16 (2026-12-08) : histogramme des rendements par opération et diagramme quantile-quantile contre la loi normale
+        var td = r.trade_distribution, distHost = null, qqHost = null;
+        if (td) {
+            var mids = td.edges.slice(0, -1).map(function (e, i) { return (e + td.edges[i + 1]) / 2; });
+            distHost = paint(chartBox(t("st_tdist_h")), { type: "bar", values: td.counts, labels: mids.map(function (m) { return pct(m, 1); }), height: 180,
+                color: function (i) { return mids[i] >= 0 ? "--pos" : "--neg"; }, yFmt: function (v) { return fmt(v, 0); }, tipFmt: function (v) { return fmt(v, 0); } });
+            var lo = Math.min(td.qq_theoretical[0], td.qq_sample[0]), hi = Math.max(td.qq_theoretical[td.qq_theoretical.length - 1], td.qq_sample[td.qq_sample.length - 1]);
+            qqHost = paint(chartBox(t("st_qq_h")), { type: "line", xKind: "index", height: 220, legend: true, markers: true, finance: false, zoomable: false,
+                series: [{ name: t("st_qq_trades"), color: "--brand", width: 1.2, xs: td.qq_theoretical.map(function (v) { return v * 100; }), values: td.qq_sample.map(function (v) { return v * 100; }) },
+                         { name: t("st_qq_normal"), color: "--text-3", width: 1, dash: "4 4", xs: [lo * 100, hi * 100], values: [lo * 100, hi * 100] }],
+                xLabel: function (x) { return fmt(x, 1) + " %"; }, yFmt: function (v, d) { return fmt(v, d) + " %"; }, tipFmt: function (v) { return fmt(v, 2) + " %"; } });
+        }
         var symbols = [""].concat(Array.from(new Set(r.trades.map(function (x) { return x.symbol; }))).sort());
         var filter = h("select", { class: "st-input st-narrow", "aria-label": t("st_filter"), onchange: function (e) { state.tradeFilter = e.target.value; renderResult(); } },
             symbols.map(function (s) { return h("option", { value: s, selected: s === state.tradeFilter, text: s || t("st_all") }); }));
@@ -742,6 +758,9 @@
         var byYear = r.costs.by_year;
         return h("div", { class: "st-pane" }, [h("h3", { text: t("st_trade_stats_h") }), stats,
             cHost ? h("h3", { text: t("st_contrib_h") }) : null, cHost,
+            td ? h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_tdist_h") }), distHost]), h("div", {}, [h("h3", { text: t("st_qq_h") }), qqHost])]) : null,
+            td ? hint(t("st_tdist_line", { n: fmt(td.n, 0), s: num(td.skew), k: num(td.excess_kurtosis), p: td.jarque_bera_p === null ? "—" : num(td.jarque_bera_p, 3),
+                q: pct(td.share_beyond_3sd, 1) })) : null,
             h("div", { class: "st-pane-h" }, [h("h3", { text: t("st_trades_h", { n: r.trades_total }) }), filter, csv]),
             r.trades_total > r.trades.length ? hint(t("st_trades_cut", { n: r.trades.length })) : null,
             h("div", { class: "table-scroll st-trades" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, rows)])]),
@@ -803,6 +822,8 @@
             parts.push(h("h3", { text: t("st_costsens_h") }));
             parts.push(paint(chartBox(t("st_costsens_h")), { type: "line", xKind: "index", xs: cs.rows.map(function (x) { return x.mult; }), height: 180, legend: true, markers: true, finance: false, zoomable: false,
                 xLabel: function (x) { return "×" + fmt(x, x % 1 ? 1 : 0); }, hlines: [{ y: 0 }],
+                // D14 (2026-12-08) : le point mort (Sharpe nul) et les frais actuels (×1) marqués sur la courbe
+                vlines: [{ x: 1, label: t("st_costs_now"), color: "--text-3" }].concat(cs.breakeven_sharpe !== null ? [{ x: cs.breakeven_sharpe, label: t("st_breakeven"), color: "--neg" }] : []),
                 series: [{ name: t("st_r_sharpe"), color: "--brand", width: 2, values: cs.rows.map(function (x) { return x.sharpe; }) }],
                 yFmt: function (v, d) { return fmt(v, d); }, tipFmt: function (v) { return num(v); } }));
             parts.push(hint(t("st_costsens_line", { b: cs.breakeven_sharpe === null ? t("st_never") : "×" + num(cs.breakeven_sharpe, 1), c: cs.breakeven_benchmark === null ? t("st_never") : "×" + num(cs.breakeven_benchmark, 1), y: pct(cs.annual_cost, 2) })));

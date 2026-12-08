@@ -470,3 +470,13 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   lectures plus anciennes manquent, la correction est donc un minimum.
 - **SHAP par pli (D10)** : non fait, faute de valeurs SHAP gardées par pli (voir `idees/suivi.md`, paquet 10).
 
+## Affichage du simulateur et des fonds — limites assumées (2026-12-08, paquet 11)
+
+- **Part du risque (D36)** : calculée sur les cours de clôture dans la devise de chaque ligne, sans le change ; les dérivés comptent pour
+  leur valeur de marché, pas pour leur delta. Il faut au moins deux lignes ouvertes et 120 séances communes, sinon le bloc ne l'affiche pas.
+- **Cours et signaux (D31)** : la sortie d'un signal est placée `horizon` séances plus loin sur le cours affiché (jours de cotation de la
+  cible), et son issue est celle de la prédiction enregistrée (`up`), pas une relecture du cours. Seules les 260 dernières séances.
+- **Écart compte / fonds (D49)** : le compte est lu en TWR (versements et retraits neutralisés), le fonds en valeur nette simulée sans
+  fiscalité ; le premier mois part du premier jour commun et peut donc être partiel.
+- **Distribution des opérations (D16)** : le diagramme quantile-quantile garde au plus 200 points (quantiles réguliers) ; sous 8
+  opérations, rien n'est tracé.

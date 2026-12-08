@@ -61,6 +61,19 @@
           t('pat_risk_a') ~ ((" ; " ~ t('pat_risk_b') ~ (perf.volatility | pct)) if perf.volatility is not none else "") ~ ((" ; " ~ t('pat_risk_c') ~ (perf.max_drawdown | pct)) if perf.max_drawdown is not none else "") ~ ((" ; " ~ t('pat_vol_e') ~ (proxied | join(', ')) ~ " — " ~ t('pat_risk_d')) if proxied else "") ~ ((" ; " ~ (detail.risk.covered_weight | pct(0)) ~ t('pat_vol_c') ~ ", " ~ t('pat_vol_d') ~ (detail.risk.excluded | join(', '))) if detail.risk.excluded else "") ~ ".",
           ("warning" if proxied else "neutral") if detail.risk.volatility is not none else "pending") }}
 </div>
+{# D49 (2026-12-08) : écart mensuel du compte réel contre le fonds simulé, et l'erreur de suivi #}
+{% if vs_fund and vs_fund.months and vs_fund.months | length >= 2 %}
+{% set gmax = [vs_fund.months | map(attribute='gap') | map('abs') | max, 0.0001] | max %}
+<section class="vs-gap" aria-label="{{ t('pat_gap_title', f=vs_fund.name) }}">
+<h3>{{ t('pat_gap_title', f=vs_fund.name) }}</h3>
+<div class="vs-gap-bars">
+{% for m in vs_fund.months %}<div class="vs-gap-col" title="{{ m.month }} : {{ t('pat_gap_tip', a=(m.account | pct(2, true)), b=(m.fund | pct(2, true)), g=(m.gap | pct(2, true))) }}">
+  <span class="vs-gap-bar {{ 'pos' if m.gap >= 0 else 'neg' }}" style="--h: {{ (50 * (m.gap | abs) / gmax) | round(1) }}%; --dir: {{ 1 if m.gap >= 0 else -1 }}"></span>
+  <span class="vs-gap-lbl">{{ m.month[2:] }}</span></div>{% endfor %}
+</div>
+<p class="hint">{{ t('pat_gap_hint', te=(vs_fund.tracking_error | pct(1)) if vs_fund.tracking_error is not none else '—', n=vs_fund.months | length) }}</p>
+</section>
+{% endif %}
 {# FO19 (25/11) : comparer ce compte réel à un fonds simulé #}
 {% if strategies %}
 <form method="get" class="inline-form vs-fund-form">

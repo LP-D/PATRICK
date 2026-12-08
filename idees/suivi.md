@@ -29,7 +29,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | fait (PR du paquet 8) ; promotion automatique d'une ombre à Léon |
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | fait (PR du paquet 9) |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | fait (PR du paquet 10) ; D10 reporté |
-| 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
+| 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | fait (PR du paquet 11) |
 | 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | à faire |
 | 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | à faire |
 | 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | à faire |
@@ -241,3 +241,22 @@ Mesures sur la vraie base (lecture seule, 2026-12-08) :
 | D19 | fait | fiche d'un actif : carte de régimes de chaque champion (calme / normal / stress du HMM filtré), bonne direction avec intervalle de Wilson, effectif et écart au taux de base, chargée à l'ouverture |
 | D48 | fait | coût de calcul d'un run : temps CPU de l'invocation, cœurs occupés en moyenne et mémoire de pointe du processus (migration 0069, `core/compute_cost.py`), sous les durées des étapes ; « non mesuré » pour les runs antérieurs |
 
+## Paquet 11 : détail
+
+`/simulate` est le simulateur d'ordres : la courbe de capital, la sensibilité aux coûts et la distribution des opérations (D14, D16, D39)
+vivent dans le laboratoire de stratégies (`/strategies`), qui avait déjà le graphique sous l'eau, la courbe de sensibilité aux coûts et
+la durée du plus long creux. D15 manquait aux fonds : il y est ajouté.
+
+Mesure sur la vraie base (lecture seule, 2026-12-08) : le bloc « cours et signaux » (D31) se construit en 0,3 à 1,7 s selon l'actif
+(frame du champion gardée 3 minutes par `analysis.registry`).
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| D14 | fait | laboratoire, onglet robustesse : la courbe Sharpe / multiplicateur de coûts porte deux repères verticaux, les coûts actuels (×1) et le point mort (`breakeven_sharpe`) |
+| D15 | fait | panneau d'un fonds : durée du plus long drawdown, du sommet au retour au-dessus, en jours calendaires (`fund.kpis`, `longest_dd_days`) |
+| D16 | fait | laboratoire, onglet opérations : histogramme des rendements par opération et diagramme quantile-quantile contre la loi normale, avec asymétrie, excès de kurtosis, p de Jarque-Bera et part au-delà de 3 écarts-types (`strategylab.metrics.trade_distribution`, à partir de 8 opérations) |
+| D31 | fait | fiche d'un actif : cours sur 260 séances avec une flèche par signal du champion (haut / bas), son point de sortie à l'horizon et son issue (juste, faux, en attente) ; signaux réels (`live`) sinon ceux du holdout ; horizon au choix (`/fragments/price-signals/{symbol}`, `webapp/price_signals.py`) |
+| D32 | fait | page d'analyse, onglet nuage P(hausse) / rendement : régression isotone en surimpression (`sec_predict._isotonic`) |
+| D36 | fait | bloc corrélation d'un fonds : poids et part du risque de chaque ligne ouverte (contributions au risque d'Euler, poids signés, covariance de Ledoit-Wolf sur au moins 120 séances communes), barres empilées et tableau (`fund_visuals.risk_shares`) |
+| D39 | fait | laboratoire, onglet performance : capital avant frais en pointillés sous le capital net (`series.equity_gross`) |
+| D49 | fait | page d'un compte du patrimoine, comparaison au fonds : écart mois par mois (barres) et erreur de suivi annualisée, à partir de 3 mois (`wealth.vs_fund.monthly_gap`) |
