@@ -27,7 +27,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 6 | Duel et sélection | I1, A35, I40, A7, A9, A10, A11, A24 | fait (PR du paquet 6) ; A9 à Léon ; I35 déplacé au paquet 8 |
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | fait (PR du paquet 7) ; méthode de calibration par défaut à Léon |
 | 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | fait (PR du paquet 8) ; promotion automatique d'une ombre à Léon |
-| 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | à faire |
+| 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | fait (PR du paquet 9) |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
 | 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | à faire |
@@ -187,3 +187,30 @@ Correction faite en passant (paquet 7) : la statistique `sqlite_stat1` de `idx_p
 (1 001 lignes par échantillon sur 33 millions), faisait choisir cet index à une dizaine de requêtes « par essai » ; elle est ramenée à
 un ordre de grandeur réaliste après chaque analyse (`db.realistic_split_stat`).
 
+## Paquet 9 : détail
+
+Mesures (simulations, `scratchpad` de la session) :
+
+- I6 : Giacomini-White sous H0 (pertes 0/1 indépendantes, 2 000 tirages) : rejet à 5 % de 5,5 % (1 000 lignes), 7,2 % (300 lignes,
+  h = 1), 4,9 % (h = 5), 2,2 % (h = 20). La première version (lignes chevauchantes, Newey-West, loi du χ²) rejetait 15 à 18 % à h > 1 :
+  corrigée par une ligne sur `h`, un instrument lissé (moyenne des 20 derniers écarts déjà jugés), Ω non centrée et la loi F. Sur un
+  avantage qui change de signe tous les 60 jours (aucun avantage moyen), le GW rejette 51 % du temps contre 27 % pour le DM.
+- I13 : les valeurs ponctuelles des intervalles égalent l'AUC de scikit-learn, le Brier et le F1 du projet ; l'intervalle se resserre
+  avec le nombre de lignes (100 → 1 600).
+- I38 : sur des holdouts sans talent à rendements persistants, la p-value du placebo par blocs passe sous 5 % environ 6 % du temps.
+- I39 : 45 essais donnent 5,0 ans pour un Sharpe de 1, la figure de Bailey et al. (2014).
+- I37 / A46 : mondes GARCH-t (kurtosis en excès ~4,5, autocorrélation des carrés 0,08) et bootstrap par blocs (~4,1 ; 0,08), contre
+  0,06 et -0,05 pour la marche gaussienne ; Sharpe « oracle » (signe du facteur) de 0,45 ± 0,58 sur 4 ans dans le monde faible (40
+  tirages), 4,8 dans le monde fort. Un monde coûte ~36 s en local.
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| I6 | fait (informatif) | `validation/giacomini_white.py` sur les mêmes pertes que le DM de chaque baseline ; `dm_result.gw_stat`, `gw_p_value`, `gw_slope` (migration 0068) ; ligne « Giacomini-White (avantage selon l'état) » sur la page d'un run. N'entre ni dans la famille BH ni dans le duel |
+| I13 | fait | `metric_panel.bootstrap_intervals` : intervalles à 95 % de l'AUC dir., du Brier de P(hausse) et du F1 dir. du holdout du meilleur essai, bootstrap stationnaire à blocs de `max(h, 5)` séances, sur la page d'un run (calculés à l'affichage, rien en base) |
+| I37 | fait | `null_world_support` : mondes `garch` (GARCH(1,1) à innovations de Student 4 ddl) et `bootstrap` (blocs tirés indépendamment pour la cible et chaque variable d'une longue série GARCH-t de référence : le dépôt n'embarque aucun vrai rendement) ; `test_realistic_null_worlds_keep_the_same_guards` : borne binomiale, aucun rejet BH, DSR et PBO |
+| I38 | fait | `placebo.block_permutation` : loi nulle de l'AUC et du F1 du holdout par permutation des étiquettes en blocs de `max(h, 5)` lignes, p-value unilatérale, sur la page d'un run |
+| I39 | fait | `history_length.minimum_backtest_length` (Bailey, Borwein, López de Prado et Zhu 2014) avec le compteur cumulé d'essais (effectif quand il est mesuré), contre la période de test du run ; ligne « Historique minimal (MinBTL) », en avertissement quand la période est plus courte |
+| A16 | fait | `mutation.yml` écrit le diff de chaque survivant (journal et artefact `survivors-diff.txt`, `mutation_summary.py --names`) ; `tests/validation/test_mutation_survivors.py` vise les survivants de fdr, pbo, purge (plus cpcv et embargo) ; dsr et diebold_mariano restent à l'autre fil |
+| A46 | mesuré | monde `weak` (même facteur lent, poids 0,0003) ; `test_power_on_weak_signal_worlds_is_measured` écrit la part des mondes vus (DSR ≥ 0,95, DM « meilleur » < 5 %) dans le résumé de l'exécution, sans seuil |
+| A47 | fait | `validity.yml` : 50 mondes nuls, 6 à signal, 8 GARCH, 8 bootstrap, 8 faibles, en 8 tranches parallèles (`PATRICK_WORLD_SHARD`) puis un job de verdict qui relit les JSON (`PATRICK_WORLD_NO_COMPUTE`) ; la famille BH est relue des JSON (une base par tranche) |
+| A50 | fait | `tests/features/test_target_properties.py` (Hypothesis) : seuils et étiquettes d'entraînement indépendants des prix postérieurs à la coupe, aucune étiquette sur les `h` derniers points, classes dans 0..3, signe et ordre des classes respectés |

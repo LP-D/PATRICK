@@ -337,6 +337,8 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   (`data/alignment.py`, corrélation de rang > 0,30) retarde une telle série. Le monde à signal passe donc par un niveau lent.
 - **Effectif** : 12 mondes, un tirage chacun ; le PBO à 6 blocs a un écart-type élevé (~0,3 sur un tirage). Les bornes des tests
   laissent la place au hasard (binomiale à 1 %, PBO moyen >= 0,40).
+  **Mis à jour le 2026-12-08 (A47)** : le test hebdomadaire tire 50 mondes nuls (écart-type du PBO moyen ~0,04), plus 16 mondes nuls
+  réalistes (GARCH-t, bootstrap par blocs) et 8 mondes à signal faible, en tranches parallèles.
 
 ---
 
@@ -407,6 +409,22 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   un autre mode point-in-time, le run la retéléchargeait et dépassait le délai (26a242f, 16/10) ; (2) `test_desktop_share` et
   `test_settings_routes` sous Linux (3) : la suppression de la tâche de synchro suivait `os.name` (d220bee) ; (3) le test d'import
   paresseux de `phase9` (3) et `test_refonte_pages` (1) dépendaient du dossier courant de pytest (09d1eef). Point clos.
+
+## Validation statistique avancée — limites assumées (2026-12-08, paquet 9 des 200 idées)
+
+- **Giacomini-White (I6)** : informatif. L'instrument est la moyenne des 20 derniers écarts de perte déjà jugés (une ligne sur `h` à
+  l'horizon `h`) : sur un holdout de 250 lignes à h = 5, il reste ~50 lignes, et le test est alors prudent (2 % de rejets à h = 20
+  sous H0). Seuls les nouveaux runs l'ont ; il ne compte ni dans la famille BH ni dans le duel.
+- **Intervalles (I13) et placebo (I38) du holdout** : recalculés à chaque affichage de la page d'un run (1 000 tirages, 500
+  permutations : ~45 ms chacun sur un holdout de 250 lignes), sur le chemin principal du holdout seulement ; rien
+  pour un run CPCV. Des blocs de `max(h, 5)` séances gardent la dépendance courte, pas les régimes de plusieurs mois.
+- **MinBTL (I39)** : suppose des essais indépendants et des Sharpe normaux ; le compteur effectif (Li et Ji) n'existe que pour les runs
+  qui l'ont mesuré, sinon le compteur brut (plus sévère) s'applique.
+- **Mondes réalistes (I37)** : faute de vrais rendements dans le dépôt, le monde « bootstrap » tire ses blocs d'une série GARCH-t
+  simulée, pas du S&P 500 ; il ajoute des blocs de régime au monde GARCH, pas les faits stylisés absents du modèle (asymétrie,
+  effet de levier).
+- **Puissance sur signal faible (A46)** : mesurée chaque semaine, jamais exigée ; avec 8 mondes, la part détectée a un écart-type
+  d'environ 0,15.
 
 ## Dérive et live — limites assumées (2026-12-08, paquet 8 des 200 idées)
 
