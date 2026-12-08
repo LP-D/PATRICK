@@ -190,11 +190,11 @@
    ]
   }
  },
- "leaderboard": "5b6dc4438d5a97aaa2ac460d67eee1da1107c2bc0819d7d18523d1ec9ec384f3",
+ "leaderboard": "ef14e46d5d36c11718d5bb7c37656f7eb61adad6c62d6a674423b8041ba28c72",
  "result": {
   "best_before_tuning": {
-   "AUC_dir": 0.5881333333,
-   "F1_dir": 0.4697333333,
+   "AUC_dir": 0.5881033913,
+   "F1_dir": 0.4697358599,
    "N": 4,
    "algo": "XGBoost",
    "horizon": 3,
@@ -228,8 +228,8 @@
    "sample": "holdout"
   },
   "final_best": {
-   "AUC_dir": 0.5881333333,
-   "F1_dir": 0.4697333333,
+   "AUC_dir": 0.5881033913,
+   "F1_dir": 0.4697358599,
    "N": 4,
    "algo": "XGBoost",
    "horizon": 3,
@@ -238,19 +238,19 @@
    "sampler": "none"
   },
   "holdout": {
-   "AUC_dir": 0.5947,
-   "AUC_ovr_4cls": 0.5268,
-   "Acc_dir": 0.5692,
+   "AUC_dir": 0.5946953999,
+   "AUC_ovr_4cls": 0.5267843654,
+   "Acc_dir": 0.5692307692,
    "Acc_dir_p": 0.6,
-   "BalAcc_4cls": 0.3094,
+   "BalAcc_4cls": 0.3094182434,
    "Brier_up": 0.267116539,
    "ECE_up": 0.1731904547,
-   "F1_4cls": 0.2769,
-   "F1_DOWN_FORT": 0.4935,
-   "F1_UP_FORT": 0.1163,
-   "F1_dir": 0.5376,
+   "F1_4cls": 0.2768952082,
+   "F1_DOWN_FORT": 0.4935064935,
+   "F1_UP_FORT": 0.1162790698,
+   "F1_dir": 0.537601626,
    "F1_dir_p": 0.6,
-   "MCC_4cls": 0.0833
+   "MCC_4cls": 0.0832579272
   },
   "holdout_diagnostic": {
    "n_trials": 8,
@@ -258,7 +258,8 @@
    "rho": -0.2380952381
   },
   "pbo": {
-   "mean_logit": 13.8155,
+   "mean_logit": 1.2284,
+   "metric": "AUC_dir",
    "n_blocks": 2,
    "n_combinations": 2,
    "n_runs": 1,
@@ -279,16 +280,16 @@
   }
  },
  "tables": {
-  "baseline_metric": "5dad588cd1cfe730357e56a87e76358c4d0c85241f49cf549fffc34ba95969e1",
+  "baseline_metric": "bcde6b45c919056286e7aa2c496074f6bcad7c5838e83c13c6e13b85ddffe129",
   "dm_result": "d2373813afdbbfe512a77f878238ea272da8ad6acc7c4da241524de8b4bcc246",
   "feature_stability": "f7682bbf332b7cfea3e34422a0f58a49a9fbf3c4869b4f7599a1034f5c953176",
-  "fold_metric": "26f3fd14a2c3de97c868a01aa8210f263248747c32b4271ec4d1628d41fc8c60",
-  "holdout_diagnostic": "b3fb9c8d2890b734e474f40d3b177b1d2b94e38874d3fc3111244d35a5836013",
+  "fold_metric": "12d7ad68a7139fd06ccf4db2bd383472e91747e47ec0e0a1d755028c741c174d",
+  "holdout_diagnostic": "8fc7a3ff857c5f29067dcebb42651c36e164358b50c0db5d222b0fa401a2b9b5",
   "phases": "426e4cda8fe3aa515b3e5c178617911c44433a74e52b3b133a6131060b485728",
   "prediction": "be7e9974e9a66ed5535908aa4bce7ed9d4ec97e395506da3b67e5659c758c278",
   "registry": "b360feae1baab4781ce2d4bc7a2389315143bf5e9708dec8bcd5591ba1890c66",
   "run_status": "aa5ae6a7944229c7c05c8a6a68713993e64b15e145d7aceb0e7e9a26a8fb4b8b",
   "trial": "efe75b4ada14326b8d4b6493be866b5505f0a7e7486209eec839e0d130043d44"
  },
- "tuned": "457afc394a69c9cc25459a8b60655e754f6ec97735ebfb4a321f4f0e49f59603"
+ "tuned": "f52a4567104016c93a1ad763446c6f1aef9ab06eed760b29d0c863a1e67c6ae3"
 }
