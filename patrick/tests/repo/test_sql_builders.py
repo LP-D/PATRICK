@@ -23,6 +23,7 @@ REVIEWED: dict[str, str] = {
     "tracking/champions.py": "DELETE FROM {table} : tables d'une liste fixe du module",
     "tracking/jobs.py": "UPDATE job : fragments littéraux `col = ?` écrits dans la fonction",
     "tracking/prediction_archive.py": "DELETE/INSERT prediction : `COLUMNS` du module, clause WHERE de marques `?`",
+    "tracking/relaunch_stats.py": "INSERT duel_outcome : colonnes littérales de `record_duel`, valeurs en marques `?`",
     "wealth/ledger.py": "UPDATE wealth_account : clés filtrées (`champ(s) non modifiable(s)`)",
 }
 

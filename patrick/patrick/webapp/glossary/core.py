@@ -271,6 +271,14 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "samples and averaged — robust, less prone to overfitting than "
                "other methods."),
     },
+    "LogisticRegression": {
+        "fr": ("Régression logistique multinomiale à filet élastique (pénalités L1 et L2) : la référence LINÉAIRE de la grille. "
+               "Un modèle à arbres qui ne la bat pas sur les mêmes variables n'apporte rien de plus qu'une combinaison pondérée "
+               "des variables. Optuna règle la force de la pénalité (C) et la part de L1."),
+        "en": ("Elastic-net multinomial logistic regression (L1 and L2 penalties): the grid's LINEAR baseline. A tree model "
+               "that does not beat it on the same features adds nothing beyond a weighted sum of the features. Optuna tunes "
+               "the penalty strength (C) and the L1 share."),
+    },
     "GradientBoosting": {
         "fr": ("Gradient boosting \"classique\" (implémentation "
                "scikit-learn) : chaque arbre corrige les erreurs des "

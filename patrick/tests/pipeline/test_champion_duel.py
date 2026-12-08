@@ -57,11 +57,12 @@ def setup(conn, tmp_path, monkeypatch):
                                "ChampAlgo", "-2 days")
     chal_config = _config("new")
     chal_tid = _run_with_best(conn, tmp_path, "chal_run", chal_config, "ChalAlgo", "-1 hours")
-    scores = {"ChampAlgo": 0.55, "ChalAlgo": 0.60}
+    # LogisticRegression : la référence linéaire rejouée à chaque duel (A35), informative.
+    scores = {"ChampAlgo": 0.55, "ChalAlgo": 0.60, "LogisticRegression": 0.52}
     aucs: dict[str, float | None] = {}
     f1s: dict[str, float] = {}
-    briers: dict[str, float | None] = {"ChampAlgo": 0.245, "ChalAlgo": 0.245}
-    mccs: dict[str, float] = {"ChampAlgo": 0.05, "ChalAlgo": 0.05}
+    briers: dict[str, float | None] = {"ChampAlgo": 0.245, "ChalAlgo": 0.245, "LogisticRegression": 0.245}
+    mccs: dict[str, float] = {"ChampAlgo": 0.05, "ChalAlgo": 0.05, "LogisticRegression": 0.05}
     calls = []
 
     def fake_evaluate(conn_, snapshot_id, pool_builder, target_col, feature_pool, config, all_dates_full,
@@ -282,7 +283,38 @@ def test_the_challengers_known_holdout_evaluation_is_reused(setup):
     known = {"metrics": {"F1_dir": 0.70, "AUC_dir": 0.61, "Brier_up": 0.244, "MCC_4cls": 0.04}, "n_test": 300}
     d = champion_duel.duel_and_promote(setup.st, {H: setup.best_h}, {H: setup.chal_tid}, {H: known})[H]
     assert d["challenger_f1_dir"] == pytest.approx(0.70)
-    assert [c["algo"] for c in setup.calls] == ["ChampAlgo"]
+    assert [c["algo"] for c in setup.calls] == ["LogisticRegression", "ChampAlgo"]   # la référence linéaire, puis le titulaire
+
+
+def test_the_linear_baseline_is_replayed_and_recorded_without_deciding(setup):
+    """A35 : la configuration du challenger rejouée avec une logistique sur le même holdout. Le challenger la bat (0,60 contre 0,52) :
+    noté dans la décision, dans le duel archivé et dans `duel_outcome` ; la décision du duel, elle, ne change pas."""
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins"
+    linear = d["linear_baseline"]
+    assert linear["challenger_beats_linear"] is True and linear["linear_score"] == pytest.approx(0.52)
+    lin_call = next(c for c in setup.calls if c["algo"] == "LogisticRegression")
+    assert lin_call["best_cfg"]["N"] == setup.best_h["N"] and lin_call["best_cfg"]["sampler"] == setup.best_h["sampler"]
+    row = setup.conn.execute("SELECT linear_score, beats_linear FROM duel_outcome").fetchone()
+    assert row == (pytest.approx(0.52), 1)
+    duel = json.loads(champions.list_archive(setup.conn, "^TEST", H)[0]["duel_json"])
+    assert duel["linear_baseline"]["challenger_beats_linear"] is True
+
+
+def test_a_challenger_below_the_linear_baseline_still_wins_its_duel_but_says_so(setup):
+    setup.scores["LogisticRegression"] = 0.65
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins"
+    assert d["linear_baseline"]["challenger_beats_linear"] is False
+    assert setup.conn.execute("SELECT beats_linear FROM duel_outcome").fetchone() == (0,)
+
+
+def test_a_linear_challenger_is_not_compared_with_itself(setup):
+    setup.scores["LogisticRegression"] = 0.60
+    setup.best_h["algo"] = "LogisticRegression"
+    d = _duel(setup)
+    assert d["linear_baseline"] is None
+    assert [c["algo"] for c in setup.calls].count("LogisticRegression") == 1
 
 
 def _drift_rows(conn):

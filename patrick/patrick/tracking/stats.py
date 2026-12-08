@@ -4,6 +4,8 @@ which know nothing about SQLite) and the persisted run history (Phase 1).
 """
 from __future__ import annotations
 
+import json
+import logging
 import sqlite3
 
 import numpy as np
@@ -17,6 +19,8 @@ from patrick.validation.diebold_mariano import one_sided_better_p
 from patrick.validation.fdr import benjamini_hochberg
 from patrick.validation.pbo import compute_pbo
 from patrick.validation.pbo_reliability import pbo_reliability
+
+logger = logging.getLogger(__name__)
 
 
 def count_registered_trials(conn: sqlite3.Connection, target: str, horizon: int | None = None) -> int:
@@ -47,6 +51,96 @@ def count_cumulative_trials(conn: sqlite3.Connection, target: str, horizon: int 
     longer from `trial JOIN run` -- which counted a 100-trial Optuna tuning
     as 1 and lost every trial of a deleted run (ON DELETE CASCADE)."""
     return count_registered_trials(conn, target, horizon)
+
+
+# I40 (200 idées, 2026-12-08) : nombre EFFECTIF d'essais d'un run, d'après la corrélation des prédictions de test de ses essais du scan
+# (`validation/effective_trials.py`). Les prédictions d'un run fini ne changent plus : mémorisées par run.
+_EFFECTIVE_CACHE: dict[tuple[str, str], dict | None] = {}
+_PRED_CHUNK = 100
+
+
+def _db_key(conn: sqlite3.Connection) -> str:
+    """Fichier de la base : deux bases (tests, sauvegarde) peuvent avoir les mêmes identifiants de runs."""
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        return str(row[2]) if row and row[2] else f"memory:{id(conn)}"
+    except sqlite3.Error:
+        return f"conn:{id(conn)}"
+
+
+def run_scan_predictions(conn: sqlite3.Connection, run_id: str) -> pd.DataFrame | None:
+    """Prédictions de test de TOUS les essais du scan d'un run : une colonne par essai, une ligne par (pli, date). Celles que l'archivage
+    a sorties de la base (`tracking/prediction_archive.py`, ADR 0009) sont relues dans le Parquet du run. Walk-forward : les plis
+    (`path_id` -1) ; CPCV : le premier chemin, qui couvre tout l'historique. Valeur : P(hausse), à défaut la confiance de la classe
+    prédite, à défaut la prédiction. `None` sans prédiction (run élagué). Un run à présélection (`screening`) n'a de prédictions de test
+    que pour ses finalistes."""
+    from patrick.tracking import prediction_archive
+
+    trial_ids = [t for (t,) in conn.execute("SELECT trial_id FROM trial WHERE run_id = ?", (run_id,))]
+    if not trial_ids:
+        return None
+    cols = ("trial_id", "ts", "fold_index", "path_id", "y_pred", "y_proba", "p_up")
+    rows: list = []
+    for start in range(0, len(trial_ids), _PRED_CHUNK):
+        chunk = trial_ids[start:start + _PRED_CHUNK]
+        rows += conn.execute(
+            f"SELECT {', '.join(cols)} FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+            f"WHERE trial_id IN ({','.join('?' * len(chunk))}) AND split = 'test'", chunk).fetchall()
+    frame = pd.DataFrame(rows, columns=list(cols))
+    archive = prediction_archive.archive_path(run_id)
+    if archive.exists():
+        try:
+            archived = pd.read_parquet(archive, columns=[*cols, "split"])
+            archived = archived[archived["split"] == "test"]
+            frame = pd.concat([frame, archived.loc[:, list(cols)]], ignore_index=True)
+        except (OSError, ValueError, KeyError):
+            pass
+    if frame.empty:
+        return None
+    frame = frame[frame["path_id"] == frame["path_id"].min()]
+    for name in ("p_up", "y_proba", "y_pred"):
+        if frame[name].notna().any():
+            frame["value"] = pd.to_numeric(frame[name], errors="coerce")
+            break
+    frame = frame.drop_duplicates(["trial_id", "fold_index", "ts"])
+    return frame.pivot(index=["fold_index", "ts"], columns="trial_id", values="value")
+
+
+def run_effective_trials(conn: sqlite3.Connection, run_id: str) -> dict | None:
+    """`{"n", "onc", "li_ji"}` des essais du scan de ce run (`validation.effective_trials`), ou `None` sans au moins deux essais mesurables.
+    Mémorisé pour un run terminé."""
+    key = (_db_key(conn), run_id)
+    if key in _EFFECTIVE_CACHE:
+        return _EFFECTIVE_CACHE[key]
+    from patrick.validation.effective_trials import effective_trials
+
+    try:
+        frame = run_scan_predictions(conn, run_id)
+        out = effective_trials(frame) if frame is not None else None
+    except Exception as exc:  # noqa: BLE001 -- mesure d'appoint : jamais l'échec d'une page ou d'une simulation
+        logger.debug("essais effectifs de %s : %s", run_id, exc)
+        return None
+    status = conn.execute("SELECT status FROM run WHERE run_id = ?", (run_id,)).fetchone()
+    if status is not None and status[0] == "done":
+        _EFFECTIVE_CACHE[key] = out
+    return out
+
+
+def effective_cumulative_trials(conn: sqlite3.Connection, target: str, horizon: int | None, run_id: str) -> dict:
+    """Le compteur cumulé (`count_cumulative_trials`) ramené au nombre de paris distincts : multiplié par la part d'essais indépendants
+    parmi les essais du scan de CE run (Li et Ji, arrondi au-dessus). Approximation : les runs antérieurs, élagués, n'ont plus leurs
+    prédictions ; on leur prête la même redondance. `run_clusters` (grappes ONC) est donné pour information : mesuré sur 20 runs archivés
+    de la base (10 essais chacun), il sautait de 10 à 1 grappe d'un run à l'autre, quand Li et Ji donnait 4 à 7 -- trop instable pour
+    déflater un Sharpe. `{"raw", "effective", "ratio", "run_trials", "run_clusters", "li_ji"}` ; `effective` = `raw` sans mesure."""
+    import math
+
+    raw = count_cumulative_trials(conn, target, horizon)
+    eff = run_effective_trials(conn, run_id)
+    if not eff or not eff["n"]:
+        return {"raw": raw, "effective": raw, "ratio": None, "run_trials": None, "run_clusters": None, "li_ji": None}
+    ratio = min(1.0, eff["li_ji"] / eff["n"])
+    return {"raw": raw, "effective": max(1, min(raw, math.ceil(raw * ratio))) if raw else 0, "ratio": ratio,
+            "run_trials": eff["n"], "run_clusters": eff["onc"], "li_ji": eff["li_ji"]}
 
 
 _SELECTING_PURPOSES = trackdb.SELECTING_HOLDOUT_PURPOSES
@@ -151,19 +245,48 @@ def _pbo_over_comparable_runs(conn: sqlite3.Connection, target: str, horizon: in
     return {**result, **counts}
 
 
+LEGACY_PBO_METRIC = "F1_dir"
+
+
+def selection_metric(conn: sqlite3.Connection, target: str, horizon: int) -> str:
+    """A10 (200 idées, 2026-12-08) : le critère qui a CLASSÉ les essais du dernier run de (cible, horizon) -- `selection.criterion` de sa
+    configuration enregistrée (AUC_dir pour un run neuf, ADR 0023 ; IC pour la valeur exacte) ; F1_dir pour un run d'avant le critère."""
+    row = conn.execute("SELECT config_json FROM run WHERE target = ? AND horizon = ? ORDER BY started_at DESC, run_id DESC LIMIT 1",
+                       (target, horizon)).fetchone()
+    try:
+        criterion = ((json.loads(row[0]) or {}).get("selection") or {}).get("criterion") if row and row[0] else None
+    except (TypeError, ValueError, AttributeError):
+        criterion = None
+    return str(criterion) if criterion else LEGACY_PBO_METRIC
+
+
+def _pbo_on(conn: sqlite3.Connection, target: str, horizon: int, regime: str, metric: str | None, split: str) -> dict:
+    """PBO sur `metric`, ou, quand `metric` vaut None, sur le critère de sélection du dernier run (`selection_metric`, A10) ; un critère
+    sans mesure enregistrée retombe sur F1_dir. Le résultat dit la mesure employée (`metric`)."""
+    chosen = metric or selection_metric(conn, target, horizon)
+    out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split)
+    if metric is None and chosen != LEGACY_PBO_METRIC and not out.get("n_trials"):
+        chosen = LEGACY_PBO_METRIC
+        out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split)
+    return {**out, "metric": chosen}
+
+
 def pbo_for_target(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
-                    metric: str = "F1_dir") -> dict:
+                    metric: str | None = None) -> dict:
     """PBO (see `validation.pbo.compute_pbo`) over the historical trials of a
     given (target, horizon, regime) whose runs share the walk-forward layout of
     the latest run (`_pbo_over_comparable_runs`): the longer the comparable
     history, the more significant the estimate. Trials with incomplete folds
     (crash, fold too short) are excluded from the matrix rather than
-    force-filled, to avoid skewing the per-block IS/OOS averages."""
-    return _pbo_over_comparable_runs(conn, target, horizon, regime, metric, "test")
+    force-filled, to avoid skewing the per-block IS/OOS averages.
+
+    `metric` None (défaut depuis A10, 2026-12-08) : le critère de sélection du dernier run (`selection_metric`) -- le PBO mesure le
+    surapprentissage de la SÉLECTION, il doit porter sur la mesure qui a classé les essais, pas sur F1_dir."""
+    return _pbo_on(conn, target, horizon, regime, metric, "test")
 
 
 def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
-                         metric: str = "F1_dir") -> dict:
+                         metric: str | None = None) -> dict:
     """Phase 6.1 (P6.1) -- PBO wired to CPCV backtest PATHS
     (`validation/cpcv.py::path_assignment`) rather than walk-forward blocks
     -- this component's main reason for existing: with `n_groups=7`/
@@ -174,8 +297,8 @@ def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, reg
     different source: `split='test_path'` (fold_index=path), written by
     `pipeline/engine.py::_run_cpcv_scan`, never mixed with the per-
     combination metrics (`split='test'`, fold_index=combination). Runs are
-    grouped by target definition only (a path spans the whole history)."""
-    return _pbo_over_comparable_runs(conn, target, horizon, regime, metric, "test_path")
+    grouped by target definition only (a path spans the whole history). `metric` : comme `pbo_for_target` (A10)."""
+    return _pbo_on(conn, target, horizon, regime, metric, "test_path")
 
 
 def family_of(target: str) -> str:
@@ -185,7 +308,7 @@ def family_of(target: str) -> str:
 
 def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
                         kind: str = "class_specific", family: str = "raw", one_sided: bool = True,
-                        test: str = "brier", method: str = "bh") -> dict:
+                        test: str = "brier", method: str = "bh", sidak: str = "effective") -> dict:
     """Phase 6.4 (P6.4) -- FDR correction (Benjamini-Hochberg) across ALL
     targets tested in the run history. Trying several targets and keeping
     the significant one raises the same multiple-testing problem as trying
@@ -241,6 +364,12 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     de base constant) : chaque cible dit le test retenu (`test_used`, `baseline`). `"zero_one"` redonne l'ancienne famille.
     `kind="common"` (comparaison entre classes d'actifs) reste toujours sur le 0/1.
 
+    `sidak` (A7, 2026-12-08) : `"effective"` (défaut) -- le k de Sidak est le nombre EFFECTIF de runs de la cible (Li et Ji, à partir de la
+    corrélation des P(hausse) holdout de leurs meilleurs essais, `validation/effective_trials.py`) : les runs d'une même cible, un par
+    horizon le plus souvent, prédisent des choses très voisines, et 1 - (1 - p_min)^k les traitait en indépendants (très prudent). Mesuré
+    seulement pour les cibles que BH pourrait retenir (retenues quand chaque cible prend son p minimal brut, k = 1) ; une paire sans
+    dates communes compte comme indépendante. `"raw"` redonne le k brut. Chaque cible dit `k_effective` (None quand non mesuré).
+
     Returned counts: `n_tested` = family size m, `n_with_p_value`, `n_by_test` ({"brier", "zero_one"} : cibles par test retenu),
     `n_untestable` (= m - n_with_p_value), `n_selection_biased`,
     `n_descriptive_runs`."""
@@ -248,6 +377,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         raise ValueError(f"famille inconnue : {family!r} (raw, alpha, all)")
     if test not in ("brier", "zero_one"):
         raise ValueError(f"test inconnu : {test!r} (brier, zero_one)")
+    if sidak not in ("effective", "raw"):
+        raise ValueError(f"correction de Sidak inconnue : {sidak!r} (effective, raw)")
     use_brier = test == "brier" and kind == "class_specific"
 
     def in_family(target: str) -> bool:
@@ -275,6 +406,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     ).fetchall()
     per_target: dict[str, list[float]] = {}
     legacy_loss: dict[str, list[float]] = {}
+    runs_of: dict[str, list[str]] = {}            # A7 : les runs derrière les p-values de chaque cible (même ordre)
+    legacy_runs: dict[str, list[str]] = {}
     for run_id, target, dm_stat, p_value, loss in rows:
         if run_id in brier_runs or not in_family(target) or is_nan(p_value):
             continue
@@ -284,17 +417,23 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         # Méthode 2 (ADR 0008) : le test porte sur la DIRECTION. Une cible qui en a un l'utilise seul ; une cible qui n'a que des p-values
         # sur les 4 classes (méthode 1, biaisées vers le rejet pour une baseline qui prédit toujours la même classe) les garde, faute de mieux.
         (per_target if loss == "direction" else legacy_loss).setdefault(target, []).append(p)
+        (runs_of if loss == "direction" else legacy_runs).setdefault(target, []).append(run_id)
     for target, ps in legacy_loss.items():
-        per_target.setdefault(target, ps)
+        if target not in per_target:
+            per_target[target] = ps
+            runs_of[target] = legacy_runs[target]
     # Un run a UNE p-value : celle du Brier s'il en a une, sinon celle du 0/1. Le minimum de Sidak porte sur tous les runs de la cible.
     brier_by_target: dict[str, list[float]] = {}
-    for target, p in brier_runs.values():
+    brier_run_ids: dict[str, list[str]] = {}
+    for run_id, (target, p) in brier_runs.items():
         brier_by_target.setdefault(target, []).append(p)
+        brier_run_ids.setdefault(target, []).append(run_id)
     test_used: dict[str, str] = {}
     for target, ps in brier_by_target.items():
         zero_one = per_target.get(target, [])
         test_used[target] = "brier" if min(ps) <= min(zero_one, default=1.0) else "zero_one"
         per_target[target] = ps + zero_one
+        runs_of[target] = brier_run_ids[target] + runs_of.get(target, [])
     for target in per_target:
         test_used.setdefault(target, "zero_one")
     observed = {target: (min(ps), len(ps)) for target, ps in per_target.items()}
@@ -307,10 +446,20 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         f"SELECT COUNT(*) FROM run WHERE status = 'done' AND NOT ({not_descriptive})", descriptive).fetchone()[0]
 
     p_values: dict[str, float] = {}
+    k_effective: dict[str, float] = {}
+    reachable: set[str] = set()
+    if sidak == "effective":
+        # Une cible que BH ne retiendrait pas même avec k = 1 pour TOUTES (borne basse de chaque p-value ; BH est monotone) ne peut pas
+        # l'être avec un k effectif : inutile de lire ses prédictions.
+        lower = {target: (observed[target][0] if target in observed else 1.0) for target in targets}
+        reachable = {t for t, r in benjamini_hochberg(lower, alpha=alpha, method=method)["results"].items() if r["significant"]}
     for target in targets:
         if target in observed:
             p_min, k = observed[target]
-            p_values[target] = p_min if k == 1 else float(-np.expm1(k * np.log1p(-p_min)))
+            k_used: float = k
+            if k > 1 and target in reachable:
+                k_used = k_effective[target] = effective_runs(conn, runs_of.get(target, []))
+            p_values[target] = p_min if k_used <= 1 else float(-np.expm1(k_used * np.log1p(-p_min)))
         else:
             p_values[target] = 1.0
 
@@ -322,6 +471,7 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
         r["selection_biased"] = target in biased
         r["best_run_p_value"] = p_min
         r["n_runs_with_p_value"] = k
+        r["k_effective"] = k_effective.get(target)
         r["test_used"] = test_used.get(target)          # le test du run au plus petit p (celui qui décide)
         r["baseline"] = {"brier": "taux de hausse de l'entraînement", "zero_one": "baseline 0/1 du run"}.get(test_used.get(target))
         if untestable:
@@ -333,4 +483,41 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     result["n_descriptive_runs"] = int(n_descriptive_runs)
     result["n_by_test"] = {name: sum(1 for t in targets if test_used.get(t) == name) for name in ("brier", "zero_one")}
     result["test"] = "brier" if use_brier else "zero_one"
+    result["sidak"] = sidak
     return result
+
+
+def _best_holdout_p_up(conn: sqlite3.Connection, run_id: str) -> pd.Series:
+    """P(hausse) holdout du meilleur essai d'un run, indexée par date (vide sans prédiction)."""
+    rows: list = []
+    for (trial_id,) in conn.execute("SELECT trial_id FROM trial WHERE run_id = ? AND is_best = 1", (run_id,)).fetchall():
+        rows += conn.execute("SELECT ts, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+                             "WHERE trial_id = ? AND split = 'holdout' AND p_up IS NOT NULL", (trial_id,)).fetchall()
+    if not rows:
+        return pd.Series(dtype=float)
+    series = pd.Series([float(v) for _ts, v in rows], index=[ts for ts, _v in rows], dtype=float)
+    return series[~series.index.duplicated()]
+
+
+_EFFECTIVE_RUNS_CACHE: dict[tuple[str, tuple[str, ...]], float] = {}
+
+
+def effective_runs(conn: sqlite3.Connection, run_ids: list[str]) -> float:
+    """A7 : nombre effectif (Li et Ji) des runs donnés, d'après la corrélation des P(hausse) holdout de leurs meilleurs essais ; un run
+    sans prédiction compte comme indépendant. Entre 1 et `len(run_ids)`. Mémorisé par ensemble de runs (des runs finis : leurs
+    prédictions holdout ne changent plus)."""
+    from patrick.validation.effective_trials import correlation, li_ji
+
+    k = len(run_ids)
+    if k <= 1:
+        return float(k)
+    key = (_db_key(conn), tuple(sorted(run_ids)))
+    if key in _EFFECTIVE_RUNS_CACHE:
+        return _EFFECTIVE_RUNS_CACHE[key]
+    try:
+        frame = pd.DataFrame({i: _best_holdout_p_up(conn, run_id) for i, run_id in enumerate(run_ids)})
+    except sqlite3.Error:
+        return float(k)
+    value = float(k) if frame.empty else float(min(k, max(1.0, li_ji(correlation(frame.reindex(columns=range(k)))))))
+    _EFFECTIVE_RUNS_CACHE[key] = value
+    return value

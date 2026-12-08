@@ -244,6 +244,9 @@ class ValidationConfig(BaseModel):
     # CPCV : largeur de la purge de l'entraînement APRÈS un groupe de test. `None` = l'horizon (règle de tout run enregistré, relu tel
     # quel, hors hachage) ; un run neuf prend la plus longue fenêtre de variables (`validation.cpcv.CPCV_FEATURE_LOOKBACK_BARS`).
     cpcv_post_test_purge_bars: int | None = Field(default=None, ge=0)
+    # Décimales des mesures (A11 des 200 idées, 2026-12-08) : 4 pour tout run enregistré (relu tel quel, hors hachage) ; aucun arrondi
+    # (`None`) pour un run neuf -- l'arrondi à 4 décimales créait des ex-aequo artificiels (classement, règle 1-SE, PBO).
+    metric_digits: int | None = Field(default=4, ge=0)
     # Correction report, D3: fold-size guard that already existed (verified,
     # not added) -- `_FoldContext.prepare`/`_evaluate_holdout` exclude (now
     # with an explicit warning, see `pipeline/engine.py`) any fold below this

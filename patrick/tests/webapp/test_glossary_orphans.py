@@ -18,7 +18,7 @@ def _sources() -> str:
 
 def _dynamic(term: str) -> bool:
     """Termes rattachés par une boucle (`info('dl_' ~ f.key)`, une icône par algorithme ou par classe d'actifs : `config/asset_classes.py`)."""
-    return term.startswith(("dl_", "asset_")) or term in (*D.ALL_ML_ALGOS, *D.ALL_DL_ALGOS, *D.RL_ALGOS)
+    return term.startswith(("dl_", "asset_")) or term in (*D.ALL_ML_ALGOS, *D.LINEAR_ALGOS, *D.ALL_DL_ALGOS, *D.RL_ALGOS)
 
 
 def test_every_glossary_term_is_pointed_at_by_the_interface():

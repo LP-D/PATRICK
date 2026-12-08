@@ -565,6 +565,12 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         strat_summary["deflated_sharpe"] = None if untradable else dsr["dsr"]
         strat_summary["sharpe_p_value"] = None if untradable else dsr["p_value"]
         strat_summary["dsr_n_trials"] = dsr_n_trials
+        # I40 : le même DSR avec le nombre EFFECTIF d'essais (corrélation des prédictions des essais du scan, Li et Ji), informatif.
+        eff = trackstats.effective_cumulative_trials(conn, run["target"], run["horizon"], run["run_id"])
+        strat_summary["dsr_n_trials_effective"] = eff["effective"] + 1 if eff["ratio"] is not None else None
+        strat_summary["deflated_sharpe_effective"] = (
+            None if untradable or eff["ratio"] is None
+            else deflated_sharpe_ratio(strategy_returns.values, n_trials=eff["effective"] + 1)["dsr"])
         # I15 : Sharpe probabiliste (P(vrai Sharpe > 0), sans déflation) ; I14 : intervalle du Sharpe corrigé de l'autocorrélation
         # (positions en tranches sur h jours : au moins h retards).
         strat_summary["psr"] = None if untradable else probabilistic_sharpe_ratio(strategy_returns.values)

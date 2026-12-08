@@ -325,7 +325,7 @@ TERM_CATEGORY: dict[str, str] = {
     **{k: "models" for k in ("technical", "interactions", "spike", "vol_models", "macro", "long_cycle", "egarch", "kalman",
                              "hmm", "heston_proxy", "vrp_proxy", "ar", "ma", "arma", "arima", "shap", "rfe", "lasso",
                              "SMOTE", "BorderlineSMOTE", "ADASYN", "SMOTETomek", "SMOTEENN", "XGBoost", "LightGBM",
-                             "RandomForest", "GradientBoosting", "CatBoost", "stacking", "regime_detection_enabled",
+                             "RandomForest", "GradientBoosting", "CatBoost", "LogisticRegression", "stacking", "regime_detection_enabled",
                              "regime_threshold_mode", "tuning_enabled", "optuna_select_top_k_per_horizon",
                              "technical_lookbacks", "staged_screening", "optuna_bounds")},
     **{k: "portfolio" for k in ("hrp", "ledoit_wolf", "portfolio_contradictions", "portfolio_pairs",

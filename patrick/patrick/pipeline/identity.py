@@ -109,6 +109,8 @@ def _config_hash(config: RunConfig) -> str:
         validation_exclude.add("sign_first_classes")
     if config.validation.cpcv_post_test_purge_bars is None:
         validation_exclude.add("cpcv_post_test_purge_bars")
+    if config.validation.metric_digits == 4:                      # A11 : l'arrondi d'avant le champ garde son hachage
+        validation_exclude.add("metric_digits")
     if validation_exclude:
         exclude["validation"] = validation_exclude
     # Idem pour les features de contexte des actions : sans effet sur une cible qui n'est pas une action, et absentes de tout run d'avant

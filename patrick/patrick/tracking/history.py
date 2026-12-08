@@ -534,6 +534,8 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         "path_distributions": path_distributions,
         "baselines": _baselines_for_run(conn, run_id),
         "cumulative_trials": trackstats.count_cumulative_trials(conn, run["target"], run["horizon"]),
+        # I40 : le même compteur ramené au nombre de paris distincts (essais du scan de ce run, Li et Ji)
+        "effective_trials": None if lite else trackstats.effective_cumulative_trials(conn, run["target"], run["horizon"], run_id),
         "pbo": pbo,
         "pbo_label": "chemins CPCV" if is_cpcv else "blocs walk-forward",
         "dm_result": dm_result,

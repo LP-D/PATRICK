@@ -45,7 +45,14 @@ def align_proba(y_proba: np.ndarray | None, classes) -> np.ndarray | None:
     return out
 
 
-def metrics(y_true, y_pred, y_proba: np.ndarray | None = None) -> dict:
+def rounded(value, digits: int | None):
+    """Arrondi d'une mesure : `digits` décimales (4, règle de tout run enregistré), ou aucun arrondi (`None`, run neuf, A11)."""
+    return float(value) if digits is None else round(value, digits)
+
+
+def metrics(y_true, y_pred, y_proba: np.ndarray | None = None, digits: int | None = 4) -> dict:
+    """`digits` (A11 des 200 idées, 2026-12-08) : 4 décimales pour tout run enregistré (`validation.metric_digits`) ; aucun arrondi pour
+    un run neuf -- l'arrondi créait des ex-aequo artificiels dans le classement, la règle 1-SE et le PBO."""
     # [FIX] CatBoostClassifier.predict() returns a 2D array (n,1) for
     # multiclass -> iterating over it gives unhashable sub-arrays as dict
     # keys. Systematic ravel, regardless of the algo.
@@ -55,11 +62,11 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None) -> dict:
     yd_t = [_DIR_MAP[y] for y in y_true]
     yd_p = [_DIR_MAP[y] for y in y_pred]
     m = {
-        "F1_4cls": round(f1_score(y_true, y_pred, average="macro", zero_division=0), 4),
-        "Acc_dir": round(accuracy_score(yd_t, yd_p), 4),
-        "F1_dir": round(f1_score(yd_t, yd_p, average="macro", zero_division=0), 4),
-        "BalAcc_4cls": round(balanced_accuracy_score(y_true, y_pred), 4),
-        "MCC_4cls": round(matthews_corrcoef(y_true, y_pred), 4),
+        "F1_4cls": rounded(f1_score(y_true, y_pred, average="macro", zero_division=0), digits),
+        "Acc_dir": rounded(accuracy_score(yd_t, yd_p), digits),
+        "F1_dir": rounded(f1_score(yd_t, yd_p, average="macro", zero_division=0), digits),
+        "BalAcc_4cls": rounded(balanced_accuracy_score(y_true, y_pred), digits),
+        "MCC_4cls": rounded(matthews_corrcoef(y_true, y_pred), digits),
     }
 
     # AUC (one-vs-rest, macro): requires probabilities and at least 2 classes
@@ -67,10 +74,10 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None) -> dict:
     # NaN rather than an exception that would abort the whole scan.
     if y_proba is not None and len(np.unique(y_true)) >= 2:
         try:
-            m["AUC_ovr_4cls"] = round(
+            m["AUC_ovr_4cls"] = rounded(
                 roc_auc_score(y_true, y_proba, multi_class="ovr",
                                average="macro", labels=_ALL_CLASSES),
-                4,
+                digits,
             )
         except ValueError as exc:
             # Probabilités de forme inattendue (colonnes non alignées par `align_proba`) : l'AUC manque, on le dit au lieu de le taire.
@@ -84,15 +91,15 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None) -> dict:
     if len(ui) >= 10:
         yt = ["FORT" if y_true[i] == 3 else "FAIBLE" for i in ui]
         yp = ["FORT" if y_pred[i] == 3 else "FAIBLE" for i in ui]
-        m["F1_UP_FORT"] = round(f1_score(yt, yp, pos_label="FORT", average="binary",
-                                          zero_division=0), 4)
+        m["F1_UP_FORT"] = rounded(f1_score(yt, yp, pos_label="FORT", average="binary",
+                                            zero_division=0), digits)
     else:
         m["F1_UP_FORT"] = np.nan
     if len(di) >= 10:
         yt = ["FORT" if y_true[i] == 0 else "FAIBLE" for i in di]
         yp = ["FORT" if y_pred[i] == 0 else "FAIBLE" for i in di]
-        m["F1_DOWN_FORT"] = round(f1_score(yt, yp, pos_label="FORT", average="binary",
-                                            zero_division=0), 4)
+        m["F1_DOWN_FORT"] = rounded(f1_score(yt, yp, pos_label="FORT", average="binary",
+                                              zero_division=0), digits)
     else:
         m["F1_DOWN_FORT"] = np.nan
     return m

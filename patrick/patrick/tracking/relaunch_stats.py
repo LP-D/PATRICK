@@ -45,13 +45,20 @@ def record_duel(conn: sqlite3.Connection, *, job_id: str | None, run_id: str, ta
                 duration_s: float | None = None, shadow: dict | None = None) -> bool:
     """Une ligne par duel (`decision` : le dictionnaire de `champion_duel._duel_one`). `shadow` : ce que la règle d'arrêt anticipé, observée sans agir, aurait fait."""
     shadow = shadow or {}
+    linear = decision.get("linear_baseline") or {}
+    beats = linear.get("challenger_beats_linear")
+    values = (job_id, run_id, target, int(horizon), str(decision.get("decision")), decision.get("criterion"),
+              decision.get("challenger_score", decision.get("challenger_f1_dir")), decision.get("champion_score", decision.get("champion_f1_dir")),
+              duration_s, shadow.get("stop_fold"), shadow.get("best"), shadow.get("champion"), shadow.get("n_folds"))
+    columns = ("job_id, run_id, target, horizon, decision, criterion, challenger_score, champion_score, duration_s, "
+               "shadow_stop_fold, shadow_best, shadow_champion, n_folds")
     try:
-        conn.execute(
-            "INSERT INTO duel_outcome(job_id, run_id, target, horizon, decision, criterion, challenger_score, champion_score, duration_s, "
-            "shadow_stop_fold, shadow_best, shadow_champion, n_folds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, run_id, target, int(horizon), str(decision.get("decision")), decision.get("criterion"),
-             decision.get("challenger_score", decision.get("challenger_f1_dir")), decision.get("champion_score", decision.get("champion_f1_dir")),
-             duration_s, shadow.get("stop_fold"), shadow.get("best"), shadow.get("champion"), shadow.get("n_folds")))
+        try:
+            conn.execute(f"INSERT INTO duel_outcome({columns}, linear_score, beats_linear) VALUES ({', '.join('?' * 15)})",
+                         (*values, linear.get("linear_score"), None if beats is None else int(bool(beats))))
+        except sqlite3.OperationalError:
+            # Base pas encore migrée (0065) : l'issue du duel est gardée sans la référence linéaire.
+            conn.execute(f"INSERT INTO duel_outcome({columns}) VALUES ({', '.join('?' * 13)})", values)
         conn.commit()
         return True
     except sqlite3.Error:

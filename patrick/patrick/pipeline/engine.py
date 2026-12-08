@@ -788,7 +788,8 @@ class _FoldContext:
             baseline_predictions = compute_baselines(
                 baseline_price_series(pool, cfg, self.target_col), target_series, idx, tr_mask, te_mask,
                 y_tr, y_te, horizon, thr, reg_r, return_predictions=True)
-            baselines = {name: metrics(y_te, pred) for name, pred in baseline_predictions.items()}
+            baselines = {name: metrics(y_te, pred, digits=cfg.validation.metric_digits)
+                         for name, pred in baseline_predictions.items()}
 
         return FoldData(X_tr, y_tr, X_te, y_te, str(cut_date.date()), str(nxt_date.date()),
                          test_dates, baselines, baseline_predictions,
@@ -973,8 +974,11 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                    sample_weight: np.ndarray | None = None, ind_matrix: np.ndarray | None = None,
                    uniqueness_weights_enabled: bool = True, calibration_method: str = "isotonic",
                    calibration_gap: int = 0, value: ValueData | None = None, calibration_min_class_rows: int = 0,
-                   **algo_overrides):
+                   metric_digits: int | None = 4, **algo_overrides):
     """Returns (metrics_dict, y_pred, predicted_confidence, p_up).
+
+    `metric_digits` (A11) : décimales des mesures, `config.validation.metric_digits` (4 pour un run enregistré, aucun arrondi pour un
+    run neuf). Paramètre explicite : il passe aux processus de calcul parallèle avec le reste de `fit_kwargs`.
 
     `value` (objectif « valeur exacte ») : le modèle est un régresseur du rendement à l'horizon (`models/value.py`), ses
     probabilités de classes viennent de ses erreurs hors échantillon ; mêmes sorties, plus les mesures `IC`, `R2_oos`, `MAE`, `RMSE`,
@@ -1018,7 +1022,7 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                          and sample_weight is not None)
     if value is not None:
         return _fit_eval_value(X_tr, y_tr, X_te, y_te, value, algo, seed,
-                               sample_weight if apply_uniqueness else None, algo_overrides)
+                               sample_weight if apply_uniqueness else None, algo_overrides, metric_digits)
     resample = safe_resample
     if algo == registry.STACK_ALGO:
         # « Stacking » coupe l'entraînement par le temps et rééchantillonne lui-même ses lignes d'ajustement : un rééchantillonnage en
@@ -1088,18 +1092,18 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                 classes = list(getattr(clf, "classes_", range(y_proba.shape[1])))
                 confidence = np.array([row[classes.index(p)] if p in classes else np.nan for row, p in zip(y_proba, y_pred, strict=True)])
                 p_up = calibration_lib.p_up_from_proba(y_proba, classes)
-    met = metrics(y_te, y_pred, y_proba=align_proba(y_proba, classes))
+    met = metrics(y_te, y_pred, y_proba=align_proba(y_proba, classes), digits=metric_digits)
     if p_up is not None and len(p_up) == len(y_te):
         y_up = np.isin(np.asarray(y_te), calibration_lib.UP_CLASSES).astype(float)
         met["Brier_up"] = calibration_lib.brier_score(p_up, y_up)
         met["ECE_up"] = calibration_lib.expected_calibration_error(p_up, y_up)
         # AUC de direction (sans seuil) et F1 de la décision tirée de P(hausse), centrée sur les prédictions récentes : `validation/direction.py`
-        met.update(direction_lib.direction_metrics(y_up, p_up))
+        met.update(direction_lib.direction_metrics(y_up, p_up, digits=metric_digits))
     return met, y_pred, confidence, p_up
 
 
 def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.ndarray, value: ValueData, algo: str,
-                    seed: int, sample_weight: np.ndarray | None, algo_overrides: dict):
+                    seed: int, sample_weight: np.ndarray | None, algo_overrides: dict, metric_digits: int | None = 4):
     """Branche « valeur exacte » de `_fit_eval_full` : mêmes sorties (mesures, classe prédite, confiance, P(hausse))."""
     model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first).fit(
         X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
@@ -1109,11 +1113,11 @@ def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: 
     y_pred = value_lib.CLASSES[best]
     confidence = proba[np.arange(len(best)), best]
     p_up = proba[:, 2] + proba[:, 3]
-    met = metrics(y_te, y_pred, y_proba=align_proba(proba, list(value_lib.CLASSES)))
+    met = metrics(y_te, y_pred, y_proba=align_proba(proba, list(value_lib.CLASSES)), digits=metric_digits)
     y_up = np.isin(np.asarray(y_te), calibration_lib.UP_CLASSES).astype(float)
     met["Brier_up"] = calibration_lib.brier_score(p_up, y_up)
     met["ECE_up"] = calibration_lib.expected_calibration_error(p_up, y_up)
-    met.update(direction_lib.direction_metrics(y_up, p_up))
+    met.update(direction_lib.direction_metrics(y_up, p_up, digits=metric_digits))
     met.update({k: v for k, v in value_lib.value_metrics(value.r_te, r_hat, residuals=model.residuals_).items() if v is not None})
     return met, y_pred, confidence, p_up
 
@@ -1205,7 +1209,8 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
         X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed,
         calibration=config.models.calibration, calibration_method=config.models.calibration_method,
         calibration_min_class_rows=config.models.calibration_min_class_rows,
-        calibration_gap=horizon, value=_value_data(config, target_series, tr_mask, te_mask, horizon), **best_params)
+        calibration_gap=horizon, value=_value_data(config, target_series, tr_mask, te_mask, horizon),
+        metric_digits=config.validation.metric_digits, **best_params)
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
         holdout_start=str(holdout_start_date.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(y_te))
@@ -1604,7 +1609,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                     [("fit_eval", (combo_cache[ci]["X_tr_full"][:, cols_of[(ci, n)]], combo_cache[ci]["y_tr"],
                                   combo_cache[ci]["X_te_full"][:, cols_of[(ci, n)]], combo_cache[ci]["y_te"],
                                   sampler_name, algo, seed),
-                      {"calibration": config.models.calibration, "uniqueness_weights_enabled": False})
+                      {"calibration": config.models.calibration, "uniqueness_weights_enabled": False,
+                       **({"metric_digits": config.validation.metric_digits} if config.validation.metric_digits != 4 else {})})
                      for n, sampler_name, algo, ci in fit_keys], jobs)
                 pre_fit = dict(zip(fit_keys, fit_results, strict=True))
 
@@ -1629,7 +1635,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                                 met, y_pred, confidence = _fit_eval(
                                     X_tr_n, prepared["y_tr"], X_te_n, y_te, sampler_name, algo, seed,
                                     calibration=config.models.calibration,
-                                    uniqueness_weights_enabled=False)  # P6.2: spans undefined on scattered train
+                                    uniqueness_weights_enabled=False,  # P6.2: spans undefined on scattered train
+                                    metric_digits=config.validation.metric_digits)
 
                             test_idx_dates = idx[te_mask]
                             test_groups_of_rows = date_group.reindex(test_idx_dates).values
@@ -1670,7 +1677,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                                 y_proba=buf["y_proba"] if any(v is not None for v in buf["y_proba"]) else None,
                                 path_id=p,
                             )
-                            path_met = metrics(np.array(buf["y_true"]), np.array(buf["y_pred"]))
+                            path_met = metrics(np.array(buf["y_true"]), np.array(buf["y_pred"]),
+                                               digits=config.validation.metric_digits)
                             path_metric_values[p] = path_met.get("F1_dir", float("nan"))
                             # `split="test_path"` (never "test", already used per-combination
                             # above): allows `stats.pbo_for_target_cpcv` to rebuild a
@@ -1917,6 +1925,8 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
                   "calibration_min_class_rows": config.models.calibration_min_class_rows, "calibration_gap": horizon,
                   "sample_weight": fd.sample_weight, "ind_matrix": fd.ind_matrix,
                   "uniqueness_weights_enabled": config.sampling.uniqueness_weights}
+    if config.validation.metric_digits != 4:
+        fit_kwargs["metric_digits"] = config.validation.metric_digits      # A11 ; absent = 4, comme avant le champ
     if fd.value is not None:
         fit_kwargs["value"] = fd.value
     if config.models.deep is not None and any(a in D.ALL_DL_ALGOS for a in config.models.algos):
@@ -2262,6 +2272,7 @@ def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
             study_name=study_name, bounds=config.tuning.optuna_bounds, horizon=horizon,
             embargo_bars=config.validation.embargo_bars, purge=config.validation.purge,
             embargo_enabled=config.validation.embargo_enabled, criterion=_criterion(config),
+            metric_digits=config.validation.metric_digits,
             registry=trackdb.TrialRecorder(st.conn, config.objective.run_label(), horizon,
                                            run_id=run_id, detail=study_name))
     except InnerCVInfeasible as exc:
@@ -2288,7 +2299,8 @@ def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
             calibration=config.models.calibration, calibration_method=config.models.calibration_method,
             calibration_min_class_rows=config.models.calibration_min_class_rows,
             calibration_gap=horizon, sample_weight=fd.sample_weight, ind_matrix=fd.ind_matrix,
-            uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value, **best_params)
+            uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value,
+            metric_digits=config.validation.metric_digits, **best_params)
         st.tuned_rows.append({"horizon": horizon, "fold": k + 1, "regime": regime, "N": n_feat,
                               "sampler": sampler_name, "algo": algo, "best_params": str(best_params),
                               "effective_n_train": fd.effective_n, "test_start": fd.test_start,
@@ -2589,6 +2601,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         config.validation.cpcv_thresholds_per_combo = True
         config.validation.sign_first_classes = True
         config.output.dir_in_hash = False                      # C18 : hachage indépendant du dossier de sortie
+        config.validation.metric_digits = None                 # A11 : mesures sans arrondi
         # C10/A6/C9 : l'ancien filtre de Kalman (échelle de lissage liée à la longueur du train, début comblé par le futur) cède la
         # place à `kalman_mm` (covariances par les moments, `features/kalman_variants.py`).
         config.features.vol_models = kalman_variants.new_run_models(config.features.vol_models)
@@ -2659,6 +2672,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         model_path, model_paths = None, {}
         holdout_result = dm_result = pbo_result = holdout_diagnostic_result = placebo_result = None
         cumulative_trials = 0
+        effective_trials = None
         trial_id_by_horizon: dict[int, int] = {}
         known_holdout_evals: dict[int, dict] = {}
         if final_best is not None:
@@ -2677,6 +2691,11 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
             # scheme is active).
             target = config.objective.run_label()
             cumulative_trials = trackstats.count_cumulative_trials(conn, target, final_horizon)
+            # I40 : le même compteur en paris distincts, mesuré avant l'archivage des prédictions du scan (fin de job)
+            effective_trials = trackstats.effective_cumulative_trials(conn, target, final_horizon, run_ids[final_horizon])
+            if effective_trials["ratio"] is not None:
+                print(f"[ESSAIS] {cumulative_trials} essais cumulés ≈ {effective_trials['effective']} paris distincts "
+                      f"(les {effective_trials['run_trials']} essais du scan en valent ≈ {effective_trials['li_ji']:.1f} indépendants)")
             pbo_fn = trackstats.pbo_for_target if st.is_walkforward else trackstats.pbo_for_target_cpcv
             pbo_result = pbo_fn(conn, target, final_horizon, final_best["regime"])
             if st.is_walkforward:
@@ -2717,6 +2736,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
             "diebold_mariano": dm_result,
             "placebo": placebo_result,
             "cumulative_trials": cumulative_trials,
+            "effective_trials": effective_trials,
             "pbo": pbo_result,
             "holdout_diagnostic": holdout_diagnostic_result,
             "champions": champion_decisions,

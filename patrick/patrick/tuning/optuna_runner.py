@@ -56,10 +56,11 @@ def suggest_params(trial: optuna.Trial, algo: str, bounds: dict | None = None) -
     overridable -- only its extent -- and stays declared in
     `D.OPTUNA_PARAM_SPECS`."""
     # Réseaux de neurones : structure et bornes par défaut dans `DL_*` (hors `DEFAULT_OPTUNA_BOUNDS`, voir `config/defaults.py`).
-    specs = D.OPTUNA_PARAM_SPECS.get(algo) or D.DL_OPTUNA_PARAM_SPECS.get(algo)
+    specs = D.OPTUNA_PARAM_SPECS.get(algo) or D.DL_OPTUNA_PARAM_SPECS.get(algo) or D.LINEAR_OPTUNA_PARAM_SPECS.get(algo)
     if specs is None:
         raise ValueError(f"Unknown algo for Optuna: '{algo}'")
-    default_bounds = D.DEFAULT_OPTUNA_BOUNDS.get(algo) or D.DL_DEFAULT_OPTUNA_BOUNDS[algo]
+    default_bounds = (D.DEFAULT_OPTUNA_BOUNDS.get(algo) or D.DL_DEFAULT_OPTUNA_BOUNDS.get(algo)
+                      or D.LINEAR_DEFAULT_OPTUNA_BOUNDS[algo])
     algo_bounds = (bounds or {}).get(algo) or {}
     out = {}
     for name, spec in specs.items():
@@ -116,7 +117,7 @@ def feasible_inner_splits(n_rows: int, cv_splits: int, gap: int) -> int:
         f"(needs >= {_MIN_INNER_TRAIN_ROWS} rows in the first train block).")
 
 
-def _direction_auc(clf, X_va: np.ndarray, y_va: np.ndarray) -> float:
+def _direction_auc(clf, X_va: np.ndarray, y_va: np.ndarray, digits: int | None = 4) -> float:
     """AUC de P(hausse) du classifieur contre la direction réelle ; 0,5 quand elle n'est pas définie."""
     from patrick.models import calibration as calibration_lib
     from patrick.validation import direction
@@ -129,7 +130,8 @@ def _direction_auc(clf, X_va: np.ndarray, y_va: np.ndarray) -> float:
         return 0.5
     if p_up is None or len(p_up) != len(y_va):
         return 0.5
-    auc = direction.direction_metrics(np.isin(np.asarray(y_va), calibration_lib.UP_CLASSES), p_up)[direction.METRIC_AUC]
+    auc = direction.direction_metrics(np.isin(np.asarray(y_va), calibration_lib.UP_CLASSES), p_up,
+                                      digits=digits)[direction.METRIC_AUC]
     return 0.5 if np.isnan(auc) else float(auc)
 
 
@@ -139,7 +141,7 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
                  bounds: dict | None = None, horizon: int = 1,
                  embargo_bars: int | None = None, purge: bool = False,
                  embargo_enabled: bool = True, registry=None, criterion: str = "F1_dir",
-                 r: np.ndarray | None = None) -> tuple[dict, float]:
+                 r: np.ndarray | None = None, metric_digits: int | None = 4) -> tuple[dict, float]:
     """`storage_path`/`study_name` (Phase 3.2, `patrick resume`): persists
     the study in a dedicated SQLite file (`optuna.db`, never `patrick.db` —
     Optuna's internal schema changes between versions, must not be coupled
@@ -165,7 +167,9 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
     evaluated configuration reaches the DSR's `n_trials`.
 
     `criterion` : `F1_dir` (défaut, le comportement d'avant) ou `AUC_dir` -- l'AUC de P(hausse) contre la direction réelle sur le bloc de
-    validation (`validation/direction.py`), sans seuil ; un bloc à une seule direction vaut 0,5 (neutre)."""
+    validation (`validation/direction.py`), sans seuil ; un bloc à une seule direction vaut 0,5 (neutre).
+
+    `metric_digits` (A11) : décimales des mesures notées (4 : règle de tout run enregistré ; `None` : aucun arrondi, run neuf)."""
     callbacks = [registry] if registry is not None else None
     gap = inner_cv_gap(horizon, embargo_bars, purge, embargo_enabled)
     n_splits = feasible_inner_splits(len(X), cv_splits, gap)
@@ -195,9 +199,9 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
             clf = get_classifier(algo, seed=seed, **params)
             clf.fit(Xr, yr)
             if criterion == "AUC_dir":
-                scores.append(_direction_auc(clf, X_va, y_va))
+                scores.append(_direction_auc(clf, X_va, y_va, metric_digits))
             else:
-                met = metrics(y_va, clf.predict(X_va))
+                met = metrics(y_va, clf.predict(X_va), digits=metric_digits)
                 scores.append(met["F1_dir"])
             trial.report(float(np.mean(scores)), i)
             if trial.should_prune():

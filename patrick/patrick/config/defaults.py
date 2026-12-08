@@ -290,6 +290,19 @@ DL_DEFAULT_OPTUNA_BOUNDS: dict[str, dict[str, list[float]]] = {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Référence linéaire (I1 des 200 idées, `models/linear.py`) : régression logistique à filet élastique. Hors `ALL_ML_ALGOS`,
+# `OPTUNA_PARAM_SPECS` et `DEFAULT_OPTUNA_BOUNDS` pour la même raison que les réseaux (configuration par défaut et hachage de tout run).
+# ---------------------------------------------------------------------------------------------------------------------
+LINEAR_ALGOS = ["LogisticRegression"]
+LINEAR_OPTUNA_PARAM_SPECS: dict[str, dict[str, dict]] = {
+    "LogisticRegression": {
+        "C": {"type": "float", "log": True, "min_allowed": 1e-5, "max_allowed": 1e3},
+        "l1_ratio": {"type": "float", "min_allowed": 0.0, "max_allowed": 1.0},
+    },
+}
+LINEAR_DEFAULT_OPTUNA_BOUNDS: dict[str, dict[str, list[float]]] = {"LogisticRegression": {"C": [1e-3, 10.0], "l1_ratio": [0.0, 1.0]}}
+
+# ---------------------------------------------------------------------------------------------------------------------
 # Reinforcement learning (patrick/rl/) : un agent apprend une POSITION (court / à plat / long, ou une fraction) sur la cible, par
 # essais et récompenses, dans un environnement qui rejoue l'historique SANS regard vers l'avenir (la décision en t ne voit que
 # l'information de t ; le rendement de t à t+1 n'est payé qu'après). Évalué en walk-forward hors échantillon, coûts compris, contre

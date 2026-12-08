@@ -18,7 +18,10 @@
       {% elif r.criterion and r.gap is not none %}<span class="hint" title="{{ r.lost_by or '' }}"> · {{ t('ch_lost_by') }} {{ t('ch_gap', c=r.criterion, g='%+.3f' | format(r.gap)) }}
         {%- if r.delong_p is not none %} · {{ t('ch_delong', p='%.2f' | format(r.delong_p)) }}{% if r.noise %} {{ status_badge(t('ch_noise'), 'warning') }}{% endif %}
         {%- else %} · {{ t('ch_untested') }}{% endif %}{% if r.n_blocks %} · {{ t('ch_blocks', n=r.n_blocks) }}{% endif %}</span>
-      {% elif r.lost_by %}<span class="hint"> · {{ t('ch_lost_by') }} {{ r.lost_by }}</span>{% endif %}</span>
+      {% elif r.lost_by %}<span class="hint"> · {{ t('ch_lost_by') }} {{ r.lost_by }}</span>{% endif %}
+      {# A35 : le modèle battait-il la régression logistique rejouée avec sa configuration quand il a pris le titre ? #}
+      {% if r.beats_linear is true %}<span class="hint"> · {{ t('ch_linear_ok') }}</span>
+      {% elif r.beats_linear is false %} {{ status_badge(t('ch_linear_no'), 'warning') }}{% endif %}</span>
   </li>
   {% endfor %}
 </ol>
