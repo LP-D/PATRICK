@@ -182,6 +182,10 @@ def _view_ctx(snap) -> dict:
 HARD_WAIT_S = 180.0                      # attente maximale d'une page après une modification des fonds (le calcul prend 15 à 40 s)
 
 
+# Régime de marché du jour, gardé 30 min (au niveau du module : les tests le vident pour ne pas hériter d'un autre test).
+REGIME_CACHE: dict = {}
+
+
 def register(app: FastAPI, templates, context) -> None:
     """`context(request)` = constructeur de contexte i18n/glossaire de l'application."""
     templates.env.filters.setdefault("eur", fmt_eur)
@@ -250,7 +254,7 @@ def register(app: FastAPI, templates, context) -> None:
             "strategies": data["strategies"], "fund": data["fund"], "categories": shown, "selected_id": strategy,
             **_view_ctx(snap), **context(request)})
 
-    _regime_cache: dict = {}
+    _regime_cache = REGIME_CACHE
 
     @app.get("/fragments/market-regime")
     def market_regime_fragment(request: Request):
