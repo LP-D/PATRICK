@@ -87,7 +87,8 @@ def test_the_home_page_lists_what_needs_an_action_with_a_link_each(tmp_path, mon
     conn = trackdb.connect(db)
     items = trackhome.action_items(conn, n_recent_failures=2, n_suspect=1)
     conn.close()
-    assert [i["key"] for i in items] == ["failures", "suspect", "fx_legacy"] and items[-1]["n"] == 1
+    # D50 (200 idées) : triées par urgence -- l'erreur (suspect) d'abord, puis les avertissements, le plus large en tête
+    assert [i["key"] for i in items] == ["suspect", "failures", "fx_legacy"] and items[-1]["n"] == 1
     page = htmllib.unescape(TestClient(app).get("/").text)
     assert "À faire" in page and "champion(s) entraîné(s) avant une correction d'alignement" in page
     assert 'href="/a-faire/fx_legacy"' in page
