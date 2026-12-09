@@ -12,12 +12,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy.stats import rankdata
 from sklearn.preprocessing import RobustScaler
 
 from patrick.config import defaults as D
+from patrick.core.lazy import lazy_module
 from patrick.data.session_calendar import untradable_kind
 from patrick.rl.config import RLRunConfig
+
+_scipy_stats = lazy_module("scipy.stats")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 MIN_COVERAGE = 0.6          # une variable doit être renseignée sur au moins 60 % des dates (sinon écartée)
 ROW_COVERAGE = 0.9          # une date n'entre dans l'échantillon que si 90 % des variables retenues sont renseignées
@@ -115,7 +117,7 @@ def build_rl_data(raw: pd.DataFrame, config: RLRunConfig, target_col: str, base_
 
 
 def _rank_matrix(x: np.ndarray) -> np.ndarray:
-    return np.apply_along_axis(rankdata, 0, x)
+    return np.apply_along_axis(_scipy_stats.rankdata, 0, x)
 
 
 def select_columns(train: pd.DataFrame, fwd_ret: np.ndarray, k: int, method: str = "correlation") -> list[str]:
@@ -128,7 +130,7 @@ def select_columns(train: pd.DataFrame, fwd_ret: np.ndarray, k: int, method: str
     x = train.to_numpy(dtype=float)
     med = np.nanmedian(x, axis=0)
     x = np.where(np.isnan(x), med, x)
-    xr, yr = _rank_matrix(x), rankdata(fwd_ret)
+    xr, yr = _rank_matrix(x), _scipy_stats.rankdata(fwd_ret)
     xr = xr - xr.mean(axis=0)
     yr = yr - yr.mean()
     denom = np.sqrt((xr ** 2).sum(axis=0) * (yr ** 2).sum())

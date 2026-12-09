@@ -31,7 +31,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | fait (PR du paquet 10) ; D10 reporté |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | fait (PR du paquet 11) |
 | 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | fait (PR du paquet 12) ; D25 déjà fait, D42 passe au paquet 17 avec I44, D37 sans ouverture au réseau local (décision) |
-| 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | à faire |
+| 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | fait (PR du paquet 13) ; A36 déjà fait, A19 mesuré et écarté, A2/A5 à chronométrer machine au repos, A20 après le paquet 17 |
 | 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | à faire |
 | 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | à faire |
 | 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | à faire |
@@ -291,3 +291,26 @@ bloc, gardées une heure) ; intervalle de l'ETA disponible pour 143 signatures d
 | D46 | fait | job de captures de la CI : audit axe-core de chaque page principale à 1280 px (`accessibilite.md` dans l'artefact, colonne « axe » du rapport), informatif comme les captures |
 | D50 | fait | accueil : les 3 actions les plus urgentes en tête (erreurs, puis avertissements, puis la plus large), le reste replié |
 
+## Paquet 13 : détail
+
+Mesures (2026-12-09, machine chargée par la suite de tests ; à refaire au repos pour les durées) : import de l'interface 5,9 s -> 3,4 s,
+aucune des grosses bibliothèques (scipy, statsmodels, scikit-learn, yfinance, torch, lightgbm, catboost, xgboost, shap, optuna, arch)
+chargée au démarrage ; profil tiny walk-forward : 5 plis préparés relus sur 8 demandes, 5 pools par coupure relus sur 8 ; écriture d'un
+candidat 2,9 à 4,0 ms, dont 0,7 à 1,1 ms de validation ; vraie base (lecture seule) : 6 140 runs dont aucun archivé, 1 082 runs terminés
+remplacés depuis plus de 30 jours, 51,4 M prédictions `test`, 1,4 M `holdout`, 0,12 M `live`.
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| A1 | fait | études Optuna en parallèle (`PATRICK_TUNING_JOBS`, défaut 1 = code d'origine) : chaque processus enregistre ses essais par sa propre connexion (comptage F03 inchangé, interruption comprise), schéma d'`optuna.db` créé dans le parent, essais réglés réévalués dans le parent dans l'ordre ; artefacts identiques au séquentiel sur le profil tiny à deux études |
+| A2 | à mesurer | chronométrer `PATRICK_SCAN_JOBS` demande une machine au repos (la mesure de 1538 s était faussée par un autre run) : commande dans NEXT_STEPS |
+| A3 | fait | les plis préparés (`_FoldContext.prepare`) sont gardés dans un cache borné en octets (`pipeline/mem_cache.py`, 15 % de la mémoire libre entre 256 Mo et 2 Go, `PATRICK_RUN_CACHE_MB`) ; une demande sans références réutilise la préparation complète |
+| A4 | fait | pools paramétriques : défaut 2 processus quand le réglage n'a jamais été touché et qu'il reste au moins 4 Gio libres (sinon 1) ; un réglage explicite ou `PATRICK_PARAMETRIC_JOBS` prime. Mesuré le 2026-11 : -48 % sur l'étape, résultats identiques. **À valider par Léon** |
+| A5 | à mesurer | jobs = 3 ou 4 pour les pools paramétriques, threads BLAS fixés : même condition qu'A2 |
+| A18 | fait | progression d'un run poussée en Server-Sent Events (`/api/runs/{id}/status/stream`, `webapp/run_stream.py`) : le job n'est relu que si `PRAGMA data_version` a bougé (ou toutes les 5 s pour le temps écoulé), l'état n'est envoyé que s'il change ; sans `EventSource` ou si le flux tombe, la page revient à l'interrogation toutes les 1,5 s |
+| A19 | mesuré, écarté | regrouper les écritures d'un pli en une transaction gagne 35 à 60 ms par pli de 54 candidats, quand un pli dure des dizaines de secondes (< 0,5 %) ; on garde la validation au fil de l'eau (rien de perdu à l'interruption, verrou d'écriture court pour l'interface) |
+| A20 | reporté | découper `engine.py` (2 848 lignes) et `app.py` (3 187 lignes, 82 routes) maintenant ferait entrer en conflit chacune des PR empilées des paquets 14 à 17, qui touchent ces deux fichiers : fait après le paquet 17 |
+| A30 | fait | les pools par coupure du scan (`_FoldPoolBuilder`) passent du dictionnaire sans limite au même cache borné ; statistiques des deux caches en fin de run (`[CACHES]`) |
+| A36 | déjà fait | le CPCV passe par `_select` et le cache des ordres SHAP depuis le 2026-11-24 |
+| A37 | fait (option) | élagueur Optuna au choix (`tuning.pruner` : `median`, défaut inchangé, ou `hyperband`) ; le hachage d'un run reste le même avec le défaut. Gain non mesuré [S] |
+| A48 | fait | imports paresseux (`core/lazy.py`) : yfinance, scipy et ses sous-modules, les modèles profonds et les modules lourds des pages Économétrie et Exploration ne se chargent qu'au premier usage ; test qui l'impose (`tests/repo/test_startup_imports.py`) |
+| A49 | fait | rétention : `patrick storage archive-predictions --archived-runs` met toutes les prédictions d'un run archivé (sauf `live`) dans son Parquet puis les retire de la base ; `--superseded-older-than N` ne garde que le meilleur essai des runs remplacés depuis plus de N jours ; champions et ombres jamais touchés, `--dry-run` et `--restore` comme avant |

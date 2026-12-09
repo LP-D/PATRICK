@@ -399,6 +399,8 @@ class TuningConfig(BaseModel):
     top_k: int = D.DEFAULT_TUNING_TOP_K
     n_trials: int = D.DEFAULT_TUNING_N_TRIALS
     cv_splits: int = D.DEFAULT_TUNING_CV_SPLITS
+    # A37 (200 idées) : élagage des essais, « median » (défaut, hors du hachage : tout run d'avant le champ) ou « hyperband ».
+    pruner: str = D.DEFAULT_TUNING_PRUNER
     # True (default) = select `top_k` independently for each horizon. Since
     # scores across horizons are not directly comparable, this guarantees each
     # horizon gets its own tuning budget. `top_k=1` tunes only its best scan
@@ -420,6 +422,12 @@ class TuningConfig(BaseModel):
     optuna_bounds: dict[str, dict[str, list[float]]] = Field(
         default_factory=lambda: {a: dict(p) for a, p in D.DEFAULT_OPTUNA_BOUNDS.items()}
     )
+
+    @model_validator(mode="after")
+    def _known_pruner(self) -> TuningConfig:
+        if self.pruner not in D.TUNING_PRUNERS:
+            raise ValueError(f"tuning.pruner : {self.pruner!r} inconnu ({', '.join(D.TUNING_PRUNERS)})")
+        return self
 
 
 class OutputConfig(BaseModel):

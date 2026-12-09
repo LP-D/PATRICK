@@ -9,9 +9,11 @@ import time
 from functools import lru_cache
 
 import pandas as pd
-import yfinance as yf
 
+from patrick.core.lazy import lazy_module
 from patrick.storage.cache_manager import LocalCache
+
+yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
 
 
 def _clean_col(ticker: str) -> str:

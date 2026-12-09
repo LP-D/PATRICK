@@ -21,18 +21,21 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from patrick.econometrics import forecast_eval as F
-from patrick.econometrics import mean_models as M
-from patrick.econometrics import regimes as RG
-from patrick.econometrics import serial as SE
-from patrick.econometrics import transforms as T
-from patrick.econometrics import unitroot as U
-from patrick.econometrics import variance_models as V
-from patrick.exploration import panel as P
-from patrick.exploration import studies as S
+from patrick.core.lazy import lazy_module
 from patrick.webapp import econometrics_cache as EC
 from patrick.webapp import forms
 from patrick.webapp.routes import exploration as E
+
+# A48 (200 idées, 2026-12-09) : les modèles économétriques (statsmodels, arch) ne sont chargés qu'à la première étude demandée.
+F = lazy_module("patrick.econometrics.forecast_eval")
+M = lazy_module("patrick.econometrics.mean_models")
+RG = lazy_module("patrick.econometrics.regimes")
+SE = lazy_module("patrick.econometrics.serial")
+T = lazy_module("patrick.econometrics.transforms")
+U = lazy_module("patrick.econometrics.unitroot")
+V = lazy_module("patrick.econometrics.variance_models")
+P = lazy_module("patrick.exploration.panel")
+S = lazy_module("patrick.exploration.studies")
 
 log = logging.getLogger(__name__)
 

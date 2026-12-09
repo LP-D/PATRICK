@@ -115,7 +115,8 @@ def _isolated_machine_settings(tmp_path, monkeypatch):
     current process cannot observe.
     """
     monkeypatch.setenv("PATRICK_SETTINGS_PATH", str(tmp_path / "settings.json"))
-    monkeypatch.delenv("PATRICK_PARAMETRIC_JOBS", raising=False)
+    # A4 : sans réglage, le pool paramétrique prendrait 2 processus ; les tests restent séquentiels (ceux du défaut retirent la variable).
+    monkeypatch.setenv("PATRICK_PARAMETRIC_JOBS", "1")
     monkeypatch.delenv("PATRICK_SCAN_JOBS", raising=False)
     # Une clé Amplitude exportée dans le shell ferait envoyer un vrai événement par chaque démarrage d'app de test.
     monkeypatch.delenv("AMPLITUDE_API_KEY", raising=False)

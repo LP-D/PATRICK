@@ -25,9 +25,11 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
+from patrick.core.lazy import lazy_module
 from patrick.placements.stats import FREQ
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 OBJECTIVES = ("max_return", "max_sharpe", "min_vol", "max_sortino", "risk_parity", "equal",
               "mv_prudent", "mv_balanced", "mv_dynamic", "max_diversification")
@@ -60,11 +62,11 @@ def _multistart(fun: Callable, n: int, bounds: list[tuple[float, float]], k: int
             x0 = x0 + (1 - x0.sum()) * capacity / capacity.sum()
         if constraints:      # point de départ rendu admissible (contraintes de groupe) : SLSQP part mal d'un point qui les viole
             start = x0.copy()
-            proj = minimize(lambda x, s0=start: float(((x - s0) ** 2).sum()), x0, bounds=bounds, method="SLSQP", constraints=cons,
+            proj = _scipy_optimize.minimize(lambda x, s0=start: float(((x - s0) ** 2).sum()), x0, bounds=bounds, method="SLSQP", constraints=cons,
                             options={"maxiter": 300, "ftol": 1e-12})
             if _feasible(proj.x, lower, upper, cons):
                 x0 = proj.x
-        res = minimize(fun, x0, bounds=bounds, method="SLSQP", constraints=cons, options={"maxiter": 1000, "ftol": 1e-14})
+        res = _scipy_optimize.minimize(fun, x0, bounds=bounds, method="SLSQP", constraints=cons, options={"maxiter": 1000, "ftol": 1e-14})
         ok = res.success or _feasible(res.x, lower, upper, cons)      # « limite d'itérations » sur un point admissible : on le garde
         if ok and np.isfinite(res.fun) and (best is None or res.fun < best.fun):
             best = res

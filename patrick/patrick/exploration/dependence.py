@@ -22,11 +22,8 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
-from scipy import fft as sfft
-from scipy import stats as sst
-from scipy.spatial import cKDTree
-from scipy.special import digamma
 
+from patrick.core.lazy import lazy_module
 from patrick.exploration.studies import (
     ALPHA,
     MAX_PAIR_TESTS,
@@ -35,6 +32,14 @@ from patrick.exploration.studies import (
     clean,
     cluster_order,
 )
+
+_scipy_special = lazy_module("scipy.special")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
+
+_scipy_spatial = lazy_module("scipy.spatial")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+sfft = lazy_module("scipy.fft")
+sst = lazy_module("scipy.stats")
 
 MATRIX_MAX_OBS = 2000
 PAIR_MAX_OBS = 1500
@@ -68,11 +73,11 @@ def ksg_mutual_information(x: np.ndarray, y: np.ndarray, k: int = KSG_NEIGHBORS)
     n = len(x)
     rng = np.random.default_rng(_SEED)
     pts = np.column_stack([x, y]) + rng.uniform(-1e-7, 1e-7, size=(n, 2))
-    dist, _ = cKDTree(pts).query(pts, k=k + 1, p=np.inf)
+    dist, _ = _scipy_spatial.cKDTree(pts).query(pts, k=k + 1, p=np.inf)
     eps = dist[:, -1]
     nx = _count_within(pts[:, 0], eps)
     ny = _count_within(pts[:, 1], eps)
-    return float(digamma(k) + digamma(n) - np.mean(digamma(nx + 1) + digamma(ny + 1)))
+    return float(_scipy_special.digamma(k) + _scipy_special.digamma(n) - np.mean(_scipy_special.digamma(nx + 1) + _scipy_special.digamma(ny + 1)))
 
 
 def linfoot(mi: float) -> float:

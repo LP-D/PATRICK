@@ -135,13 +135,25 @@ def _direction_auc(clf, X_va: np.ndarray, y_va: np.ndarray, digits: int | None =
     return 0.5 if np.isnan(auc) else float(auc)
 
 
+def make_pruner(name: str, n_steps: int) -> optuna.pruners.BasePruner:
+    """A37 (200 idées, 2026-12-09) : l'élagueur des essais. Chaque essai rapporte son score après chaque pli de la validation
+    interne (`trial.report(..., i)`) : « median » (le comportement d'avant) coupe un essai sous la médiane des autres au même pli ;
+    « hyperband » répartit les essais en tranches qui reçoivent 1, puis 3... plis (ressource = nombre de plis, `n_steps` au plus)."""
+    if name == "median":
+        return optuna.pruners.MedianPruner()
+    if name == "hyperband":
+        return optuna.pruners.HyperbandPruner(min_resource=1, max_resource=max(1, int(n_steps)), reduction_factor=3)
+    raise ValueError(f"élagueur Optuna inconnu : {name!r} (median ou hyperband)")
+
+
 def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
                  n_trials: int = 100, cv_splits: int = 3, seed: int = 42,
                  storage_path: str | None = None, study_name: str | None = None,
                  bounds: dict | None = None, horizon: int = 1,
                  embargo_bars: int | None = None, purge: bool = False,
                  embargo_enabled: bool = True, registry=None, criterion: str = "F1_dir",
-                 r: np.ndarray | None = None, metric_digits: int | None = 4) -> tuple[dict, float]:
+                 r: np.ndarray | None = None, metric_digits: int | None = 4, pruner: str = "median",
+                 storage_timeout_s: float | None = None) -> tuple[dict, float]:
     """`storage_path`/`study_name` (Phase 3.2, `patrick resume`): persists
     the study in a dedicated SQLite file (`optuna.db`, never `patrick.db` —
     Optuna's internal schema changes between versions, must not be coupled
@@ -209,13 +221,16 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
         return float(np.mean(scores))
 
     sampler = optuna.samplers.TPESampler(seed=seed)
-    pruner = optuna.pruners.MedianPruner()
+    pruner_obj = make_pruner(pruner, n_splits)
     if storage_path:
         if not study_name:
             raise ValueError("study_name required when storage_path is provided (identifies the study to resume).")
+        storage: object = f"sqlite:///{storage_path}"
+        if storage_timeout_s is not None:            # A1 : plusieurs processus écrivent le même fichier (une étude chacun)
+            storage = optuna.storages.RDBStorage(storage, engine_kwargs={"connect_args": {"timeout": storage_timeout_s}})
         study = optuna.create_study(
-            direction="maximize", sampler=sampler, pruner=pruner,
-            storage=f"sqlite:///{storage_path}", study_name=study_name, load_if_exists=True,
+            direction="maximize", sampler=sampler, pruner=pruner_obj,
+            storage=storage, study_name=study_name, load_if_exists=True,  # type: ignore[arg-type]
         )
         # Counts ALL trials already in the database (including pruned/failed)
         # for this study, not just this call's -> a resume only relaunches
@@ -229,6 +244,48 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
         if n_remaining:
             study.optimize(objective, n_trials=n_remaining, show_progress_bar=False, callbacks=callbacks)
     else:
-        study = optuna.create_study(direction="maximize", sampler=sampler, pruner=pruner)
+        study = optuna.create_study(direction="maximize", sampler=sampler, pruner=pruner_obj)
         study.optimize(objective, n_trials=n_trials, show_progress_bar=False, callbacks=callbacks)
     return study.best_params, study.best_value
+
+
+# --------------------------------------------------------------------------- A1 : études en parallèle
+
+ENV_TUNING_JOBS = "PATRICK_TUNING_JOBS"
+
+
+def tuning_jobs(task_count: int) -> int:
+    """Processus pour les études Optuna d'un run : `PATRICK_TUNING_JOBS` (défaut 1 = code séquentiel d'origine), plafonné par les
+    cœurs et la mémoire libre (`cap_workers`)."""
+    import os
+
+    from patrick.system.resource_budget import cap_workers
+    try:
+        requested = int(os.environ.get(ENV_TUNING_JOBS, "1"))
+    except ValueError:
+        return 1
+    return cap_workers(requested, task_count) if requested > 1 else 1
+
+
+def init_storage(storage_path: str) -> None:
+    """Crée le schéma d'`optuna.db` dans le parent avant d'y lancer plusieurs processus (sinon ils le créent ensemble et se heurtent)."""
+    optuna.storages.RDBStorage(f"sqlite:///{storage_path}")
+
+
+def tune_config_task(*, recorder: tuple[str, str, int, str, str], **kwargs) -> tuple:
+    """Une étude dans un processus de calcul (A1) : sa propre connexion à la base pour enregistrer chaque essai fini (F03, comme
+    `TrialRecorder` dans le parent) et un délai d'attente long sur `optuna.db`, que les autres études écrivent en même temps.
+    Renvoie `("ok", best_params, best_value)` ou `("infeasible", message)`."""
+    from patrick.tracking import db as trackdb
+
+    db_path, target, horizon, run_id, detail = recorder
+    conn = trackdb.connect(db_path)
+    try:
+        registry = trackdb.TrialRecorder(conn, target, horizon, run_id=run_id, detail=detail)
+        try:
+            best_params, best_value = tune_config(**kwargs, registry=registry, storage_timeout_s=120.0)
+        except InnerCVInfeasible as exc:
+            return ("infeasible", str(exc))
+        return ("ok", best_params, best_value)
+    finally:
+        conn.close()

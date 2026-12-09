@@ -19,9 +19,12 @@ Callers: `simulate/engine.py`, `fund/kpis.py`, `strategylab/robustness.py`,
 from __future__ import annotations
 
 import numpy as np
-from scipy import stats
 
+from patrick.core.lazy import lazy_module
 from patrick.core.numeric import is_nan
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 _EULER_MASCHERONI = 0.5772156649015329
 

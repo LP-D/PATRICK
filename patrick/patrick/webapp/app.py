@@ -29,6 +29,7 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
+    StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -51,10 +52,10 @@ from patrick.config.targets import (
 from patrick.core import paths
 from patrick.core import settings as settings_store
 from patrick.core.clock import utc_now, utc_today
+from patrick.core.lazy import lazy_module
 from patrick.data import session_calendar
 from patrick.features import equity_context, guida, parametric_parallel
 from patrick.live import refresh as live_refresh
-from patrick.models import deep as deep_models
 from patrick.pipeline import parallel as scan_parallel
 from patrick.rl import history as rl_history
 from patrick.system import priority
@@ -97,6 +98,7 @@ from patrick.webapp import (
     progress_steps,
     rl_compare,
     run_manager,
+    run_stream,
     security,
     shap_chart,
     stats_help,
@@ -268,6 +270,7 @@ def _run_qa_enabled() -> bool:
 
 templates.env.globals["run_qa_enabled"] = _run_qa_enabled
 # Noms d'affichage des instruments (webapp/instruments.py) : `{{ symbole | iname }}` (texte) ou `| iname_tip` (texte + symbole au survol).
+deep_models = lazy_module("patrick.models.deep")   # A48 (200 idées) : sklearn et torch ne sont lus qu'à la première vérification
 templates.env.filters["iname"] = instruments.display
 templates.env.filters["iname_short"] = instruments.name_of     # le nom seul, sans genre (« S&P 500 »)
 templates.env.filters["algo_tag"] = visual_tags.algo_tag      # VI21 : une couleur fixe par famille de modèle
@@ -1348,6 +1351,25 @@ def run_status(run_id: str, request: Request):
     # `log_tail` stays the raw pipeline output ("Journal technique"); `steps` is
     # the same log rewritten as readable sentences for the Avancement panel.
     return {**job, "steps": progress_steps.humanize_log(job.get("log_tail") or [], i18n.get_lang(request))}
+
+
+@app.get("/api/runs/{run_id}/status/stream")
+def run_status_stream(run_id: str, request: Request):
+    """A18 (200 idées) : le même état que `/runs/{run_id}/status`, poussé en Server-Sent Events et seulement quand il change
+    (`webapp/run_stream.py`). La page revient à l'interrogation si le flux tombe."""
+    _get_run_or_404(run_id)
+    lang = i18n.get_lang(request)
+    version = run_stream.data_version(trackdb.default_db_path())
+
+    def build() -> dict | None:
+        job = run_manager.get_run(run_id)
+        if job is None:
+            return None
+        return {**job, "steps": progress_steps.humanize_log(job.get("log_tail") or [], lang)}
+
+    return StreamingResponse(run_stream.status_events(build, version.read, request.is_disconnected),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/runs/{run_id}/results")

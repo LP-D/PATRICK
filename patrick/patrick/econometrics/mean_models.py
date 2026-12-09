@@ -10,10 +10,13 @@ import warnings
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
+from patrick.core.lazy import lazy_module
 from patrick.exploration.studies import clean
 from patrick.validation.fdr import benjamini_hochberg
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 MIN_OBS = 40
 BIC_MARGIN = 2.0              # écart de BIC en dessous duquel on ne parle pas de « mieux » (Raftery : 2 = évidence faible)

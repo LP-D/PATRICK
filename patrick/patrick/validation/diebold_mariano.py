@@ -33,7 +33,10 @@ turns any nonzero mean into p=0.
 from __future__ import annotations
 
 import numpy as np
-from scipy import stats
+
+from patrick.core.lazy import lazy_module
+
+stats = lazy_module("scipy.stats")      # A48 (200 idées) : `tracking.db` importe ce module, scipy n'est chargé qu'au premier test
 
 # Fewer than this many independent blocks (n / h) at h > 1: no verdict.
 MIN_BLOCKS_PER_HORIZON = 15

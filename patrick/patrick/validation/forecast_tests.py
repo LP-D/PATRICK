@@ -14,7 +14,11 @@ rendu (NaN), jamais optimiste.
 from __future__ import annotations
 
 import numpy as np
-from scipy import stats
+
+from patrick.core.lazy import lazy_module
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 MIN_BLOCKS = 15
 

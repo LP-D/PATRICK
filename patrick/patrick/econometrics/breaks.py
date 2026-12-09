@@ -15,7 +15,11 @@ import math
 
 import numpy as np
 import pandas as pd
-from scipy import optimize
+
+from patrick.core.lazy import lazy_module
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+optimize = lazy_module("scipy.optimize")
 
 
 def _segment_cost(cum: np.ndarray, cum2: np.ndarray, i: int, j: int) -> float:

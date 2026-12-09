@@ -71,8 +71,13 @@ def archive_predictions_cmd(
     top_k: int = typer.Option(archive.DEFAULT_TOP_K, "--top-k", help="Essais de tête gardés en base en plus du meilleur"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Compte seulement, ne modifie rien"),
     restore: list[str] = typer.Option(None, "--restore", help="Remet en base l'archive de ce run (répétable)"),  # noqa: B008
+    archived_runs: bool = typer.Option(False, "--archived-runs",
+                                       help="Runs archivés (cibles sorties de l'univers) : TOUTES leurs prédictions sauf `live`"),
+    superseded_days: int = typer.Option(0, "--superseded-older-than",
+                                        help="Runs remplacés terminés depuis plus de N jours : seul le meilleur essai garde ses prédictions de scan"),
 ) -> None:
-    """Archive en Parquet puis retire de la base les prédictions de scan des essais hors tête (le meilleur et le top-K restent)."""
+    """Archive en Parquet puis retire de la base les prédictions de scan des essais hors tête (le meilleur et le top-K restent).
+    `--archived-runs` (A49) : pour les runs archivés, toutes les prédictions sauf `live` ; champions et ombres jamais touchés."""
     conn = _connect_idle()
     try:
         if restore:
@@ -89,7 +94,15 @@ def archive_predictions_cmd(
                 suffix = "à archiver" if dry_run else f"-> {_gb(result['bytes'])}"
                 typer.echo(f"{result['run_id']} : {_n(result['rows'])} lignes de {result['trials']} essais {suffix}")
 
-        archive.archive_runs(conn, run_ids, top_k=top_k, dry_run=dry_run, progress=show)
+        if archived_runs:
+            run_ids = list(run) if run else archive.archived_run_ids(conn)
+            for run_id in run_ids:
+                show(archive.archive_archived_run(conn, run_id, dry_run=dry_run))
+        elif superseded_days > 0:
+            run_ids = list(run) if run else archive.superseded_run_ids(conn, superseded_days)
+            archive.archive_runs(conn, run_ids, top_k=0, dry_run=dry_run, progress=show)
+        else:
+            archive.archive_runs(conn, run_ids, top_k=top_k, dry_run=dry_run, progress=show)
         verb = "à archiver" if dry_run else "archivées"
         typer.echo(f"{len(run_ids)} runs examinés : {_n(totals['rows'])} lignes {verb}, {_n(totals['deleted'])} supprimées de la base, "
                    f"{_gb(totals['bytes'])} d'archive. L'espace libéré n'est rendu au disque que par `patrick storage vacuum`.")

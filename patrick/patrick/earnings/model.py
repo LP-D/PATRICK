@@ -17,9 +17,12 @@ from itertools import pairwise
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
+from patrick.core.lazy import lazy_module
 from patrick.validation.diebold_mariano import diebold_mariano
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 AMP_FEATURES = ["f_hist", "f_sector", "f_vol", "f_size", "f_beta", "f_mom", "f_runup", "f_volpre", "f_unc", "f_annual", "f_evno", "f_stress"]
 # La surprise de BPA de l'annonce testée (`surprise_pct`, `sue`) est publiée en même temps que la réaction : l'utiliser pour PRÉDIRE serait

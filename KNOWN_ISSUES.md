@@ -499,3 +499,14 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - **Accessibilité (D46)** : l'audit axe-core ne couvre que les pages des captures, sur la base de démonstration, et n'empêche jamais une
   fusion.
 
+## Performance — limites assumées (2026-12-09, paquet 13)
+
+- Études Optuna en parallèle (`PATRICK_TUNING_JOBS` > 1) : la pause d'un run ne prend effet qu'à la fin du lot d'études (les processus de
+  calcul n'ont pas le crochet de pause) ; les durées de l'étape « tuning » de chaque config valent celle du lot entier.
+- Les deux caches d'un run (plis préparés, pools par coupure) prennent chacun la moitié du budget lu à leur création : la mémoire libre
+  peut avoir bougé entre les deux, le total peut dépasser le budget de quelques pour cent.
+- Flux de progression (A18) : une connexion ouverte par onglet suivant un run ; le serveur relit `PRAGMA data_version` chaque seconde
+  (lecture presque gratuite) et le job au plus toutes les 5 s sans écriture.
+- Rétention des prédictions (A49) : rien n'est lancé automatiquement ; les commandes sont à lancer à la main, puis `patrick storage vacuum`
+  pour rendre la place au disque.
+- A2 et A5 (durées avec plusieurs processus) restent à chronométrer sur une machine au repos.

@@ -15,7 +15,7 @@ colonne par colonne, dans le même ordre :
   le nombre de cœurs (à la charge de l'appelant, voir `resolve_jobs`).
 
 Activation : `PATRICK_PARAMETRIC_JOBS=<n>` ou réglage de la page « Lancer » (`patrick.core.settings`) ;
-défaut 1 = code séquentiel d'origine.
+sans réglage, 2 workers si la mémoire libre dépasse 4 Go (A4 des 200 idées, 2026-12-09), sinon 1 = code séquentiel d'origine.
 """
 from __future__ import annotations
 
@@ -26,23 +26,25 @@ from joblib import Parallel, delayed
 
 from patrick.core import settings
 from patrick.features import spike, vol_models
-from patrick.system.resource_budget import cap_workers
+from patrick.system.resource_budget import cap_workers, default_jobs
 
 ENV_JOBS = "PATRICK_PARAMETRIC_JOBS"
 
 
 def resolve_jobs(n_columns: int, input_bytes: int = 0) -> int:
-    """1 (séquentiel) sauf demande explicite : `PATRICK_PARAMETRIC_JOBS` (prioritaire),
-    sinon le réglage de l'interface (`patrick.core.settings`, relu à chaque appel).
-    Plafonné au nombre de colonnes et au nombre de cœurs logiques."""
+    """`PATRICK_PARAMETRIC_JOBS` (prioritaire), sinon le réglage de l'interface (`patrick.core.settings`, relu à chaque appel),
+    sinon `settings.DEFAULT_PARAMETRIC_JOBS` sous la garde de mémoire de `resource_budget.default_jobs`.
+    Plafonné au nombre de colonnes, au nombre de cœurs logiques et à la mémoire (`cap_workers`)."""
     env = os.environ.get(ENV_JOBS)
     if env is not None:
         try:
             requested = int(env)
         except ValueError:
             return 1
-    else:
+    elif settings.parametric_jobs_explicit():
         requested = settings.get_parametric_jobs()
+    else:
+        requested = default_jobs(settings.DEFAULT_PARAMETRIC_JOBS)
     return cap_workers(requested, n_columns, input_bytes)
 
 

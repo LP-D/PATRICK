@@ -31,11 +31,13 @@ variables et la découverte d'interactions restent celles du run (sur les classe
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import spearmanr
 from sklearn.base import BaseEstimator
 
+from patrick.core.lazy import lazy_module
 from patrick.models import calibration as calibration_lib
 from patrick.models import registry
+
+_scipy_stats = lazy_module("scipy.stats")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 CLASSES = np.array([0, 1, 2, 3])
 RESIDUAL_FRAC = 0.25          # part de l'entraînement (la fin) qui mesure les erreurs hors échantillon
@@ -219,7 +221,7 @@ def value_metrics(r_true, r_hat, residuals=None) -> dict:
     mae_zero = float(np.mean(np.abs(r_true)))
     out["MAE_skill"] = float(1 - out["MAE"] / mae_zero) if mae_zero > 0 else None
     if np.std(r_hat) > 0 and np.std(r_true) > 0:
-        ic = spearmanr(r_hat, r_true).statistic
+        ic = _scipy_stats.spearmanr(r_hat, r_true).statistic
         out["IC"] = float(ic) if np.isfinite(ic) else None
         out["MZ_slope"] = float(np.cov(r_hat, r_true, ddof=0)[0, 1] / np.var(r_hat))
     nz = (r_true != 0) & (r_hat != 0)

@@ -73,3 +73,18 @@ def test_parallel_scan_gives_identical_artifacts(tmp_path, scheme):
                         extra_env={parallel.ENV_JOBS: "2"})
     cmp = artifacts.compare_baselines(str(tmp_path / "b_seq"), str(tmp_path / "b_par"))
     assert cmp["identical"], cmp
+
+
+def test_parallel_optuna_studies_give_identical_artifacts(tmp_path):
+    """A1 (200 idées, 2026-12-09) : les études Optuna dans deux processus donnent les mêmes artefacts (meilleurs paramètres, essais
+    réglés, prédictions) que le code séquentiel."""
+    from dataclasses import replace
+
+    from patrick.tuning.optuna_runner import ENV_TUNING_JOBS
+
+    spec = replace(reference.TINY, tuning_top_k=2)                               # deux études, sinon rien à paralléliser
+    runner.run_scenario(spec, "walkforward", tmp_path / "seq", baseline_dir=tmp_path / "b_seq", instrument=False)
+    runner.run_scenario(spec, "walkforward", tmp_path / "par", baseline_dir=tmp_path / "b_par", instrument=False,
+                        extra_env={ENV_TUNING_JOBS: "2"})
+    cmp = artifacts.compare_baselines(str(tmp_path / "b_seq"), str(tmp_path / "b_par"))
+    assert cmp["identical"], cmp

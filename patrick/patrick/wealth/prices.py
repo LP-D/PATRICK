@@ -32,12 +32,14 @@ quote) is never asked to Yahoo.
 from __future__ import annotations
 
 import pandas as pd
-import yfinance as yf
 
+from patrick.core.lazy import lazy_module
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.storage.cache_manager import LocalCache
 from patrick.wealth import symbols
+
+yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
 
 HISTORY_START = "2000-01-01"
 PRICE_MAX_AGE_DAYS = 0.25  # 6 h

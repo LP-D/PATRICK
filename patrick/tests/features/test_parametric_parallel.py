@@ -3,6 +3,8 @@ EXACTEMENT la boucle séquentielle : mêmes colonnes, même ordre, mêmes valeur
 (comparaison exacte, pas de tolérance), même contenu du cache SQLite."""
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -37,7 +39,12 @@ def _vol_rows(conn):
 
 def test_resolve_jobs(monkeypatch):
     monkeypatch.delenv(parametric_parallel.ENV_JOBS, raising=False)
-    assert parametric_parallel.resolve_jobs(10) == 1
+    memory = lambda gb: type("M", (), {"available": gb * 1024**3})()
+    monkeypatch.setattr("patrick.system.resource_budget.psutil.virtual_memory", lambda: memory(16))
+    assert parametric_parallel.resolve_jobs(10) == min(2, os.cpu_count() or 1)       # A4 : 2 par défaut, mémoire suffisante
+    monkeypatch.setattr("patrick.system.resource_budget.psutil.virtual_memory", lambda: memory(3))
+    assert parametric_parallel.resolve_jobs(10) == 1                                  # moins de 4 Go libres : séquentiel
+    monkeypatch.setattr("patrick.system.resource_budget.psutil.virtual_memory", lambda: memory(16))
     monkeypatch.setenv(parametric_parallel.ENV_JOBS, "garbage")
     assert parametric_parallel.resolve_jobs(10) == 1
     monkeypatch.setenv(parametric_parallel.ENV_JOBS, "64")

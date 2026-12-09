@@ -11,9 +11,12 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy import stats as sps
 
+from patrick.core.lazy import lazy_module
 from patrick.core.perf import downside_deviation
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+sps = lazy_module("scipy.stats")
 
 UP_FROM = 2
 N_CLASSES = 4

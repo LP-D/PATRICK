@@ -12,11 +12,13 @@ import time
 
 import pandas as pd
 import pandas_datareader.data as web
-import yfinance as yf
 
 from patrick.core.clock import utc_today
+from patrick.core.lazy import lazy_module
 from patrick.data.sources import fred_source
 from patrick.data.sources.fred_source import FRED_API_KEY_ENV
+
+yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
 
 logger = logging.getLogger(__name__)
 

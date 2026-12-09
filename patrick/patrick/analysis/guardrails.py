@@ -18,10 +18,12 @@ import math
 import sqlite3
 from datetime import UTC, datetime
 
-from scipy import stats as sps
-
 from patrick.analysis import stats_core as sc
+from patrick.core.lazy import lazy_module
 from patrick.tracking import db as trackdb
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+sps = lazy_module("scipy.stats")
 
 DEFAULT_HOLDOUT_ROWS = 280
 TOO_GOOD = 0.70            # exactitude holdout au-delà de laquelle on soupçonne d'abord une fuite (comme la lecture guidée)

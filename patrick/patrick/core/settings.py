@@ -44,10 +44,23 @@ def save(updates: dict) -> dict:
     return data
 
 
+# A4 (200 idées, 2026-12-09) : sans réglage explicite, le pool paramétrique prend 2 workers (−14 % de durée mesurés au Sprint 2,
+# résultat identique, pic de mémoire 525 → 1 002 Mo) -- seulement si la mémoire libre le permet (`resource_budget.default_jobs`).
+DEFAULT_PARAMETRIC_JOBS = 2
+
+
+def parametric_jobs_explicit() -> bool:
+    """Vrai si l'utilisateur a réglé le nombre de workers du pool paramétrique (page « Lancer »)."""
+    return KEY_PARAMETRIC_JOBS in load()
+
+
 def get_parametric_jobs() -> int:
-    """Nombre de workers du pool paramétrique réglé depuis l'interface (1 = séquentiel)."""
+    """Nombre de workers du pool paramétrique : le réglage de l'interface, sinon `DEFAULT_PARAMETRIC_JOBS` ; 1 si le fichier est illisible."""
+    data = load()
+    if KEY_PARAMETRIC_JOBS not in data:
+        return DEFAULT_PARAMETRIC_JOBS
     try:
-        return max(1, int(load().get(KEY_PARAMETRIC_JOBS, 1)))
+        return max(1, int(data[KEY_PARAMETRIC_JOBS]))
     except (TypeError, ValueError):
         return 1
 

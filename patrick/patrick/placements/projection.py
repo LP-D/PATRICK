@@ -17,10 +17,12 @@ import math
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
+from patrick.core.lazy import lazy_module
 from patrick.placements import envelopes
 from patrick.placements.stats import FREQ
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 QUANTILES = (5, 25, 50, 75, 95)
 
@@ -323,7 +325,7 @@ def frontier(panel: pd.DataFrame, cash: str, bounds_map: dict | None = None, gro
         return x
 
     def solve(fun, extra=()):
-        res = minimize(fun, start(), method="SLSQP", bounds=bnds, constraints=cons + list(extra), options={"maxiter": 500, "ftol": 1e-12})
+        res = _scipy_optimize.minimize(fun, start(), method="SLSQP", bounds=bnds, constraints=cons + list(extra), options={"maxiter": 500, "ftol": 1e-12})
         return res.x if res.success else None
 
     w_min = solve(lambda w: w @ C @ w)

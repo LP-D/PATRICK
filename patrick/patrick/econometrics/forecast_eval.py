@@ -13,13 +13,17 @@ import warnings
 
 import numpy as np
 import pandas as pd
-from scipy import stats
-from scipy.special import xlogy
 
+from patrick.core.lazy import lazy_module
 from patrick.econometrics import variance_models as V
 from patrick.exploration.studies import clean
 from patrick.validation.diebold_mariano import diebold_mariano
 from patrick.validation.fdr import benjamini_hochberg
+
+_scipy_special = lazy_module("scipy.special")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 MIN_TRAIN = 750
 REFIT_EVERY = 60
@@ -222,8 +226,8 @@ def kupiec_pof(hits, p: float) -> dict:
     h = np.asarray(hits, dtype=bool)
     n, x = len(h), int(h.sum())
     pi = x / n if n else 0.0
-    ll0 = xlogy(n - x, 1 - p) + xlogy(x, p)
-    ll1 = xlogy(n - x, 1 - pi) + xlogy(x, pi)
+    ll0 = _scipy_special.xlogy(n - x, 1 - p) + _scipy_special.xlogy(x, p)
+    ll1 = _scipy_special.xlogy(n - x, 1 - pi) + _scipy_special.xlogy(x, pi)
     lr = float(max(0.0, -2.0 * (ll0 - ll1)))
     return {"lr": lr, "pvalue": float(stats.chi2.sf(lr, 1)), "n": n, "hits": x, "rate": pi, "expected_rate": p}
 
@@ -239,8 +243,8 @@ def christoffersen(hits, p: float) -> dict:
     pi = (n01 + n11) / total if total else 0.0
     pi01 = n01 / (n00 + n01) if (n00 + n01) else 0.0
     pi11 = n11 / (n10 + n11) if (n10 + n11) else 0.0
-    ll0 = xlogy(n00 + n10, 1 - pi) + xlogy(n01 + n11, pi)
-    ll1 = xlogy(n00, 1 - pi01) + xlogy(n01, pi01) + xlogy(n10, 1 - pi11) + xlogy(n11, pi11)
+    ll0 = _scipy_special.xlogy(n00 + n10, 1 - pi) + _scipy_special.xlogy(n01 + n11, pi)
+    ll1 = _scipy_special.xlogy(n00, 1 - pi01) + _scipy_special.xlogy(n01, pi01) + _scipy_special.xlogy(n10, 1 - pi11) + _scipy_special.xlogy(n11, pi11)
     lr_ind = float(max(0.0, -2.0 * (ll0 - ll1)))
     lr_cc = uc["lr"] + lr_ind
     return {"unconditional": uc,
