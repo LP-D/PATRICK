@@ -1487,3 +1487,27 @@ legend {
 :root[data-contrast="high"] { font-size: 112%; --text-2: var(--text); --text-3: var(--text); --line: var(--line-strong); }
 :root[data-contrast="high"] :focus-visible { outline: 3px solid var(--brand) !important; outline-offset: 2px; }
 :root[data-contrast="high"] .hint, :root[data-contrast="high"] .na { color: var(--text) !important; opacity: 1 !important; }
+
+/* D24 (200 idées, 2026-12-08) : palette pour daltoniens (deutéranopie, protanopie), réglée sur /reglages pour ce navigateur. Hausse en
+   bleu, baisse en orange vermillon (paire d'Okabe et Ito) au lieu de vert / rouge ; tout ce qui lit --pos / --neg suit, graphiques compris
+   (`chart_kit.js` relit les jetons au tracé). Contrastes vérifiés par tests/webapp/test_contrast_tokens.py (≥ 4,5:1 sur chaque surface). */
+:root[data-palette="cb"] {
+  --pos: #64B5F6;              /* 7.2:1 */
+  --neg: #FF8C42;              /* 6.9:1 */
+  --pos-soft: rgba(100, 181, 246, 0.14);
+  --neg-soft: rgba(255, 140, 66, 0.14);
+}
+:root[data-palette="cb"][data-theme="light"] {
+  --pos: #005BBF;              /* 5.4:1 */
+  --neg: #9A4E00;              /* 5.1:1 */
+  --pos-soft: rgba(0, 91, 191, 0.09);
+  --neg-soft: rgba(154, 78, 0, 0.10);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-palette="cb"]:not([data-theme]) {
+    --pos: #005BBF;
+    --neg: #9A4E00;
+    --pos-soft: rgba(0, 91, 191, 0.09);
+    --neg-soft: rgba(154, 78, 0, 0.10);
+  }
+}

@@ -130,4 +130,11 @@
 </p>
 {{ lazy_block('/fragments/portfolio-bl?horizon=' ~ bl_horizon, 5, t('sb_loading'), t('lazy_retry')) }}
 </section>
+{# D35 (200 idées) : corrélations dynamiques (DCC-GARCH) entre cibles, curseur de date ; ~5 s, calculées à l'ouverture du bloc #}
+<details class="card enter-180 dcc-block">
+<summary><h2 class="cr-h2">{{ t('dcc_title') }}</h2> <span class="hint">{{ t('cr_open_hint') }}</span></summary>
+<p class="hint">{{ t('dcc_sub') }}</p>
+{{ lazy_block('/fragments/dcc-map', 6, t('sb_loading'), t('lazy_retry'), on_open=true) }}
+</details>
+<script src="{{ asset('dcc_map.js') }}" defer></script>
 {% endblock %}

@@ -99,6 +99,8 @@ def test_the_weekly_report_covers_the_past_week_and_is_written_once(conn, monkey
     text = path.read_text(encoding="utf-8")
     assert path.name == "hebdo-2026-11-09.md" and "semaine du 2026-11-09 au 2026-11-15" in text
     assert "80,0 % de bonnes directions sur 5 prédictions jugées" in text and "1 gagnés par le challenger" in text
+    assert report["new_champions"][0]["target"] == "AAPL" and "## Nouveaux champions" in text and "AAPL à 1 j : challenger vainqueur" in text
+    assert "## Dérive" in text and report["drift"]["n_psi_over"] == 0                       # D22 (200 idées, 2026-12-08)
     assert weekly_report.write_if_due(conn, today, tmp_path) is None                         # déjà écrit : jamais réécrit
     assert weekly_report.list_reports(tmp_path) == ["hebdo-2026-11-09.md"]
     assert weekly_report.read("hebdo-2026-11-09.md", tmp_path) == text

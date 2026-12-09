@@ -30,7 +30,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | fait (PR du paquet 9) |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | fait (PR du paquet 10) ; D10 reporté |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | fait (PR du paquet 11) |
-| 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | à faire |
+| 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | fait (PR du paquet 12) ; D25 déjà fait, D42 passe au paquet 17 avec I44, D37 sans ouverture au réseau local (décision) |
 | 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | à faire |
 | 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | à faire |
 | 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | à faire |
@@ -260,3 +260,34 @@ Mesure sur la vraie base (lecture seule, 2026-12-08) : le bloc « cours et signa
 | D36 | fait | bloc corrélation d'un fonds : poids et part du risque de chaque ligne ouverte (contributions au risque d'Euler, poids signés, covariance de Ledoit-Wolf sur au moins 120 séances communes), barres empilées et tableau (`fund_visuals.risk_shares`) |
 | D39 | fait | laboratoire, onglet performance : capital avant frais en pointillés sous le capital net (`series.equity_gross`) |
 | D49 | fait | page d'un compte du patrimoine, comparaison au fonds : écart mois par mois (barres) et erreur de suivi annualisée, à partir de 3 mois (`wealth.vs_fund.monthly_gap`) |
+
+## Paquet 12 : détail
+
+Mesures sur la vraie base (lecture seule, 2026-12-08) : santé statistique 1,0 s (606 cibles dans la famille directionnelle, 583 avec une
+p-value, 102 sous 0,10 sans correction pour 58 attendues du hasard, 22 découvertes BH, pi0 de Storey ≈ 0,97 ; famille alpha : 12 cibles,
+aucune découverte) ; audit de fuite 0,14 s (194 cibles, 108 séries ; motifs : 6 629 ALFRED, 1 472 publication FRED, 55 audit de
+corrélation, aucun retrait) ; courbes macro 0,66 s ; corrélations dynamiques 4,8 s pour 8 actifs sur 3 ans (chargées à l'ouverture du
+bloc, gardées une heure) ; intervalle de l'ETA disponible pour 143 signatures de run sur 343 (médiane ×0,76 à ×1,32 du reste estimé).
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| D18 | fait | page « Santé statistique » (`/sante-statistique`, menu Suivi) : m de BH, p-values, découvertes BH contre l'attendu du hasard, pi0 de Storey, histogramme des p-values (plat sous H0), cibles retenues ; familles directionnelle et alpha séparées ; essais cumulés (`tracking/stat_health.py`, aucun calcul nouveau sur les modèles) |
+| D21 | fait | rapport autonome d'un run : bouton « PDF » (`?print=1`) qui ouvre le rapport dans l'onglet et lance l'impression une fois les graphiques tracés (feuille `@media print` déjà là depuis le 24/11) |
+| D22 | fait | le rapport hebdomadaire (A16, existant, PDF sur /sante) gagne « Nouveaux champions » (premiers champions et challengers vainqueurs de la semaine) et « Dérive » (ruptures après l'entraînement, variables au-delà de leur PSI, challengers en ombre) |
+| D23 | fait | `webapp/numfmt.py`, seule source du format des nombres (français : U+202F entre milliers, virgule, U+00A0 avant % et €) ; filtre `num` pour tous les gabarits ; `eur`, `pct`, `qty` y délèguent à sortie identique ; le nombre de `'%.Nf' \| format` des gabarits ne peut plus que baisser (182) ; écarts restants dans KNOWN_ISSUES |
+| D24 | fait | Réglages : case « palette pour daltoniens » (bleu / orange au lieu de vert / rouge, contrastes AA vérifiés sur les deux thèmes) ; les graphiques se redessinent au changement |
+| D25 | déjà fait | la palette Ctrl+K existe depuis le 25/11 (AM13) : pages, actifs, runs et vocabulaire |
+| D26 | fait | temps restant d'un run avec son intervalle à 80 % (10e et 90e centiles des runs comparables, à partir de 5 runs ; `eta.spread_ratios`) |
+| D27 | fait | /sante : frise de la file (run en cours puis runs en file, bout à bout, durée attendue ou médiane des connues), runs du réentraînement automatique marqués, budget hebdomadaire consommé |
+| D33 | fait | page Macro : structure par terme du VIX (9 j, 30 j, 3 mois ; contango / backwardation) et courbe des taux américains de 1 mois à 30 ans, aujourd'hui, il y a un mois et un an, écarts 10 ans - 2 ans et 10 ans - 3 mois (`webapp/macro_curves.py`, lac local seulement) |
+| D34 | fait | page « Audit de fuite » (`/audit-fuite`, menu Données) : séries retardées ou retirées par la garde d'alignement, par mécanisme, avec la corrélation de rang ; vue par cible (`tracking/leak_audit.py`, sur `data_quality_issue`) |
+| D35 | fait | Portefeuille : carte des corrélations conditionnelles DCC entre 8 cibles (au choix, 10 au plus), une date par semaine sur 3 ans, curseur de date (`webapp/dcc_map.py`, `dcc.correlation_path`) |
+| D37 | fait en partie | lecture de /predictions sur téléphone (colonne des actifs figée, cases resserrées sous 640 px). L'accès depuis le réseau local n'est PAS ouvert : `PATRICK_EXTRA_HOSTS` existe déjà, mais écouter hors de la machine est une décision à prendre |
+| D40 | fait | fiche d'un actif : pastille de fraîcheur (date de la dernière barre, retard en jours ouvrés ; avertissement au-delà de la fenêtre de publication, erreur au-delà de 4 fois) |
+| D42 | reporté au paquet 17 | la page des hypothèses dépend du pré-enregistrement (I44), prévu au paquet 17 |
+| D43 | fait | export des prédictions d'un essai en Parquet (types conservés) à côté du CSV, essai au choix (`?trial=`) ; liens sur la page d'un run et dans l'analyse. Seul l'essai retenu garde ses prédictions |
+| D44 | fait | Exploration : squelette de chargement pendant le calcul d'une étude (Analyse et page d'analyse d'un run en avaient déjà un) |
+| D45 | fait | l'aide « ? » (existante) récapitule aussi les touches des composants : graphiques, onglets, lignes de tableau, vue partagée, palette |
+| D46 | fait | job de captures de la CI : audit axe-core de chaque page principale à 1280 px (`accessibilite.md` dans l'artefact, colonne « axe » du rapport), informatif comme les captures |
+| D50 | fait | accueil : les 3 actions les plus urgentes en tête (erreurs, puis avertissements, puis la plus large), le reste replié |
+

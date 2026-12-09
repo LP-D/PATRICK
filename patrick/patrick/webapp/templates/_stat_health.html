@@ -1,0 +1,48 @@
+{% from "_components.html" import metric %}
+{# Fragment de /sante-statistique (D18) : une section par famille (directionnelle, alpha), jamais mélangées (F05). `sh` = stat_health.overview #}
+<div class="metric-grid">
+{{ metric(t('sh_kpi_trials'), (sh.cumulative_trials | num(0)), t('sh_kpi_trials_rel', runs=sh.n_runs, targets=sh.n_targets), "neutral") }}
+</div>
+{% for f in sh.families %}
+<section class="card sh-family" aria-labelledby="sh-fam-{{ f.family }}">
+<h2 id="sh-fam-{{ f.family }}" class="flush-top">{{ t('sh_family_' ~ f.family) }}</h2>
+{% if not f.m %}
+<p class="hint">{{ t('sh_empty') }}</p>
+{% else %}
+<div class="metric-grid">
+{{ metric(t('sh_kpi_m'), f.m, t('sh_kpi_m_rel', p=f.n_with_p, u=f.n_untestable, b=f.n_selection_biased), "neutral") }}
+{{ metric(t('sh_kpi_raw'), f.n_raw, t('sh_kpi_raw_rel', a=sh.alpha, e=(f.expected_raw_h0 | num(1))), "ok" if f.n_raw > 1.5 * f.expected_raw_h0 and f.n_raw > 0 else "neutral") }}
+{{ metric(t('sh_kpi_bh'), f.n_bh, t('sh_kpi_bh_rel', a=sh.alpha, e=(f.expected_false_bh | num(1))), "ok" if f.n_bh else "neutral") }}
+{{ metric(t('sh_kpi_pi0'), (f.pi0 | num(2)), t('sh_kpi_pi0_rel', n=(f.n_signal_est | num(0))) if f.pi0 is not none else t('sh_kpi_pi0_none'), "neutral") }}
+</div>
+{% set h = f.histogram %}{% set top = [h.counts | max, h.expected] | max %}
+{% if f.n_with_p %}
+<figure class="sh-hist">
+<svg viewBox="0 0 400 140" role="img" aria-label="{{ t('sh_hist_aria', n=f.n_with_p, e=(h.expected | num(1))) }}" preserveAspectRatio="none">
+{% for c in h.counts %}{% set bh = (120 * c / (top or 1)) | round(2) %}
+<rect class="sh-bar{{ ' sh-bar-low' if loop.index0 * 20 < sh.alpha * 400 else '' }}" x="{{ loop.index0 * 20 + 1 }}" y="{{ 125 - bh }}" width="18" height="{{ bh }}"><title>[{{ h.edges[loop.index0] }} ; {{ h.edges[loop.index0 + 1] }}[ : {{ c }}</title></rect>
+{% endfor %}
+{% set ey = (125 - 120 * h.expected / (top or 1)) | round(2) %}
+<line class="sh-h0" x1="0" x2="400" y1="{{ ey }}" y2="{{ ey }}"></line>
+<line class="sh-axis" x1="0" x2="400" y1="125" y2="125"></line>
+<text class="sh-tick" x="0" y="138">0</text><text class="sh-tick" x="196" y="138">0,5</text><text class="sh-tick" x="392" y="138">1</text>
+</svg>
+<figcaption class="hint">{{ t('sh_hist_caption', e=(h.expected | num(1))) }}</figcaption>
+</figure>
+{% endif %}
+{% if f.discoveries %}
+<details class="sh-disc">
+<summary>{{ t('sh_disc_title', n=f.discoveries | length) }}</summary>
+<table class="data-table">
+<thead><tr><th>{{ t('sh_col_target') }}</th><th class="num">p</th><th class="num">q</th><th>{{ t('sh_col_test') }}</th><th class="num">{{ t('sh_col_k') }}</th></tr></thead>
+<tbody>
+{% for d in f.discoveries %}
+<tr><td><a href="/targets/{{ d.target | urlencode }}">{{ d.target }}</a></td><td class="num pk-mono">{{ (d.p_value | num(4)) }}</td><td class="num pk-mono">{{ (d.q_value | num(4)) }}</td><td>{{ d.test or '—' }}</td><td class="num pk-mono">{{ d.k or '—' }}{% if d.k_effective %} ({{ (d.k_effective | num(1)) }}){% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</details>
+{% endif %}
+{% endif %}
+</section>
+{% endfor %}

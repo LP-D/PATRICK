@@ -9,6 +9,9 @@
 </h1>
 <p class="page-subtitle">{{ t('macro_sections_hint') }}</p>
 
+{# D33 (200 idées) : structure par terme du VIX et courbe des taux du jour, lues dans le lac local (`webapp/macro_curves.py`) #}
+{{ lazy_block('/fragments/macro-curves', 6, t('sb_loading'), t('lazy_retry')) }}
+
 {# FRED contre ALFRED : ce que change la première publication (chargé après l'affichage ; le calcul se lance par le bouton). #}
 {{ lazy_block('/fragments/macro-alfred', 4, t('sb_loading'), t('lazy_retry')) }}
 

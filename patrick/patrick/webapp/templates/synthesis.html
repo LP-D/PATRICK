@@ -17,12 +17,21 @@
 {# ---- À faire : ce qui demande une action maintenant, avec le lien vers la page où agir (`tracking/home.py::action_items`) ---- #}
 {% if home.actions %}
 <section class="card home-actions" aria-labelledby="home-actions-title">
-<h2 id="home-actions-title" class="flush-top">{{ t('hm_actions_title') }}</h2>
+<h2 id="home-actions-title" class="flush-top">{{ t('hm_actions_today') if home.actions | length > 3 else t('hm_actions_title') }}</h2>
+{# D50 (200 idées) : les trois lignes les plus urgentes d'abord (`home.sort_by_urgency`), les autres repliées #}
+{% macro action_row(a) %}<li class="home-action home-action-{{ a.level }}"><span>{{ t('hm_action_' ~ a.key, n=a.n, d=a.days or 0, r=a.running or 0, s=a.series or '') }}</span><a class="btn-secondary" href="{{ a.href }}">{{ t('hm_action_open') }}</a></li>{% endmacro %}
+<ol class="home-actions-list">
+{% for a in home.actions[:3] %}{{ action_row(a) }}
+{% endfor %}
+</ol>
+{% if home.actions | length > 3 %}
+<details class="home-actions-more"><summary>{{ t('hm_actions_more', n=home.actions | length - 3) }}</summary>
 <ul class="home-actions-list">
-{% for a in home.actions %}
-<li class="home-action home-action-{{ a.level }}"><span>{{ t('hm_action_' ~ a.key, n=a.n, d=a.days or 0, r=a.running or 0, s=a.series or '') }}</span><a class="btn-secondary" href="{{ a.href }}">{{ t('hm_action_open') }}</a></li>
+{% for a in home.actions[3:] %}{{ action_row(a) }}
 {% endfor %}
 </ul>
+</details>
+{% endif %}
 </section>
 {% endif %}
 

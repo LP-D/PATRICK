@@ -1,0 +1,34 @@
+{# D33 (200 idées, 2026-12-08) : structure par terme du VIX et courbe des taux, aujourd'hui contre un mois (et un an) plus tôt.
+   `mc` = macro_curves.build ; tracés en SVG côté serveur, abscisses régulières (une par échéance). #}
+{% macro curve_svg(g, keys, aria) %}
+<svg class="mc-svg" viewBox="0 0 {{ g.width }} {{ g.height }}" role="img" aria-label="{{ aria }}">
+  {% for tk in g.yticks %}<line class="mc-grid" x1="{{ g.pad }}" x2="{{ g.width - g.pad }}" y1="{{ tk.y }}" y2="{{ tk.y }}"></line><text class="mc-tick" x="2" y="{{ tk.y + 3 }}">{{ tk.label }}</text>{% endfor %}
+  {% for k in keys %}{% set p = g.paths[k] %}
+  {% if p.d %}<path class="mc-line mc-{{ k }}" d="{{ p.d }}"></path>{% endif %}
+  {% if k == 'now' %}{% for x, y in p.dots %}<circle class="mc-dot" cx="{{ x }}" cy="{{ y }}" r="2.5"></circle>{% endfor %}{% endif %}
+  {% endfor %}
+  {% for xl in g.xlabels %}<text class="mc-tick" x="{{ xl.x }}" y="{{ g.height - 6 }}" text-anchor="middle">{{ xl.label }}</text>{% endfor %}
+</svg>
+{% endmacro %}
+<div class="mc-grid-2">
+<section class="card mc-card" aria-labelledby="mc-vix">
+  <h2 id="mc-vix" class="flush-top">{{ t('mc_vix_title') }}</h2>
+  {% if mc.vix %}{% set v = mc.vix %}
+  <p class="hint">{{ t('mc_vix_state_' ~ v.state, r=(v.ratio | num(2))) }}{% if v.ratio_month %} {{ t('mc_vix_month', r=(v.ratio_month | num(2))) }}{% endif %}</p>
+  {{ curve_svg(mc.vix_svg, ('month', 'now'), t('mc_vix_aria', d=v.date)) }}
+  <p class="mc-legend"><span class="mc-key mc-now"></span>{{ t('mc_now', d=v.date) }} <span class="mc-key mc-month"></span>{{ t('mc_month') }}</p>
+  <table class="data-table mc-table"><tbody>
+  {% for p in v.points %}<tr><th>{{ p.label }}</th><td class="num pk-mono">{{ (p.now | num(2)) }}</td><td class="num pk-mono hint">{{ (p.month | num(2)) }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="hint">{{ t('mc_missing') }}</p>{% endif %}
+</section>
+<section class="card mc-card" aria-labelledby="mc-curve">
+  <h2 id="mc-curve" class="flush-top">{{ t('mc_curve_title') }}</h2>
+  {% if mc.curve %}{% set c = mc.curve %}
+  <p class="hint">{{ t('mc_curve_spreads', a=(c.s10_2 | num(2, signed=True)), b=(c.s10_3m | num(2, signed=True))) }}{% if c.inverted %} <strong class="neg">{{ t('mc_curve_inverted') }}</strong>{% endif %}</p>
+  {{ curve_svg(mc.curve_svg, ('year', 'month', 'now'), t('mc_curve_aria', d=c.date)) }}
+  <p class="mc-legend"><span class="mc-key mc-now"></span>{{ t('mc_now', d=c.date) }} <span class="mc-key mc-month"></span>{{ t('mc_month') }} <span class="mc-key mc-year"></span>{{ t('mc_year') }}</p>
+  {% else %}<p class="hint">{{ t('mc_missing') }}</p>{% endif %}
+</section>
+</div>
+<p class="hint">{{ t('mc_source') }}</p>

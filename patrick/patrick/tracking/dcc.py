@@ -55,6 +55,16 @@ def dcc_covariance(returns: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     z = np.column_stack(zs)
     z = z[np.isfinite(z).all(axis=1)]
 
+    a, b = _fit_ab(z)
+    _ll, q_next = _dcc_path(z, a, b)
+    d = np.sqrt(np.diag(q_next))
+    r_next = q_next / np.outer(d, d)
+    D = np.diag(sig)
+    cov = pd.DataFrame(D @ r_next @ D, index=data.columns, columns=data.columns)
+    return cov, {"a": a, "b": b, "persistence": a + b, "n_obs": len(z)}
+
+
+def _fit_ab(z: np.ndarray) -> tuple[float, float]:
     def neg(p):
         a, b = p
         if a < 0 or b < 0 or a + b >= 0.999:
@@ -62,10 +72,29 @@ def dcc_covariance(returns: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         return -_dcc_path(z, a, b)[0]
 
     best = optimize.minimize(neg, x0=[0.03, 0.94], method="Nelder-Mead", options={"xatol": 1e-4, "fatol": 1e-3, "maxiter": 200})
-    a, b = (float(v) for v in best.x)
-    _ll, q_next = _dcc_path(z, a, b)
-    d = np.sqrt(np.diag(q_next))
-    r_next = q_next / np.outer(d, d)
-    D = np.diag(sig)
-    cov = pd.DataFrame(D @ r_next @ D, index=data.columns, columns=data.columns)
-    return cov, {"a": a, "b": b, "persistence": a + b, "n_obs": len(z)}
+    return float(best.x[0]), float(best.x[1])
+
+
+def correlation_path(returns: pd.DataFrame, every: int = 5) -> dict:
+    """D35 (200 idées, 2026-12-08) : la trajectoire des corrélations conditionnelles R_t (connues la veille de t), une date sur `every`
+    plus la dernière, pour la carte des corrélations dynamiques. Mêmes étapes que `dcc_covariance` (GARCH par actif, DCC(1,1)).
+    `{dates, symbols, matrices (listes n x n arrondies à 3 décimales), a, b, persistence}`."""
+    data = returns.dropna()
+    if len(data) < 250 or data.shape[1] < 2:
+        raise ValueError("DCC : au moins 250 dates communes et deux actifs.")
+    z = np.column_stack([_garch_step(data[col])[0] for col in data.columns])
+    keep = np.isfinite(z).all(axis=1)
+    z, dates = z[keep], data.index[keep]
+    a, b = _fit_ab(z)
+    qbar = np.cov(z, rowvar=False)
+    q = qbar.copy()
+    out_dates, mats = [], []
+    T = len(z)
+    for t in range(T):
+        if t % every == 0 or t == T - 1:
+            d = np.sqrt(np.clip(np.diag(q), 1e-12, None))
+            r = np.clip(q / np.outer(d, d), -1.0, 1.0)
+            out_dates.append(str(dates[t])[:10])
+            mats.append(np.round(r, 3).tolist())
+        q = (1 - a - b) * qbar + a * np.outer(z[t], z[t]) + b * q
+    return {"dates": out_dates, "symbols": [str(c) for c in data.columns], "matrices": mats, "a": a, "b": b, "persistence": a + b}

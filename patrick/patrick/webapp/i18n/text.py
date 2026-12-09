@@ -12,6 +12,14 @@ def _s(fr: str, en: str) -> dict[str, str]:
 TEXT_STRINGS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ /portfolio : Black-Litterman
     "pf_bl_title": _s("Black-Litterman (probabilités calibrées)", "Black-Litterman (calibrated probabilities)"),
+    # D35 (200 idées, 2026-12-08) : corrélations dynamiques (DCC-GARCH) entre cibles
+    "dcc_title": _s("Corrélations dynamiques entre cibles", "Dynamic correlations between targets"),
+    "dcc_sub": _s("Corrélations conditionnelles d'un DCC-GARCH (Engle 2002) sur les rendements journaliers, une date par semaine sur trois ans : en crise, elles montent en quelques jours au lieu de se diluer dans une moyenne d'un an.", "Conditional correlations of a DCC-GARCH (Engle 2002) on daily returns, one date a week over three years: in a crisis they rise within days instead of fading into a one-year average."),
+    "dcc_symbols": _s("Cibles (séparées par des virgules, 10 au plus)", "Targets (comma-separated, 10 at most)"),
+    "dcc_date": _s("Date", "Date"),
+    "dcc_params": _s("DCC(1,1) : a = {a}, b = {b}, persistance {p} ; {n} dates.", "DCC(1,1): a = {a}, b = {b}, persistence {p}; {n} dates."),
+    "dcc_too_short": _s("Pas assez d'historique commun (250 séances et deux cibles au moins).", "Not enough common history (at least 250 sessions and two targets)."),
+    "dcc_missing": _s("Absentes du lac local : {s}.", "Missing from the local data lake: {s}."),
     "pf_bl_term": _s("Black-Litterman", "Black-Litterman"),
     "pf_bl_sub": _s(
         "Déplace le portefeuille de référence HRP vers les actifs dont le modèle annonce une hausse (ou une baisse) nette ; "

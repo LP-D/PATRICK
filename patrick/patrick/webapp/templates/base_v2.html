@@ -25,6 +25,8 @@ script below (no flash), otherwise the OS preference applies.
                 /* VI27 / VI28 (25/11) : tableaux denses, thème haute lisibilité (réglés sur /reglages) */
                 if (localStorage.getItem("patrick-density") === "dense") root.setAttribute("data-density", "dense");
                 if (localStorage.getItem("patrick-contrast") === "high") root.setAttribute("data-contrast", "high");
+                /* D24 (200 idées) : palette pour daltoniens, hausse bleue et baisse orange */
+                if (localStorage.getItem("patrick-palette") === "cb") root.setAttribute("data-palette", "cb");
             } catch (e) { /* storage blocked: OS theme, expanded sidebar */ }
             /* Page affichée dans un volet de /split : sans barre latérale ni barre du haut (l'adresse de la fenêtre parente est lisible : même origine). */
             try { if (window.self !== window.top && window.top.location.pathname === "/split") document.documentElement.setAttribute("data-embed", ""); } catch (e) { /* autre origine : page complète */ }
@@ -322,6 +324,16 @@ script below (no flash), otherwise the OS preference applies.
                 <dt><span class="kbd">?</span></dt><dd>{{ t('kbd_help') }}</dd>
                 <dt><span class="kbd">Esc</span></dt><dd>{{ t('kbd_close') }}</dd>
             </dl>
+            {# D45 (200 idées, 2026-12-08) : les touches propres aux composants des pages (relevées dans les gestionnaires keydown des JS) #}
+            <h3 class="kbd-help-sub">{{ t('kbd_in_pages') }}</h3>
+            <dl class="kbd-help-list">
+                <dt><span class="kbd">+</span> <span class="kbd">-</span> <span class="kbd">←</span> <span class="kbd">→</span> <span class="kbd">0</span></dt><dd>{{ t('kbd_chart') }}</dd>
+                <dt><span class="kbd">←</span> <span class="kbd">→</span></dt><dd>{{ t('kbd_tabs') }}</dd>
+                <dt><span class="kbd">{{ t('kbd_enter') }}</span> <span class="kbd">{{ t('kbd_space') }}</span></dt><dd>{{ t('kbd_rows') }}</dd>
+                <dt><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>{{ t('kbd_split') }}</dd>
+                <dt><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">{{ t('kbd_enter') }}</span></dt><dd>{{ t('kbd_palette') }}</dd>
+            </dl>
+            {% block kbd_extra %}{% endblock %}
         </div>
     </div>
     <script src="{{ asset('confirm.js') }}"></script>

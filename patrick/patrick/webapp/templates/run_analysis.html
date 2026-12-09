@@ -31,7 +31,9 @@
     <a class="btn-secondary" href="/runs">{{ t('ra_open_all') }}</a>
     <span class="ra-export row">
         <a class="btn-secondary" href="/runs/{{ info.run_id | urlencode }}/analyse/export" download>{{ t('ra_export_html') }}</a>
+        <a class="btn-secondary" href="/runs/{{ info.run_id | urlencode }}/analyse/export?print=1" target="_blank" rel="noopener">{{ t('ra_export_pdf') }}</a>
         {% if info.mode == 'ml' %}<a class="btn-secondary" href="/api/runs/{{ info.run_id | urlencode }}/export/predictions.csv" download>{{ t('ra_export_pred') }}</a>
+        <a class="btn-secondary" href="/api/runs/{{ info.run_id | urlencode }}/export/predictions.parquet" download>{{ t('ra_export_pred_parquet') }}</a>
         <a class="btn-secondary" href="/api/runs/{{ info.run_id | urlencode }}/export/equity.csv" download>{{ t('ra_export_eq') }}</a>{% endif %}
     </span>
 </p>

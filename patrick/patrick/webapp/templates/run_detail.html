@@ -500,7 +500,7 @@
 {% endif %}
 {% set _ = rows.append([
     tr.trial_id, tr.regime, tr.algo, tr.sampler, tr.n_features, tr.selector, perf,
-    (t('rd_tr_best') if tr.is_best else ''),
+    (t('rd_tr_best') ~ ' · <a href="/api/runs/' ~ (run.run_id | urlencode) ~ '/export/predictions.csv?trial=' ~ tr.trial_id ~ '" download>CSV</a> · <a href="/api/runs/' ~ (run.run_id | urlencode) ~ '/export/predictions.parquet?trial=' ~ tr.trial_id ~ '" download>Parquet</a>') if tr.is_best else '',
 ]) %}
 {% set _ = row_classes.append('best' if tr.is_best else '') %}
 {% endfor %}

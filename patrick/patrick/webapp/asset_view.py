@@ -42,6 +42,22 @@ def history(symbol: str, today: date | None = None) -> dict:
     return {"first": first, "years": data_health.years_available(first, today)}
 
 
+def freshness(symbol: str, source: str, as_of=None, store=None) -> dict | None:
+    """D40 (200 idées, 2026-12-08) : date de la dernière barre de `symbol` et retard en jours ouvrés, lus dans le lac local seulement
+    (`data/freshness.compute_freshness`, jamais de requête au fournisseur). `level` : `ok`, `warning` (au-delà de la fenêtre normale de
+    publication de sa périodicité) ou `error` (plus de 4 fois cette fenêtre). None si la série n'a jamais été ingérée."""
+    from patrick.data import freshness as datafresh
+    try:
+        res = datafresh.compute_freshness(symbol, symbol, source, store=store, as_of=as_of)
+    except (OSError, ValueError, KeyError):
+        return None
+    if res.state == "disabled" or res.business_days_late is None:
+        return None
+    window = datafresh.PERIODICITY_ALERT_THRESHOLD_BDAYS.get(res.periodicity, 5)
+    level = res.state if res.state != "warning" or res.business_days_late <= 4 * window else "error"
+    return {"date_max": res.date_max, "late": int(res.business_days_late), "periodicity": res.periodicity, "level": level}
+
+
 def fund_usage(conn: sqlite3.Connection, symbol: str) -> list[dict]:
     """Stratégies du fonds qui ont passé au moins un ordre sur `symbol` : `{strategy_id, name, wrapper, n_orders, last_order, kinds}`."""
     rows = conn.execute(

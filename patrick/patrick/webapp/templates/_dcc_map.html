@@ -1,0 +1,28 @@
+{# D35 (200 idées, 2026-12-08) : carte des corrélations dynamiques (DCC-GARCH). La carte affichée est celle de la dernière date ; le curseur
+   (`static/dcc_map.js`) relit les classes de couleur de la date choisie dans le JSON joint. `dm` = dcc_map.build. #}
+{% if dm.error %}
+<p class="hint">{{ t('dcc_too_short') }}{% if dm.missing %} {{ t('dcc_missing', s=dm.missing | join(', ')) }}{% endif %}</p>
+{% else %}
+{% set last = dm.dates | length - 1 %}
+<div class="dcc-map" data-dcc>
+  <script type="application/json" class="dcc-data">{{ payload | safe }}</script>
+  <form class="row dcc-symbols" method="get" data-lazy-form>
+    <label for="dcc-syms">{{ t('dcc_symbols') }}</label>
+    <input id="dcc-syms" name="symbols" value="{{ symbols_raw }}" size="60">
+  </form>
+  <div class="row dcc-slider-row">
+    <label for="dcc-slider">{{ t('dcc_date') }}</label>
+    <input id="dcc-slider" class="dcc-slider" type="range" min="0" max="{{ last }}" step="1" value="{{ last }}" aria-valuetext="{{ dm.dates[last] }}">
+    <output class="dcc-date pk-mono" for="dcc-slider">{{ dm.dates[last] }}</output>
+  </div>
+  <table class="data-table dcc-table">
+    <thead><tr><th></th>{% for s in dm.symbols %}<th class="pk-mono">{{ s }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in dm.matrices[last] %}{% set i = loop.index0 %}
+    <tr><th class="pk-mono">{{ dm.symbols[i] }}</th>{% for v in row %}<td class="num pk-mono dcc-cell {{ dm.classes[last][i][loop.index0] }}" data-i="{{ i }}" data-j="{{ loop.index0 }}">{{ (v | num(2)) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">{{ t('dcc_params', a=(dm.a | num(3)), b=(dm.b | num(3)), p=(dm.persistence | num(3)), n=dm.dates | length) }}{% if dm.missing %} {{ t('dcc_missing', s=dm.missing | join(', ')) }}{% endif %}</p>
+</div>
+{% endif %}

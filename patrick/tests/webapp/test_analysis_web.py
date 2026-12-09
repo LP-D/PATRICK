@@ -187,6 +187,23 @@ def test_exports_predictions_and_equity_csv(client):
     assert c.get("/api/runs/nope/export/predictions.csv").status_code == 404
 
 
+def test_predictions_export_in_parquet_keeps_types_and_rows(client):
+    """D43 (200 idées, 2026-12-08) : mêmes colonnes et mêmes lignes que le CSV, types conservés."""
+    import io
+
+    import pandas as pd
+
+    from patrick.analysis.exports import PREDICTION_COLUMNS
+    c, info = client
+    r = c.get(f"/api/runs/{info['run_id']}/export/predictions.parquet")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    df = pd.read_parquet(io.BytesIO(r.content))
+    n_csv = len(c.get(f"/api/runs/{info['run_id']}/export/predictions.csv").text.strip().splitlines()) - 1
+    assert list(df.columns) == PREDICTION_COLUMNS and len(df) == n_csv
+    assert pd.api.types.is_datetime64_any_dtype(df["date"]) and df["correct"].dropna().isin([0, 1]).all()
+    assert c.get("/api/runs/nope/export/predictions.parquet").status_code == 404
+
+
 def test_standalone_report_embeds_every_section_and_no_script_breakout(client):
     c, info = client
     r = c.get(f"/runs/{info['run_id']}/analyse/export")
@@ -199,6 +216,15 @@ def test_standalone_report_embeds_every_section_and_no_script_breakout(client):
     assert "paths" not in data and data["overview"]["run"]["run_id"] == info["run_id"]
     assert "/static/" not in html.split("</head>")[1].replace("/static/analysis", "")        # rien à charger : styles et scripts sont inclus
     assert html.count("</script>") == html.count("<script")                                    # aucun « </script » dans les données ou le code
+
+
+def test_print_mode_serves_the_report_inline_and_opens_the_print_dialog(client):
+    """D21 (200 idées, 2026-12-08) : `?print=1` ouvre le rapport dans l'onglet et lance l'impression une fois les graphiques tracés."""
+    c, info = client
+    r = c.get(f"/runs/{info['run_id']}/analyse/export?print=1")
+    assert r.status_code == 200 and "attachment" not in r.headers.get("content-disposition", "")
+    assert "window.print()" in r.text and r.text.count("</script>") == r.text.count("<script")
+    assert "window.print()" not in c.get(f"/runs/{info['run_id']}/analyse/export").text
 
 
 def test_standalone_report_survives_a_hostile_run_name(client):

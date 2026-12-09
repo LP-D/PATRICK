@@ -140,7 +140,11 @@
     }
 
     function paint(out, builder) {
-        out.replaceChildren(h("p", { class: "exp-loading", text: tr("exp_running"), role: "status" }));
+        // D44 (200 idées) : un squelette de la taille du résultat plutôt qu'une ligne de texte, le temps du calcul
+        out.replaceChildren(h("div", { class: "ra-skeleton exp-skeleton", role: "status", "aria-busy": "true", "aria-label": tr("exp_running") }, [
+            h("p", { class: "exp-loading hint", text: tr("exp_running") }),
+            h("div", { class: "skeleton-line sk-90" }), h("div", { class: "skeleton-line sk-70" }),
+            h("div", { class: "skeleton-line sk-85" }), h("div", { class: "exp-skeleton-block" })]));
         return function (result) {
             out.replaceChildren(builder(result));
             if (window.PatrickHelp) window.PatrickHelp.scan(out);

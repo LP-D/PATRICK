@@ -460,8 +460,14 @@
                 ? fmtStr(tr("status_progress_units", "{done} of {total} evaluations"), { done: done, total: total })
                 : "";
             const elapsed = fmtDuration(data.elapsed_s);
+            // D26 (200 idées) : l'intervalle à 80 % du reste quand l'historique des runs comparables le donne
+            const ranged = Number.isFinite(data.estimated_remaining_lo_s) && Number.isFinite(data.estimated_remaining_hi_s)
+                && data.estimated_remaining_hi_s > data.estimated_remaining_lo_s;
             const remaining = Number.isFinite(data.estimated_remaining_s)
-                ? fmtDuration(data.estimated_remaining_s)
+                ? fmtDuration(data.estimated_remaining_s) + (ranged
+                    ? " " + fmtStr(tr("status_eta_range", "(between {lo} and {hi})"),
+                                   { lo: fmtDuration(data.estimated_remaining_lo_s), hi: fmtDuration(data.estimated_remaining_hi_s) })
+                    : "")
                 : null;
             const confidence = data.eta_confidence === "moderate" ? "moderate" : "low";
             const statusText = remaining !== null

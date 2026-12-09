@@ -32,6 +32,8 @@ ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_open_analysis": _s("Analyse détaillée", "Detailed analysis"),
     "ra_export_html": _s("Rapport HTML autonome", "Standalone HTML report"),
     "ra_export_pred": _s("Prédictions (CSV)", "Predictions (CSV)"),
+    "ra_export_pred_parquet": _s("Prédictions (Parquet)", "Predictions (Parquet)"),
+    "ra_export_pdf": _s("PDF (impression)", "PDF (print)"),
     "ra_export_eq": _s("Équité simulée (CSV)", "Simulated equity (CSV)"),
     "ra_exported_on": _s("exporté le", "exported on"),
     "ra_png": _s("Enregistrer ce graphique en image PNG", "Save this chart as a PNG image"),

@@ -1,0 +1,59 @@
+{% extends "base_v2.html" %}
+{% from "_components.html" import metric %}
+{% block title %}PATRICK — {{ t('la_title') }}{% endblock %}
+
+{# D34 (200 idées, 2026-12-08) : ce que la garde anti-fuite (`data/alignment.py`) a retardé ou retiré, d'après les décisions écrites à chaque
+   run (`data_quality_issue`, dernier instantané de chaque cible). `la` = leak_audit.overview ; `target_rows` = leak_audit.for_target. #}
+{% block content %}
+<h1 class="page-title">{{ t('la_title') }}</h1>
+<p class="page-subtitle">{{ t('la_subtitle') }}</p>
+<div class="metric-grid">
+{{ metric(t('la_kpi_targets'), la.n_targets, t('la_kpi_targets_rel', n=la.n_series), "neutral") }}
+{{ metric(t('la_kpi_audit'), la.by_mechanism.audit, t('la_kpi_audit_rel'), "warning" if la.by_mechanism.audit else "ok") }}
+{{ metric(t('la_kpi_rules'), la.by_mechanism.alfred + la.by_mechanism.publication, t('la_kpi_rules_rel', a=la.by_mechanism.alfred, p=la.by_mechanism.publication), "neutral") }}
+{{ metric(t('la_kpi_dropped'), la.by_mechanism.dropped, t('la_kpi_dropped_rel'), "error" if la.by_mechanism.dropped else "ok") }}
+</div>
+
+<form class="row la-filter" method="get" action="/audit-fuite">
+  <label for="la-target">{{ t('la_target') }}</label>
+  <input id="la-target" name="target" value="{{ target or '' }}" list="la-targets" placeholder="^GSPC">
+  <datalist id="la-targets">{% for tg in la.targets %}<option value="{{ tg }}"></option>{% endfor %}</datalist>
+  <button class="btn-secondary" type="submit">{{ t('la_show') }}</button>
+</form>
+
+{% if target %}
+<section class="card" aria-labelledby="la-tgt">
+<h2 id="la-tgt" class="flush-top">{{ t('la_target_title', t=target | iname) }} <a class="hint" href="/targets/{{ target | urlencode }}">{{ target }}</a></h2>
+{% if target_rows %}
+<table class="data-table">
+<thead><tr><th>{{ t('la_col_series') }}</th><th>{{ t('la_col_mech') }}</th><th class="num">{{ t('la_col_corr') }}</th><th>{{ t('la_col_detail') }}</th></tr></thead>
+<tbody>
+{% for r in target_rows %}
+<tr><td class="pk-mono">{{ r.series }}</td>
+<td>{% if r.dropped %}<span class="neg">{{ t('la_m_dropped') }}</span>{% elif r.audit %}{{ t('la_m_audit') }}{% elif r.alfred %}{{ t('la_m_alfred') }}{% elif r.publication %}{{ t('la_m_publication') }}{% endif %}</td>
+<td class="num pk-mono">{{ (r.max_abs_corr | num(2)) }}</td>
+<td class="hint">{{ r.detail }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}<p class="hint">{{ t('la_target_none') }}</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="la-series">
+<h2 id="la-series" class="flush-top">{{ t('la_series_title') }}</h2>
+<p class="hint">{{ t('la_series_hint') }}</p>
+{% if la.series %}
+<table class="data-table">
+<thead><tr><th>{{ t('la_col_series') }}</th><th class="num">{{ t('la_col_targets') }}</th><th class="num">{{ t('la_m_audit') }}</th><th class="num">{{ t('la_col_corr') }}</th><th class="num">{{ t('la_m_alfred') }}</th><th class="num">{{ t('la_m_publication') }}</th><th class="num">{{ t('la_m_dropped') }}</th><th>{{ t('la_col_examples') }}</th></tr></thead>
+<tbody>
+{% for s in la.series %}
+<tr><td class="pk-mono">{{ s.series }}</td><td class="num pk-mono">{{ s.n_targets }}</td><td class="num pk-mono">{{ s.n_audit or '' }}</td>
+<td class="num pk-mono">{{ (s.max_abs_corr | num(2)) }}</td>
+<td class="num pk-mono">{{ s.n_alfred or '' }}</td><td class="num pk-mono">{{ s.n_publication or '' }}</td><td class="num pk-mono{{ ' neg' if s.n_dropped else '' }}">{{ s.n_dropped or '' }}</td>
+<td>{% for tg in s.targets[:4] %}<a href="/audit-fuite?target={{ tg | urlencode }}">{{ tg }}</a>{{ ', ' if not loop.last else '' }}{% endfor %}{% if s.targets | length > 4 %} …{% endif %}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}<p class="hint">{{ t('la_empty') }}</p>{% endif %}
+</section>
+<details class="card"><summary>{{ t('la_method_title') }}</summary><p>{{ t('la_method') }}</p></details>
+{% endblock %}

@@ -11,6 +11,7 @@
     {% if fiche.group and not (fiche.class_key and group_labels.get(fiche.group, fiche.group) == t('nav_' ~ fiche.class_key)) %}{{ group_labels.get(fiche.group, fiche.group) }} · {% endif %}
     <span class="pk-mono">{{ target }}</span> · {{ t('as_source_' ~ fiche.source) }}
     {% if fiche.history.first %} · {{ t('as_history', d=fiche.history.first, y=('%.1f' | format(fiche.history.years))) }}{% endif %}
+    {% if fiche.freshness %}{% set fr = fiche.freshness %} · <span class="fresh-chip fresh-{{ fr.level }}" title="{{ t('as_fresh_title', p=t('as_fresh_per_' ~ fr.periodicity)) }}">{{ t('as_fresh', d=fr.date_max, n=fr.late) if fr.late else t('as_fresh_today', d=fr.date_max) }}</span>{% endif %}
 </p>
 {# Plus une cible (série macro, actif rétrogradé, sorti du catalogue : `config/targets.py`) : pas de lancement, le bandeau dit pourquoi #}
 {% if fiche.non_target %}

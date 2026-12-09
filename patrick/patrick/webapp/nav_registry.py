@@ -79,6 +79,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
     NavEntry("models_registry", "Registre de modèles", "/modeles", "pilotage", 21, "nav_models_registry", group="suivi",
              child_routes=("/modeles/fiche",)),
     NavEntry("guardrails", "Garde-fous", "/garde-fous", "pilotage", 22, "nav_guardrails", group="suivi"),
+    NavEntry("stat_health", "Santé statistique", "/sante-statistique", "pilotage", 23, "nav_stat_health", group="suivi"),
     NavEntry("predictions", "Prédictions", "/predictions", "pilotage", 30, "nav_predictions", group="signaux"),
     NavEntry("drift", "Dérive", "/derive", "pilotage", 31, "nav_drift", group="signaux"),
     NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux"),
@@ -93,6 +94,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
              child_routes=("/resultats/titre/{symbol}", "/resultats/evenement")),
     NavEntry("donnees", "Données", "/donnees", "pilotage", 50, "nav_donnees", group="donnees",
              child_routes=("/data-quality",)),
+    NavEntry("leak_audit", "Audit de fuite", "/audit-fuite", "pilotage", 51, "nav_leak_audit", group="donnees"),
     # Écrans côte à côte : plusieurs pages de l'application affichées en même temps, dans des volets (dispositions de type Windows).
     NavEntry("split", "Côte à côte", "/split", "pilotage", 60, "nav_split"),
     # MODELES -- cadrer et lancer l'entrainement, une page par famille : machine learning (arbres, boosting),
