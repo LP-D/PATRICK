@@ -9,6 +9,7 @@ import sqlite3
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import NEW_RUN_INGEST_TAG
 
 from patrick.config.schema import RunConfig
 from patrick.data.publication_lag import PIT_VERSION
@@ -100,7 +101,7 @@ def test_report_for_web_run_includes_phase2_stats(tmp_path):
     store_root = str(tmp_path / "store")
     # Point-in-time version expected by `ingest()` (F01), else the worker fetches real data.
     DataStore(root=store_root).save(f"raw_{TARGET_SYMBOL}", _synthetic_raw_no_floor(),
-                                    meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+                                    meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
 
     import os
     os.environ["PATRICK_DB_PATH"] = db_path

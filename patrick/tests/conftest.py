@@ -65,6 +65,17 @@ def pytest_sessionfinish(session, exitstatus):
 # past the 20-year threshold -- see KNOWN_ISSUES.md).
 OLD_ENOUGH_START = (pd.Timestamp.today() - pd.Timedelta(days=30 * 365.25)).strftime("%Y-%m-%d")
 
+# Version d'ingestion d'un run neuf (A32/A39, paquet 14) : un snapshot préparé par un test pour un run neuf porte ce suffixe dans sa
+# version de cache, sinon l'ingestion le juge périmé et retélécharge (le vrai marché, ou une cible synthétique introuvable).
+def _new_run_ingest_tag() -> str:
+    from patrick.config.defaults import CURRENT_INGEST_VERSION
+    from patrick.config.schema import DataQualityConfig
+    from patrick.data.ingest import ingest_version_tag
+    return ingest_version_tag(DataQualityConfig(ingest_version=CURRENT_INGEST_VERSION))
+
+
+NEW_RUN_INGEST_TAG = _new_run_ingest_tag()
+
 
 @pytest.fixture
 def conn(tmp_path):

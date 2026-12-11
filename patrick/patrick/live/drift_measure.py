@@ -43,7 +43,13 @@ def measure_pool(conn: sqlite3.Connection, target: str, horizon: int, full_pool:
         reference = trackdb.get_drift_reference(conn, target, horizon, feature)
         if reference is not None:
             psi[feature] = drift.psi_from_reference(reference, recent[feature].to_numpy(), smoothing=drift.PSI_SMOOTHING)
-            thresholds[feature] = drift.psi_null_threshold(reference, history[feature].to_numpy(), recent_window)
+            past = history[feature]
+            if reference.get("train_end"):
+                # Seuil sur la période d'entraînement seulement : avec tout le passé, une dérive commencée avant la fenêtre mesurée
+                # entrait dans la loi « sans changement » et relevait le seuil jusqu'au PSI à juger. Une référence plus ancienne (sans
+                # `train_end`) garde l'ancien calcul jusqu'à la prochaine exportation du modèle.
+                past = past[past.index <= pd.Timestamp(reference["train_end"])]
+            thresholds[feature] = drift.psi_null_threshold(reference, past.to_numpy(), recent_window)
     return (psi, thresholds) if psi else None
 
 

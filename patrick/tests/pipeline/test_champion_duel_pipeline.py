@@ -10,6 +10,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import NEW_RUN_INGEST_TAG
 
 from patrick.config.schema import RunConfig
 from patrick.data.publication_lag import PIT_VERSION
@@ -61,7 +62,7 @@ def test_second_run_duels_the_first_on_the_same_holdout(tmp_path, monkeypatch, f
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))
-    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
 
     first = run_pipeline(_config(tmp_path, "first", first_families),
                          store=store, db_path=db_path)
@@ -83,9 +84,13 @@ def test_second_run_duels_the_first_on_the_same_holdout(tmp_path, monkeypatch, f
         archived = champions.list_archive(conn, TARGET, 5)
         assert len(archived) == 1
         loser = archived[0]["run_id"]
-        assert loser == decision["pruned_run"] != in_title["run_id"]
         assert first_run in (loser, in_title["run_id"])
-        assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = ?", (loser,)).fetchone()[0] == 0
+        if decision.get("shadow") is None:
+            assert loser == decision["pruned_run"] != in_title["run_id"]
+            assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = ?", (loser,)).fetchone()[0] == 0
+        else:  # I35 (paquet 8) : un challenger battu de peu reste en ombre, son run n'est pas supprimé
+            assert loser == decision["shadow"] != in_title["run_id"] and decision["pruned_run"] is None
+            assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = ?", (loser,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = ?", (in_title["run_id"],)).fetchone()[0] == 1
         duel = json.loads(archived[0]["duel_json"])
         assert duel["champion_pool"] == "rebuilt"
@@ -112,7 +117,7 @@ def test_every_horizon_of_a_launch_keeps_its_own_holdout(tmp_path, monkeypatch):
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))
-    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
     config = _config(tmp_path, "multi", LIGHT).model_copy(deep=True)
     config.objective.horizons = [3, 5]
 
@@ -154,7 +159,7 @@ def test_every_holdout_read_of_a_launch_is_registered_with_its_purpose_and_run(t
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))
-    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
     config = _config(tmp_path, "reads", LIGHT).model_copy(deep=True)
     config.objective.horizons = [3, 5]
 
@@ -180,7 +185,7 @@ def test_the_duel_registers_its_reads_of_the_champion_on_the_same_holdout(tmp_pa
     db_path = str(tmp_path / "patrick.db")
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     store = DataStore(root=str(tmp_path / "store"))
-    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+    store.save(f"raw_{TARGET}", _raw(), meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
 
     run_pipeline(_config(tmp_path, "first", FULL), store=store, db_path=db_path)
     conn = trackdb.connect(db_path)
