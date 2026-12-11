@@ -139,10 +139,19 @@ from patrick.webapp.routes import (
     knowledge as knowledge_routes,
 )
 from patrick.webapp.routes import (
+    macro as macro_routes,
+)
+from patrick.webapp.routes import (
     news as news_routes,
 )
 from patrick.webapp.routes import (
+    phase9 as phase9_routes,
+)
+from patrick.webapp.routes import (
     placements as placements_routes,
+)
+from patrick.webapp.routes import (
+    queue as queue_routes,
 )
 from patrick.webapp.routes import (
     risk as risk_routes,
@@ -1176,115 +1185,8 @@ def relaunch_run(run_id: str):
     return RedirectResponse(f"/runs/{job_view['id']}", status_code=303)
 
 
-@app.get("/api/night-status")
-def night_status_api():
-    """État de la dernière tâche de nuit (D21) : la barre du haut ne montre une puce que si elle a échoué, été partielle ou manquée."""
-    from patrick.system import night_status
-    return night_status.night_status()
-
-
-@app.get("/api/run-state")
-def run_state():
-    """Lightweight aggregated state (active run + queue) — periodic JS-side
-    polling to track queue progress, distinct from the detailed polling of
-    `/runs/{run_id}/status` (progress/logs of a specific run)."""
-    run_manager.recover_interrupted_runs()               # un worker disparu (PC éteint) : job remis en file, worker relancé
-    active = run_manager.active_run()
-    queue = run_manager.queued_runs()
-    return {
-        "active_run": active,
-        "queue": queue,
-        "queue_eta": run_manager.queue_eta(active, queue),   # temps pour vider toute la file (hors veille et pause)
-    }
-
-
-@app.post("/api/jobs/{job_id}/pause")
-def pause_job(job_id: str):
-    job = run_manager.set_active_run_paused(job_id, True)
-    if job is None:
-        raise HTTPException(status_code=409, detail="Ce run n'est plus actif.")
-    return job
-
-
-@app.post("/api/jobs/{job_id}/resume")
-def resume_job(job_id: str):
-    job = run_manager.set_active_run_paused(job_id, False)
-    if job is None:
-        raise HTTPException(status_code=409, detail="Ce run n'est plus actif.")
-    return job
-
-
-@app.post("/api/jobs/{job_id}/stop")
-def stop_job(job_id: str):
-    try:
-        stopped = run_manager.stop_active_run(job_id)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    if not stopped:
-        raise HTTPException(status_code=409, detail="Ce run n'est plus actif.")
-    return {"stopped": True}
-
-
-@app.post("/api/jobs/recover")
-def recover_jobs():
-    """Reprise explicite des jobs interrompus (le bouton « Reprendre » de l'interface, ou un test à la main)."""
-    out = run_manager.recover_interrupted_runs(force=True)
-    return {"requeued": len(out["requeued"]), "failed": len(out["failed"])}
-
-
-@app.delete("/api/queue/{job_id}")
-def remove_queued_job(job_id: str):
-    if not run_manager.remove_queued_run(job_id):
-        raise HTTPException(status_code=409, detail="Cet élément n'est plus dans la file.")
-    return {"removed": 1}
-
-
-@app.post("/api/queue/reorder")
-async def reorder_queued_jobs(request: Request):
-    """Body `{"order": [job_id, ...]}` = the full desired execution order of
-    the queue. Returns the queue as it actually stands afterwards."""
-    try:
-        order = (await request.json())["order"]
-        if not isinstance(order, list) or not all(isinstance(i, str) for i in order):
-            raise TypeError
-    except (ValueError, KeyError, TypeError):
-        return JSONResponse({"error": "order doit être une liste d'identifiants."}, status_code=400)
-    return {"queue": run_manager.reorder_queued_runs(order)}
-
-
-@app.post("/api/queue/hold")
-async def hold_queue(request: Request):
-    """FO26 (25/11) : `{"until": "AAAA-MM-JJTHH:MM"}` retient la file jusqu'à cette heure locale ; `{"until": null}` la relâche."""
-    from patrick.system import queue_hold
-    body = await request.json()
-    raw = body.get("until") if isinstance(body, dict) else None
-    if raw:
-        try:
-            until = datetime.fromisoformat(str(raw))
-        except ValueError:
-            return JSONResponse({"error": "heure attendue au format AAAA-MM-JJTHH:MM"}, status_code=400)
-        queue_hold.set_hold(until)
-    else:
-        queue_hold.set_hold(None)
-    until = queue_hold.hold_until()
-    return {"until": until.isoformat(timespec="minutes") if until and queue_hold.held() else None}
-
-
-@app.post("/api/queue/sort-urgency")
-def sort_queue_by_urgency():
-    """AM9 (25/11) : range la file par urgence (paires sans champion, puis champions les plus anciens) ; renvoie la file rangée."""
-    from patrick.tracking import queue_urgency
-    conn = trackdb.connect()
-    try:
-        order = queue_urgency.sorted_queue(conn)
-    finally:
-        conn.close()
-    return {"queue": run_manager.reorder_queued_runs(order)}
-
-
-@app.delete("/api/queue")
-def clear_queued_jobs():
-    return {"removed": run_manager.clear_queued_runs()}
+# A20 : file d'attente des runs (webapp/routes/queue.py), à la place d'origine.
+queue_routes.register(app, templates, lambda request: _i18n_context(request))
 
 
 def _get_run_or_404(run_id: str) -> dict:
@@ -2705,81 +2607,8 @@ def _register_asset_class_pages() -> None:
 _register_asset_class_pages()
 
 
-def _macro_sections_view(t) -> list[dict]:
-    """/macro: every FRED series of the universe, one panel skeleton each,
-    grouped by domain with the headline indicators first
-    (`D.MACRO_PAGE_SECTIONS`). `training_only` flags the series that feed
-    the models. Since 2026-10-31 NONE is offered as a target any more (`D.NON_TARGET_GROUPS`)."""
-    return [
-        {"key": key, "title": t(f"macro_section_{key}"),
-         "assets": [{"symbol": sid, "label": label, "slug": forms.slug_target(sid),
-                     "training_only": True} for sid, label in series]}
-        for key, series in D.macro_page_sections()
-    ]
-
-
-@app.get("/macro")
-def macro_page(request: Request):
-    """feature/ticker-stats-panel: same panel, for every FRED series of the
-    universe, sectioned by domain (key indicators first)."""
-    t = i18n.translator(i18n.get_lang(request))
-    return templates.TemplateResponse(
-        request, "macro.html",
-        {"macro_sections": _macro_sections_view(t), **_i18n_context(request)},
-    )
-
-
-@app.get("/fragments/dcc-map")
-async def dcc_map_fragment(request: Request, symbols: str | None = None):
-    """D35 (200 idées, 2026-12-08) : corrélations dynamiques (DCC) entre cibles, avec un curseur de date ; calculé à l'ouverture du bloc."""
-    import json as _json
-
-    from patrick.webapp import dcc_map
-
-    syms = dcc_map.parse_symbols(symbols)
-    data = await run_in_threadpool(dcc_map.build, syms)
-    payload = _json.dumps({"dates": data["dates"], "classes": data["classes"], "matrices": data["matrices"]}, separators=(",", ":"))
-    return templates.TemplateResponse(request, "_dcc_map.html", {"dm": data, "payload": payload, "symbols_raw": ",".join(syms),
-                                                                 **_i18n_context(request)})
-
-
-@app.get("/fragments/macro-curves")
-async def macro_curves_fragment(request: Request):
-    """D33 (200 idées, 2026-12-08) : structure par terme du VIX et courbe des taux du jour (lac local, ~0,7 s), sous le titre de /macro."""
-    from patrick.webapp import macro_curves
-
-    data = await run_in_threadpool(macro_curves.build)
-    return templates.TemplateResponse(request, "_macro_curves.html", {"mc": data, **_i18n_context(request)})
-
-
-@app.get("/fragments/macro-alfred")
-def macro_alfred_fragment(request: Request):
-    """Tableau FRED contre ALFRED de la page Macro, lu dans le cache local (jamais d'appel réseau ici)."""
-    from patrick.tracking import alfred_report
-
-    return templates.TemplateResponse(
-        request, "_macro_alfred.html",
-        {"report": alfred_report.load_report(), "state": alfred_report.status(), "key_ok": alfred_report.api_key_available(),
-         **_i18n_context(request)},
-    )
-
-
-@app.post("/api/macro/alfred-refresh")
-def macro_alfred_refresh():
-    """Lance (en arrière-plan) le calcul du rapport FRED contre ALFRED ; une seule exécution à la fois."""
-    from patrick.tracking import alfred_report
-
-    if not alfred_report.api_key_available():
-        raise HTTPException(status_code=409, detail="FRED_API_KEY absente : ALFRED est inaccessible.")
-    started = alfred_report.start_background(refresh=True)
-    return {"started": started, **alfred_report.status()}
-
-
-@app.get("/api/macro/alfred-status")
-def macro_alfred_status():
-    from patrick.tracking import alfred_report
-
-    return alfred_report.status()
+# A20 : page Macro et ses fragments (webapp/routes/macro.py), à la place d'origine.
+macro_routes.register(app, templates, lambda request: _i18n_context(request))
 
 
 @app.get("/equities")
@@ -3134,42 +2963,8 @@ def stats_help_fragment(request: Request, run_id: str | None = None, dm_alpha: f
     )
 
 
-@app.get("/api/phase9/journal")
-def api_phase9_journal(limit: int = 20):
-    conn = trackdb.connect()
-    try:
-        return {"entries": trackdb.list_phase9_journal_entries(conn, limit=limit)}
-    finally:
-        conn.close()
-
-
-@app.post("/api/phase9/journal")
-async def api_phase9_record_journal(request: Request):
-    body = await request.json()
-    action = str(body.get("action") or "manual_review")
-    actor = str(body.get("actor") or "operator")
-    reason = str(body.get("reason") or "phase9 review")
-    before = body.get("before")
-    after = body.get("after")
-    conn = trackdb.connect()
-    try:
-        entry = trackdb.save_phase9_journal_entry(conn, action, actor, before, after, reason)
-    finally:
-        conn.close()
-    return {"entry": entry}
-
-
-@app.post("/api/phase9/snapshot")
-async def api_phase9_snapshot(request: Request):
-    body = await request.json()
-    name = str(body.get("name") or "snapshot")
-    state = body.get("state") or {}
-    conn = trackdb.connect()
-    try:
-        snapshot_id = trackdb.save_phase9_snapshot(conn, name, state)
-    finally:
-        conn.close()
-    return {"snapshot_id": snapshot_id, "snapshot_name": name}
+# A20 : API du journal de la phase 9 (webapp/routes/phase9.py), à la place d'origine.
+phase9_routes.register(app, templates, lambda request: _i18n_context(request))
 
 
 @app.get("/api/runs/{run_id}/trials")
