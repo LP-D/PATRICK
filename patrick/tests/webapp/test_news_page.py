@@ -182,7 +182,7 @@ def test_event_study_reports_the_reaction_when_there_are_enough_events(seeded, m
     store.add_items(conn, items)
     rows = conn.execute("SELECT item_id FROM news_item WHERE source = 'rss:t'").fetchall()
     store.save_scores(conn, service.LEXICON, service.lexicon_version(), {r[0]: (0.8, None) for r in rows})
-    store.save_scores(conn, service.NOVELTY, service.VERSION, {r[0]: (1.0, None) for r in rows})
+    store.save_scores(conn, service.NOVELTY, service.NOVELTY_VERSION, {r[0]: (1.0, None) for r in rows})
     store.save_links(conn, [(r[0], "AAPL", "name") for r in rows])
     conn.close()
     text = TestClient(app).get("/fragments/news-event-study", params={"symbol": "AAPL"}).text

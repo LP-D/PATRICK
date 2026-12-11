@@ -68,6 +68,8 @@ def test_the_page_is_in_the_english_interface_without_leaking_keys(client):
     html = client.get("/exploration").text
     assert "Link between two assets" in html
     visible = re.sub(r"<script.*?</script>", "", html, flags=re.DOTALL)
+    # Les termes du glossaire (D38) s'appellent `exp_*` : l'attribut `data-term` n'est pas du texte affiché.
+    visible = re.sub(r'data-term="[^"]*"', "", visible)
     assert not re.search(r"\bexp_[a-z_]+", visible)
 
 

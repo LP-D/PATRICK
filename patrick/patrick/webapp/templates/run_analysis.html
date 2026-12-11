@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import status_badge, crumb %}
+{% from "_components.html" import status_badge, crumb, glossary_terms %}
 {% block title %}PATRICK — {{ t('ra_title') }} · {{ info.name }}{% endblock %}
 
 {% block session_context %}
@@ -52,6 +52,7 @@
 {% endfor %}
 </div>
 
+{% if info.mode != 'ml' %}{{ glossary_terms(['rl_psr', 'rl_baselines'], t) }}{% endif %}
 <script src="{{ asset('analysis_kit.js') }}"></script>
 <script src="{{ asset('analysis_loader.js') }}"></script>
 {% if info.mode == 'ml' %}

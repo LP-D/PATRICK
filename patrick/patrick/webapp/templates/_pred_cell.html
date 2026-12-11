@@ -1,6 +1,6 @@
 {# Cellule de prédiction (macro `pred_cell`) et petit « ? » (macro `q`), partagées par le tableau de /predictions (`_predictions_body.html`)
    et la fiche d'un actif (`_asset_signals.html`). Le détail d'une cellule est dans son popover (predictions_pop.js). #}
-{% from "_components.html" import status_badge, empty_state, help_icon %}
+{% from "_components.html" import status_badge, empty_state, help_icon, glossary_terms %}
 {# Petit « ? » : le texte s'affiche au survol (popover flottant, predictions_pop.js --
    le tableau défile dans son propre conteneur, un tooltip CSS y serait rogné). #}
 {% macro q(text) %}<span class="pop-trigger q-mark" tabindex="0" aria-label="{{ text }}">?<span class="pop-content">{{ text }}</span></span>{% endmacro %}
@@ -63,7 +63,8 @@
 {% set d = c.drift %}
 {% if not d or d.action == 'unmeasured' and not d.concept_drift %}{{ status_badge(_t('pb_unmeasured'), 'disabled') }}
 {% else %}
-{% set drift_state = {'retrain': 'error', 'watch': 'warning', 'ok': 'ok', 'unmeasured': 'disabled'}[d.action] %}
+{# C30 : « stable » ne vaut « pas de dérive » que si la dérive de concept est testable ; sinon badge neutre. #}
+{% set drift_state = {'retrain': 'error', 'watch': 'warning', 'ok': 'ok' if d.concept_testable else 'neutral', 'unmeasured': 'disabled'}[d.action] %}
 {{ status_badge(d.action_label ~ ((' · ' ~ d.n_significant ~ '/' ~ d.n_features) if d.data_level in ('watch', 'drift') else '') ~ (' · ' ~ _t('pb_stale') if d.stale else ''), drift_state) }}<br>
 <span class="hint">{{ _t.tx(d.reason) }}{% if d.psi is not none %} {{ _t('pb_psi', p='%.2f' | format(d.psi), w=d.worst_feature, d=d.measured_at) }}{% endif %}</span>
 {% endif %}
@@ -81,6 +82,7 @@
    prédictions, d'où le % de réussite de chaque classe. #}
 {% if t and t.n_four %}
 <span class="pop-track-title pop-track-sub">{{ _t('pred_matrix_title') }}</span>
+{{ glossary_terms(['four_moves', 'direction_vs_intensity'], _t) }}
 <table class="pop-track-table pop-track-4 pop-matrix">
 <thead><tr><th>{{ _t('pred_col_guess') }}</th>{% for col in t.columns %}<th class="n" title="{{ _t('pred_col_real_help', m=_t.tx(col.label)) }}">{{ col.arrow }}</th>{% endfor %}<th class="n">{{ _t('pred_col_success') }}</th></tr></thead>
 {% for k in t.classes %}{% set ki = loop.index0 %}

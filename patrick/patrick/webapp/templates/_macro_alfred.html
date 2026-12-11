@@ -1,11 +1,12 @@
 {# Fragment `/fragments/macro-alfred` : FRED (version révisée d'aujourd'hui) contre ALFRED (première publication), série par série.
    Lu dans le cache local (`tracking/alfred_report.py`) ; le calcul, qui interroge l'API, se lance par le bouton. #}
-{% from "_components.html" import status_badge, data_table, metric, empty_state %}
+{% from "_components.html" import status_badge, data_table, metric, empty_state, glossary_terms %}
 {% macro n1(v) %}{{ ('%.1f' | format(v)) if v is not none else '—' }}{% endmacro %}
 {% set mode_label = {'alfred': t('alf_mode_alfred'), 'hybrid': t('alf_mode_hybrid'), 'fred': t('alf_mode_fred')} %}
 {% set mode_state = {'alfred': 'ok', 'hybrid': 'warning', 'fred': 'disabled'} %}
 <section class="card" id="alfred-vs-fred" data-running="{{ 1 if state.running else 0 }}">
 <h2>{{ t('alf_title') }} <button type="button" class="info-icon" data-term="vintage" data-term-label="{{ t('alf_term_vintage') }}" aria-label="{{ t('glossary_open_aria', term=t('alf_term_vintage')) }}">i</button></h2>
+{{ glossary_terms(['publication_lag', 'revision_vs_move'], t) }}
 <p class="hint">{{ t('alf_sub') }}</p>
 
 {% if not key_ok %}

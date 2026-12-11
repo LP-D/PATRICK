@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import help_icon, metric, lazy_block %}
+{% from "_components.html" import help_icon, metric, lazy_block, glossary_terms %}
 {% block title %}PATRICK — {{ t('earn_title') }}{% endblock %}
 
 {# Page /resultats : le cadre (titre, chiffres de tête, zone de collage) s'affiche tout de suite ; la confirmation, la vue semaine, la
@@ -56,6 +56,7 @@
 
 <section class="card">
 <h2>{{ t('earn_snapshot_title') }}</h2>
+{{ glossary_terms(['earn_snapshot'], t) }}
 <p class="hint">{{ t('earn_snapshot_hint') }}</p>
 <p><button type="button" class="btn" id="earn-snapshot">{{ t('earn_snapshot_btn') }}</button> <span id="earn-snapshot-status" role="status" aria-live="polite" data-keep></span></p>
 </section>
@@ -88,6 +89,7 @@
 
 <section class="card" id="earn-library-card" data-scope="{{ scope }}" data-batch="{{ batch.batch_id if batch else '' }}">
 <h2>{{ t('earn_lib_title') }}</h2>
+{{ glossary_terms(['earn_library'], t) }}
 <p class="hint">{{ t('earn_lib_hint') }}</p>
 <p class="earn-row"><label for="earn-scope">{{ t('earn_scope') }}</label>
     <select id="earn-scope">

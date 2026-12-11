@@ -20,7 +20,7 @@ import pandas as pd
 
 from patrick.features import event_features as ef
 from patrick.research import event_study as es
-from patrick.text import readiness, store
+from patrick.text import novelty, readiness, store
 
 MIN_ATTENTION_HISTORY = 30
 
@@ -98,7 +98,7 @@ MAX_LAG_HOURS = 72.0
 
 
 def features_for_symbol(conn, symbol: str, trading_days, scorer: str, version: str, horizons=(1, 5, 20),
-                        novelty_scorer: str | None = "novelty", novelty_version: str | None = None,
+                        novelty_scorer: str | None = "novelty", novelty_version: str | None = novelty.VERSION,
                         max_lag_hours: float | None = MAX_LAG_HOURS, **kwargs) -> pd.DataFrame:
     """Variables d'un actif depuis le magasin : news rattachées à `symbol`, notées par (`scorer`, `version`). Les news vues plus
     de `max_lag_hours` après leur publication sont écartées (flux relus des mois plus tard) ; `None` les garde."""

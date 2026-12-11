@@ -60,7 +60,7 @@ def _news_frame(ctx: Ctx) -> pd.DataFrame | None:
         ctx.memo["news"] = None
         return None
     score = tstore.load_scores(ctx.conn, service.LEXICON, service.lexicon_version())[["item_id", "score"]]
-    nov = tstore.load_scores(ctx.conn, service.NOVELTY, service.VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
+    nov = tstore.load_scores(ctx.conn, service.NOVELTY, service.NOVELTY_VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
     links = tstore.load_links(ctx.conn)[["item_id", "symbol"]]
     base = items.merge(score, on="item_id", how="left").merge(nov, on="item_id", how="left")
     linked = base.merge(links, on="item_id")

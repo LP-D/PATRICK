@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric, data_table, empty_state, status_badge, crumb %}
+{% from "_components.html" import metric, data_table, empty_state, status_badge, crumb, glossary_terms %}
 {% set a = detail.account %}
 {% set perf = detail.performance %}
 {% set h = detail.holdings %}
@@ -88,6 +88,7 @@
 
 <section class="card">
   <h2>{{ t('pat_positions') }}</h2>
+{{ glossary_terms(['xirr', 'dat'], t) }}
   {% set rows = [] %}
   {% for r in h.rows %}
   {# Cellules HTML via {% set %} : une concatenation `~` avec un operande

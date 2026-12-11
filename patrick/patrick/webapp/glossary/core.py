@@ -622,18 +622,6 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "fees, taxes, ISINs, and cryptocurrencies are supported. Preview rows before saving; "
                "re-imports do not create duplicates."),
     },
-    "wealth_simulation": {
-        "fr": ("Rejoue les prédictions déjà enregistrées sur les positions dont le symbole a été "
-               "une cible de run. Le résultat suit les pondérations actuelles et n'entraîne aucun modèle."),
-        "en": ("Replays saved predictions for positions whose symbols have been run targets. Results "
-               "use current position weights and do not train any models."),
-    },
-    "wealth_simulation_trials": {
-        "fr": ("Chaque actif simulé est enregistré comme une simulation et contribue au Sharpe "
-               "déflaté des essais futurs sur cette cible."),
-        "en": ("Each simulated asset is recorded as a simulation and contributes to the deflated "
-               "Sharpe ratio of future trials on that target."),
-    },
     "ledoit_wolf": {
         "fr": ("Covariance Ledoit-Wolf : moyenne pondérée de la covariance empirique et d'une "
                "cible structurée ; l'intensité δ ∈ [0, 1] est estimée pour minimiser l'erreur "

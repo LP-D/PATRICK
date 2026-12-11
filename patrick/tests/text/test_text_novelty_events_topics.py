@@ -31,6 +31,14 @@ def test_novelty_ignores_stories_older_than_the_window():
     assert novelty.novelty_scores(texts, _times(0, 24 * 3), window_days=7).iloc[1] < 0.1
 
 
+def test_only_reference_stories_count_as_earlier_coverage():
+    """C47 : une news hors référence (périmée) est notée mais ne rabaisse pas la nouveauté des suivantes."""
+    texts = ["Fed holds rates steady", "Fed holds rates steady"]
+    assert novelty.novelty_scores(texts, _times(0, 3), reference=[False, True]).iloc[1] == 1.0
+    scored = novelty.novelty_scores(texts, _times(0, 3), reference=[True, False])
+    assert scored.iloc[0] == 1.0 and scored.iloc[1] < 0.1               # non-référence : notée normalement
+
+
 def test_novelty_never_looks_at_the_future():
     texts = ["Fed holds rates steady", "Gold rallies on safe haven demand"]
     alone = novelty.novelty_scores(texts[:1], _times(0)).iloc[0]

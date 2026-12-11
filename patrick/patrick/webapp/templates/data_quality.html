@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import status_badge, metric, empty_state %}
+{% from "_components.html" import status_badge, metric, empty_state, glossary_terms %}
 {% block title %}PATRICK — {{ t('dq_title') }}{% endblock %}
 
 {% block content %}
@@ -43,6 +43,7 @@
 
 <section class="card">
 <h2>{{ t('dq_issues_title') }}</h2>
+{{ glossary_terms(['frozen_prices', 'aberrant_return', 'history_depth'], t) }}
 <p class="hint">{{ t('dq_issues_intro') }}</p>
 {% for g in o.issues %}
 <details class="dq-reason">

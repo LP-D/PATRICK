@@ -87,6 +87,18 @@ def test_the_combined_view_averages_the_latest_signal_of_each_horizon(conn, worl
 
     assert view["target"] == "AAPL" and view["direction"] == "UP" and view["score"] == pytest.approx(0.6)
     assert view["n_up"] == 2 and view["n_horizons"] == 3 and view["horizons"] == [1, 5, 10] and view["last"] == "2026-02-27"
+    assert view["n_scores"] == 3 and view["n_uncalibrated"] == 3                        # aucun calibrateur d'export ici
+
+
+def test_the_combined_view_says_how_many_of_its_probabilities_are_raw_scores(conn, world):
+    """C33 : une P(hausse) live sans calibrateur d'export (`p_up_calibrated` NULL) est un score brut ; l'avis d'ensemble les compte."""
+    a1, a5 = (world.cell("AAPL", h, live=None) for h in (1, 5))
+    _live(conn, a1, [("2026-02-27", 3, None, 0.8)])
+    _live(conn, a5, [("2026-02-27", 3, None, 0.7)])
+    conn.execute("UPDATE prediction SET p_up_calibrated = 1 WHERE trial_id = ?", (a1,))
+    conn.commit()
+    (view,) = live_board.board(conn, TODAY)["consensus"]
+    assert view["n_scores"] == 2 and view["n_uncalibrated"] == 1
 
 
 def test_the_page_renders_empty_and_with_results_and_is_in_the_navigation(tmp_path, monkeypatch):

@@ -104,7 +104,7 @@
     <p class="hint">{{ t('exp_corr_hint') }}</p>
     <div class="exp-out" id="exp-corr-out"></div>
 
-    <h3>{{ t('exp_roll_title') }}</h3>
+    <h3>{{ t('exp_roll_title') }} <button type="button" class="info-icon" data-term="exp_rolling_corr" data-term-label="{{ t('exp_roll_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_roll_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_roll_hint') }}</p>
     <div class="exp-params">
         {{ asset_pair('exp-roll') }}
@@ -124,11 +124,11 @@
 
 {# ---- Mémoire et stationnarité ---- #}
 <section class="card exp-panel" role="tabpanel" id="exp-panel-memory" aria-labelledby="exp-tab-memory" data-study="stationarity" hidden>
-    <h3>{{ t('exp_stat_title') }}</h3>
+    <h3>{{ t('exp_stat_title') }} <button type="button" class="info-icon" data-term="exp_stationarity" data-term-label="{{ t('exp_stat_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_stat_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_stat_hint') }}</p>
     <div class="exp-out" id="exp-stat-out"></div>
 
-    <h3>{{ t('exp_mem_title') }}</h3>
+    <h3>{{ t('exp_mem_title') }} <button type="button" class="info-icon" data-term="exp_acf" data-term-label="{{ t('exp_mem_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_mem_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_mem_hint') }}</p>
     <div class="exp-params">
         {{ asset_pair('exp-mem', with_b=False) }}
@@ -139,14 +139,14 @@
     </div>
     <div class="exp-out" id="exp-mem-out"></div>
 
-    <h3>{{ t('exp_vr_title') }}</h3>
+    <h3>{{ t('exp_vr_title') }} <button type="button" class="info-icon" data-term="exp_vr" data-term-label="{{ t('exp_vr_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_vr_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_vr_hint') }}</p>
     <div class="exp-out" id="exp-vr-out"></div>
 </section>
 
 {# ---- Dépendance : matrices (non linéaire, qui mène qui) ---- #}
 <section class="card exp-panel" role="tabpanel" id="exp-panel-dep" aria-labelledby="exp-tab-dep" hidden>
-    <h3>{{ t('exp_dep_title') }}</h3>
+    <h3>{{ t('exp_dep_title') }} <button type="button" class="info-icon" data-term="exp_dcor" data-term-label="{{ t('exp_dep_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_dep_title')) }}">?</button> <button type="button" class="info-icon" data-term="exp_mi" data-term-label="{{ t('exp_dep_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_dep_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_dep_hint') }}</p>
     <div class="exp-params">
         <label>{{ t('exp_measure') }}
@@ -203,29 +203,29 @@
         </label>
         <button type="button" class="queue-action" id="exp-link-run">{{ t('exp_apply') }}</button>
     </div>
-    <h3>{{ t('exp_xcorr_title') }}</h3>
+    <h3>{{ t('exp_xcorr_title') }} <button type="button" class="info-icon" data-term="exp_xcorr" data-term-label="{{ t('exp_xcorr_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_xcorr_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_xcorr_hint') }}</p>
     <div class="exp-out" id="exp-xcorr-out"></div>
-    <h3>{{ t('exp_granger_title') }}</h3>
+    <h3>{{ t('exp_granger_title') }} <button type="button" class="info-icon" data-term="exp_granger" data-term-label="{{ t('exp_granger_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_granger_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_granger_hint') }}</p>
     <div class="exp-out" id="exp-granger-out"></div>
-    <h3>{{ t('exp_depp_title') }}</h3>
+    <h3>{{ t('exp_depp_title') }} <button type="button" class="info-icon" data-term="exp_partial" data-term-label="{{ t('exp_depp_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_depp_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_depp_hint') }}</p>
     <h4>{{ t('exp_dcor_title') }}</h4>
     <div class="exp-out" id="exp-dcor-out"></div>
     <h4>{{ t('exp_mi_title') }}</h4>
     <div class="exp-out" id="exp-mi-out"></div>
-    <h3>{{ t('exp_coint_title') }}</h3>
+    <h3>{{ t('exp_coint_title') }} <button type="button" class="info-icon" data-term="exp_coint" data-term-label="{{ t('exp_coint_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_coint_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_coint_hint') }}</p>
     <div class="exp-out" id="exp-coint-out"></div>
-    <h3>{{ t('exp_tail_title') }}</h3>
+    <h3>{{ t('exp_tail_title') }} <button type="button" class="info-icon" data-term="exp_tail" data-term-label="{{ t('exp_tail_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_tail_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_tail_hint') }}</p>
     <div class="exp-out" id="exp-tail-out"></div>
 </section>
 
 {# ---- Structure ---- #}
 <section class="card exp-panel" role="tabpanel" id="exp-panel-struct" aria-labelledby="exp-tab-struct" hidden>
-    <h3>{{ t('exp_pca_title') }}</h3>
+    <h3>{{ t('exp_pca_title') }} <button type="button" class="info-icon" data-term="exp_pca" data-term-label="{{ t('exp_pca_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_pca_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_pca_hint') }}</p>
     <div class="exp-out" id="exp-pca-out"></div>
     <h3>{{ t('exp_beta_title') }}</h3>

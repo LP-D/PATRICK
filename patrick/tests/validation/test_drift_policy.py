@@ -57,3 +57,15 @@ def test_unmeasured_and_stale_measurements():
 def test_reason_is_a_readable_sentence():
     r = pol.assess([0.3, 0.3] + [0.02] * 8, "2026-09-25", [], 5, TODAY)["reason"]
     assert "2/10" in r and "PSI" in r
+
+
+def test_stable_data_without_a_testable_concept_is_not_labelled_no_drift():
+    """C30 (200 idées) : à h = 60, 30 appels indépendants demandent ≈ 7 ans de live. « stable » seul se lisait « pas de dérive » ;
+    l'étiquette dit désormais que seules les données sont stables, et combien de live manque encore."""
+    long_h = pol.assess([0.02] * 10, "2026-09-25", [1] * 120, 60, TODAY)
+    assert long_h["action"] == "ok" and long_h["concept_testable"] is False
+    assert long_h["action_label"] == pol.OK_UNTESTABLE_LABEL
+    assert long_h["years_to_testable"] == round((30 - 2) * 60 / 252, 1)
+    assert "an(s) de live" in long_h["reason"]
+    tested = pol.assess([0.02] * 10, "2026-09-25", [1, 0] * 150, 1, TODAY)
+    assert tested["concept_testable"] is True and tested["action_label"] == "stable" and tested["years_to_testable"] is None

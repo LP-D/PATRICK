@@ -59,7 +59,14 @@ from patrick.pipeline import parallel as scan_parallel
 from patrick.rl import history as rl_history
 from patrick.system import priority
 from patrick.tracking import champions as trackchampions
-from patrick.tracking import class_overview, data_health, memo, retrain_advisor
+from patrick.tracking import (
+    class_balance,
+    class_overview,
+    data_health,
+    memo,
+    method_tags,
+    retrain_advisor,
+)
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
 from patrick.tracking import home as trackhome
@@ -1628,6 +1635,7 @@ def compare_runs(request: Request, run_ids: Annotated[list[str] | None, Query()]
     try:
         rl_ids = rl_history.live_rl_job_ids(conn, selected_ids)
         runs_by_id = {run["run_id"]: run for run in trackdb.run_rows(conn, selected_ids)} if len(rl_ids) < len(selected_ids) else {}
+        balance = class_balance.for_runs(conn, list(runs_by_id)) if runs_by_id else {}           # D20 : taux de base
     finally:
         conn.close()
     if rl_ids:
@@ -1662,6 +1670,9 @@ def compare_runs(request: Request, run_ids: Annotated[list[str] | None, Query()]
             **run,
             "profile": profile,
             "method": int((config.get("validation") or {}).get("method_version", 1) or 1),
+            "method_tags": method_tags.tags(config),
+            "class_balance": balance.get(run_id),
+            "config_dict": config,
             "name": config.get("name") or run_id,
             "target": html.unescape(run.get("target") or ""),
             "algorithms": _extract_algorithms(run.get("config_json")),
@@ -1671,7 +1682,8 @@ def compare_runs(request: Request, run_ids: Annotated[list[str] | None, Query()]
         })
     return templates.TemplateResponse(
         request, "compare_runs.html",
-        {"runs": selected_runs, **_i18n_context(request)},
+        {"runs": selected_runs, "method_mismatch": method_tags.mismatched([r["config_dict"] for r in selected_runs]),
+         **_i18n_context(request)},
     )
 
 

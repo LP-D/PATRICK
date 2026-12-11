@@ -11,6 +11,9 @@
 {% if cmp_kinds | unique | list | length > 1 %}<p class="banner banner-warning" role="note">{{ t('cmp_mixed') }}</p>{% endif %}
 {# Deux runs de profils ou de méthodes différents ne se comparent pas à effort égal (ADR 0011) #}
 {% if (runs | map(attribute='profile') | map('string') | unique | list | length > 1) or (runs | map(attribute='method') | unique | list | length > 1) %}<p class="banner banner-warning" role="note">{{ t('cmp_mixed_profile') }}</p>{% endif %}
+{# D47 : règles de méthode qui diffèrent entre les runs comparés (`tracking/method_tags.py`). #}
+{% if method_mismatch %}{% set mt_labels = [] %}{% for k in method_mismatch %}{% set _ = mt_labels.append(t('mt_' ~ k)) %}{% endfor %}
+<p class="banner banner-warning" role="note" data-method-mismatch="{{ method_mismatch | join(',') }}">{{ t('mt_mixed', keys=mt_labels | join(', ')) }}</p>{% endif %}
 <label class="set-check cmp-diff-toggle"><input type="checkbox" id="cmp-only-diff"> {{ t('cmp_only_diff') }} (<span data-diff-count>…</span>)</label>
 <div class="compare-runs-table-wrap">
 <table class="data-table compare-runs-table" data-diff-table="cmp-only-diff">
@@ -21,6 +24,8 @@
         <tr><th>{{ t('kind_col') }}</th>{% for run in runs %}<td>{% if (run.target or '').endswith('__val') %}<span class="kind-badge kind-value">{{ t('kind_value') }}</span>{% elif '__alpha_' in (run.target or '') %}<span class="kind-badge kind-alpha">{{ t('kind_alpha') }}</span>{% else %}<span class="kind-badge kind-directional">{{ t('kind_directional') }}</span>{% endif %}</td>{% endfor %}</tr>
         <tr><th>{{ t('col_target') }}</th>{% for run in runs %}<td title="{{ run.target }}">{{ run.target | iname }}</td>{% endfor %}</tr>
         <tr><th>{{ t('cmp_horizons') }}</th>{% for run in runs %}<td>{{ run.horizons | join(', ') }} {{ t('cmp_days') }}</td>{% endfor %}</tr>
+        <tr><th>{{ t('mt_title') }}</th>{% for run in runs %}<td>{% if run.method_tags %}{% for k in run.method_tags %}<span class="kind-badge">{{ t('mt_' ~ k) }}</span> {% endfor %}{% else %}{{ t('mt_current') }}{% endif %}</td>{% endfor %}</tr>
+        <tr><th>{{ t('cmp_base_rate') }}</th>{% for run in runs %}{% set cb = run.class_balance or {} %}<td class="pk-mono">{{ ('%.0f %%' | format(cb.test.true_up * 100)) if cb.test else '—' }} · {{ ('%.0f %%' | format(cb.holdout.true_up * 100)) if cb.holdout else '—' }}</td>{% endfor %}</tr>
         <tr><th>{{ t('cmp_validation') }}</th>{% for run in runs %}<td>{{ 'CPCV' if run.scheme == 'cpcv' else 'Walk-forward' }}</td>{% endfor %}</tr>
         <tr><th>{{ t('col_status') }}</th>{% for run in runs %}<td>{{ run.status_label or run.status }}</td>{% endfor %}</tr>
         <tr><th>{{ t('rp_duration') }}</th>{% for run in runs %}<td>{{ '%.0f s' | format(run.duration_s) if run.duration_s is not none else t('cmp_running') }}</td>{% endfor %}</tr>

@@ -25,7 +25,7 @@ from patrick.config.target_label import is_value_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.data import quality as quality_module
 from patrick.selection import stability as stability_module
-from patrick.tracking import class_balance
+from patrick.tracking import class_balance, method_tags
 from patrick.tracking import db as trackdb
 from patrick.tracking import holdout_diagnostic as trackholdout
 from patrick.tracking import stats as trackstats
@@ -525,6 +525,7 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         # valeur exacte (`__val`) : la page lit son propre panneau (IC, R² hors échantillon, bon signe, couverture ; ADR 0032)
         "kind": "value" if is_value_label(str(run.get("target") or "")) else "directional",
         "config": config,
+        "method_tags": method_tags.tags(config),           # C34
         "scheme": scheme,
         "is_cpcv": is_cpcv,
         "cpcv_info": cpcv_info,

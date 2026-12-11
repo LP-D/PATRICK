@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import status_badge, data_table, metric, empty_state, fold_metrics_table, headline_metrics, lazy_block, crumb %}
+{% from "_components.html" import status_badge, data_table, metric, empty_state, fold_metrics_table, headline_metrics, lazy_block, crumb, glossary_terms %}
 {% block title %}PATRICK — run {{ detail.run.run_id }}{% endblock %}
 
 {% block session_context %}
@@ -24,6 +24,8 @@
     {{ status_badge(run.status, state) }} ·
     {{ t('rd_started_on') }} {{ run.started_at or '—' }}{% if run.finished_at %}, {{ t('rd_finished_on') }} {{ run.finished_at }}{% endif %}
 </p>
+{# C34 : un run aux règles d'une autre époque le dit (`tracking/method_tags.py`) ; une reprise les garde, une relance non. #}
+{% if detail.method_tags %}<p class="hint" data-method-tags="{{ detail.method_tags | join(',') }}">{{ t('mt_title') }} : {% for k in detail.method_tags %}{{ status_badge(t('mt_' ~ k), 'warning') }} {% endfor %}— {{ t('mt_hint') }}</p>{% endif %}
 <form method="post" action="/runs/{{ run.run_id }}/relaunch" class="inline-form">
     <button type="submit" class="primary btn-arrow">{{ t('rd_relaunch') }}</button>
 </form>
@@ -32,12 +34,18 @@
 
 {% if detail.suspect %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('suspect_banner_body', reason=detail.suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
+{{ glossary_terms(['suspect_result', 'data_leak'], t) }}
 {% endif %}
 {# N_eff et plis à côté des métriques : n lignes d'étiquettes qui se recouvrent valent ~ n / horizon observations indépendantes (`history.evaluation_sizes`). #}
 {% set sz = detail.sizes or {} %}
 {% set size_notes = {'test': t('rd_sizes_test', n=sz.test.n, neff=sz.test.n_eff, k=sz.test.folds) if sz.test else '',
                      'holdout': t('rd_sizes_holdout', n=sz.holdout.n, neff=sz.holdout.n_eff) if sz.holdout else ''} %}
 {{ headline_metrics(detail.headline, m_labels, size_notes, panel_keys_for(detail.kind)) }}
+{% set cbh = detail.class_balance or {} %}
+{{ glossary_terms((['walk_forward'] if not detail.is_cpcv else []) + ['target_alpha' if '__alpha_' in (detail.run.target or '') else 'target_directional',
+                    'acc_dir', 'balanced_accuracy', 'persistence_baseline', 'p_value_dm', 'p_value_adjusted', 'bh_fdr', 'alpha_level',
+                    'spearman_holdout', 'deflated_sharpe', 'pbo'], t) }}
+{% if detail.kind != 'value' and (cbh.test or cbh.holdout) %}<p class="hint base-rate">{{ t('rd_base_rate', test=('%.0f %%' | format(cbh.test.true_up * 100)) if cbh.test else '—', holdout=('%.0f %%' | format(cbh.holdout.true_up * 100)) if cbh.holdout else '—') }}</p>{% endif %}
 
 {# Ce ne sont pas des onglets : les trois cibles sont des sections de CETTE
    page, toutes rendues, toutes déjà là. Les styler en onglets (soulignement
