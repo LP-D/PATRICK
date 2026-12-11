@@ -342,6 +342,27 @@ def holdout_panels(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, 
     return {trial_id: metric_panel.panel(raw.get(trial_id)) for trial_id in ids}
 
 
+def winner_bias(conn: sqlite3.Connection, trial_id: int | None, target: str, horizon: int, auc: float | None,
+                n_readers: int | None = None) -> dict | None:
+    """D2 (200 idées, 2026-12-08) : l'AUC du holdout d'un essai, corrigée du gain attendu du meilleur des runs qui ont lu ce holdout
+    (`validation/winner_bias.py`, ADR 0005) -- celle qu'il faut lire à côté d'un champion, élu parmi eux. Effectif et part de hausses
+    lus dans ses prédictions du holdout ; `n_readers` = runs distincts du registre des lectures (`holdout_access`) si non donné.
+    `None` sans AUC, sans prédiction du holdout ou sans hausse ni baisse."""
+    from patrick.tracking import stats as trackstats
+    from patrick.validation import winner_bias as wb
+
+    if trial_id is None or auc is None:
+        return None
+    n, share_up = conn.execute(
+        "SELECT COUNT(*), AVG(CASE WHEN y_true >= 2 THEN 1.0 ELSE 0.0 END) FROM prediction "
+        "WHERE trial_id = ? AND split = 'holdout' AND y_true IS NOT NULL", (trial_id,)).fetchone()
+    if not n or share_up is None:
+        return None
+    if n_readers is None:
+        n_readers = int(trackstats.holdout_reads(conn, target, int(horizon)).get("n_runs") or 1)
+    return wb.deflated_auc(float(auc), int(n), int(horizon), float(share_up), n_readers)
+
+
 def list_champions(conn: sqlite3.Connection, with_panel: bool = False) -> list[dict]:
     """Le modèle en titre de chaque (cible, horizon). `with_panel` : ajoute `holdout_panel`, le panneau de métriques de son holdout."""
     rows = conn.execute(

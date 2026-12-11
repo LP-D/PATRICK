@@ -46,6 +46,44 @@ def relative_oos_rank(oos_perf: np.ndarray, best: int) -> float:
     return (below + 0.5 * ties) / (n_trials - 1)
 
 
+def _partition_logits(perf_matrix: np.ndarray, n_blocks: int) -> list[float]:
+    """Logit du rang hors échantillon du meilleur essai en échantillon, pour chaque partition des blocs en deux moitiés (CSCV)."""
+    half = n_blocks // 2
+    block_ids = list(range(n_blocks))
+    logits: list[float] = []
+    for is_blocks in combinations(block_ids, half):
+        oos_blocks = [b for b in block_ids if b not in is_blocks]
+        is_perf = perf_matrix[:, list(is_blocks)].mean(axis=1)
+        oos_perf = perf_matrix[:, oos_blocks].mean(axis=1)
+        best_is_trial = int(np.argmax(is_perf))
+
+        # Relative rank (0,1) of the "best in IS" trial once evaluated in
+        # OOS — proportion of the OTHER trials it beats in OOS (ties: half).
+        rank = relative_oos_rank(oos_perf, best_is_trial)
+        rank = min(max(rank, 1e-6), 1 - 1e-6)
+        logits.append(float(np.log(rank / (1 - rank))))
+
+    return logits
+
+
+def logit_histogram(perf_matrix: np.ndarray, edges: tuple[float, ...] = tuple(np.linspace(-4.0, 4.0, 17))) -> dict | None:
+    """D5 (200 idées, 2026-12-08) : distribution des logits CSCV (ceux dont `compute_pbo` compte la part <= 0), en barres de largeur
+    0,5 entre -4 et 4, les valeurs au-delà rangées dans la barre extrême. `{"edges", "counts", "n_overfit", "n"}` ; None quand le PBO
+    n'est pas calculable."""
+    perf_matrix = finite_trials(perf_matrix)
+    n_trials, n_blocks = perf_matrix.shape
+    if n_blocks % 2 != 0:
+        perf_matrix = perf_matrix[:, 1:]
+        n_blocks -= 1
+    if n_blocks < 2 or n_trials < 2:
+        return None
+    logits = np.asarray(_partition_logits(perf_matrix, n_blocks))
+    e = np.asarray(edges, dtype=float)
+    counts, _ = np.histogram(np.clip(logits, e[0], e[-1]), bins=e)
+    return {"edges": [round(float(x), 2) for x in e], "counts": [int(c) for c in counts], "n_overfit": int((logits <= 0).sum()),
+            "n": len(logits)}
+
+
 def compute_pbo(perf_matrix: np.ndarray) -> dict:
     """Trials with a non-finite block are left out (`finite_trials`). `perf_matrix`: (n_trials, n_blocks) — a performance metric (e.g.
     F1_dir) per (trial, time block). For every partition of the blocks into
@@ -63,21 +101,7 @@ def compute_pbo(perf_matrix: np.ndarray) -> dict:
         return {"pbo": np.nan, "n_combinations": 0, "n_trials": n_trials, "n_blocks": n_blocks,
                 "mean_logit": np.nan}
 
-    half = n_blocks // 2
-    block_ids = list(range(n_blocks))
-    logits = []
-    for is_blocks in combinations(block_ids, half):
-        oos_blocks = [b for b in block_ids if b not in is_blocks]
-        is_perf = perf_matrix[:, list(is_blocks)].mean(axis=1)
-        oos_perf = perf_matrix[:, oos_blocks].mean(axis=1)
-        best_is_trial = int(np.argmax(is_perf))
-
-        # Relative rank (0,1) of the "best in IS" trial once evaluated in
-        # OOS — proportion of the OTHER trials it beats in OOS (ties: half).
-        rank = relative_oos_rank(oos_perf, best_is_trial)
-        rank = min(max(rank, 1e-6), 1 - 1e-6)
-        logits.append(float(np.log(rank / (1 - rank))))
-
+    logits = _partition_logits(perf_matrix, n_blocks)
     logits_arr = np.asarray(logits)
     pbo = float(np.mean(logits_arr <= 0))
     return {

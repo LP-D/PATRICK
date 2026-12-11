@@ -457,3 +457,16 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   d'entreprises.
 - **Alignement des variables** : `CLOSE_UTC_HOUR` reste un ordre fixe des clôtures (heure d'été ignorée), volontairement : il fait
   partie de la définition des runs. Les vraies clôtures datées servent à la barre finale et à l'état du marché.
+
+## Affichage d'un run — limites assumées (2026-12-08, paquet 10)
+
+- **Coût de calcul (D48)** : le temps CPU compte le processus du pipeline et ses enfants TERMINÉS. Sous Windows, psutil ne remonte pas le
+  CPU des processus de joblib/loky (`children_*` à zéro) : le chiffre y est un minimum. La mémoire de pointe est celle du processus depuis
+  son lancement : un serveur qui enchaîne les runs affiche la pointe du plus gourmand. Les horizons lancés ensemble partagent les deux
+  chiffres (un seul processus).
+- **Carte de régimes des champions (D19)** : 5 à 10 s par champion (frame et HMM par run), d'où le chargement à l'ouverture du bloc. Les
+  régimes sont ceux du HMM filtré de la section « régimes » de l'analyse, pas les terciles de la cible (méthode 1).
+- **AUC corrigée du biais du gagnant (D2)** : le nombre de lecteurs est celui du registre `holdout_access`, tenu depuis l'ADR 0005 ; les
+  lectures plus anciennes manquent, la correction est donc un minimum.
+- **SHAP par pli (D10)** : non fait, faute de valeurs SHAP gardées par pli (voir `idees/suivi.md`, paquet 10).
+

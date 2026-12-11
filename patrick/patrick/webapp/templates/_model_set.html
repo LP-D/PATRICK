@@ -11,9 +11,22 @@
 {% if r.mcs.champion_in is true %}<span class="tag">{{ t('ms_champion_in') }}</span>{% elif r.mcs.champion_in is false %}<span class="tag tag-suspect">{{ t('ms_champion_out') }}</span>{% endif %}</p>
 <p>{{ t('ms_spa', p='%.3f' | format(r.spa.p_consistent)) }}
 {% if r.spa.p_consistent < 0.05 %}<span class="tag">{{ t('ms_spa_yes') }}</span>{% else %}<span class="tag tag-suspect">{{ t('ms_spa_no') }}</span>{% endif %}</p>
-<ul class="ch-list">
-{% for run_id in r.mcs.included %}<li class="pk-mono"><a href="/runs/{{ run_id | urlencode }}/analyse">{{ run_id }}</a> · Brier {{ '%.4f' | format(r.mcs.mean_loss[run_id]) }}{% if run_id == r.champion_run %} ★{% endif %}</li>{% endfor %}
-</ul>
+{# D6 (2026-12-08) : tous les modèles, triés par perte moyenne ; la barre est la p-value MCS (au-delà du seuil, le modèle reste
+   indiscernable du meilleur). #}
+<table class="data-table ms-table">
+<thead><tr><th>{{ t('ms_t_run') }}</th><th class="num">Brier</th><th class="num">{{ t('ms_t_p') }}</th><th>{{ t('ms_t_verdict') }}</th></tr></thead>
+<tbody>
+{% for run_id, loss in r.mcs.mean_loss | dictsort(by='value') %}
+{% set p = r.mcs.pvalues.get(run_id) %}{% set kept = run_id in r.mcs.included %}
+<tr class="{{ 'ms-kept' if kept else 'ms-out' }}">
+<td class="pk-mono"><a href="/runs/{{ run_id | urlencode }}/analyse">{{ run_id }}</a>{% if run_id == r.champion_run %} ★{% endif %}</td>
+<td class="num">{{ '%.4f' | format(loss) }}</td>
+<td class="num">{{ '%.3f' | format(p) if p is not none else '—' }}</td>
+<td><span class="ms-bar" style="--w: {{ ((p or 0) * 100) | round(1) }}%" aria-hidden="true"></span> {{ t('ms_kept') if kept else t('ms_out') }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
 {% endif %}
 {% endfor %}
 {% endif %}

@@ -26,6 +26,7 @@ from patrick.config.target_label import is_value_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.data import quality as quality_module
 from patrick.selection import stability as stability_module
+from patrick.tracking import champions as trackchampions
 from patrick.tracking import class_balance, method_tags
 from patrick.tracking import db as trackdb
 from patrick.tracking import holdout_diagnostic as trackholdout
@@ -259,7 +260,7 @@ def phase_breakdown_for_run(conn: sqlite3.Connection, run_id: str) -> dict:
     full coverage. `None` for a run still `running` (no `finished_at` yet)
     or unknown."""
     run_row = conn.execute(
-        "SELECT started_at, finished_at FROM run WHERE run_id = ?", (run_id,)
+        "SELECT started_at, finished_at, cpu_s, peak_rss_mb FROM run WHERE run_id = ?", (run_id,)
     ).fetchone()
     run_total_s = None
     if run_row and run_row[0] and run_row[1]:
@@ -283,7 +284,11 @@ def phase_breakdown_for_run(conn: sqlite3.Connection, run_id: str) -> dict:
     if run_total_s is not None:
         unaccounted_s = run_total_s - sum(p["duration_s"] for p in phases)
 
-    return {"run_total_s": run_total_s, "unaccounted_s": unaccounted_s, "phases": phases}
+    # D48 : coût de calcul (migration 0069), NULL pour les runs antérieurs ; `cores` = CPU / durée murale (parallélisme moyen)
+    cpu_s, peak_rss_mb = (run_row[2], run_row[3]) if run_row else (None, None)
+    cores = round(cpu_s / run_total_s, 1) if cpu_s is not None and run_total_s else None
+    return {"run_total_s": run_total_s, "unaccounted_s": unaccounted_s, "phases": phases,
+            "cpu_s": cpu_s, "peak_rss_mb": peak_rss_mb, "cores": cores}
 
 
 def phase_timing_drift_for_target(conn: sqlite3.Connection, target: str) -> list[dict]:
@@ -554,8 +559,10 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         }
 
     regime = best_trial["regime"] if best_trial else (trials[0]["regime"] if trials else "GLOBAL")
-    pbo = (trackstats.pbo_for_target_cpcv(conn, run["target"], run["horizon"], regime)
-           if is_cpcv else trackstats.pbo_for_target(conn, run["target"], run["horizon"], regime))
+    pbo = (trackstats.pbo_for_target_cpcv(conn, run["target"], run["horizon"], regime, with_logits=not lite)
+           if is_cpcv else trackstats.pbo_for_target(conn, run["target"], run["horizon"], regime, with_logits=not lite))
+    if pbo and "pbo" in pbo:
+        pbo.setdefault("logit_hist", None)       # D5 : même forme dans la vue allégée (histogramme non calculé) que dans la complète
 
     dm_result = None if is_cpcv else _dm_result_for_run(conn, run_id)
     holdout_metrics = None if is_cpcv else (best_trial["holdout_f1_dir"] if best_trial else None)
@@ -610,6 +617,12 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         "holdout_f1_dir": holdout_metrics,
         "holdout_diag": holdout_diag,
         "holdout_reads": holdout_reads,
+        # D2 : l'AUC du holdout corrigée du biais du gagnant (le run est l'un des lecteurs de ce holdout)
+        "winner_bias": None if lite or not best_trial else trackchampions.winner_bias(
+            conn, best_trial["trial_id"], run["target"], run["horizon"],
+            ((headline or {}).get("holdout") or {}).get("AUC_dir"), int((holdout_reads or {}).get("n_runs") or 1)),
+        # D8 : la frise des lectures du holdout de la cible (qui, quand, pourquoi)
+        "holdout_access_log": None if lite else trackstats.holdout_access_log(conn, run["target"], run["horizon"]),
         "fdr_result": fdr_result,
         "target_fdr": target_fdr,
         "data_quality_enabled": config.get("data_quality", {}).get("enabled", True),

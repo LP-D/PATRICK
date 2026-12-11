@@ -51,6 +51,7 @@ from sklearn.preprocessing import RobustScaler
 from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.config.targets import refuse_non_target
+from patrick.core import compute_cost
 from patrick.core.clock import utc_today
 from patrick.core.numeric import is_nan
 from patrick.data import alignment
@@ -1743,6 +1744,7 @@ class _RunState:
     board: Leaderboard = field(default_factory=Leaderboard)
     trial_ids: dict[tuple, int] = field(default_factory=dict)
     n_trials_per_run: dict[str, int] = field(default_factory=dict)
+    cpu0: float = 0.0
     baseline_rows: list[dict] = field(default_factory=list)
     baseline_accum: dict[tuple[str, str], list[dict]] = field(default_factory=dict)
     tuned_rows: list[dict] = field(default_factory=list)
@@ -2179,7 +2181,7 @@ def _track_stability(st: _RunState) -> None:
                 fold_feature_sets.setdefault(r["fold"], r["features"].split("|") if r["features"] else [])
         stability = feature_selection_stability(fold_feature_sets)
         trackdb.save_feature_stability(st.conn, st.run_ids[horizon], stability["mean_jaccard"],
-                                       stability["n_folds"], stability["selection_freq"])
+                                       stability["n_folds"], stability["selection_freq"], pairwise=stability.get("pairwise_matrix"))
         if stability["warning"]:
             print(f"  [STABILITY] h={horizon}d: {stability['warning']}")
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "stability", t_start, time.time())
@@ -2559,6 +2561,10 @@ def _finish_runs(st: _RunState) -> None:
             trackdb.finish_run(st.conn, run_id, status="failed", n_trials=0, error=reason)
         else:
             trackdb.finish_run(st.conn, run_id, status="done", n_trials=st.n_trials_per_run[run_id])
+    # D48 : coût de calcul de l'invocation (les horizons d'une même invocation partagent processus et calcul)
+    cpu_s, peak = compute_cost.cpu_seconds() - st.cpu0, compute_cost.peak_rss_mb()
+    for run_id in st.run_ids.values():
+        trackdb.record_compute_cost(st.conn, run_id, cpu_s, peak)
     for run_id in st.run_ids.values():
         breakdown = trackhistory.phase_breakdown_for_run(st.conn, run_id)
         timing_log_path = phase_timing_log.write_phase_timing_log(st.config.output.dir, run_id, breakdown)
@@ -2627,6 +2633,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         if config.models.calibration and not config.models.calibration_min_class_rows:
             config.models.calibration_min_class_rows = D.CALIBRATION_MIN_CLASS_ROWS     # C44
     t0 = time.time()
+    cpu0 = compute_cost.cpu_seconds()                          # D48 : CPU consommé par CETTE invocation
     _reset_calibration_skips()
     _prepare_deep_models(config)
     registry.set_stack_defaults(config.models.stack_settings() if config.models.stacking else None)
@@ -2653,7 +2660,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         snapshot_id, config_hash, run_ids = _register_runs(conn, config, raw, seed, job_id)
         st = _RunState(config=config, conn=conn, raw=raw, target_col=clean_symbol(config.objective.target_symbol),
                        seed=seed, t0=t0, snapshot_id=snapshot_id, config_hash=config_hash, run_ids=run_ids,
-                       all_dates_full=raw.index)
+                       all_dates_full=raw.index, cpu0=cpu0)
         st.universe = _FoldUniverse(raw, st.target_col, config)
         st.scan_checkpoint = _scan_checkpoint_for(config, snapshot_id, config_hash, seed, resumed)
         st.record_phase_all_runs("ingestion", t_ingest_start, t_ingest_end)

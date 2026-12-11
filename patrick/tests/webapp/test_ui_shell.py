@@ -108,10 +108,13 @@ def test_templates_keep_only_data_driven_inline_styles():
     # knowledge_hub.html : --share (hauteur d'une marche) et --heat (intensité d'une case) sont calculés à partir des nombres de notions
     # _champion_history.html : --w (longueur de la barre d'un règne) est sa durée rapportée au plus long règne de l'actif (D26)
     # _pooled_heatmap.html : --heat (intensité d'une case) est l'AUC regroupée de la paire (D10)
+    # paquet 10 des 200 idées : run_detail.html -- --h (hauteur d'une barre de l'histogramme des logits du PBO, D5), left (place d'une
+    # lecture du holdout sur la frise, D8), --j (Jaccard d'une case pli × pli, D9) ; _run_funnel.html : --w des deux entonnoirs (D7) ;
+    # _model_set.html : --w (p du MCS d'un modèle, D6)
     assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
-                                                      "_fund_panel.html": 2, "run_detail.html": 1, "_fund_correlation.html": 1,
-                                                      "_run_funnel.html": 1, "asset_class.html": 1}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
+                                                      "_fund_panel.html": 2, "run_detail.html": 4, "_fund_correlation.html": 1,
+                                                      "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
 
 
 def test_shell_offers_pins_machine_chip_and_shortcut_help(client):

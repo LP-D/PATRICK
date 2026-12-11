@@ -17,7 +17,7 @@ from patrick.core.numeric import is_nan
 from patrick.tracking import db as trackdb
 from patrick.validation.diebold_mariano import one_sided_better_p
 from patrick.validation.fdr import benjamini_hochberg
-from patrick.validation.pbo import compute_pbo
+from patrick.validation.pbo import compute_pbo, logit_histogram
 from patrick.validation.pbo_reliability import pbo_reliability
 
 logger = logging.getLogger(__name__)
@@ -146,6 +146,34 @@ def effective_cumulative_trials(conn: sqlite3.Connection, target: str, horizon: 
 _SELECTING_PURPOSES = trackdb.SELECTING_HOLDOUT_PURPOSES
 
 
+def holdout_access_log(conn: sqlite3.Connection, target: str, horizon: int, limit: int = 200) -> dict:
+    """D8 (200 idées, 2026-12-08) : la frise des lectures du holdout d'une (cible, horizon), de la plus ancienne à la plus récente --
+    qui l'a lu (run), quand, pour quoi (évaluation finale, diagnostic, duel, simulation), sur quelle fenêtre. `pos` place chaque lecture
+    entre la première et la dernière (0 à 100). `{"rows", "first", "last", "truncated"}` ; `rows` vide sans lecture enregistrée."""
+    from datetime import datetime
+
+    rows = [dict(zip(("accessed_at", "purpose", "run_id", "holdout_start", "holdout_end", "n_rows"), r)) for r in conn.execute(
+        "SELECT accessed_at, purpose, run_id, holdout_start, holdout_end, n_rows FROM holdout_access WHERE target = ? AND horizon = ? "
+        "ORDER BY accessed_at DESC, access_id DESC LIMIT ?", (target, int(horizon), int(limit) + 1))]
+    truncated = len(rows) > limit
+    rows = rows[:limit][::-1]
+    if not rows:
+        return {"rows": [], "first": None, "last": None, "truncated": False}
+
+    def stamp(value):
+        try:
+            return datetime.fromisoformat(str(value)[:19]).timestamp()
+        except ValueError:
+            return None
+
+    times = [stamp(r["accessed_at"]) for r in rows]
+    known = [t for t in times if t is not None]
+    t0, t1 = (min(known), max(known)) if known else (0.0, 0.0)
+    for r, t in zip(rows, times):
+        r["pos"] = 50.0 if t is None or t1 == t0 else round(100 * (t - t0) / (t1 - t0), 1)
+    return {"rows": rows, "first": rows[0]["accessed_at"], "last": rows[-1]["accessed_at"], "truncated": truncated}
+
+
 def holdout_reads(conn: sqlite3.Connection, target: str, horizon: int | None = None, *,
                   overlapping: tuple[str, str] | None = None) -> dict:
     """How many times the terminal holdout of `target` (optionally one horizon) was read, from the append-only
@@ -199,7 +227,7 @@ def _run_layout(conn: sqlite3.Connection, run_id: str, config_json: str | None, 
 
 
 def _pbo_over_comparable_runs(conn: sqlite3.Connection, target: str, horizon: int, regime: str, metric: str,
-                              split: str) -> dict:
+                              split: str, with_logits: bool = False) -> dict:
     """PBO over the trials of the runs that share the layout of the MOST RECENT run (`_run_layout`).
 
     Before 2026-12-06 every run of the (target, horizon, regime) entered one matrix pivoted on `fold_index`: block k of a March run and
@@ -242,6 +270,8 @@ def _pbo_over_comparable_runs(conn: sqlite3.Connection, target: str, horizon: in
     # explicit refusal below a minimum block count -- a single isolated PBO
     # point is not interpretable on its own (see audit report, section E).
     result["reliability"] = pbo_reliability(pivot.values)
+    if with_logits:                          # D5 : distribution des logits pour la page d'un run (jamais dans le résultat du pipeline)
+        result["logit_hist"] = logit_histogram(pivot.values)
     return {**result, **counts}
 
 
@@ -260,19 +290,20 @@ def selection_metric(conn: sqlite3.Connection, target: str, horizon: int) -> str
     return str(criterion) if criterion else LEGACY_PBO_METRIC
 
 
-def _pbo_on(conn: sqlite3.Connection, target: str, horizon: int, regime: str, metric: str | None, split: str) -> dict:
+def _pbo_on(conn: sqlite3.Connection, target: str, horizon: int, regime: str, metric: str | None, split: str,
+            with_logits: bool = False) -> dict:
     """PBO sur `metric`, ou, quand `metric` vaut None, sur le critère de sélection du dernier run (`selection_metric`, A10) ; un critère
     sans mesure enregistrée retombe sur F1_dir. Le résultat dit la mesure employée (`metric`)."""
     chosen = metric or selection_metric(conn, target, horizon)
-    out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split)
+    out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split, with_logits)
     if metric is None and chosen != LEGACY_PBO_METRIC and not out.get("n_trials"):
         chosen = LEGACY_PBO_METRIC
-        out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split)
+        out = _pbo_over_comparable_runs(conn, target, horizon, regime, chosen, split, with_logits)
     return {**out, "metric": chosen}
 
 
 def pbo_for_target(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
-                    metric: str | None = None) -> dict:
+                    metric: str | None = None, with_logits: bool = False) -> dict:
     """PBO (see `validation.pbo.compute_pbo`) over the historical trials of a
     given (target, horizon, regime) whose runs share the walk-forward layout of
     the latest run (`_pbo_over_comparable_runs`): the longer the comparable
@@ -282,11 +313,11 @@ def pbo_for_target(conn: sqlite3.Connection, target: str, horizon: int, regime: 
 
     `metric` None (défaut depuis A10, 2026-12-08) : le critère de sélection du dernier run (`selection_metric`) -- le PBO mesure le
     surapprentissage de la SÉLECTION, il doit porter sur la mesure qui a classé les essais, pas sur F1_dir."""
-    return _pbo_on(conn, target, horizon, regime, metric, "test")
+    return _pbo_on(conn, target, horizon, regime, metric, "test", with_logits)
 
 
 def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, regime: str,
-                         metric: str | None = None) -> dict:
+                         metric: str | None = None, with_logits: bool = False) -> dict:
     """Phase 6.1 (P6.1) -- PBO wired to CPCV backtest PATHS
     (`validation/cpcv.py::path_assignment`) rather than walk-forward blocks
     -- this component's main reason for existing: with `n_groups=7`/
@@ -298,7 +329,7 @@ def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, reg
     `pipeline/engine.py::_run_cpcv_scan`, never mixed with the per-
     combination metrics (`split='test'`, fold_index=combination). Runs are
     grouped by target definition only (a path spans the whole history). `metric` : comme `pbo_for_target` (A10)."""
-    return _pbo_on(conn, target, horizon, regime, metric, "test_path")
+    return _pbo_on(conn, target, horizon, regime, metric, "test_path", with_logits)
 
 
 def family_of(target: str) -> str:

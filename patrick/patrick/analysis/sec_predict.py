@@ -244,8 +244,10 @@ def calibration(ctx: Ctx) -> dict:
         if len(g) < 20:
             continue
         r = sc.reliability(g["p_up"].to_numpy(dtype=float), g["ut"].to_numpy(dtype=float), 5, "quantile")
+        # D3 (200 idées, 2026-12-08) : les points de fiabilité de chaque pli, pour superposer leurs courbes à celle du holdout
         out["by_fold"].append({"fold": int(fold), "split": split, "n": len(g), "brier": r["brier"], "ece": r["ece"],
-                               "mean_p": float(g["p_up"].mean()), "base_rate": r["base_rate"]})
+                               "mean_p": float(g["p_up"].mean()), "base_rate": r["base_rate"],
+                               "bins": [{"p_mean": b["p_mean"], "freq": b["freq"], "n": b["n"]} for b in r["bins"]]})
     out["by_fold"].sort(key=lambda f: (f["split"] != "test", f["fold"]))
     live = ctx.one_path(fr.df[(fr.df["split_name"] == "live") & fr.df["ut"].notna() & fr.df["p_up"].notna()])
     if len(live) >= 20:
