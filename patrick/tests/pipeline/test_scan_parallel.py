@@ -75,6 +75,7 @@ def test_parallel_scan_gives_identical_artifacts(tmp_path, scheme):
     assert cmp["identical"], cmp
 
 
+@pytest.mark.slow
 def test_parallel_optuna_studies_give_identical_artifacts(tmp_path):
     """A1 (200 idées, 2026-12-09) : les études Optuna dans deux processus donnent les mêmes artefacts (meilleurs paramètres, essais
     réglés, prédictions) que le code séquentiel."""
