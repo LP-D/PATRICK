@@ -227,6 +227,17 @@ _SIMPLE: dict[str, tuple[str, str]] = {
     "st_t_avg_loss": ("Perte moyenne", "Average loss"), "st_t_pf": ("Facteur de profit", "Profit factor"), "st_t_expect": ("Espérance par opération", "Expectancy per trade"),
     "st_t_days": ("Durée moyenne (séances)", "Average length (sessions)"), "st_t_best": ("Meilleure", "Best"), "st_t_worst": ("Pire", "Worst"),
     "st_t_streak": ("Pertes consécutives max", "Max losing streak"), "st_contrib_h": ("Contribution au P&L par instrument", "P&L contribution by instrument"),
+    "st_before_costs": ("Avant frais", "Before costs"),
+    "st_before_costs_line": ("Sans aucun frais, mêmes ordres : {g} à la fin, contre {n} frais déduits ; les frais ont coûté {c} (intérêts composés compris).",
+                             "With no costs at all, same orders: {g} at the end, against {n} net of costs; costs took {c} (compounding included)."),
+    "st_tdist_h": ("Rendement par opération", "Return per trade"),
+    "st_qq_h": ("Quantiles contre la loi normale", "Quantiles against the normal law"),
+    "st_qq_trades": ("Opérations", "Trades"), "st_qq_normal": ("Loi normale", "Normal law"),
+    "st_tdist_line": (("{n} opérations closes · asymétrie {s} · excès d'aplatissement {k} (0 pour une loi normale) · Jarque-Bera p = {p} · {q} au-delà de 3 écarts-types. "
+                       "Des points qui s'écartent de la diagonale aux extrémités : des queues épaisses, que le Sharpe déflaté pénalise."),
+                      ("{n} closed trades · skewness {s} · excess kurtosis {k} (0 for a normal law) · Jarque-Bera p = {p} · {q} beyond 3 standard deviations. "
+                       "Points that leave the diagonal at the ends: fat tails, which the deflated Sharpe penalises.")),
+    "st_costs_now": ("frais actuels", "current costs"), "st_breakeven": ("point mort", "break-even"),
     "st_trades_h": ("Opérations ({n})", "Trades ({n})"), "st_filter": ("Filtrer", "Filter"), "st_all": ("Tous", "All"),
     "st_export_trades": ("Exporter (CSV)", "Export (CSV)"), "st_trades_cut": ("Seules les {n} dernières opérations sont gardées dans le résultat.", "Only the last {n} trades are kept in the result."),
     "st_trades_more": ("… et {n} autres (exportez le CSV pour tout voir).", "… and {n} more (export the CSV to see all)."),

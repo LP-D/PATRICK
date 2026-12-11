@@ -182,6 +182,10 @@ def _view_ctx(snap) -> dict:
 HARD_WAIT_S = 180.0                      # attente maximale d'une page après une modification des fonds (le calcul prend 15 à 40 s)
 
 
+# Régime de marché du jour, gardé 30 min (au niveau du module : les tests le vident pour ne pas hériter d'un autre test).
+REGIME_CACHE: dict = {}
+
+
 def register(app: FastAPI, templates, context) -> None:
     """`context(request)` = constructeur de contexte i18n/glossaire de l'application."""
     templates.env.filters.setdefault("eur", fmt_eur)
@@ -250,7 +254,7 @@ def register(app: FastAPI, templates, context) -> None:
             "strategies": data["strategies"], "fund": data["fund"], "categories": shown, "selected_id": strategy,
             **_view_ctx(snap), **context(request)})
 
-    _regime_cache: dict = {}
+    _regime_cache = REGIME_CACHE
 
     @app.get("/fragments/market-regime")
     def market_regime_fragment(request: Request):
@@ -570,7 +574,8 @@ def register(app: FastAPI, templates, context) -> None:
             provider = wealth_prices.make_provider(allow_network=False)
             series.update({s: provider(s) for s in missing})
         corr = fund_visuals.correlation(series)
-        return templates.TemplateResponse(request, "_fund_correlation.html", {**context(request), "corr": corr})
+        risk = fund_visuals.risk_shares(snap["positions"], series)          # D36 : part de chaque ligne dans le risque
+        return templates.TemplateResponse(request, "_fund_correlation.html", {**context(request), "corr": corr, "risk": risk})
 
     @app.get("/api/fund/strategies/{strategy_id}/report.pdf")
     def api_fund_monthly_report(strategy_id: str, month: str | None = None):

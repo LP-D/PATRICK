@@ -2514,3 +2514,31 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 
 /* D19 (2026-12-08) : carte de régimes des champions, repliée */
 .cr-h2 { display: inline; }
+
+/* D36 (2026-12-08) : poids et part du risque des lignes d'un fonds, barres empilées */
+.risk-stack { margin: .6rem 0; }
+.risk-row { display: flex; align-items: center; gap: .6rem; margin: .25rem 0; }
+.risk-lbl { width: 7.5rem; font-size: .82rem; color: var(--text-3); }
+.risk-bar { flex: 1; display: flex; height: 1.4rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); }
+.risk-seg { display: flex; align-items: center; justify-content: center; font-size: .72rem; color: #fff; overflow: hidden; white-space: nowrap; }
+.risk-key { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; vertical-align: middle; }
+.risk-c0 { background: var(--ra-c1); } .risk-c1 { background: var(--ra-c2); } .risk-c2 { background: var(--ra-c3); } .risk-c3 { background: var(--ra-c4); }
+.risk-c4 { background: var(--ra-c5); } .risk-c5 { background: var(--ra-c6); } .risk-c6 { background: var(--ra-c7); } .risk-c7 { background: var(--ra-c8); }
+
+/* D49 (2026-12-08) : écart mensuel compte réel / fonds simulé */
+.vs-gap { margin-top: 1rem; }
+.vs-gap-bars { display: flex; align-items: stretch; gap: 2px; height: 8rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.vs-gap-col { position: relative; flex: 1 0 1.4rem; min-width: 1.4rem; }
+.vs-gap-bar { position: absolute; left: 15%; right: 15%; height: var(--h); bottom: 50%; transform-origin: bottom; transform: scaleY(var(--dir)); }
+.vs-gap-bar.pos { background: var(--pos); } .vs-gap-bar.neg { background: var(--neg); }
+.vs-gap-lbl { position: absolute; bottom: -1.2rem; left: 0; right: 0; text-align: center; font-size: .65rem; color: var(--text-3); }
+
+/* D31 (2026-12-08) : cours et signaux du champion */
+.ps-chart { width: 100%; height: auto; display: block; }
+.ps-price { fill: none; stroke: var(--brand); stroke-width: 1.4; }
+.ps-grid { stroke: var(--line); stroke-dasharray: 3 3; }
+.ps-tick { font-size: 9px; fill: var(--text-3); }
+.ps-hold { stroke-width: .8; opacity: .45; }
+.ps-hit polygon { fill: var(--pos); } .ps-hit .ps-hold { stroke: var(--pos); }
+.ps-miss polygon { fill: var(--neg); } .ps-miss .ps-hold { stroke: var(--neg); }
+.ps-pending polygon { fill: var(--text-3); } .ps-pending .ps-hold { stroke: var(--text-3); }

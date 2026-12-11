@@ -108,6 +108,46 @@ def correlation(series: dict, min_obs: int = 60) -> dict | None:
     return {"symbols": order, "matrix": [[round(float(v), 2) for v in row] for row in corr.to_numpy()], "n": len(frame)}
 
 
+def risk_shares(positions: list[dict], series: dict, min_obs: int = 120) -> dict | None:
+    """D36 (200 idées, 2026-12-08) : part de chaque position ouverte dans le risque du fonds (contribution à la variance,
+    w_i (Σw)_i / w'Σw, `fund/risk_parity.risk_contributions`) à côté de son poids dans l'exposition. Poids SIGNÉS (une vente
+    à découvert couvre : sa contribution peut être négative), covariance de Ledoit-Wolf sur la dernière année de rendements communs.
+    `{rows: [{symbol, side, weight, risk}], n}` triées par risque ; `None` sous deux positions ou `min_obs` jours communs."""
+    import numpy as np
+    import pandas as pd
+
+    from patrick.fund import risk_parity
+
+    expo: dict[str, float] = {}
+    sides: dict[str, str] = {}
+    for p in positions:
+        if p.get("status") != "open" or not p.get("symbol"):
+            continue
+        value = abs(float(p.get("value_base") or 0.0)) or abs(float(p.get("quantity") or 0.0)) * float(p.get("last_price") or 0.0) * float(p.get("fx_now") or 1.0)
+        sign = -1.0 if p.get("side") == "short" else 1.0
+        expo[p["symbol"]] = expo.get(p["symbol"], 0.0) + sign * value
+        sides[p["symbol"]] = "short" if expo[p["symbol"]] < 0 else "long"
+    rets = {s: v.dropna().pct_change().dropna().tail(252) for s, v in series.items() if s in expo and v is not None and len(v.dropna()) > min_obs}
+    if len(rets) < 2:
+        return None
+    frame = pd.DataFrame(rets).dropna()
+    symbols = list(frame.columns)
+    if len(frame) < min_obs:
+        return None
+    cov = risk_parity.shrunk_cov(frame)                               # None sous MIN_COMMON_DAYS jours communs
+    if cov is None:
+        return None
+    gross = sum(abs(expo[s]) for s in symbols)
+    w = np.array([expo[s] / gross for s in symbols])
+    variance = float(w @ cov @ w)
+    if variance <= 0:
+        return None
+    risk = w * (cov @ w) / variance
+    rows = [{"symbol": s, "side": sides[s], "weight": float(abs(w[i])), "risk": float(risk[i])} for i, s in enumerate(symbols)]
+    rows.sort(key=lambda r: -r["risk"])
+    return {"rows": rows, "n": len(frame)}
+
+
 def risk_return_points(strategies: list[dict], width: float = 640, height: float = 260, pad: float = 40) -> dict | None:
     """Nuage risque / rendement des stratégies : x = volatilité annualisée, y = rendement depuis l'ouverture, rayon ~ racine de la valeur."""
     pts = [(s["strategy"]["name"], s["kpis"].get("volatility"), s["kpis"].get("pnl_pct"), s["kpis"].get("nav") or 0.0)

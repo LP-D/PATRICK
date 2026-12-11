@@ -344,8 +344,11 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     dd = metrics.drawdown(eq)
     dates, eq_s = metrics.sample(eq)
     keep = [daily.index.get_loc(pd.Timestamp(d)) for d in dates]
+    # D39 (200 idées, 2026-12-08) : la même courbe sans aucun frais (mêmes ordres, rendements bruts) -- l'écart entre les deux est le coût
+    eq_gross = s["capital"] * (1 + daily["ret_gross"]).cumprod()
     series = {"dates": dates, "equity": eq_s, "drawdown": [float(dd.iloc[i]) for i in keep], "gross": [float(daily["gross"].iloc[i]) for i in keep],
-              "net": [float(daily["net"].iloc[i]) for i in keep], "positions": [int(daily["positions"].iloc[i]) for i in keep]}
+              "net": [float(daily["net"].iloc[i]) for i in keep], "positions": [int(daily["positions"].iloc[i]) for i in keep],
+              "equity_gross": [float(eq_gross.iloc[i]) for i in keep]}
     if bench_eq is not None:
         bdd = metrics.drawdown(bench_eq)
         series["benchmark"] = [float(bench_eq.iloc[i]) for i in keep]
@@ -369,7 +372,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         "summary": {**core, "final_equity": float(eq.iloc[-1]), "pnl": gain, "exposure": float(daily["gross"].mean()),
                     "time_invested": float((daily["gross"] > 1e-6).mean()), "turnover_annual": float(daily["turnover"].sum() / years),
                     "costs_total": res.costs_total, "costs_annual_share": float(cost_frac.sum() / years)},
-        "trade_stats": trades_stats,
+        "trade_stats": trades_stats, "trade_distribution": metrics.trade_distribution(res.trades),
         "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs} if bench_core else {"label": bench_label, "metrics": None},
         "periodic": metrics.periodic(eq), "bench_periodic": metrics.periodic(bench_eq) if bench_eq is not None else None,
         "drawdowns": metrics.drawdown_periods(eq), "series": series, "allocation": allocation,

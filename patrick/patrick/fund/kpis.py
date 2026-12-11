@@ -93,7 +93,8 @@ def compute(strategy: dict, result: SimResult) -> dict:
     # série contient des samedis et dimanches (stratégie détenant un cryptoactif).
     weekday_nav = daily["nav"][daily.index.dayofweek < 5] if len(daily) else daily["nav"]
     returns = weekday_nav.pct_change().dropna() if len(weekday_nav) > 1 else pd.Series(dtype=float)
-    max_dd = simmetrics.max_drawdown(daily["nav"])[0] if len(daily) > 1 else float("nan")
+    # D15 (200 idées, 2026-12-08) : profondeur ET durée du plus long drawdown (du sommet au retour au-dessus, en jours calendaires)
+    max_dd, longest_dd = simmetrics.max_drawdown(daily["nav"]) if len(daily) > 1 else (float("nan"), 0)
     gross = float(last.get("gross_exposure", 0.0))
     net = float(last.get("net_exposure", 0.0))
     fees, financing = float(last.get("fees_cum", 0.0)), float(last.get("financing_cum", 0.0))
@@ -117,7 +118,7 @@ def compute(strategy: dict, result: SimResult) -> dict:
         "twr": pnl / capital,    # aucun flux externe au chantier 1 : le TWR égale le rendement sur capital
         "volatility": _num(simmetrics.annualized_vol(returns)),
         "sharpe": _num(simmetrics.sharpe_ratio(returns)),
-        "max_drawdown": _num(max_dd),
+        "max_drawdown": _num(max_dd), "longest_dd_days": int(longest_dd),
         "gross_exposure_pct": gross / nav if nav > 0 else None,
         "net_exposure_pct": net / nav if nav > 0 else None,
         "leverage": gross / nav if nav > 0 else None,

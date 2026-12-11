@@ -226,13 +226,15 @@
         var P = PK.plot({ w: 520, h: 300, x: { type: "linear", domain: [0, 1], fmt: function (v) { return num(v, 1); }, label: T("ra_sc_x") }, y: { domain: ry, fmt: function (v) { return PK.spct(v, 0); }, label: T("ra_sc_y", { h: d.horizon }) }, title: T("ra_sc_title") });
         PK.vline(P, 0.5, { color: "var(--text-3)" });
         PK.points(P, pts.p, pts.ret, { color: function (i) { return pts.split[i] === "holdout" ? "var(--warn)" : "var(--brand)"; }, r: 2.1, opacity: 0.5 });
+        // D32 (2026-12-08) : régression isotone par-dessus le nuage -- la pente que les P(hausse) donnent vraiment aux rendements
+        if (d.isotonic) PK.line(P, d.isotonic.p, d.isotonic.ret.map(function (v) { return Math.max(ry[0], Math.min(ry[1], v)); }), { color: "var(--neg)", width: 2.4, opacity: 0.95 });
         var dec = d.deciles, X = dec.map(function (_, i) { return i + 1; });
         var yr = PK.extent([dec.map(function (q) { return q.mean_ret + (q.sem || 0); }), dec.map(function (q) { return q.mean_ret - (q.sem || 0); })], 0.15);
         var B = PK.plot({ w: 520, h: 300, x: { type: "linear", domain: [0.4, dec.length + 0.6], ticks: X, fmt: function (v) { return "D" + v; }, label: T("ra_sc_deciles_x") }, y: { domain: yr, fmt: function (v) { return PK.spct(v, 2); }, label: T("ra_sc_deciles_y") }, title: T("ra_sc_deciles_title") });
         PK.bars(B, X, dec.map(function (q) { return q.mean_ret; }), { title: function (i) { return "D" + (i + 1) + " · " + PK.spct(dec[i].mean_ret, 3) + " · n=" + dec[i].n; } });
         dec.forEach(function (q, i) { if (isNum(q.sem)) B.add(PK.s("line", { x1: B.X(i + 1), x2: B.X(i + 1), y1: B.Y(q.mean_ret - q.sem), y2: B.Y(q.mean_ret + q.sem), stroke: "var(--text-2)", "stroke-width": 1.2 })); });
         m.appendChild(row2(titled(T("ra_sc_h"), P.node, T("ra_sc_hint")), titled(T("ra_sc_deciles_h"), B.node, T("ra_sc_deciles_hint"))));
-        m.appendChild(PK.legend([{ color: "var(--brand)", label: splitLabel("test") }, { color: "var(--warn)", label: splitLabel("holdout") }]));
+        m.appendChild(PK.legend([{ color: "var(--brand)", label: splitLabel("test") }, { color: "var(--warn)", label: splitLabel("holdout") }].concat(d.isotonic ? [{ color: "var(--neg)", label: T("ra_sc_iso") }] : [])));
         m.appendChild(PK.table([T("ra_sc_t_dec"), T("ra_sc_t_prange"), T("ra_sc_t_n"), T("ra_sc_t_mean"), T("ra_sc_t_median"), T("ra_sc_t_up")],
             dec.map(function (q, i) { return ["D" + (i + 1), num(q.p_lo, 2) + " – " + num(q.p_hi, 2), int(q.n), PK.spct(q.mean_ret, 3), PK.spct(q.median_ret, 3), pct(q.share_up, 1)]; }), { num: [2, 3, 4, 5] }));
         var f = (d.ic_by_fold || []);

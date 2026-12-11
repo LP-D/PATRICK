@@ -46,7 +46,9 @@ def test_short_or_missing_history_gives_none():
 def test_fragment_shows_the_regime_or_a_quiet_fallback(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
     from patrick.webapp.app import app
+    from patrick.webapp.routes import fund as fund_routes
 
+    fund_routes.REGIME_CACHE.clear()                     # le fragment garde le régime 30 min : un test précédent l'a peut-être rempli
     vix, px = _calm_market()
     monkeypatch.setattr(regime, "current", lambda loader=None: regime.classify(regime._series(vix), regime._series(px)))
     client = TestClient(app)

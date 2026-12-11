@@ -119,6 +119,27 @@ def trade_stats(trades: list[dict]) -> dict:
             "long_share": float(np.mean([t["side"] > 0 for t in closed]))}
 
 
+def trade_distribution(trades: list[dict], bins: int = 24, max_qq: int = 200) -> dict | None:
+    """D16 (200 idées, 2026-12-08) : distribution des rendements par opération -- histogramme, points d'un diagramme quantile-quantile
+    contre la loi normale de même moyenne et même écart-type, asymétrie et excès d'aplatissement (queues épaisses : ce qui pèse sur le
+    Sharpe déflaté). `None` sous 8 opérations closes."""
+    from scipy import stats
+
+    r = np.array([t["return"] for t in trades if t.get("return") is not None and math.isfinite(t["return"])], dtype=float)
+    if len(r) < 8:
+        return None
+    counts, edges = np.histogram(r, bins=bins)
+    sd = float(r.std(ddof=1))
+    srt = np.sort(r)
+    pick = np.unique(np.linspace(0, len(srt) - 1, min(len(srt), max_qq)).round().astype(int))
+    probs = (pick + 0.5) / len(srt)                                       # positions de Hazen
+    theo = float(r.mean()) + sd * stats.norm.ppf(probs)
+    return {"n": len(r), "edges": [float(e) for e in edges], "counts": [int(c) for c in counts],
+            "qq_theoretical": [float(x) for x in theo], "qq_sample": [float(x) for x in srt[pick]],
+            "skew": _f(stats.skew(r, bias=False)), "excess_kurtosis": _f(stats.kurtosis(r, fisher=True, bias=False)),
+            "jarque_bera_p": _f(stats.jarque_bera(r).pvalue), "share_beyond_3sd": float(np.mean(np.abs(r - r.mean()) > 3 * sd)) if sd > 0 else 0.0}
+
+
 def versus(ret: pd.Series, bench: pd.Series, cash_rate: float = 0.0) -> dict:
     """Bêta, alpha annualisé (Jensen), corrélation, erreur de suivi, ratio d'information, captures de hausse et de baisse."""
     both = pd.concat([ret.rename("s"), bench.rename("b")], axis=1).dropna()
