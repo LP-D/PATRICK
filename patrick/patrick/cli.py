@@ -629,6 +629,25 @@ def audit_global_model_cmd(
     typer.echo(f"    le modèle global bat le modèle par actif sur {out['share_global_beats_local'] * 100:.0f} % des actifs")
 
 
+@audit_app.command(name="forward")
+def audit_forward_cmd(
+    target: str = typer.Argument(..., help="Cible du champion"),
+    horizon: int = typer.Option(5, "--horizon", help="Horizon en séances"),
+) -> None:
+    """Holdout gelé glissant (I36) : prédictions réelles du champion jugées depuis sa promotion."""
+    from patrick.tracking import live_record
+
+    conn = trackdb.connect()
+    out = live_record.forward_test(conn, target, horizon)
+    if out.get("reason"):
+        typer.echo(out["reason"])
+        return
+    typer.echo(f"{target} h = {horizon}, champion depuis {out['promoted_at']} : {out['n']} jugements, "
+               f"réussite {out['hit_rate']:.3f} (hausses réalisées {out['base_rate_up']:.3f}, écart au hasard z = {out['z']:.2f})")
+    if out["holdout_acc_dir"] is not None:
+        typer.echo(f"    holdout : {out['holdout_acc_dir']:.3f}" + ("" if out["enough"] else " (moins de 20 jugements : rien à conclure)"))
+
+
 @audit_app.command(name="mcs-ensemble")
 def audit_mcs_ensemble_cmd(
     target: str = typer.Argument(..., help="Symbole de la cible"),

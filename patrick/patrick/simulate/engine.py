@@ -134,6 +134,9 @@ class SimParams:
     asset_class: str | None = None  # if provided, prefills spread+commission (see ASSET_CLASS_FRICTION_BPS)
     # I11 : demi-spread estimé chaque jour par Corwin-Schultz (plus hauts / plus bas), jamais sous `spread_bps` (`simulate/liquidity.py`)
     liquidity_spread: bool = False
+    # I41 : taille multipliée par celle que donne le méta-modèle (`validation/meta_labeling.py`, P(le signal a raison), réajusté sur les
+    # seuls signaux dont l'issue était connue) ; 0 tant que le méta-modèle n'a pas assez d'issues connues pour exister.
+    meta_sizing: bool = False
     kelly_fraction: float | None = None  # C29 : ancien nom de `leverage_scale`, accepté à la construction puis effacé
 
     def __post_init__(self) -> None:
@@ -154,6 +157,30 @@ class SimParams:
 
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "kelly_fraction"}
+
+
+def meta_bet_size(meta_p: np.ndarray) -> np.ndarray:
+    """Taille de pari tirée d'une probabilité de succès (López de Prado, AFML 10.1) : 2 Φ(z) − 1, z = (p − ½) / √(p (1 − p)), nulle
+    sous ½ ; NaN (pas encore de méta-modèle) -> 0."""
+    from scipy.stats import norm
+
+    p = np.clip(np.asarray(meta_p, dtype=float), 1e-6, 1 - 1e-6)
+    size = 2.0 * norm.cdf((p - 0.5) / np.sqrt(p * (1.0 - p))) - 1.0
+    return np.where(np.isfinite(meta_p), np.clip(size, 0.0, 1.0), 0.0)
+
+
+def _meta_sized(target_pos: np.ndarray, pred_df: pd.DataFrame, horizon: int) -> tuple[np.ndarray, dict]:
+    """I41 (200 idées, 2026-12-11) : positions du modèle principal multipliées par la taille du méta-modèle."""
+    from patrick.validation.meta_labeling import meta_label_sequence
+
+    y_true = pd.to_numeric(pred_df["y_true"], errors="coerce").to_numpy(dtype=float)
+    known = np.isfinite(y_true)
+    meta = meta_label_sequence(pred_df["y_pred"].to_numpy(), np.where(known, y_true, -1), pred_df["p_up"].to_numpy(dtype=float),
+                               pd.to_numeric(pred_df["y_proba"], errors="coerce").to_numpy(dtype=float), horizon)
+    size = meta_bet_size(meta["meta_p"])
+    out = np.asarray(target_pos, dtype=float) * size
+    return out, {"n_sized": int(np.isfinite(meta["meta_p"]).sum()), "n_rows": len(size), "mean_size": float(size.mean()) if len(size) else 0.0,
+                 "accuracy_all": meta["accuracy_all"], "accuracy_kept": meta["accuracy_kept"]}
 
 
 def _liquidity_spread(run: dict, params: SimParams, index: pd.DatetimeIndex) -> pd.Series | None:
@@ -546,6 +573,9 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
                                f"hausse et de baisse à {horizon} jours (minimum {moves.MIN_MOVES} fenêtres)."}
         target_pos = _position_from_score(score, params, has_p_up=has_p_up, realized_vol=realized_vol, sizes=sizes,
                                           thresholds=cost_thr)
+        meta_info = None
+        if params.meta_sizing:
+            target_pos, meta_info = _meta_sized(target_pos, pred_df, horizon)
         exposure = _build_exposure(pred_df["ts"], target_pos, daily_index, run["horizon"], params)
 
         turnover = exposure.diff().abs().fillna(exposure.abs())
@@ -576,6 +606,8 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
 
         break_even_bps = solve_break_even_cost_bps(gross_returns, turnover)
         strat_summary["break_even_cost_bps"] = break_even_bps
+        if meta_info is not None:
+            strat_summary["meta_sizing"] = meta_info
         if params.liquidity_spread:
             strat_summary["liquidity_spread_bps"] = (
                 {"median": float(spread.median()), "p95": float(spread.quantile(0.95)), "max": float(spread.max())}

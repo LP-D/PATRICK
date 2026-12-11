@@ -37,6 +37,7 @@ def _canonical(body: dict) -> bytes:
 
 
 def build(conn: sqlite3.Connection, target: str, horizon: int, *, mcs_reps: int = 500) -> dict:
+    from patrick.tracking import live_record
     from patrick.tracking import stats as trackstats
     from patrick.tracking.manifest import build_manifest
     from patrick.validation import model_set
@@ -78,6 +79,7 @@ def build(conn: sqlite3.Connection, target: str, horizon: int, *, mcs_reps: int 
         "pbo": _safe(lambda: trackstats.pbo_for_target(conn, target, int(horizon), regime)),
         "dsr": _safe(dsr),
         "model_set": _safe(lambda: model_set.evaluate(conn, target, int(horizon), reps=mcs_reps)),
+        "forward_test": _safe(lambda: live_record.forward_test(conn, target, int(horizon))),     # I36
         "duels": _safe(lambda: _rows(conn, "SELECT run_id, decision, criterion, challenger_score, champion_score, decided_at FROM duel_outcome "
                                            "WHERE target = ? AND horizon = ? ORDER BY decided_at", (target, horizon))),
         "holdout_access": _safe(lambda: _rows(conn, "SELECT accessed_at, purpose, run_id, holdout_start, holdout_end, n_rows FROM holdout_access "
