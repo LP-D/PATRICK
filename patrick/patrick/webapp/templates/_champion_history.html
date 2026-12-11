@@ -15,6 +15,7 @@
       · {{ r.start or '?' }} → {{ r.end if r.end else t('ch_current') }}{% if r.days is not none %} · {{ t('ch_days', n=r.days) }}{% endif %}
       {# D41 : critère, écart et DeLong du duel perdu ; la règle complète en info-bulle. #}
       {% if r.live_override %}<span class="hint" title="{{ r.lost_by }}"> · {{ t('ch_lost_by') }} {{ t('ch_live_override') }}</span>
+      {% elif r.shadow_live_p is not none %}<span class="hint" title="{{ r.lost_by }}"> · {{ t('ch_lost_by') }} {{ t('ch_shadow_live', p=r.shadow_live_p | num(3)) }}</span>
       {% elif r.criterion and r.gap is not none %}<span class="hint" title="{{ r.lost_by or '' }}"> · {{ t('ch_lost_by') }} {{ t('ch_gap', c=r.criterion, g='%+.3f' | format(r.gap)) }}
         {%- if r.delong_p is not none %} · {{ t('ch_delong', p='%.2f' | format(r.delong_p)) }}{% if r.noise %} {{ status_badge(t('ch_noise'), 'warning') }}{% endif %}
         {%- else %} · {{ t('ch_untested') }}{% endif %}{% if r.n_blocks %} · {{ t('ch_blocks', n=r.n_blocks) }}{% endif %}</span>

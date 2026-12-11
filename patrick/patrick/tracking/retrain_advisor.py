@@ -420,7 +420,7 @@ def _rule_calibrate(d: Diagnosis) -> Suggestion | None:
         return None
     if d.auc_holdout is not None and d.auc_holdout < CHANCE_AUC:       # le classement ne tient pas sur le holdout : rien à calibrer
         return None
-    return Suggestion("calibrate", 34, {"calibration": True}, {"auc": d.auc_test})
+    return Suggestion("calibrate", 34, {"calibration": True, "calibration_method": D.DEFAULT_FORM_CALIBRATION_METHOD}, {"auc": d.auc_test})
 
 
 def _rule_confirm_cpcv(d: Diagnosis) -> Suggestion | None:

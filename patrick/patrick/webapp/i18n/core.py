@@ -282,6 +282,9 @@ STRINGS: dict[str, dict[str, str]] = {
     "field_interact_pairs": {"fr": "Interactions — paires", "en": "Interactions — pairs"},
     "field_interact_final": {"fr": "Interactions — final N", "en": "Interactions — final N"},
     "field_pool_prefilter": {"fr": "Pool prefilter", "en": "Pool prefilter"},
+    "field_enable_cross_sectional_features": {"fr": "Rang parmi les pairs", "en": "Rank among peers"},
+    "field_enable_macro_surprise_features": {"fr": "Surprises macro (États-Unis)", "en": "Macro surprises (US)"},
+    "field_enable_cot_features": {"fr": "Positionnement CFTC (COT)", "en": "CFTC positioning (COT)"},
 
     # Phase 3 (feature/hyperparams-lookbacks): rolling-window lookbacks for
     # `features/technical.py`, previously fixed function defaults with no

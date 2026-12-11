@@ -35,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.config.schema import RunConfig
+from patrick.core import settings
 from patrick.pipeline import engine
 from patrick.tracking import champions, relaunch_stats
 from patrick.tracking import db as trackdb
@@ -183,11 +184,47 @@ RULE_LIVE = ("champion clearly below chance on its judged live predictions (trac
 
 WORSE_THAN_BASELINE_ALPHA = 0.05
 
+# C27 (200 idées, décision du 2026-12-11) : un challenger qui gagne le duel SUR L'AUC ne prend le titre que si l'écart est significatif
+# au test de DeLong unilatéral à `DELONG_ALPHA` (dates de holdout communes, variance multipliée par l'horizon). Mesuré (A24,
+# `validation/duel_noise.py`) : à talent égal, le challenger gagnait 48 à 51 % des duels ; avec DeLong décisif, 4 à 5 %. Une victoire
+# « dans le bruit » laisse le titre au champion et garde le challenger en OMBRE (I35) : il se juge alors sur l'avenir, et une ombre
+# nettement meilleure en réel est promue (`champions.promote_ahead_shadows`). Quand DeLong n'est pas calculable (pas de P(hausse) ou de
+# dates, moins de `forecast_tests.MIN_BLOCKS` blocs indépendants : horizons longs), la règle d'avant s'applique. Réglage machine
+# `duel_delong_alpha` (0 = règle d'avant partout).
+DELONG_ALPHA = 0.05
+KEY_DELONG_ALPHA = "duel_delong_alpha"
+DELONG_CRITERIA = (metric_panel.CRITERION_AUC_BRIER, metric_panel.CRITERION_AUC)
+RULE_DELONG = ("challenger ahead on AUC_dir but not significantly (one-sided DeLong test, C27): the champion keeps the title, the "
+               "challenger is judged on live data as a shadow")
+
+
+def delong_alpha() -> float:
+    """Seuil unilatéral du test de DeLong décisif (réglage `duel_delong_alpha`, défaut `DELONG_ALPHA`) ; 0 = jamais décisif. Une valeur
+    illisible ou hors de [0, 1) rend le défaut."""
+    value = settings.load().get(KEY_DELONG_ALPHA, DELONG_ALPHA)
+    try:
+        alpha = float(value)
+    except (TypeError, ValueError):
+        return DELONG_ALPHA
+    return alpha if 0.0 <= alpha < 1.0 else DELONG_ALPHA
+
+
+def delong_gate(criterion: str | None, delong: dict | None, alpha: float) -> dict | None:
+    """C27 : `{"alpha", "p_one_sided", "significant"}` quand le duel se joue sur l'AUC et que DeLong est calculable ; `None` sinon (la règle
+    d'avant s'applique). `p_one_sided` : H1 = l'AUC du challenger est PLUS HAUTE."""
+    if alpha <= 0 or criterion not in DELONG_CRITERIA or not delong:
+        return None
+    p, z = delong.get("p_value"), delong.get("z")
+    if p is None or z is None or not (math.isfinite(float(p)) and math.isfinite(float(z))):
+        return None
+    p_one = float(p) / 2.0 if float(z) > 0 else 1.0 - float(p) / 2.0
+    return {"alpha": alpha, "p_one_sided": round(p_one, 6), "significant": p_one < alpha}
+
 
 def delong_record(chal_eval: dict | None, champ_eval: dict | None, horizon: int) -> dict | None:
     """Test de DeLong de l'écart d'AUC de direction entre challenger et champion, sur leurs dates de holdout communes
-    (`validation/forecast_tests.delong_test`). INFORMATIF : enregistré avec le duel, il ne change pas la règle de décision (ADR 0023).
-    `None` quand une P(hausse) ou les dates manquent."""
+    (`validation/forecast_tests.delong_test`). Enregistré avec le duel ; décisif depuis C27 quand le duel se joue sur l'AUC
+    (`delong_gate`, ADR 0038). `None` quand une P(hausse) ou les dates manquent."""
     from patrick.validation.forecast_tests import delong_test
 
     try:
@@ -341,7 +378,10 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     if verdict is None:
         return {"decision": "not_compared", "why": "no common metric on this holdout", "champion": champion["run_id"]}
     chal_score, champ_score = verdict["challenger_score"], verdict["champion_score"]
-    holdout_wins = verdict["winner"] == "challenger"
+    delong = delong_record(chal_eval, champ_eval, horizon)
+    gate = delong_gate(verdict["criterion"], delong, delong_alpha()) if verdict["winner"] == "challenger" else None
+    in_noise = gate is not None and not gate["significant"]          # C27 : victoire sur l'AUC dans le bruit
+    holdout_wins = verdict["winner"] == "challenger" and not in_noise
     # Le holdout date de l'entraînement du champion ; son résultat RÉEL, lui, continue de s'écrire. Un champion nettement sous le hasard en
     # réel (`live_record.failing`) cède le titre à un challenger évaluable et non suspect, même mieux noté que lui sur le holdout.
     live = _champion_live(st.conn, champion, horizon)
@@ -349,7 +389,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     challenger_wins = holdout_wins or live_override
     shadow_kept = False
     duel = {
-        "rule": RULE_LIVE if live_override else verdict["rule"],
+        "rule": RULE_LIVE if live_override else (RULE_DELONG if in_noise else verdict["rule"]),
         "champion_live": live,
         "criterion": verdict["criterion"],
         "reason": verdict["reason"],
@@ -364,7 +404,8 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
         "challenger": _describe(run_id, trial_id, best_h, chal_eval),
         "champion": _describe(champion["run_id"], champion["trial_id"], champ_cfg, champ_eval),
         "winner": "challenger" if challenger_wins else "champion",
-        "delong": delong_record(chal_eval, champ_eval, horizon),
+        "delong": delong,
+        **({"delong_gate": gate} if gate is not None else {}),
         "linear_baseline": linear,
     }
     if challenger_wins:
@@ -388,7 +429,9 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
             **({"shadow": run_id} if shadow_kept else {}),
             "criterion": verdict["criterion"], "reason": verdict["reason"], "challenger_score": chal_score, "champion_score": champ_score,
             "challenger_panel": verdict["challenger"], "champion_panel": verdict["champion"], "pruned_run": None if shadow_kept else loser,
-            **({"live_override": True, "champion_live": live} if live_override else {})}
+            **({"live_override": True, "champion_live": live} if live_override else {}),
+            **({"delong_gate": gate} if gate is not None else {}),
+            **({"in_noise": True} if in_noise and not live_override else {})}
 
 
 def _restore_drift_reference(st, horizon: int) -> None:
@@ -402,6 +445,10 @@ def _restore_drift_reference(st, horizon: int) -> None:
     row = st.conn.execute("SELECT status, error FROM run WHERE run_id = ?", (st.run_ids[horizon],)).fetchone()
     if row is not None and trackdb.status_label(row[0], row[1]) != "shadow":
         return
+    if row is not None:
+        # I35 : la référence de l'ombre est gardée, elle lui revient si elle est promue (`champions.promote_ahead_shadows`).
+        champions.stash_shadow_drift_reference(
+            st.conn, st.run_ids[horizon], trackdb.get_drift_references(st.conn, st.config.objective.target_symbol, horizon))
     trackdb.replace_drift_references(st.conn, st.config.objective.target_symbol, horizon, before)
 
 

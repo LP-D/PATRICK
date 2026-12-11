@@ -16,11 +16,14 @@ itself lives in `pipeline/champion_duel.py`.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import time
 
 from patrick.tracking.db import SHADOW_ERROR
+
+logger = logging.getLogger(__name__)
 
 _CLASS_UP = {2, 3}  # 4-class index -> UP (UP_FAIBLE, UP_FORT), as in history._CLASS_DIRECTION
 _PRUNE_BATCH = 2000
@@ -31,6 +34,14 @@ _PRUNE_BATCH = 2000
 SHADOW_MAX_GAP = 0.01
 SHADOW_MIN_INDEPENDENT = 30
 SHADOW_ALPHA = 0.05
+# Décision du 2026-12-11 (ADR 0038) : une ombre NETTEMENT meilleure en réel prend le titre (`promote_ahead_shadows`, après les signaux
+# de la nuit). « Nettement » = verdict `shadow_ahead` de `shadow_record` (au moins `SHADOW_MIN_INDEPENDENT` appels indépendants, McNemar
+# exact sous `SHADOW_ALPHA`, l'ombre a raison plus souvent) ET un Brier de P(hausse) pas pire que celui du champion de plus de la
+# tolérance du duel (`metric_panel.BRIER_TOLERANCE`) quand les deux sont connus. Réglage machine `shadow_auto_promote` (faux = l'ombre
+# reste informative, comme avant).
+KEY_SHADOW_AUTO_PROMOTE = "shadow_auto_promote"
+RULE_SHADOW_LIVE = ("shadow challenger clearly ahead of the champion on the same live days (McNemar exact on independent calls, "
+                    "Brier of P(up) not worse beyond the duel tolerance): the shadow takes the title")
 
 
 def current(conn: sqlite3.Connection, target: str, horizon: int,
@@ -269,6 +280,88 @@ def shadow_record(conn: sqlite3.Connection, target: str, horizon: int) -> dict |
         else:
             out["verdict"] = "no_difference"
     return out
+
+
+def stash_shadow_drift_reference(conn: sqlite3.Connection, run_id: str, rows: list[tuple]) -> None:
+    """Garde la référence de dérive de l'ombre `run_id` (`db.get_drift_references`), rendue au champion de sa cellule : elle lui revient
+    s'il est promu. Sans effet si `run_id` n'est pas une ombre, ou sur une base pas encore migrée (0071)."""
+    try:
+        with conn:
+            conn.execute("UPDATE shadow_challenger SET drift_reference_json = ? WHERE run_id = ?",
+                         (json.dumps([list(r) for r in rows]), run_id))
+    except sqlite3.OperationalError:
+        pass
+
+
+def auto_promote_enabled() -> bool:
+    from patrick.core import settings
+
+    return bool(settings.load().get(KEY_SHADOW_AUTO_PROMOTE, True))
+
+
+def _ahead_enough(record: dict) -> bool:
+    from patrick.validation.metric_panel import BRIER_TOLERANCE
+
+    if record.get("verdict") != "shadow_ahead":
+        return False
+    bs, bc = record.get("brier_shadow"), record.get("brier_champion")
+    return bs is None or bc is None or float(bs) <= float(bc) + BRIER_TOLERANCE
+
+
+def _shadow_symbol(conn: sqlite3.Connection, run_id: str) -> str | None:
+    row = conn.execute("SELECT config_json FROM run WHERE run_id = ?", (run_id,)).fetchone()
+    try:
+        symbol = ((json.loads(row[0]) or {}).get("objective") or {}).get("target_symbol") if row and row[0] else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return str(symbol) if symbol else None
+
+
+def _drift_rows_of(conn: sqlite3.Connection, run_id: str) -> list[tuple] | None:
+    try:
+        row = conn.execute("SELECT drift_reference_json FROM shadow_challenger WHERE run_id = ?", (run_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if row is None or not row[0]:
+        return None
+    try:
+        return [tuple(r) for r in json.loads(row[0])]
+    except (TypeError, ValueError):
+        return None
+
+
+def promote_ahead_shadows(conn: sqlite3.Connection) -> list[dict]:
+    """Promeut chaque ombre nettement meilleure que son champion en réel (`_ahead_enough`) : le champion est archivé (`replaced_champion`,
+    le bilan de l'ombre dans `duel_json`) puis élagué, comme après un duel perdu ; la référence de dérive de l'ombre lui est rendue (aucune
+    si elle n'a pas été gardée). Une panne sur une cellule n'arrête pas les autres. Rend la liste des promotions."""
+    from patrick.tracking import db as trackdb
+
+    if not auto_promote_enabled():
+        return []
+    promoted = []
+    for shadow in list_shadows(conn):
+        target, horizon = shadow["target"], int(shadow["horizon"])
+        try:
+            record = shadow_record(conn, target, horizon)
+            champ = current(conn, target, horizon)
+            if record is None or champ is None or champ["run_id"] == shadow["run_id"] or not _ahead_enough(record):
+                continue
+            duel = {"rule": RULE_SHADOW_LIVE, "criterion": "live_mcnemar", "winner": "challenger", "shadow_record": record,
+                    "challenger": {"run_id": shadow["run_id"], "trial_id": shadow["trial_id"]},
+                    "champion": {"run_id": champ["run_id"], "trial_id": champ["trial_id"]}}
+            drift_rows = _drift_rows_of(conn, shadow["run_id"])
+            symbol = _shadow_symbol(conn, shadow["run_id"])
+            promote(conn, target, horizon, shadow["run_id"], shadow["trial_id"], reason="shadow_ahead_live")
+            archive(conn, champ["run_id"], role="replaced_champion", duel=duel)
+            prune_run(conn, champ["run_id"])
+            if symbol:
+                trackdb.replace_drift_references(conn, symbol, horizon, drift_rows or [])
+            promoted.append({"target": target, "horizon": horizon, "run_id": shadow["run_id"], "replaced": champ["run_id"],
+                             "n_independent": record["n_independent"], "p_value": record["p_value"],
+                             "hit_shadow": record["hit_shadow"], "hit_champion": record["hit_champion"]})
+        except (sqlite3.Error, ValueError, OSError):
+            logger.exception("promotion de l'ombre %s h=%s impossible", target, horizon)
+    return promoted
 
 
 def delete_non_champion_run(conn: sqlite3.Connection, run_id: str) -> dict:

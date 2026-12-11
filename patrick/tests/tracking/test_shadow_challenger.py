@@ -146,3 +146,84 @@ def test_a_challenger_that_reproduces_the_champion_is_not_kept_as_a_shadow():
     assert not same_predictions(a, {"y_pred": [1, 2, 2], "p_up": [0.4, 0.6, 0.7]})
     assert not same_predictions(a, None) and not same_predictions({"y_pred": [1]}, {"y_pred": [1, 2]})
     assert same_predictions({"y_pred": [1], "p_up": None}, {"y_pred": [1], "p_up": None})
+
+
+# --- Promotion automatique d'une ombre nettement meilleure (décision du 2026-12-11, ADR 0038) ------------------------------------------
+
+def _ahead(conn, champ_tid, chal_tid, shadow_p_up=0.8):
+    """L'ombre a raison à chaque appel, le champion annonce toujours « hausse » : verdict `shadow_ahead`."""
+    n = 5 * champions.SHADOW_MIN_INDEPENDENT
+    days = [str(d) for d in np.arange(np.datetime64("2027-01-04"), np.datetime64("2027-01-04") + np.timedelta64(n, "D"))]
+    real = (np.random.default_rng(0).random(n) < 0.5).astype(int)
+    trackdb.add_predictions(conn, chal_tid, 0, "shadow", [f"{d} 00:00:00" for d in days], real.astype(float),
+                            np.where(real == 1, 2.0, 1.0), [0.6] * n,
+                            p_up=list(np.where(real == 1, shadow_p_up, 1 - shadow_p_up)))
+    _calls(conn, champ_tid, "live", days, list(real), 0.6)
+
+
+def _symbol_config(conn, run_id):
+    with conn:
+        conn.execute("UPDATE run SET config_json = ? WHERE run_id = ?", (json.dumps({"objective": {"target_symbol": "^TEST"}}), run_id))
+
+
+def test_a_shadow_clearly_ahead_in_live_use_takes_the_title_and_gets_its_drift_reference_back(cell):
+    conn, champ_tid, chal_tid, _ = cell
+    _symbol_config(conn, "chal")
+    champions.keep_as_shadow(conn, "^TEST", 5, "chal", chal_tid, "champ")
+    champions.stash_shadow_drift_reference(conn, "chal", [("a", '{"edges": [9, 9]}', "2027-01-01")])
+    trackdb.save_drift_reference(conn, "^TEST", 5, "a", {"edges": [0, 1]})          # celle du champion, remise après le duel
+    _ahead(conn, champ_tid, chal_tid)
+
+    (promoted,) = champions.promote_ahead_shadows(conn)
+
+    assert (promoted["run_id"], promoted["replaced"]) == ("chal", "champ")
+    cur = champions.current(conn, "^TEST", 5)
+    assert (cur["run_id"], cur["reason"]) == ("chal", "shadow_ahead_live")
+    assert champions.list_shadows(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = 'champ'").fetchone()[0] == 0        # élagué comme après un duel
+    archived = {a["run_id"]: a for a in champions.list_archive(conn)}
+    duel = json.loads(archived["champ"]["duel_json"])
+    assert archived["champ"]["role"] == "replaced_champion" and duel["rule"] == champions.RULE_SHADOW_LIVE
+    assert duel["shadow_record"]["verdict"] == "shadow_ahead"
+    assert trackdb.get_drift_references(conn, "^TEST", 5) == [("a", '{"edges": [9, 9]}', "2027-01-01")]
+
+
+def test_a_shadow_ahead_on_calls_but_with_worse_probabilities_is_not_promoted(cell):
+    conn, champ_tid, chal_tid, _ = cell
+    champions.keep_as_shadow(conn, "^TEST", 5, "chal", chal_tid, "champ")
+    _ahead(conn, champ_tid, chal_tid, shadow_p_up=0.05)                     # bons appels, P(hausse) à l'envers : Brier bien pire
+    assert champions.shadow_record(conn, "^TEST", 5)["verdict"] == "shadow_ahead"
+    assert champions.promote_ahead_shadows(conn) == []
+    assert champions.current(conn, "^TEST", 5)["run_id"] == "champ"
+
+
+def test_a_shadow_too_early_to_judge_is_not_promoted(cell):
+    conn, champ_tid, chal_tid, _ = cell
+    champions.keep_as_shadow(conn, "^TEST", 5, "chal", chal_tid, "champ")
+    days = [str(d) for d in np.arange(np.datetime64("2027-01-04"), np.datetime64("2027-01-04") + np.timedelta64(20, "D"))]
+    _calls(conn, chal_tid, "shadow", days, [1] * 20, 0.7)
+    _calls(conn, champ_tid, "live", days, [0] * 20, 0.6)
+    assert champions.promote_ahead_shadows(conn) == []
+    assert [s["run_id"] for s in champions.list_shadows(conn)] == ["chal"]
+
+
+def test_the_machine_setting_turns_the_promotion_off(cell):
+    from patrick.core import settings
+
+    conn, champ_tid, chal_tid, _ = cell
+    champions.keep_as_shadow(conn, "^TEST", 5, "chal", chal_tid, "champ")
+    _ahead(conn, champ_tid, chal_tid)
+    settings.save({champions.KEY_SHADOW_AUTO_PROMOTE: False})
+    assert champions.promote_ahead_shadows(conn) == []
+    assert champions.current(conn, "^TEST", 5)["run_id"] == "champ"
+
+
+def test_a_shadow_without_a_kept_reference_leaves_its_cell_without_one(cell):
+    """Jamais la référence de l'ancien champion pour le nouveau modèle : la cellule n'en a plus jusqu'à son prochain run."""
+    conn, champ_tid, chal_tid, _ = cell
+    _symbol_config(conn, "chal")
+    champions.keep_as_shadow(conn, "^TEST", 5, "chal", chal_tid, "champ")
+    trackdb.save_drift_reference(conn, "^TEST", 5, "a", {"edges": [0, 1]})
+    _ahead(conn, champ_tid, chal_tid)
+    assert len(champions.promote_ahead_shadows(conn)) == 1
+    assert trackdb.get_drift_references(conn, "^TEST", 5) == []

@@ -172,6 +172,31 @@ def run_cmd(
 
 
 
+@app.command(name="simulate")
+def simulate_cmd(
+    trial_id: int = typer.Argument(..., help="Essai à simuler."),
+    mode: str = typer.Option("direction", help="Règle de position (direction, threshold, proportional, vol_target, kelly...)."),
+    segment: str | None = typer.Option(None, help="holdout, test ou live (défaut : le holdout s'il existe)."),
+    meta_sizing: bool = typer.Option(False, "--meta-sizing", help="I41 : taille multipliée par celle du méta-modèle."),
+    liquidity_spread: bool = typer.Option(False, "--liquidity-spread", help="I11 : demi-spread estimé chaque jour (Corwin-Schultz)."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Simulation mono-actif d'un essai (`simulate/engine.py`), avec les options qui n'ont pas encore de page : I41, I11."""
+    from patrick.simulate import engine as sim_engine
+
+    params = sim_engine.SimParams(position_mode=mode, meta_sizing=meta_sizing, liquidity_spread=liquidity_spread)
+    res = sim_engine.simulate(trial_id, params, segment=segment)
+    if as_json or not res.get("ok"):
+        typer.echo(json.dumps(res, indent=1, default=str))
+        return
+    for label in ("strategy", "buy_and_hold"):
+        p = res[label]
+        typer.echo(f"{label:13s} CAGR {p['cagr']:.2%}  Sharpe {p['sharpe']:.2f}  vol {p['annualized_vol']:.2%}  "
+                   f"perte max {p['max_drawdown']:.2%}  exposition {p['avg_exposure']:.2f}")
+    if res["strategy"].get("meta_sizing") is not None:
+        typer.echo(f"méta-modèle : {json.dumps(res['strategy']['meta_sizing'], default=str)}")
+
+
 @app.command(name="simulate-portfolio")
 def simulate_portfolio_cmd(
     trial_ids: list[int] = typer.Argument(..., help="Essais à réunir (au moins deux)."),  # noqa: B008 -- déclaration typer d'une liste
@@ -179,14 +204,15 @@ def simulate_portfolio_cmd(
     mode: str = typer.Option("direction", help="Règle de position de chaque poche (comme le simulateur)."),
     segment: str | None = typer.Option(None, help="holdout, test ou live (défaut : celui du simulateur)."),
     rebalance_every: int = typer.Option(21, help="Révision des poids, en jours ouvrés."),
+    meta_sizing: bool = typer.Option(False, "--meta-sizing", help="I41 : taille de chaque poche par le méta-modèle."),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     """I33 : portefeuille de plusieurs cibles, chaque poche étant la stratégie mono-actif d'un essai."""
     from patrick.simulate import portfolio
     from patrick.simulate.engine import SimParams
 
-    res = portfolio.simulate_portfolio(list(trial_ids), SimParams(position_mode=mode), allocation, segment=segment,
-                                       rebalance_every=rebalance_every)
+    res = portfolio.simulate_portfolio(list(trial_ids), SimParams(position_mode=mode, meta_sizing=meta_sizing), allocation,
+                                       segment=segment, rebalance_every=rebalance_every)
     if as_json or not res.get("ok"):
         typer.echo(json.dumps({k: v for k, v in res.items() if k != "equity_curve"}, indent=1, default=str))
         return

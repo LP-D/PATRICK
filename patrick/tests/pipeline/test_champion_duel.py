@@ -527,3 +527,67 @@ def test_the_duel_records_a_delong_test_on_the_common_holdout_dates():
     rec = champion_duel.delong_record(chal, champ, 1)
     assert rec["n"] == 290 and rec["auc_challenger"] > rec["auc_champion"] and rec["p_value"] < 0.01
     assert champion_duel.delong_record(chal, {**champ, "p_up": None}, 1) is None
+
+
+# --- C27 : DeLong décisif (décision du 2026-12-11, ADR 0038) ---------------------------------------------------------------------------
+
+def _delong(z: float, p: float):
+    return lambda chal_eval, champ_eval, horizon: {"auc_challenger": 0.6, "auc_champion": 0.55, "z": z, "p_value": p, "n": 300}
+
+
+def test_delong_gate_only_judges_auc_duels_it_can_test():
+    rec = {"z": 2.0, "p_value": 0.0455}
+    assert champion_duel.delong_gate(metric_panel.CRITERION_AUC_BRIER, rec, 0.05)["significant"]          # unilatéral : 0,023
+    assert not champion_duel.delong_gate(metric_panel.CRITERION_AUC, {"z": 1.0, "p_value": 0.317}, 0.05)["significant"]
+    assert champion_duel.delong_gate(metric_panel.CRITERION_AUC, {"z": -2.0, "p_value": 0.0455}, 0.05)["p_one_sided"] > 0.9
+    assert champion_duel.delong_gate(metric_panel.CRITERION_MCC, rec, 0.05) is None                    # pas d'AUC : règle d'avant
+    assert champion_duel.delong_gate(metric_panel.CRITERION_AUC, {"z": float("nan"), "p_value": float("nan")}, 0.05) is None
+    assert champion_duel.delong_gate(metric_panel.CRITERION_AUC, None, 0.05) is None
+    assert champion_duel.delong_gate(metric_panel.CRITERION_AUC, rec, 0.0) is None                     # réglage à 0 : jamais décisif
+
+
+def test_an_auc_win_in_the_noise_keeps_the_champion_and_shadows_the_challenger(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _delong(0.8, 0.42))
+    d = _duel(setup)
+    assert d["decision"] == "champion_wins" and d["in_noise"] and d["shadow"] == "chal_run"
+    assert d["delong_gate"] == {"alpha": champion_duel.DELONG_ALPHA, "p_one_sided": 0.21, "significant": False}
+    assert champions.current(setup.conn, "^TEST", H)["run_id"] == "champ_run"
+    (archived,) = champions.list_archive(setup.conn)
+    duel = json.loads(archived["duel_json"])
+    assert duel["rule"] == champion_duel.RULE_DELONG and duel["winner"] == "champion"
+
+
+def test_a_significant_auc_win_takes_the_title(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _delong(3.0, 0.0027))
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["delong_gate"]["significant"] and "in_noise" not in d
+    assert champions.current(setup.conn, "^TEST", H)["run_id"] == "chal_run"
+
+
+def test_an_untestable_delong_keeps_the_rule_of_before(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", lambda *a: None)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and "delong_gate" not in d
+
+
+def test_the_machine_setting_at_zero_restores_the_rule_of_before(setup, monkeypatch):
+    from patrick.core import settings
+
+    settings.save({champion_duel.KEY_DELONG_ALPHA: 0})
+    monkeypatch.setattr(champion_duel, "delong_record", _delong(0.8, 0.42))
+    assert _duel(setup)["decision"] == "challenger_wins"
+
+
+def test_a_champion_failing_in_live_use_still_loses_to_a_win_in_the_noise(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _delong(0.8, 0.42))
+    _champion_live_rows(setup.conn, setup.champ_tid, 120, 30)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d.get("live_override") and "in_noise" not in d
+
+
+def test_a_shadow_kept_for_a_win_in_the_noise_keeps_its_own_drift_reference(setup, drift, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _delong(0.8, 0.42))
+    _duel(setup)
+    assert _drift_rows(setup.conn) == drift.before
+    (stored,) = setup.conn.execute("SELECT drift_reference_json FROM shadow_challenger WHERE run_id = 'chal_run'").fetchone()
+    assert [tuple(r) for r in json.loads(stored)] == drift.after_export

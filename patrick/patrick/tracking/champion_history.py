@@ -82,10 +82,15 @@ def beats_linear(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, bool
 
 def duel_detail(duel: dict | None, horizon: int) -> dict:
     """Ce que le duel enregistré dit du remplacement (D41) : critère, écart, DeLong et blocs indépendants. Valeurs None si inconnues."""
-    out = {"criterion": None, "gap": None, "delong_p": None, "n_blocks": None, "noise": None, "live_override": False}
+    out = {"criterion": None, "gap": None, "delong_p": None, "n_blocks": None, "noise": None, "live_override": False,
+           "shadow_live_p": None}
     if not duel:
         return out
     out["criterion"] = duel.get("criterion")
+    if duel.get("criterion") == "live_mcnemar":                   # ADR 0038 : détrôné par son ombre, meilleure en réel
+        p_live = (duel.get("shadow_record") or {}).get("p_value")
+        out["shadow_live_p"] = float(p_live) if isinstance(p_live, (int, float)) else float("nan")
+        return out
     out["live_override"] = bool(duel.get("champion_live") and (duel.get("champion_live") or {}).get("failing")
                                 and str(duel.get("rule", "")).startswith("champion clearly below chance"))
     chal, champ = duel.get("challenger_score"), duel.get("champion_score")

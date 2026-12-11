@@ -229,6 +229,15 @@
                 {% endfor %}
             </div>
 
+            <div class="subfieldset">
+                {% for flag in optional_feature_flags %}
+                <label class="checkbox">
+                    <input type="checkbox" name="{{ flag }}" {% if view[flag] %}checked{% endif %}>
+                    {{ t('field_' ~ flag) }}{{ info(flag) }}
+                </label>
+                {% endfor %}
+            </div>
+
             <div class="subgrid">
                 <label>{{ t('field_interact_base') }}
                     <input type="number" name="interact_top_base" value="{{ view.interact_top_base }}">

@@ -158,6 +158,25 @@ def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None) -> 
     return {"n": len(shadows), "ok": ok, "failed": failed}
 
 
+def promote_shadows(db_path: str | None = None) -> list[dict]:
+    """Décision du 2026-12-11 (ADR 0038) : après les signaux des ombres, celles qui font nettement mieux que leur champion en réel
+    prennent le titre (`champions.promote_ahead_shadows`). Une panne est journalisée, jamais propagée."""
+    from patrick.tracking import champions
+
+    try:
+        conn = trackdb.connect(db_path)
+    except Exception:
+        logger.exception("promotion des ombres : base illisible")
+        return []
+    try:
+        return champions.promote_ahead_shadows(conn)
+    except Exception:
+        logger.exception("promotion des ombres impossible")
+        return []
+    finally:
+        conn.close()
+
+
 # --- Disque plein : le 15/11/2026, D: pleine, 2 984 prédictions tentées pour 2 985 échecs « [Errno 28] » sans alerte ------------------
 
 KEY_MIN_FREE_GB = "predict_min_free_gb"

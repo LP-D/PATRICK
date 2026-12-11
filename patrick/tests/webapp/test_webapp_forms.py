@@ -499,11 +499,26 @@ def test_build_config_dict_rejects_staged_screening_with_cpcv_at_submission():
 
 
 def test_build_config_dict_reads_the_calibration_method_and_refuses_an_unknown_one():
-    """I16 / I17 : la méthode de calibration se choisit au lancement ; isotone sans choix (formulaire d'avant), refus d'une valeur inconnue."""
+    """I16 / I17 : la méthode de calibration se choisit au lancement ; sans choix, la méthode du jour (température, décision du 2026-12-11,
+    ADR 0038) ; refus d'une valeur inconnue. Un run calibré relu garde la sienne ; un run non calibré propose celle du jour."""
     config_dict, errors = forms.build_config_dict(_minimal_form(calibration_method="temperature"), target_symbol="^VIX", name="VIX_9")
     assert errors == [] and config_dict["models"]["calibration_method"] == "temperature"
     assert forms.to_view(config_dict)["calibration_method"] == "temperature"
     config_dict, errors = forms.build_config_dict(_minimal_form(), target_symbol="^VIX", name="VIX_10")
-    assert errors == [] and config_dict["models"]["calibration_method"] == "isotonic"
+    assert errors == [] and config_dict["models"]["calibration_method"] == "temperature"
     _config_dict, errors = forms.build_config_dict(_minimal_form(calibration_method="beta"), target_symbol="^VIX", name="VIX_11")
     assert any("calibration" in e.lower() for e in errors)
+    stored = {**config_dict, "models": {**config_dict["models"], "calibration": True, "calibration_method": "isotonic"}}
+    assert forms.to_view(stored)["calibration_method"] == "isotonic"
+    stored["models"]["calibration"] = False
+    assert forms.to_view(stored)["calibration_method"] == "temperature"
+
+
+def test_the_optional_features_of_packet_16_are_offered_unchecked_and_read_back():
+    """Décision du 2026-12-11 (ADR 0038) : I29, I30 et I31 se cochent au lancement ; décochées par défaut (non mesurées)."""
+    config_dict, errors = forms.build_config_dict(_minimal_form(), target_symbol="^VIX", name="VIX_12")
+    assert errors == [] and not any(config_dict["features"][f] for f in D.OPTIONAL_FEATURE_FLAGS)
+    config_dict, errors = forms.build_config_dict(_minimal_form(enable_cross_sectional_features="on"), target_symbol="^VIX", name="VIX_13")
+    assert errors == [] and config_dict["features"]["enable_cross_sectional_features"] is True
+    view = forms.to_view(config_dict)
+    assert view["enable_cross_sectional_features"] is True and view["enable_cot_features"] is False
