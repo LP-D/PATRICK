@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from patrick.config.defaults import CURRENT_INGEST_VERSION
 from patrick.config.schema import (
     DataQualityConfig,
     ObjectiveConfig,
@@ -33,7 +34,7 @@ TODAY = date(2026, 12, 4)
 IDX = pd.bdate_range("2000-01-03", "2026-11-30")
 N10 = 2520                                                                 # 10 ans de séances
 ATTR = ingest_module.TARGET_FROZEN_ATTR
-DQ10 = DataQualityConfig(window_years=10)
+DQ10 = DataQualityConfig(window_years=10, ingest_version=CURRENT_INGEST_VERSION)   # celle d'un run neuf
 
 
 def _clean(seed: int, n: int) -> np.ndarray:

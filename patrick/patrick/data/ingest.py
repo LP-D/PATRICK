@@ -225,9 +225,12 @@ def cut_before_non_positive(s: pd.Series) -> tuple[pd.Series, pd.Timestamp | Non
 
 def keep_target_days(df: pd.DataFrame, target: pd.Series) -> pd.DataFrame:
     """A39 : seules les séances où la cible a coté (dates de sa propre série) ; une ligne créée par une autre place (jour férié de la
-    cible) disparaît après le report, ses valeurs passent à la séance suivante de la cible."""
+    cible) disparaît après le report, ses valeurs passent à la séance suivante de la cible. Les lignes APRÈS la dernière cotation de la
+    cible restent : une cible qui ne cote plus doit être vue comme telle par la porte de fraîcheur (`check_target_fresh`), pas raccourcie."""
     own = pd.DatetimeIndex(target.dropna().index)
-    out = df.loc[df.index.isin(own)]
+    if own.empty:
+        return df
+    out = df.loc[df.index.isin(own) | (df.index > own.max())]
     out.attrs = dict(df.attrs)
     return out
 

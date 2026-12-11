@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import OLD_ENOUGH_START
 
 from patrick.config import defaults as D
 from patrick.config.schema import (
@@ -179,7 +180,7 @@ def test_a_holiday_of_the_target_adds_no_row_when_only_target_days_are_kept(tmp_
     monkeypatch.setattr(yfinance_source.yf, "download", download)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
     objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
-    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date="2000-01-01")
+    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date=OLD_ENOUGH_START)
     old = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "a")), force=True,
                                data_quality=DataQualityConfig(window_years=10))
     assert all(h in old.index for h in holidays)                                       # avant : ligne au cours recopié
@@ -225,7 +226,7 @@ def test_a_quoted_series_starts_after_its_last_non_positive_price_in_version_one
     monkeypatch.setattr(yfinance_source.yf, "download", download)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
     objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
-    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date="2000-01-01")
+    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date=OLD_ENOUGH_START)
     df = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "s")), force=True,
                               data_quality=DataQualityConfig(window_years=10, ingest_version=1, min_history_years=5))
     assert df.index.min() >= pd.Timestamp("2003-01-01") and (df["QWTARGET"] > 0).all()
