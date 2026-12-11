@@ -22,6 +22,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import NEW_RUN_INGEST_TAG
 from fastapi.testclient import TestClient
 from starlette.datastructures import FormData
 
@@ -47,7 +48,7 @@ TARGET_SYMBOL = "^VIX"
 # Depuis l'ADR 0035, le formulaire fixe aussi `window_years` : la version porte l'étiquette de la fenêtre (`:qw10f`), sinon le
 # même retéléchargement du vrai marché.
 PIT_META = {"pit_version": f"{PIT_VERSION}:{D.DEFAULT_FRED_POINT_IN_TIME}"
-                           + quality_window_tag(DataQualityConfig(window_years=D.DEFAULT_QUALITY_WINDOW_YEARS))}
+                           + quality_window_tag(DataQualityConfig(window_years=D.DEFAULT_QUALITY_WINDOW_YEARS)) + NEW_RUN_INGEST_TAG}
 
 
 def _synthetic_raw(n=1500, seed=0) -> pd.DataFrame:

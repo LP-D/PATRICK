@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from conftest import NEW_RUN_INGEST_TAG
 
 from patrick.config.schema import RunConfig
 from patrick.data.publication_lag import PIT_VERSION
@@ -147,7 +148,7 @@ def run_world(kind: str, k: int, tmp_dir: Path, db_path: str, store: DataStore) 
     Une cible par monde (`NULL_03`, `SIGNAL_01`...), toutes dans la même base : la correction BH porte sur la famille."""
     target = f"{kind.upper()}_{k:02d}"
     raw = make_raw(kind, seed=SEEDS[kind] + k, target=target)
-    store.save(f"raw_{target}", raw, meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+    store.save(f"raw_{target}", raw, meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
     result = engine.run_pipeline(make_config(target, tmp_dir), store=store, db_path=db_path)
 
     dm = ((result.get("diebold_mariano") or {}).get("class_specific")) or {}
