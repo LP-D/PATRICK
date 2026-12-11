@@ -190,7 +190,7 @@
    ]
   }
  },
- "leaderboard": "ef14e46d5d36c11718d5bb7c37656f7eb61adad6c62d6a674423b8041ba28c72",
+ "leaderboard": "8abf501890fccdcb98ca90735e4508cfb09c3a4c701943631552a61d416fa457",
  "result": {
   "best_before_tuning": {
    "AUC_dir": 0.5881033913,
@@ -245,12 +245,15 @@
    "BalAcc_4cls": 0.3094182434,
    "Brier_up": 0.267116539,
    "ECE_up": 0.1731904547,
+   "ECE_up_q": 0.1716910267,
    "F1_4cls": 0.2768952082,
    "F1_DOWN_FORT": 0.4935064935,
    "F1_UP_FORT": 0.1162790698,
    "F1_dir": 0.537601626,
    "F1_dir_p": 0.6,
-   "MCC_4cls": 0.0832579272
+   "LogLoss_4cls": 1.5825541444,
+   "MCC_4cls": 0.0832579272,
+   "RPS_4cls": 0.2047591907
   },
   "holdout_diagnostic": {
    "n_trials": 8,
@@ -283,13 +286,13 @@
   "baseline_metric": "bcde6b45c919056286e7aa2c496074f6bcad7c5838e83c13c6e13b85ddffe129",
   "dm_result": "d2373813afdbbfe512a77f878238ea272da8ad6acc7c4da241524de8b4bcc246",
   "feature_stability": "f7682bbf332b7cfea3e34422a0f58a49a9fbf3c4869b4f7599a1034f5c953176",
-  "fold_metric": "12d7ad68a7139fd06ccf4db2bd383472e91747e47ec0e0a1d755028c741c174d",
-  "holdout_diagnostic": "8fc7a3ff857c5f29067dcebb42651c36e164358b50c0db5d222b0fa401a2b9b5",
+  "fold_metric": "79c3d5845baa5483da9f08758413001c041a099653a872ce510a96eb32bcbb76",
+  "holdout_diagnostic": "7a3e8efec26959d617e863434294dcb39b508dc56946e51682ca6d5bf67925a2",
   "phases": "426e4cda8fe3aa515b3e5c178617911c44433a74e52b3b133a6131060b485728",
   "prediction": "be7e9974e9a66ed5535908aa4bce7ed9d4ec97e395506da3b67e5659c758c278",
   "registry": "b360feae1baab4781ce2d4bc7a2389315143bf5e9708dec8bcd5591ba1890c66",
   "run_status": "aa5ae6a7944229c7c05c8a6a68713993e64b15e145d7aceb0e7e9a26a8fb4b8b",
   "trial": "efe75b4ada14326b8d4b6493be866b5505f0a7e7486209eec839e0d130043d44"
  },
- "tuned": "f52a4567104016c93a1ad763446c6f1aef9ab06eed760b29d0c863a1e67c6ae3"
+ "tuned": "2a70e7d65201b03a66e808fb26ee2f38d694b89acca69223cc82869b2d3253bf"
 }

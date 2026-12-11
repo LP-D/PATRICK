@@ -502,6 +502,7 @@ def refresh_planner_stats(conn) -> bool:
         conn.execute(f"PRAGMA analysis_limit = {PLANNER_ANALYSIS_LIMIT}")
         conn.execute("PRAGMA optimize")
         conn.execute("PRAGMA analysis_limit = 0")
+        trackdb.realistic_split_stat(conn)          # l'échantillonnage replafonne `idx_pred_split` à ~1 000 lignes par échantillon
         return True
     except sqlite3.Error as exc:
         print(f"[DB] statistiques du planificateur non rafraîchies : {type(exc).__name__}: {exc}")

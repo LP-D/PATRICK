@@ -974,8 +974,9 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                    sample_weight: np.ndarray | None = None, ind_matrix: np.ndarray | None = None,
                    uniqueness_weights_enabled: bool = True, calibration_method: str = "isotonic",
                    calibration_gap: int = 0, value: ValueData | None = None, calibration_min_class_rows: int = 0,
-                   metric_digits: int | None = 4, **algo_overrides):
-    """Returns (metrics_dict, y_pred, predicted_confidence, p_up).
+                   metric_digits: int | None = 4, return_proba: bool = False, **algo_overrides):
+    """Returns (metrics_dict, y_pred, predicted_confidence, p_up), plus the (n, 4) class probabilities in class order 0..3 (or
+    None) when `return_proba` (I3, `prediction.p_cls0..3`).
 
     `metric_digits` (A11) : décimales des mesures, `config.validation.metric_digits` (4 pour un run enregistré, aucun arrondi pour un
     run neuf). Paramètre explicite : il passe aux processus de calcul parallèle avec le reste de `fit_kwargs`.
@@ -1022,7 +1023,7 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                          and sample_weight is not None)
     if value is not None:
         return _fit_eval_value(X_tr, y_tr, X_te, y_te, value, algo, seed,
-                               sample_weight if apply_uniqueness else None, algo_overrides, metric_digits)
+                               sample_weight if apply_uniqueness else None, algo_overrides, metric_digits, return_proba)
     resample = safe_resample
     if algo == registry.STACK_ALGO:
         # « Stacking » coupe l'entraînement par le temps et rééchantillonne lui-même ses lignes d'ajustement : un rééchantillonnage en
@@ -1092,18 +1093,24 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                 classes = list(getattr(clf, "classes_", range(y_proba.shape[1])))
                 confidence = np.array([row[classes.index(p)] if p in classes else np.nan for row, p in zip(y_proba, y_pred, strict=True)])
                 p_up = calibration_lib.p_up_from_proba(y_proba, classes)
-    met = metrics(y_te, y_pred, y_proba=align_proba(y_proba, classes), digits=metric_digits)
+    proba4 = align_proba(y_proba, classes)
+    met = metrics(y_te, y_pred, y_proba=proba4, digits=metric_digits)
     if p_up is not None and len(p_up) == len(y_te):
         y_up = np.isin(np.asarray(y_te), calibration_lib.UP_CLASSES).astype(float)
         met["Brier_up"] = calibration_lib.brier_score(p_up, y_up)
         met["ECE_up"] = calibration_lib.expected_calibration_error(p_up, y_up)
+        met["ECE_up_q"] = calibration_lib.expected_calibration_error(p_up, y_up, strategy="quantile")     # A27
         # AUC de direction (sans seuil) et F1 de la décision tirée de P(hausse), centrée sur les prédictions récentes : `validation/direction.py`
         met.update(direction_lib.direction_metrics(y_up, p_up, digits=metric_digits))
+    if return_proba:
+        usable = proba4 is not None and np.shape(proba4) == (len(y_te), 4)
+        return met, y_pred, confidence, p_up, (proba4 if usable else None)
     return met, y_pred, confidence, p_up
 
 
 def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.ndarray, value: ValueData, algo: str,
-                    seed: int, sample_weight: np.ndarray | None, algo_overrides: dict, metric_digits: int | None = 4):
+                    seed: int, sample_weight: np.ndarray | None, algo_overrides: dict, metric_digits: int | None = 4,
+                    return_proba: bool = False):
     """Branche « valeur exacte » de `_fit_eval_full` : mêmes sorties (mesures, classe prédite, confiance, P(hausse))."""
     model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first).fit(
         X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
@@ -1113,12 +1120,16 @@ def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: 
     y_pred = value_lib.CLASSES[best]
     confidence = proba[np.arange(len(best)), best]
     p_up = proba[:, 2] + proba[:, 3]
-    met = metrics(y_te, y_pred, y_proba=align_proba(proba, list(value_lib.CLASSES)), digits=metric_digits)
+    proba4 = align_proba(proba, list(value_lib.CLASSES))
+    met = metrics(y_te, y_pred, y_proba=proba4, digits=metric_digits)
     y_up = np.isin(np.asarray(y_te), calibration_lib.UP_CLASSES).astype(float)
     met["Brier_up"] = calibration_lib.brier_score(p_up, y_up)
     met["ECE_up"] = calibration_lib.expected_calibration_error(p_up, y_up)
+    met["ECE_up_q"] = calibration_lib.expected_calibration_error(p_up, y_up, strategy="quantile")         # A27
     met.update(direction_lib.direction_metrics(y_up, p_up, digits=metric_digits))
     met.update({k: v for k, v in value_lib.value_metrics(value.r_te, r_hat, residuals=model.residuals_).items() if v is not None})
+    if return_proba:
+        return met, y_pred, confidence, p_up, proba4
     return met, y_pred, confidence, p_up
 
 
@@ -1205,12 +1216,12 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     X_te = _finite_scaled(
         sc.transform(_finite_features(X_pool_df.values[te_mask], f"{where} test")), where)
     cols = _select(conn, target_col, horizon, snapshot_id, config, X_tr, y_tr, n_feat, seed)
-    met, y_pred, confidence, p_up = _fit_eval_full(
+    met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
         X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed,
         calibration=config.models.calibration, calibration_method=config.models.calibration_method,
         calibration_min_class_rows=config.models.calibration_min_class_rows,
         calibration_gap=horizon, value=_value_data(config, target_series, tr_mask, te_mask, horizon),
-        metric_digits=config.validation.metric_digits, **best_params)
+        metric_digits=config.validation.metric_digits, return_proba=True, **best_params)
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
         holdout_start=str(holdout_start_date.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(y_te))
@@ -1221,7 +1232,7 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
         baseline_price_series(pool, config, target_col), target_series, idx, tr_mask, te_mask, y_tr, y_te, horizon,
         _thr, reg_r,
         return_predictions=True)
-    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": y_te, "p_up": p_up,
+    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": y_te, "p_up": p_up, "proba4": proba4,
             "train_up_rate": float(np.isin(y_tr, (2, 3)).mean()),
             "test_dates": test_dates, "n_train": len(y_tr), "n_test": len(y_te),
             "baseline_predictions": baseline_predictions}
@@ -2294,20 +2305,20 @@ def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
         if fd is None:
             continue
         cols = _select(st.conn, st.target_col, horizon, st.snapshot_id, config, fd.X_tr, fd.y_tr, n_feat, st.seed)
-        met, y_pred, confidence, p_up = _fit_eval_full(
+        met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
             fd.X_tr[:, cols], fd.y_tr, fd.X_te[:, cols], fd.y_te, sampler_name, algo, st.seed,
             calibration=config.models.calibration, calibration_method=config.models.calibration_method,
             calibration_min_class_rows=config.models.calibration_min_class_rows,
             calibration_gap=horizon, sample_weight=fd.sample_weight, ind_matrix=fd.ind_matrix,
             uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value,
-            metric_digits=config.validation.metric_digits, **best_params)
+            metric_digits=config.validation.metric_digits, return_proba=True, **best_params)
         st.tuned_rows.append({"horizon": horizon, "fold": k + 1, "regime": regime, "N": n_feat,
                               "sampler": sampler_name, "algo": algo, "best_params": str(best_params),
                               "effective_n_train": fd.effective_n, "test_start": fd.test_start,
                               "test_end": fd.test_end, **met})
         trackdb.add_fold_metrics(st.conn, tuned_trial_id, fold_index=k + 1, split="test", metrics=met)
         trackdb.add_predictions(st.conn, tuned_trial_id, fold_index=k + 1, split="test",
-                                ts=fd.test_dates, y_true=fd.y_te, y_pred=y_pred, y_proba=confidence, p_up=p_up)
+                                ts=fd.test_dates, y_true=fd.y_te, y_pred=y_pred, y_proba=confidence, p_up=p_up, proba4=proba4)
     trackdb.record_phase_timing(st.conn, run_id, "tuning", t_tune_start, time.time())
 
 
@@ -2488,7 +2499,7 @@ def persist_holdout(st: _RunState, trial_id: int | None, holdout_eval: dict) -> 
     trackdb.add_predictions(st.conn, trial_id, fold_index=0, split="holdout",
                             ts=holdout_eval["test_dates"], y_true=holdout_eval["y_true"],
                             y_pred=holdout_eval["y_pred"], y_proba=holdout_eval["y_proba"],
-                            p_up=holdout_eval.get("p_up"))
+                            p_up=holdout_eval.get("p_up"), proba4=holdout_eval.get("proba4"))
     return True
 
 

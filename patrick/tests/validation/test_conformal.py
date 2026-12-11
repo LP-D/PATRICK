@@ -73,6 +73,39 @@ def test_run_page_shows_conformal_sets_from_stored_p_up(tmp_path, monkeypatch):
     assert history.conformal_for_trial(conn, tid2)["available"] is False
 
 
+def test_run_page_shows_mondrian_class_sets_when_the_four_probabilities_are_stored(tmp_path, monkeypatch):
+    """I18 : les lignes qui gardent `p_cls0..3` (migration 0066) donnent les ensembles par classe ; sans elles, rien."""
+    import json
+
+    import pandas as pd
+    from fastapi.testclient import TestClient
+
+    from patrick.tracking import db, history
+    from patrick.webapp.app import app
+
+    monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "p.db"))
+    conn = db.connect(str(tmp_path / "p.db"))
+    db.upsert_snapshot(conn, "s", "h", None, None, None)
+    db.create_run(conn, "r", "^T", 5, "s", json.dumps({"validation": {"scheme": "walkforward"}}), "c", "g", 1)
+    tid = db.create_trial(conn, "r", "GLOBAL", "XGBoost", "none", 5, "shap")
+    db.mark_best_trial(conn, tid)
+    rng = np.random.default_rng(3)
+    n = 400
+    y = rng.choice(4, size=n, p=[0.15, 0.35, 0.35, 0.15])
+    proba = rng.dirichlet(np.ones(4), n) * 0.5 + 0.5 * np.eye(4)[y]
+    ts = [str(d.date()) for d in pd.bdate_range("2024-01-01", periods=n)]
+    db.add_predictions(conn, tid, 1, "test", ts, y_true=y.tolist(), y_pred=proba.argmax(axis=1).tolist(),
+                       y_proba=proba.max(axis=1).tolist(), p_up=(proba[:, 2] + proba[:, 3]).tolist(), proba4=proba)
+    db.finish_run(conn, "r", "done", n_trials=1)
+    c = history.conformal_for_trial(conn, tid)
+    assert c["classes"]["n"] == n and abs(c["classes"]["coverage"] - 0.8) < 0.06
+    assert len(c["classes"]["by_class"]) == 4 and c["classes"]["by_class_text"].count("%") == 4
+    assert "Par classe (ensembles Mondrian" in TestClient(app).get("/runs/r/detail").text
+    conn.execute("UPDATE prediction SET p_cls0 = NULL, p_cls1 = NULL, p_cls2 = NULL, p_cls3 = NULL")
+    conn.commit()
+    assert history.conformal_for_trial(conn, tid)["classes"] is None
+
+
 def test_live_rows_binary_outcome_is_read_as_a_direction_not_a_class(tmp_path):
     """split='live' stores y_true as BINARY realised direction (1.0 up /
     0.0 down, predict.py), test/holdout as the 4-class index: a live 1.0 is

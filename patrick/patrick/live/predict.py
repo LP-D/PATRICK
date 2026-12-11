@@ -50,6 +50,7 @@ from patrick.pipeline.engine import build_full_feature_pool
 from patrick.selection.universe_reduction import restrict_to_required_series
 from patrick.tracking import db as trackdb
 from patrick.tracking.export import scale_selected
+from patrick.validation.metrics import align_proba
 
 logger = logging.getLogger(__name__)
 
@@ -370,15 +371,19 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
             cls_list = classes or list(range(len(proba_row)))
             confidence = float(proba_row[cls_list.index(pred_class)]) if pred_class in cls_list else float("nan")
             p_up = float(calibration_lib.p_up_from_proba(proba_row[None, :], cls_list)[0])
+            proba4 = align_proba(np.asarray(proba_row, dtype=float)[None, :], cls_list)       # I3 (migration 0066)
             p_up_calibrated = False
             if calibrator is not None and not getattr(model, "needs_history", False):
                 # P(hausse) calibrée (export-time) ; la classe prédite et sa confiance restent celles du modèle exporté.
                 p_up = float(calibration_lib.p_up_from_proba(cal_row[None, :], cal_classes)[0])
+                proba4 = align_proba(np.asarray(cal_row, dtype=float)[None, :], cal_classes)
                 p_up_calibrated = True
+            if proba4 is not None and np.shape(proba4) != (1, 4):
+                proba4 = None
             trackdb.add_predictions(conn, best["trial_id"], fold_index=0, split="live",
                                      ts=[str(t)], y_true=[None], y_pred=[pred_class],
                                      y_proba=[confidence], p_up=[p_up], p_up_calibrated=p_up_calibrated or None,
-                                     y_value=[y_value] if y_value is not None else None)
+                                     y_value=[y_value] if y_value is not None else None, proba4=proba4)
             try:
                 if alpha_forward is not None:
                     lo, hi = _alpha_live_thresholds(raw, config, target_col, t, horizon)

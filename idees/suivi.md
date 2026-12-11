@@ -25,7 +25,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | fait (PR du paquet 4) |
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | fait (PR du paquet 5) ; C37-C39 à Léon |
 | 6 | Duel et sélection | I1, A35, I40, A7, A9, A10, A11, A24 | fait (PR du paquet 6) ; A9 à Léon ; I35 déplacé au paquet 8 |
-| 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | à faire |
+| 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | fait (PR du paquet 7) ; méthode de calibration par défaut à Léon |
 | 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | à faire |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
@@ -122,4 +122,34 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | A11 | fait (runs neufs) | `validation.metric_digits` : 4 décimales pour un run enregistré (hors hachage), aucun arrondi pour un run neuf (scan, Optuna, holdout, CPCV, références) ; balise de méthode « mesures arrondies ». Golden régénéré |
 | A24 | mesuré, documenté | `validation/duel_noise.py` : à talent égal, le challenger gagne 48 à 51 % des duels (125 à 500 lignes indépendantes) ; `BRIER_TOLERANCE` n'en annule que 0,1 à 0,4 % (6 à 9 % à tolérance nulle) ; DeLong décisif à 5 % unilatéral : 4 à 5 %. Éclaire la décision C27 |
 | I35 | déplacé | le challenger en ombre touche la prédiction quotidienne et l'élagage : traité avec le live (paquet 8) |
+
+## Paquet 7 : détail
+
+Mesures I16, I17, A38 : données synthétiques à 4 classes déséquilibrées (12 / 38 / 38 / 12 %), 600 lignes de test, 6 graines, calibration
+sur les ~7,5 % de l'entraînement (135 lignes pour 1 800 d'entraînement, 67 pour 900). « sans » = pas de calibration (le modèle voit alors
+tout l'entraînement).
+
+| Entraînement | Méthode | Brier P(hausse) LR / RF / XGB | ECE adaptative LR / RF / XGB | RPS LR / RF / XGB |
+|---|---|---|---|---|
+| 1 800 | sans | 0,1951 / 0,2002 / 0,1988 | 0,046 / 0,060 / 0,036 | 0,138 / 0,136 / 0,126 |
+| 1 800 | isotone | 0,2019 / 0,2030 / 0,2046 | 0,070 / 0,065 / 0,054 | 0,128 / 0,130 / 0,131 |
+| 1 800 | Platt | 0,2005 / 0,2035 / 0,2093 | 0,074 / 0,071 / 0,095 | 0,127 / 0,129 / 0,132 |
+| 1 800 | température | 0,1943 / 0,2001 / 0,2002 | 0,036 / 0,047 / 0,052 | 0,136 / 0,138 / 0,128 |
+| 1 800 | Venn-Abers | 0,1987 / 0,2019 / 0,2035 | 0,062 / 0,060 / 0,065 | 0,127 / 0,129 / 0,130 |
+| 900 | sans | 0,2053 / 0,2054 / 0,2126 | 0,070 / 0,059 / 0,066 | 0,145 / 0,140 / 0,136 |
+| 900 | isotone | 0,2251 / 0,2209 / 0,2264 | 0,124 / 0,108 / 0,108 | 0,141 / 0,141 / 0,143 |
+| 900 | Platt | 0,2180 / 0,2218 / 0,2313 | 0,114 / 0,121 / 0,121 | 0,138 / 0,140 / 0,145 |
+| 900 | température | 0,2036 / 0,2081 / 0,2114 | 0,059 / 0,077 / 0,047 | 0,142 / 0,143 / 0,135 |
+| 900 | Venn-Abers | 0,2116 / 0,2133 / 0,2196 | 0,089 / 0,095 / 0,097 | 0,134 / 0,136 / 0,139 |
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| I3 | fait | `prediction.p_cls0..3` (migration 0066) : les 4 probabilités du holdout, des plis de test de l'essai réglé et des prédictions réelles (celles du calibrateur quand le bundle en a un) ; pas pour les prédictions de scan (volume). L'archive Parquet les garde, une archive antérieure se restaure avec NULL |
+| I4 | fait | `RPS_4cls` (classes ordonnées : se tromper d'une classe coûte moins que de deux) et `LogLoss_4cls` dans les mesures de chaque pli, du holdout et du scan |
+| I16 | fait (option) | `calibration_method="venn_abers"` : Venn-Abers inductif un contre tous, renormalisé ; calcul exact par place du score parmi ceux de la calibration (12 s → 0,01 s par ajustement). Meilleur RPS pour la logistique, pas pour P(hausse) |
+| I17 | fait (option) | `calibration_method="temperature"` : une température pour les 4 classes, la classe prédite de chaque ligne ne change pas. Seule calibration mesurée qui ne dégrade pas le Brier de P(hausse) (meilleure que « sans » pour la logistique) ; ne corrige pas des proportions de classes faussées (RPS). En réel, les 4 probabilités gardées sont désormais celles du calibrateur |
+| I18 | fait | `validation/conformal.py::class_sets` : ensembles conformes Mondrian sur les 4 classes, un seuil par classe ; couverture 80 % classe par classe, classes rares comprises (test par simulation). Se lit sur `p_cls0..3` |
+| A26 | fait (informatif) | test de Spiegelhalter dans `calibration_drift` (`spiegelhalter_z`, `spiegelhalter_p`, `miscalibrated`), variance multipliée par l'horizon ; « dégradée » garde sa définition |
+| A27 | fait | ECE à bacs d'effectif égal (`ECE_up_q`) à côté de l'ECE habituelle |
+| A38 | mesuré | SMOTE ne change presque rien à la calibration (Brier +0,000 à +0,003 avec calibration) : pas de raison de le couper. C'est la calibration isotone elle-même qui dégrade le Brier sur peu de lignes (+0,005 à +0,007 à 135 lignes, +0,015 à +0,020 à 67) et fait exploser la log-loss (probabilités nulles). Changer la méthode par défaut des runs neufs (température) : à Léon |
 

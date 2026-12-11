@@ -91,6 +91,25 @@ def test_restore_puts_back_exactly_what_was_archived(conn, tmp_path):
     assert again == snapshot
 
 
+def test_the_four_class_probabilities_survive_archiving_and_an_older_archive_restores_with_nulls(conn, tmp_path):
+    """I3 (migration 0066) : `p_cls0..3` partent dans l'archive et en reviennent ; une archive écrite avant 0066 n'a pas ces colonnes."""
+    trial_ids = _seed(conn)
+    conn.execute("UPDATE prediction SET p_cls0 = 0.1, p_cls1 = 0.2, p_cls2 = 0.3, p_cls3 = 0.4 WHERE trial_id = ? AND split = 'test'",
+                 (trial_ids[0],))
+    conn.commit()
+    res = archive.archive_run(conn, "r1", top_k=1, root=tmp_path / "arch")
+    archive.restore_run(conn, "r1", tmp_path / "arch")
+    assert conn.execute("SELECT DISTINCT p_cls0, p_cls3 FROM prediction WHERE trial_id = ? AND split = 'test'",
+                        (trial_ids[0],)).fetchall() == [(0.1, 0.4)]
+    old = pd.read_parquet(res["path"]).drop(columns=["p_cls0", "p_cls1", "p_cls2", "p_cls3"])
+    old.to_parquet(res["path"], index=False)
+    conn.execute("DELETE FROM prediction WHERE trial_id = ? AND split = 'test'", (trial_ids[1],))
+    conn.commit()
+    assert archive.restore_run(conn, "r1", tmp_path / "arch") > 0
+    assert conn.execute("SELECT COUNT(*), MAX(p_cls0) FROM prediction WHERE trial_id = ? AND split = 'test'",
+                        (trial_ids[1],)).fetchone() == (6, None)
+
+
 def test_a_dry_run_changes_nothing_and_a_second_run_finds_nothing(conn, tmp_path):
     _seed(conn)
     total = _count(conn)

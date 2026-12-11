@@ -416,6 +416,13 @@
                 <input type="checkbox" name="calibration" {% if view.calibration %}checked{% endif %}>
                 {{ t('field_calibration') }}{{ info('calibration') }}
             </label>
+            <label>{{ t('field_calibration_method') }}{{ info('calibration_method') }}
+                <select name="calibration_method">
+                    {% for m in calibration_methods %}
+                    <option value="{{ m }}" {% if view.calibration_method == m %}selected{% endif %}>{{ t('calibration_method_' ~ m) }}</option>
+                    {% endfor %}
+                </select>
+            </label>
             <label class="checkbox">
                 <input type="checkbox" name="stacking" {% if view.stacking %}checked{% endif %}>
                 {{ t('field_stacking') }}{{ info('stacking') }}

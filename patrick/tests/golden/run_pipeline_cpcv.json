@@ -242,7 +242,7 @@
   "baseline_metric": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "dm_result": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "feature_stability": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-  "fold_metric": "a12c50b6c67be5d6c378f1d9e9994777a869dc4a95f28b53ea076ee522eb2932",
+  "fold_metric": "f13fb00785ba0c0f61210a611a0f66f5c9891768c6a9aaec0835440684d53e37",
   "holdout_diagnostic": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "phases": "dd146f6c9df35197809ab8628373412dafe9eba17e278b34a680a21299f8fc43",
   "prediction": "d21aebf3414cedf4f3137c3a48375c0de7f5803b7d6afeeea214903b21f66b35",

@@ -385,6 +385,9 @@ DEFAULT_FORM_CALIBRATION = True
 # lignes) cède la place à Platt pour cet ajustement (`models/calibration.py::effective_method`). Posé sur les runs neufs calibrés
 # (`pipeline/engine.py::run_pipeline`) ; 0 dans le schéma = runs enregistrés avant la règle.
 CALIBRATION_MIN_CLASS_ROWS = 10
+# Méthodes de calibration proposées (`models/calibration.py`, `models/multiclass_calibration.py`) ; température et Venn-Abers :
+# I16, I17 des 200 idées (2026-12-08). Le formulaire de lancement les propose toutes ; l'isotone reste la méthode par défaut.
+CALIBRATION_METHODS = ("isotonic", "sigmoid", "temperature", "venn_abers")
 DEFAULT_STACKING_ENABLED = False
 # Empilement (`models/stacking.py`) : nombre de modèles de base, SAISI à la main (formulaire). Bornes : en dessous de 3 le méta-modèle n'a
 # rien à pondérer ; au-dessus de 60, 2 N ajustements par candidat de la grille rendent le run inabordable.

@@ -524,6 +524,36 @@ def test_big_prediction_table_gets_planner_stats_once(tmp_path, monkeypatch):
     conn.close()
 
 
+REAL_STATS = [("prediction", "idx_pred_path", "24695424 1001"), ("prediction", "idx_pred_split", "33119060 1001 30"),
+              ("prediction", "sqlite_autoindex_prediction_1", "58124700 1001 1 1")]          # vraie base, 08/12/2026
+
+
+def _plan(conn, sql):
+    return " | ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql))
+
+
+def test_the_split_statistic_capped_by_sampling_is_made_realistic(tmp_path):
+    path = str(tmp_path / "stats.db")
+    conn = db.connect(path)
+    conn.execute("ANALYZE sqlite_schema")
+    conn.execute("DELETE FROM sqlite_stat1 WHERE tbl = 'prediction'")
+    conn.executemany("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)", REAL_STATS)
+    conn.commit()
+    conn.execute("ANALYZE sqlite_schema")
+    per_trial = "SELECT ts FROM prediction WHERE trial_id = 1 AND split = 'live'"
+    assert "idx_pred_split" in _plan(conn, per_trial)                  # le mauvais plan, avec les statistiques échantillonnées
+    assert db.realistic_split_stat(conn) is True
+    stat = conn.execute("SELECT stat FROM sqlite_stat1 WHERE idx = 'idx_pred_split'").fetchone()[0]
+    assert stat == f"33119060 {33119060 // db.SPLIT_VALUES_ESTIMATE} 30"
+    for sql in (per_trial, "SELECT y_true, y_pred FROM prediction WHERE trial_id = 1 AND split = 'test' AND y_true IS NOT NULL",
+                "SELECT MAX(ts) FROM prediction WHERE trial_id = 1 AND split = 'live'",
+                "SELECT y_pred FROM prediction WHERE trial_id = 1 AND split = 'holdout' AND path_id = -1 ORDER BY ts"):
+        assert "sqlite_autoindex_prediction_1" in _plan(conn, sql), sql
+    assert "idx_pred_split" in _plan(conn, "SELECT COUNT(*) FROM prediction WHERE split = 'live'")   # `split` seul : l'index sert toujours
+    assert db.realistic_split_stat(conn) is False                       # déjà réaliste : rien à changer
+    conn.close()
+
+
 def test_planner_stats_failure_is_silent(tmp_path, monkeypatch):
     path = str(tmp_path / "ro.db")
     conn = db.connect(path)

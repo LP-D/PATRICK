@@ -496,3 +496,14 @@ def test_build_config_dict_rejects_staged_screening_with_cpcv_at_submission():
     for ok in (_minimal_form(scheme="cpcv"), _minimal_form(scheme="walkforward", staged_screening="on")):
         _cfg, errors = forms.build_config_dict(ok, target_symbol="^VIX", name="VIX_CPCV_2")
         assert not any("Présélection progressive" in e for e in errors)
+
+
+def test_build_config_dict_reads_the_calibration_method_and_refuses_an_unknown_one():
+    """I16 / I17 : la méthode de calibration se choisit au lancement ; isotone sans choix (formulaire d'avant), refus d'une valeur inconnue."""
+    config_dict, errors = forms.build_config_dict(_minimal_form(calibration_method="temperature"), target_symbol="^VIX", name="VIX_9")
+    assert errors == [] and config_dict["models"]["calibration_method"] == "temperature"
+    assert forms.to_view(config_dict)["calibration_method"] == "temperature"
+    config_dict, errors = forms.build_config_dict(_minimal_form(), target_symbol="^VIX", name="VIX_10")
+    assert errors == [] and config_dict["models"]["calibration_method"] == "isotonic"
+    _config_dict, errors = forms.build_config_dict(_minimal_form(calibration_method="beta"), target_symbol="^VIX", name="VIX_11")
+    assert any("calibration" in e.lower() for e in errors)

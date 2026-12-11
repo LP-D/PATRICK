@@ -50,6 +50,34 @@ def rounded(value, digits: int | None):
     return float(value) if digits is None else round(value, digits)
 
 
+def ranked_probability_score(y_true, proba) -> float | None:
+    """I4 : Ranked Probability Score moyen des 4 classes ORDONNÉES (DOWN_FORT < DOWN < UP < UP_FORT) : somme des écarts quadratiques
+    entre probabilités cumulées prédites et réalisées, divisée par K - 1 (0 = parfait, 1 = certitude sur la mauvaise extrémité). À la
+    différence de la log-loss ou du Brier multiclasse, se tromper d'une classe coûte moins que de deux. `proba` : (n, 4) dans l'ordre
+    0..3 (`align_proba`). None sans probabilités utilisables."""
+    if proba is None:
+        return None
+    p = np.asarray(proba, dtype=float)
+    y = np.asarray(y_true).ravel().astype(int)
+    if p.ndim != 2 or p.shape != (len(y), len(_ALL_CLASSES)) or not len(y) or not np.isfinite(p).all():
+        return None
+    observed = np.zeros_like(p)
+    observed[np.arange(len(y)), np.clip(y, 0, len(_ALL_CLASSES) - 1)] = 1.0
+    diff = np.cumsum(p, axis=1) - np.cumsum(observed, axis=1)
+    return float(np.mean(np.sum(diff[:, :-1] ** 2, axis=1) / (len(_ALL_CLASSES) - 1)))
+
+
+def multiclass_log_loss(y_true, proba, eps: float = 1e-15) -> float | None:
+    """I4 : log-loss multiclasse moyenne (probabilités bornées à `eps`). None sans probabilités utilisables."""
+    if proba is None:
+        return None
+    p = np.asarray(proba, dtype=float)
+    y = np.asarray(y_true).ravel().astype(int)
+    if p.ndim != 2 or p.shape != (len(y), len(_ALL_CLASSES)) or not len(y) or not np.isfinite(p).all():
+        return None
+    return float(-np.mean(np.log(np.clip(p[np.arange(len(y)), np.clip(y, 0, len(_ALL_CLASSES) - 1)], eps, 1.0))))
+
+
 def metrics(y_true, y_pred, y_proba: np.ndarray | None = None, digits: int | None = 4) -> dict:
     """`digits` (A11 des 200 idées, 2026-12-08) : 4 décimales pour tout run enregistré (`validation.metric_digits`) ; aucun arrondi pour
     un run neuf -- l'arrondi créait des ex-aequo artificiels dans le classement, la règle 1-SE et le PBO."""
@@ -85,6 +113,10 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None, digits: int | Non
             m["AUC_ovr_4cls"] = np.nan
     else:
         m["AUC_ovr_4cls"] = np.nan
+    # I4 (200 idées, 2026-12-08) : scores propres sur les 4 probabilités, calculés à l'évaluation (pas besoin de les relire en base).
+    rps, logloss = ranked_probability_score(y_true, y_proba), multiclass_log_loss(y_true, y_proba)
+    m["RPS_4cls"] = np.nan if rps is None else rounded(rps, digits)
+    m["LogLoss_4cls"] = np.nan if logloss is None else rounded(logloss, digits)
 
     ui = [i for i, y in enumerate(y_true) if _DIR_MAP[y] == "UP"]
     di = [i for i, y in enumerate(y_true) if _DIR_MAP[y] == "DOWN"]

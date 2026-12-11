@@ -141,6 +141,7 @@ def ensure_planner_stats(conn: sqlite3.Connection, path: str) -> bool:
             return False
         try:
             if conn.execute("SELECT 1 FROM sqlite_stat1 WHERE tbl = 'prediction' LIMIT 1").fetchone():
+                realistic_split_stat(conn)     # statistiques d'avant le correctif du 08/12 : corrigées une fois
                 return False
         except sqlite3.OperationalError:       # pas de table sqlite_stat1 : jamais analysée
             pass
@@ -148,8 +149,40 @@ def ensure_planner_stats(conn: sqlite3.Connection, path: str) -> bool:
         conn.execute("ANALYZE")
         conn.execute("PRAGMA analysis_limit = 0")
         conn.commit()
+        realistic_split_stat(conn)
         return True
     except sqlite3.Error:                      # base verrouillée ou en lecture seule : les requêtes restent correctes, juste plus lentes
+        return False
+
+
+SPLIT_VALUES_ESTIMATE = 8          # test, holdout, live, test_path, scan, shadow... : ordre de grandeur des valeurs distinctes de `split`
+
+
+def realistic_split_stat(conn: sqlite3.Connection) -> bool:
+    """Corrige la ligne de `idx_pred_split` dans `sqlite_stat1` ; True si elle a été changée.
+
+    `ANALYZE` échantillonné (`analysis_limit`) plafonne à ~1 000 le nombre de lignes par valeur de `split` : la vraie base disait
+    « 33 119 060 lignes, 1 001 par échantillon » (08/12/2026), soit autant qu'un essai par la clé primaire. Sur une égalité, le moindre
+    changement du schéma (4 colonnes de probabilités, migration 0066) faisait basculer SQLite vers `idx_pred_split` pour une dizaine
+    de requêtes `WHERE trial_id = ? AND split = ...` : tout un échantillon parcouru au lieu des lignes d'un essai. On remet au moins
+    `lignes / SPLIT_VALUES_ESTIMATE` par valeur (le vrai ordre de grandeur), puis on recharge les statistiques ; une requête sur
+    `split` seul garde cet index, il reste bien plus sélectif qu'un parcours complet."""
+    try:
+        row = conn.execute("SELECT stat FROM sqlite_stat1 WHERE tbl = 'prediction' AND idx = 'idx_pred_split'").fetchone()
+        if row is None:
+            return False
+        parts = str(row[0]).split()
+        if len(parts) < 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+            return False
+        floor = int(parts[0]) // SPLIT_VALUES_ESTIMATE
+        if int(parts[1]) >= floor:
+            return False
+        parts[1] = str(floor)
+        conn.execute("UPDATE sqlite_stat1 SET stat = ? WHERE tbl = 'prediction' AND idx = 'idx_pred_split'", (" ".join(parts),))
+        conn.commit()
+        conn.execute("ANALYZE sqlite_schema")          # recharge les statistiques dans la connexion
+        return True
+    except sqlite3.Error:
         return False
 
 
@@ -1153,7 +1186,7 @@ def add_baseline_metrics(conn: sqlite3.Connection, run_id: str, baseline: str,
 
 def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, split: str,
                      ts: list[str], y_true, y_pred, y_proba=None, path_id: int = -1, p_up=None,
-                     p_up_calibrated: bool | None = None, y_value=None) -> None:
+                     p_up_calibrated: bool | None = None, y_value=None, proba4=None) -> None:
     """`y_true` can contain `None` (Phase 4.6, `split='live'`: the prediction
     is written BEFORE the outcome is known) -- stored as NULL rather than
     crashing on `float(None)`, backfilled later by
@@ -1168,7 +1201,8 @@ def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, sp
     `p_up` (roadmap bloc 3, migration 0024): P(slight up) + P(strong up),
     calibrated when the run calibrates -- optional, NULL otherwise.
     `p_up_calibrated` (migration 0037): True only for a live row whose `p_up` went through the export-time calibrator;
-    None (NULL) everywhere else -- a raw score must never pass for a calibrated probability."""
+    None (NULL) everywhere else -- a raw score must never pass for a calibrated probability.
+    `proba4` (migration 0066, I3) : (n, 4) probabilités des classes 0..3 (`align_proba`) -> `p_cls0`..`p_cls3` ; None les laisse NULL."""
     proba = y_proba if y_proba is not None else [None] * len(ts)
     ups = p_up if p_up is not None else [None] * len(ts)
 
@@ -1189,6 +1223,11 @@ def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, sp
             # Valeur exacte (migration 0055) : rendement prédit, écrit à part pour laisser l'insertion commune inchangée.
             conn.executemany("UPDATE prediction SET y_value = ? WHERE trial_id = ? AND ts = ? AND path_id = ?",
                              [(_f(v), trial_id, str(t), path_id) for t, v in zip(ts, y_value, strict=True)])
+        if proba4 is not None and len(proba4) == len(ts):
+            # Les 4 probabilités (migration 0066), écrites à part comme `y_value`.
+            conn.executemany("UPDATE prediction SET p_cls0 = ?, p_cls1 = ?, p_cls2 = ?, p_cls3 = ? "
+                             "WHERE trial_id = ? AND ts = ? AND path_id = ?",
+                             [(*(_f(v) for v in row), trial_id, str(t), path_id) for t, row in zip(ts, proba4, strict=True)])
     if split == "live":
         # Journal chaîné (migration 0040) : le signal est scellé AVANT son issue, le premier écrit gagne. Une erreur du journal n'empêche pas la prédiction.
         from patrick.tracking import journal

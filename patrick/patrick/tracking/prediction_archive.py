@@ -27,7 +27,9 @@ from patrick.core import paths
 SCAN_SPLITS = ("test", "test_path", "valid")
 DEFAULT_TOP_K = 5
 ENV_KEEP_ALL = "PATRICK_KEEP_SCAN_PREDICTIONS"          # "1" : n'archive rien (benchmarks, comparaisons bit à bit)
-COLUMNS = ("trial_id", "ts", "fold_index", "split", "y_true", "y_pred", "y_proba", "path_id", "p_up")
+# p_cls0..3 (migration 0066) : les 4 probabilités, écrites pour l'essai réglé et le holdout ; une archive antérieure ne les a pas.
+COLUMNS = ("trial_id", "ts", "fold_index", "split", "y_true", "y_pred", "y_proba", "path_id", "p_up",
+           "p_cls0", "p_cls1", "p_cls2", "p_cls3")
 _TRIAL_CHUNK = 100
 _DELETE_COMMIT_EVERY = 20
 
@@ -141,6 +143,9 @@ def restore_run(conn: sqlite3.Connection, run_id: str, root: str | Path | None =
     if not path.exists():
         return 0
     frame = pd.read_parquet(path)
+    for column in COLUMNS:
+        if column not in frame.columns:          # archive antérieure à une colonne (p_cls0..3) : NULL
+            frame[column] = None
     marks = ",".join("?" for _ in COLUMNS)
     rows = [tuple(None if pd.isna(v) else v for v in r) for r in frame[list(COLUMNS)].itertuples(index=False, name=None)]
     with conn:

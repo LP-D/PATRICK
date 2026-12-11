@@ -378,7 +378,7 @@ class ModelsConfig(BaseModel):
     # Roadmap bloc 3: isotonic (non-parametric, needs more rows) or sigmoid
     # (Platt, 2 parameters per class, stabler on the ~7% of a fold's train
     # it is fitted on). Only used when `calibration` is True.
-    calibration_method: Literal["isotonic", "sigmoid"] = "isotonic"
+    calibration_method: Literal["isotonic", "sigmoid", "temperature", "venn_abers"] = "isotonic"
     # C44 : minimum de lignes de calibration par classe du modèle pour garder l'isotonique (sinon Platt pour cet ajustement).
     # 0 = pas de minimum (runs enregistrés avant la règle) ; un run neuf calibré reçoit `D.CALIBRATION_MIN_CLASS_ROWS`.
     calibration_min_class_rows: int = Field(0, ge=0)
