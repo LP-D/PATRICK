@@ -20,6 +20,7 @@ Points qui diffèrent d'un arbre de décision, et choix faits :
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import math
 
@@ -51,6 +52,20 @@ def require_torch():
             "Installe-le avec : pip install -e \".[deep]\" (ou pip install torch).")
     import torch
     return torch
+
+
+@contextlib.contextmanager
+def deterministic_torch(torch):
+    """A21 (200 idées, 2026-12-11) : algorithmes déterministes de torch le temps d'un ajustement (avertissement seulement si une
+    opération n'en a pas), état précédent rétabli ensuite. Avec les graines fixées par réseau (`torch.manual_seed(seed + s)`), deux
+    ajustements identiques donnent des probabilités identiques au bit près sur une même machine et une même version de torch."""
+    before = torch.are_deterministic_algorithms_enabled()
+    before_warn = torch.is_deterministic_algorithms_warn_only_enabled()
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(before, warn_only=before_warn)
 
 
 _NETS: dict = {}
@@ -216,6 +231,11 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
     # ------------------------------------------------------------------ apprentissage
     def fit(self, X, y, sample_weight=None):
         torch = require_torch()
+        with deterministic_torch(torch):                         # A21
+            return self._fit(X, y, sample_weight)
+
+    def _fit(self, X, y, sample_weight=None):
+        torch = require_torch()
         nn = torch.nn
         if int(self.threads) != torch.get_num_threads():
             torch.set_num_threads(int(self.threads))
@@ -378,6 +398,11 @@ class DeepRegressor(DeepClassifier):
     cible centrée-réduite (un rendement extrême ne tire pas tout l'apprentissage), prédiction remise à l'échelle et moyennée sur les graines."""
 
     def fit(self, X, y, sample_weight=None):
+        torch = require_torch()
+        with deterministic_torch(torch):                         # A21
+            return self._fit(X, y, sample_weight)
+
+    def _fit(self, X, y, sample_weight=None):
         torch = require_torch()
         nn = torch.nn
         if int(self.threads) != torch.get_num_threads():

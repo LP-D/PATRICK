@@ -217,6 +217,10 @@ class FeaturesConfig(BaseModel):
     enable_calendar_features: bool = False
     # I29 (200 idées, 2026-12-11) : rang de la cible parmi ses pairs de l'univers (`features/cross_section.py`) ; sur option, hors hachage.
     enable_cross_sectional_features: bool = False
+    # I31 (200 idées, 2026-12-11) : positionnement des spéculateurs (CFTC COT, `features/cot.py`) ; sur option, hors hachage.
+    enable_cot_features: bool = False
+    # I30 (200 idées, 2026-12-11) : surprises macro américaines (`features/macro_surprise.py`) ; sur option, hors hachage.
+    enable_macro_surprise_features: bool = False
     technical_lookbacks: TechnicalLookbacksConfig = Field(default_factory=TechnicalLookbacksConfig)
 
 
@@ -401,6 +405,13 @@ class ModelsConfig(BaseModel):
     # I27 (200 idées, 2026-12-11), objectif « valeur exacte » : probabilités de classe tirées des erreurs hors échantillon (« residuals »,
     # même loi pour toutes les lignes) ou de quantiles conditionnels (« quantile » : LightGBM, une forêt par quantile). Hors hachage par défaut.
     value_distribution: Literal["residuals", "quantile"] = "residuals"
+    # I46 (200 idées, 2026-12-11) : bagging temporel (`models/temporal_bagging.py`), N fenêtres de départ par ajustement. 1 = désactivé
+    # (hors hachage). [S] : coût multiplié par N, Optuna compris.
+    temporal_bags: int = Field(1, ge=1, le=8)
+    # A22 (200 idées, 2026-12-11) : réseaux à fenêtre (GRU, LSTM, CNN1D, Transformer), les `lookback − 1` premières lignes de chaque pli
+    # de prédiction (contexte pris dans la fin du train, à travers la purge) sont écartées des mesures du pli. Faux = runs d'avant
+    # (hors hachage) ; un run neuf reçoit Vrai. Les prédictions de ces lignes restent enregistrées.
+    deep_skip_context_rows: bool = False
     # Empilement (`models/stacking.py`) : ajoute « Stacking » à la grille du scan. `stacking_n_models` = nombre de modèles de base,
     # saisi à la main ; ils sont tirés au hasard parmi les algorithmes à arbres de `algos` (rigueur allégée : pas d'Optuna, pas de
     # sélection), puis un méta-modèle pondère leurs probabilités hors-échantillon.

@@ -289,6 +289,12 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
     if config.features.enable_cross_sectional_features:          # I29 : rang parmi les pairs de l'univers
         from patrick.features import cross_section
         parts.append(cross_section.build_cross_section_features(raw, config.objective.target_symbol, list(config.universe.yf_tickers)))
+    if config.features.enable_cot_features:                      # I31 : positionnement CFTC (matières premières, change, S&P 500)
+        from patrick.features import cot
+        parts.append(cot.build_cot_features(raw.index, config.objective.target_symbol))
+    if config.features.enable_macro_surprise_features:           # I30 : surprises des publications américaines
+        from patrick.features import macro_surprise
+        parts.append(macro_surprise.build_macro_surprise_features(raw, dict(config.universe.fred_series)))
 
     # A4 : sentiment des nouvelles de la cible et ton des banques centrales, point-in-time ; refusé si l'historique est trop court.
     if config.features.enable_text_features:
@@ -1011,7 +1017,8 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                    sample_weight: np.ndarray | None = None, ind_matrix: np.ndarray | None = None,
                    uniqueness_weights_enabled: bool = True, calibration_method: str = "isotonic",
                    calibration_gap: int = 0, value: ValueData | None = None, calibration_min_class_rows: int = 0,
-                   metric_digits: int | None = 4, return_proba: bool = False, **algo_overrides):
+                   metric_digits: int | None = 4, return_proba: bool = False, deep_skip_context_rows: bool = False,
+                   **algo_overrides):
     """Returns (metrics_dict, y_pred, predicted_confidence, p_up), plus the (n, 4) class probabilities in class order 0..3 (or
     None) when `return_proba` (I3, `prediction.p_cls0..3`).
 
@@ -1059,6 +1066,7 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
     apply_uniqueness = (uniqueness_weights_enabled and sampler_name == "none"
                          and sample_weight is not None)
     if value is not None:
+        algo_overrides = {k: v for k, v in algo_overrides.items() if k != "temporal_bags"}     # I46 : classifieurs seulement
         return _fit_eval_value(X_tr, y_tr, X_te, y_te, value, algo, seed,
                                sample_weight if apply_uniqueness else None, algo_overrides, metric_digits, return_proba)
     resample = safe_resample
@@ -1131,14 +1139,20 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                 confidence = np.array([row[classes.index(p)] if p in classes else np.nan for row, p in zip(y_proba, y_pred, strict=True)])
                 p_up = calibration_lib.p_up_from_proba(y_proba, classes)
     proba4 = align_proba(y_proba, classes)
-    met = metrics(y_te, y_pred, y_proba=proba4, digits=metric_digits)
+    # A22 : un réseau à fenêtre lit, pour ses `lookback − 1` premières lignes, un contexte pris dans la fin du train (à travers la purge) ;
+    # ces lignes sont écartées des mesures quand le run le demande. Les prédictions renvoyées restent entières (même longueur que y_te).
+    skip = int(getattr(clf, "window", 1)) - 1 if deep_skip_context_rows and getattr(clf, "needs_history", False) else 0
+    keep = slice(skip, None) if 0 < skip < len(y_te) - 1 else slice(None)
+    y_m, pred_m = np.asarray(y_te)[keep], np.asarray(y_pred)[keep]
+    met = metrics(y_m, pred_m, y_proba=None if proba4 is None else np.asarray(proba4)[keep], digits=metric_digits)
     if p_up is not None and len(p_up) == len(y_te):
-        y_up = np.isin(np.asarray(y_te), calibration_lib.UP_CLASSES).astype(float)
-        met["Brier_up"] = calibration_lib.brier_score(p_up, y_up)
-        met["ECE_up"] = calibration_lib.expected_calibration_error(p_up, y_up)
-        met["ECE_up_q"] = calibration_lib.expected_calibration_error(p_up, y_up, strategy="quantile")     # A27
+        p_m = np.asarray(p_up)[keep]
+        y_up = np.isin(y_m, calibration_lib.UP_CLASSES).astype(float)
+        met["Brier_up"] = calibration_lib.brier_score(p_m, y_up)
+        met["ECE_up"] = calibration_lib.expected_calibration_error(p_m, y_up)
+        met["ECE_up_q"] = calibration_lib.expected_calibration_error(p_m, y_up, strategy="quantile")     # A27
         # AUC de direction (sans seuil) et F1 de la décision tirée de P(hausse), centrée sur les prédictions récentes : `validation/direction.py`
-        met.update(direction_lib.direction_metrics(y_up, p_up, digits=metric_digits))
+        met.update(direction_lib.direction_metrics(y_up, p_m, digits=metric_digits))
     if return_proba:
         usable = proba4 is not None and np.shape(proba4) == (len(y_te), 4)
         return met, y_pred, confidence, p_up, (proba4 if usable else None)
@@ -1986,6 +2000,10 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
         fit_kwargs["deep"] = config.models.deep.model_dump()          # les processus de calcul parallèle ne partagent pas l'état du parent
     if config.models.stacking:
         fit_kwargs["stack"] = config.models.stack_settings()          # idem : les processus de calcul parallèle reçoivent le panel d'empilement
+    if config.models.temporal_bags > 1:
+        fit_kwargs["temporal_bags"] = config.models.temporal_bags     # I46, idem
+    if config.models.deep_skip_context_rows and any(a in D.ALL_DL_ALGOS for a in config.models.algos):
+        fit_kwargs["deep_skip_context_rows"] = True                   # A22
     jobs = parallel.resolve_jobs(len(active_candidates), int(fd.X_tr.nbytes + fd.X_te.nbytes))
     # A14 : empreinte du contenu exact du pli (matrices, cibles, poids) pour les points de reprise du scan
     fold_digest = (scan_checkpoint.digest(fd.X_tr, fd.y_tr, fd.X_te, fd.y_te, fd.sample_weight, fd.value)
@@ -2371,6 +2389,7 @@ def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_
             calibration=config.models.calibration, calibration_method=config.models.calibration_method,
             calibration_min_class_rows=config.models.calibration_min_class_rows,
             calibration_gap=horizon, sample_weight=fd.sample_weight, ind_matrix=fd.ind_matrix,
+            deep_skip_context_rows=config.models.deep_skip_context_rows,
             uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value,
             metric_digits=config.validation.metric_digits, return_proba=True, **best_params)
         st.tuned_rows.append({"horizon": horizon, "fold": k + 1, "regime": regime, "N": n_feat,
@@ -2714,11 +2733,13 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
             config.validation.cpcv_post_test_purge_bars = feature_lookback.max_feature_lookback(config)
         if config.models.calibration and not config.models.calibration_min_class_rows:
             config.models.calibration_min_class_rows = D.CALIBRATION_MIN_CLASS_ROWS     # C44
+        config.models.deep_skip_context_rows = True            # A22 : lignes à contexte approché hors des mesures des réseaux à fenêtre
     t0 = time.time()
     cpu0 = compute_cost.cpu_seconds()                          # D48 : CPU consommé par CETTE invocation
     _reset_calibration_skips()
     _prepare_deep_models(config)
     registry.set_stack_defaults(config.models.stack_settings() if config.models.stacking else None)
+    registry.set_temporal_bags(config.models.temporal_bags)                  # I46
 
     # Ingestion runs before any run_id exists: timed here, written once the
     # run rows are created (same duplication as run.started_at).

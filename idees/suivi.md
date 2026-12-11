@@ -34,7 +34,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | fait (PR du paquet 13) ; A36 déjà fait, A19 mesuré et écarté, A2/A5 à chronométrer machine au repos, A20 après le paquet 17 |
 | 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | fait (PR du paquet 14) ; A33 déjà fait ; chiffrement du patrimoine partagé sur option (phrase à poser sur les deux PC) |
 | 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | fait (PR du paquet 15) ; tout sur option ; I26 et I28 mesurés, non branchés |
-| 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | à faire |
+| 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | fait (PR du paquet 16) ; nouvelles variables et méthodes sur option ; A13 non faisable, documenté |
 | 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | à faire |
 
 Décisions qui reviennent à Léon (livrées en option ou documentées en attendant) : rendre DeLong décisif dans le duel (C27, I5),
@@ -347,3 +347,22 @@ Sur 400 snapshots récents : aucun doublon de date, aucun index non trié, aucun
 | I27 | fait (option) | objectif « valeur exacte » : `models.value_distribution = "quantile"`, 19 quantiles LightGBM (5 % à 95 %), probabilités et intervalle propres à chaque ligne (live compris) |
 | I28 | mesuré | `research/global_model.py`, `patrick audit global-model` : un modèle par groupe (code de l'actif en variable) contre un par actif, coupure par date commune ; aucun gain mesuré sur trois groupes |
 | I42 | fait | « secteur » comme benchmark d'une cible alpha : ETF SPDR du secteur (actions américaines) |
+
+## Paquet 16 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| I19 | fait (option) | `selection/mda_cluster.py` : importance par permutation de grappes de variables corrélées (méthode de sélection `mda_cluster`) |
+| I20 | fait (option) | `selection/knockoff_select.py` : knockoffs gaussiens, seuil au taux de fausses découvertes visé (méthode `knockoff`) |
+| I29 | fait (option) | `features/cross_section.py` : rangs de momentum (21, 63, 252, 12-1) et de volatilité 63 j de la cible parmi les actifs de sa classe (`features.enable_cross_sectional_features`) |
+| I30 | fait (option) | `features/macro_surprise.py` : surprise de chaque publication américaine contre la moyenne de ses 12 variations précédentes, en écarts-types (`features.enable_macro_surprise_features`) |
+| I31 | fait (option) | `data/sources/cftc_source.py` + `features/cot.py` : positionnement net des non-commerciaux, écart à 3 ans, variation sur 4 semaines, à sa date de publication (`features.enable_cot_features`) |
+| I45 | fait | stabilité de l'ORDRE des variables entre plis (Spearman moyen et entre plis consécutifs), affichée sur la page d'un run |
+| I46 | fait (option), mesuré | `models/temporal_bagging.py` : N fenêtres de départ, probabilités moyennées (`models.temporal_bags`). Mondes nuls : −14 % sur l'écart de Brier à la baseline, toujours pire qu'elle |
+| A13 | non faisable | réajustement CPCV des variables paramétriques : filtres récursifs sur un entraînement troué (voir KNOWN_ISSUES) |
+| A14 | déjà fait | seuils et régimes par combinaison CPCV depuis le 24/11 (`validation.cpcv_thresholds_per_combo`) ; KNOWN_ISSUES mis à jour |
+| A21 | fait | mode déterministe de torch pendant l'ajustement, test au bit près pour les 5 architectures |
+| A22 | fait (runs neufs) | lignes à contexte approché hors des mesures de pli des réseaux à fenêtre (`models.deep_skip_context_rows`) |
+| A23 | déjà fait | poids d'unicité transmis à `deep.py` (perte pondérée) et testés |
+| A25 | vérifié | même graine sur tous les plis, voulu |
+

@@ -26,13 +26,14 @@ def test_a_machine_learning_config_hash_never_sees_the_deep_block(monkeypatch):
     payload = _hashed_payload(base, monkeypatch)
     assert b'"deep"' not in payload and b'"models":{"algos"' in payload
     # et la charge utile est exactement celle d'une configuration d'avant : la sortie complète privée de la seule clé « deep »
-    assert payload == base.model_dump_json(exclude={"models": {"deep", "value_distribution"},
+    assert payload == base.model_dump_json(exclude={"models": {"deep", "value_distribution", "temporal_bags", "deep_skip_context_rows"},
                                                     "validation": {"method_version", "drop_stale_returns", "cpcv_thresholds_per_combo",
                                                                    "sign_first_classes", "cpcv_post_test_purge_bars", "metric_digits",
                                                                    "regime_method", "label_method"},
                                                     "features": {"enable_equity_context_features", "enable_text_features", "enable_crypto_context_features",
                                                                  "enable_cross_market_features", "enable_calendar_features",
-                                                                 "enable_cross_sectional_features"},
+                                                                 "enable_cross_sectional_features", "enable_cot_features",
+                                                                 "enable_macro_surprise_features"},
                                                     "data_quality": {"window_years", "ingest_version"},
                                                     "tuning": {"pruner"},
                                                     "objective": {"benchmark", "benchmark_source", "target_kind",

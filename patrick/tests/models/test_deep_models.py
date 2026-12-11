@@ -106,6 +106,19 @@ def test_the_same_seed_gives_the_same_network_and_another_seed_a_different_one()
     assert np.allclose(a, b, atol=1e-6) and not np.allclose(a, c, atol=1e-3)
 
 
+@pytest.mark.parametrize("arch", ["MLP", "GRU", "LSTM", "CNN1D", "Transformer"])
+def test_two_identical_fits_give_bit_identical_probabilities_and_leave_torch_as_it_was(arch):
+    """A21 : reproductibilité au bit près (même machine, même version de torch) ; le mode déterministe ne fuit pas hors de l'ajustement."""
+    import torch
+
+    X, y = _static_data(n=240)
+    before = torch.are_deterministic_algorithms_enabled()
+    a = build_deep_classifier(arch, seed=3, **FAST).fit(X, y).predict_proba(X[:30])
+    b = build_deep_classifier(arch, seed=3, **FAST).fit(X, y).predict_proba(X[:30])
+    assert np.array_equal(a, b)
+    assert torch.are_deterministic_algorithms_enabled() == before
+
+
 def test_a_model_survives_serialization_without_its_torch_modules():
     X, y = _static_data(n=300)
     clf = build_deep_classifier("GRU", seed=9, **FAST).fit(X[:240], y[:240])
@@ -214,3 +227,23 @@ def test_run_level_deep_settings_apply_to_every_later_classifier_and_explicit_on
 def test_tree_algorithms_ignore_the_deep_argument():
     clf = registry.get_classifier("RandomForest", seed=1, deep={"epochs": 3})
     assert type(clf).__name__ == "RandomForestClassifier"
+
+
+def test_window_networks_leave_their_context_rows_out_of_the_fold_metrics_when_the_run_asks(monkeypatch):
+    """A22 : les `lookback − 1` premières lignes d'un pli de prédiction (contexte pris dans la fin du train) sortent des mesures ; les
+    prédictions renvoyées gardent la longueur du pli. Un MLP (sans fenêtre) n'écarte rien."""
+    from patrick.pipeline import engine
+
+    seen = []
+    real = engine.metrics
+    monkeypatch.setattr(engine, "metrics", lambda y, p, **kw: seen.append(len(y)) or real(y, p, **kw))
+    X, y = _static_data(n=260)
+    registry.set_deep_defaults(FAST)
+    try:
+        for arch, flag in (("GRU", True), ("GRU", False), ("MLP", True)):
+            _met, y_pred, _conf, _p = engine._fit_eval_full(X[:200], y[:200], X[200:], y[200:], "none", arch, 1,
+                                                             deep_skip_context_rows=flag)
+            assert len(y_pred) == 60
+    finally:
+        registry.set_deep_defaults(None)
+    assert seen == [60 - (FAST["lookback"] - 1), 60, 60]

@@ -32,6 +32,10 @@ def _inert_feature_flags(config: RunConfig) -> set[str]:
         inert.add("enable_calendar_features")
     if not f.enable_cross_sectional_features:                     # I29
         inert.add("enable_cross_sectional_features")
+    if not f.enable_cot_features:                                 # I31
+        inert.add("enable_cot_features")
+    if not f.enable_macro_surprise_features:                      # I30
+        inert.add("enable_macro_surprise_features")
     return inert
 
 
@@ -89,6 +93,10 @@ def _config_hash(config: RunConfig) -> str:
     # C44 : le minimum par classe de la calibration est sans effet sur un run non calibré (0 est déjà retiré par le sérialiseur).
     if not config.models.calibration:
         exclude.setdefault("models", set()).add("calibration_min_class_rows")
+    if not config.models.deep_skip_context_rows:                   # A22
+        exclude.setdefault("models", set()).add("deep_skip_context_rows")
+    if config.models.temporal_bags == 1:                           # I46
+        exclude.setdefault("models", set()).add("temporal_bags")
     if config.models.value_distribution == "residuals":           # I27
         exclude.setdefault("models", set()).add("value_distribution")
     # Idem pour la règle de parcimonie « une erreur-type » : hors du hachage quand elle est désactivée, donc une config qui

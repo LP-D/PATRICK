@@ -106,7 +106,7 @@ class StackingEnsemble(BaseEstimator, ClassifierMixin):
         rows = np.sort(rng.choice(n, size=max(min(MIN_ROWS, n), round(spec["row_frac"] * n)), replace=False))
         Xs, ys = X[rows][:, spec["columns"]], y[rows]
         Xs, ys = safe_resample(self.sampler, spec["seed"], Xs, ys)
-        clf = get_classifier(spec["algo"], seed=spec["seed"], **spec["params"])
+        clf = get_classifier(spec["algo"], seed=spec["seed"], temporal_bags=1, **spec["params"])   # I46 : pas de bagging dans la pile
         if sample_weight is not None and len(Xs) == len(rows):
             try:
                 clf.fit(Xs, ys, sample_weight=np.asarray(sample_weight)[rows])
