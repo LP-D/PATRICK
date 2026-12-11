@@ -24,6 +24,7 @@ import threading
 import time
 from datetime import UTC, datetime
 
+import numpy as np
 import pandas as pd
 
 from patrick.core import paths
@@ -77,6 +78,31 @@ def _content_hash(df: pd.DataFrame) -> str:
     regardless of when `save()` is called."""
     row_hashes = pd.util.hash_pandas_object(df, index=True).values
     return hashlib.sha256(row_hashes.tobytes()).hexdigest()[:12]
+
+
+READJUST_TOLERANCE = 1e-6
+
+
+def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
+    """C24 (200 idées) : yfinance (`auto_adjust=True`) réajuste TOUT l'historique à chaque dividende ou division. Une photo reste
+    immuable (un run rejoue la sienne), mais la suivante a un passé rééchelonné : les variables de NIVEAU (Kalman, régimes par niveau)
+    d'un champion calculées en live sur la dernière photo s'écartent de celles de son entraînement. Rapport nouvelle / précédente sur les
+    dates communes de la colonne de la clé (`raw_<symbole>` -> `<symbole>`) : `{column, min, max, n}` s'il s'écarte de 1, sinon None.
+    Lecture d'une seule colonne de la photo précédente ; toute erreur rend None (mesure d'appoint, jamais un échec d'ingestion)."""
+    column = key.removeprefix("raw_")
+    if not isinstance(df, pd.DataFrame) or column not in df.columns or not previous.get("path"):
+        return None
+    try:
+        old = pd.read_parquet(previous["path"], columns=[column])[column]
+        new = df[column]
+        common = old.index.intersection(new.index)
+        ratio = (new.loc[common].astype(float) / old.loc[common].astype(float)).replace([np.inf, -np.inf], np.nan).dropna()
+    except Exception:  # noqa: BLE001
+        return None
+    if ratio.empty or float((ratio - 1).abs().max()) <= READJUST_TOLERANCE:
+        return None
+    return {"column": column, "min": round(float(ratio.min()), 6), "max": round(float(ratio.max()), 6), "n": len(ratio),
+            "previous": previous.get("snapshot_id")}
 
 
 class DataStore:
@@ -224,6 +250,7 @@ class DataStore:
             df.attrs["data_hash"] = content_hash
             return existing["snapshot_id"]
 
+        readjust = readjustment(entries[-1], df, key) if entries else None
         snapshot_date = utc_today().isoformat()
         snapshot_id = f"{snapshot_date}__{self._safe_key(key)}__{content_hash}"
         path = self._snapshot_path(key, snapshot_date, content_hash)
@@ -239,6 +266,7 @@ class DataStore:
             "date_min": str(df.index.min()) if len(df) else None,
             "date_max": str(df.index.max()) if len(df) else None,
             "created_at": datetime.now(UTC).isoformat(),
+            **({"readjusted_vs_previous": readjust} if readjust else {}),
             **(meta or {}),
         })
         self._write_index(idx)

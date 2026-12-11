@@ -124,5 +124,9 @@ def _config_hash(config: RunConfig) -> str:
     # Idem pour la fenêtre récente des portes de qualité (ADR 0035) : `None` (tout run d'avant le champ) garde son hachage.
     if config.data_quality.window_years is None:
         exclude["data_quality"] = {"window_years"}
+    # C18 : un run neuf (`output.dir_in_hash` faux) a un hachage indépendant de son dossier de sortie ; l'indicateur lui-même n'y entre
+    # jamais (le sérialiseur le retire quand il est vrai, comme avant le champ).
+    if not config.output.dir_in_hash:
+        exclude["output"] = {"dir", "dir_in_hash"}
     exclude = exclude or None
     return hashlib.sha256(config.model_dump_json(exclude=exclude).encode()).hexdigest()[:16]

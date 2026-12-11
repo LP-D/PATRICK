@@ -290,3 +290,27 @@ def test_the_temporary_file_is_invisible_to_a_parquet_glob(tmp_path, monkeypatch
     store.save("mykey", _df())
 
     assert len(seen) == 1 and not seen[0].endswith(".parquet")                  # écrit sous un autre nom, renommé ensuite
+
+
+def test_a_back_adjusted_history_is_recorded_on_the_new_snapshot(tmp_path):
+    """C24 (200 idées) : un dividende réajuste tout le passé chez yfinance ; la nouvelle photo note le rapport à la précédente."""
+    import numpy as np
+    import pandas as pd
+
+    from patrick.data.store import DataStore
+
+    store = DataStore(root=str(tmp_path))
+    idx = pd.bdate_range("2020-01-01", periods=50)
+    first = pd.DataFrame({"TTE.PA": np.linspace(50, 60, 50), "^VIX": 20.0}, index=idx)
+    store.save("raw_TTE.PA", first)
+    adjusted = first.copy()
+    adjusted["TTE.PA"] *= 0.985
+    adjusted.loc[idx[-1] + pd.offsets.BDay(), :] = [61.0, 21.0]
+    store.save("raw_TTE.PA", adjusted)
+    entry = store.latest_entry("raw_TTE.PA")
+    assert entry["readjusted_vs_previous"]["min"] == entry["readjusted_vs_previous"]["max"] == 0.985
+    assert entry["readjusted_vs_previous"]["n"] == 50
+    appended = adjusted.copy()
+    appended.loc[appended.index[-1] + pd.offsets.BDay(), :] = [62.0, 22.0]
+    store.save("raw_TTE.PA", appended)                                # simple ajout de lignes : rien à noter
+    assert "readjusted_vs_previous" not in store.latest_entry("raw_TTE.PA")

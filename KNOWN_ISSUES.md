@@ -389,8 +389,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   `versioning-strategy: increase-if-necessary` pour pip, et le job `pr-pinned-golden` de `tests.yml` refait l'installation épinglée, le
   golden master et le test de fumée du pipeline sur chaque PR. `constraints-regen.yml` régénère le fichier figé sur une branche depuis
   l'onglet Actions.
-- **Causes non étudiées de la CI rouge d'octobre** : les causes du 8 au 16/10 (hors golden et test du diagnostic holdout,
-  élucidés) n'ont pas toutes été étudiées (délais de tests web sous charge, suite rapide sous Python 3.10).
+- **CI rouge d'octobre (8 au 16/10) : causes toutes identifiées** (C36 des 200 idées, journaux relus le 2026-12-08 : 38 exécutions
+  rouges sur `main`, 16 journaux dépouillés). Hors golden et diagnostic du holdout (élucidés avant) : (1) les 3 tests de bout en bout
+  de `test_webapp_smoke.py` (12 exécutions, « délai dépassé, statut encore running ») : la donnée synthétique était mise en cache sous
+  un autre mode point-in-time, le run la retéléchargeait et dépassait le délai (26a242f, 16/10) ; (2) `test_desktop_share` et
+  `test_settings_routes` sous Linux (3) : la suppression de la tâche de synchro suivait `os.name` (d220bee) ; (3) le test d'import
+  paresseux de `phase9` (3) et `test_refonte_pages` (1) dépendaient du dossier courant de pytest (09d1eef). Point clos.
 
 ## Horaires de cotation — limites assumées (2026-12-07, ADR 0037)
 

@@ -1,0 +1,37 @@
+name: extras-windows
+
+# C48 (200 idées, 2026-12-08) : `tests/repo/test_dependency_floors.py` ne couvre que les extras `dev` et `web` (le fichier figé de la
+# suite lente). Les extras `deep` (torch) et `rl` (torch, gymnasium, stable-baselines3) sont ceux de l'application de bureau sous
+# Windows ; une version qui ne s'installe plus, ou qui casse l'import, n'alertait personne. Ce job installe les deux extras sur
+# Windows avec les versions les plus récentes acceptées par `pyproject.toml`, importe les bibliothèques et lance les tests qui les
+# utilisent. Hebdomadaire, à chaque changement des dépendances, et à la demande.
+on:
+  schedule:
+    - cron: "0 4 * * 1"      # lundi, 04:00 UTC
+  push:
+    paths:
+      - "patrick/pyproject.toml"
+      - ".github/workflows/extras-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  extras-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install deep and rl extras (latest accepted versions)
+        run: pip install -e "./patrick[dev,web,deep,rl]"
+
+      - name: Import the deep and rl libraries
+        run: python -c "import torch, gymnasium, stable_baselines3; print(torch.__version__, gymnasium.__version__, stable_baselines3.__version__)"
+
+      - name: Tests that need torch
+        working-directory: patrick
+        run: python -m pytest tests/models/test_deep_models.py tests/models/test_deep_pipeline.py tests/rl -q -p no:cacheprovider

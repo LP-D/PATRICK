@@ -23,7 +23,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | fait (PR du paquet 2) |
 | 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | fait (PR du paquet 3) |
 | 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | fait (PR du paquet 4) |
-| 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | à faire |
+| 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | fait (PR du paquet 5) ; C37-C39 à Léon |
 | 6 | Duel et sélection | I1, I35/A35, I40, A7, A9, A10, A11, A24 | à faire |
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | à faire |
 | 8 | Dérive et live | I22, I23, I24, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
@@ -94,3 +94,17 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | D20 | fait | taux de base (hausses réelles, test et holdout) sous les chiffres de tête d'un run et dans la comparaison |
 | D38 | fait | appels de note DSR, PBO, BH-FDR, p-values, persistance, Acc_dir… sous les chiffres de tête d'un run |
 | D47 | fait | comparaison de runs : ligne « Méthode » et bandeau qui nomme les règles qui diffèrent |
+
+## Paquet 5 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| C18 | fait (runs neufs) | `output.dir_in_hash` : faux pour un run neuf, `config_hash` ne dépend plus du dossier de sortie ; un run enregistré garde son hachage et ses études Optuna. La base Optuna reste dans le dossier du run |
+| C24 | confirmé, mesuré, signalé | TTE.PA : passé rééchelonné de −1,2 à −2,0 % entre les photos du 20/09 et du 07/12 (AAPL −0,08 %, MSFT −0,2 %). Les photos restent immuables (un run rejoue la sienne) ; le live d'un champion lit la dernière photo, donc ses variables de NIVEAU (Kalman de chaque colonne de prix, régimes par niveau de la méthode 1) s'écartent de l'entraînement. Chaque nouvelle photo note désormais `readjusted_vs_previous` (min, max, n). Rendre ces variables invariantes d'échelle est une décision de modélisation (paquet 16) |
+| C36 | clos | les causes de la CI rouge du 8 au 16/10 sont toutes retrouvées dans les journaux (KNOWN_ISSUES) |
+| C37 | à Léon | `trial.category` : retrait par reconstruction de la table `trial` (la plus grosse après `prediction`) ; sans gain fonctionnel, je ne l'ai pas fait sans accord |
+| C38 | à Léon | `exclude_symbol`, `list_drift_psi_history`, `list_phase9_snapshots` restent dans « plomberie future volontaire » (KNOWN_ISSUES) |
+| C39 | à Léon | `research/phase9.py` gardé par la décision du 2026-08-11 |
+| C41 | fait | docstring de `build_target` : base des régimes selon la méthode (niveau / volatilité), bande plate, `sign_first` |
+| C42 | fait | `tests/repo/test_literal_start_dates.py` : cliquet sur les dates de début littérales des tests qui passent par l'ingestion (29 fichiers figés, aucun nouveau) |
+| C48 | fait | `.github/workflows/extras-windows.yml` : installe `deep` et `rl` sous Windows (hebdomadaire, à chaque changement de `pyproject.toml`), importe torch / gymnasium / SB3 et lance leurs tests ; lien gardé par `test_dependency_floors.py` |

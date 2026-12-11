@@ -90,10 +90,19 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
                   flat_thr: float = 0.003, ret: pd.Series | None = None,
                   spec: TargetSpec = METHOD_1, fit_dates: pd.Index | None = None) -> tuple[pd.Series, pd.Series, dict]:
     """Returns (target, regime_by_date, thresholds_by_regime). Regime
-    thresholds (CALM/NORMAL/STRESS, 33%/67% quantiles of the level) and
-    classification thresholds (25%/75% quantiles of the return, per regime)
-    are fitted solely on `series[:split_idx]` (the fold's train set) -- no
-    future leak.
+    thresholds (CALM/NORMAL/STRESS, 33%/67% quantiles of `spec.regime_basis`)
+    and classification thresholds (25%/75% quantiles of the return, per
+    regime) are fitted solely on `series[:split_idx]` (the fold's train set)
+    -- no future leak.
+
+    C41 (200 idées) : the regime basis depends on the method. Method 1
+    (`METHOD_1`, every run recorded before ADR 0008) cuts the terciles on the
+    price LEVEL; method 2 (`METHOD_2`, every new run) cuts them on the
+    trailing realised VOLATILITY (`trailing_volatility`, causal), keeps the
+    flat moves as a class (`keep_flat`) and sets the flat band at
+    `flat_vol_mult` x volatility instead of the fixed `flat_thr`. With
+    `sign_first`, the sign of the return gives the direction and the bounds
+    only the strength (`classify_return`).
 
     `ret` (optional): forward return over `horizon` already computed by the
     caller and indexed like `series` (e.g. the excess return over a benchmark,
