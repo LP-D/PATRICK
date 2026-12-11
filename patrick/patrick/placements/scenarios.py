@@ -17,9 +17,11 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
+from patrick.core.lazy import lazy_module
 from patrick.placements.stats import FREQ
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 N_SIMS = 20000
 SHRINK_A = 0.3              # poids du CAGR historique dans le rendement espéré rétréci
@@ -116,7 +118,7 @@ def garch_fit(x: np.ndarray) -> tuple:
             h[t] = omega + alpha * eps[t - 1] ** 2 + beta * h[t - 1]
         return float(np.sum(np.log(h) + eps ** 2 / h))
 
-    fit = minimize(objective, np.log([max(var * .05, 1e-8), 0.1, 0.8]), method="Nelder-Mead")
+    fit = _scipy_optimize.minimize(objective, np.log([max(var * .05, 1e-8), 0.1, 0.8]), method="Nelder-Mead")
     omega, alpha, beta = np.exp(fit.x[0]), 1 / (1 + np.exp(-fit.x[1])), 1 / (1 + np.exp(-fit.x[2]))
     eps = x - mu
     h = np.full(len(x), var)

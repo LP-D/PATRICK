@@ -367,11 +367,11 @@ STRINGS: dict[str, dict[str, str]] = {
     "section_performance": {"fr": "Performance (cette machine)", "en": "Performance (this machine)"},
     "field_parametric_jobs": {"fr": "Workers du pool paramétrique", "en": "Parametric pool workers"},
     "hint_parametric_jobs": {
-        "fr": "1 = séquentiel (comportement d'origine). Plus de workers accélère la construction des features "
-              "paramétriques sans changer les résultats. Le nombre réel est plafonné selon CPU et mémoire disponible. "
-              "S'applique aux prochains runs.",
-        "en": "1 = sequential (original behaviour). More workers speed up parametric feature building without "
-              "changing results. The effective count is capped by CPU and available memory. Applies to the next runs."},
+        "fr": "Sans réglage : 2 si la machine a plus de 4 Go de mémoire libre, sinon 1 (séquentiel). Plus de workers accélère la "
+              "construction des features paramétriques sans changer les résultats. Le nombre réel est plafonné selon CPU et mémoire "
+              "disponible. S'applique aux prochains runs.",
+        "en": "Unset: 2 when the machine has more than 4 GB of free memory, otherwise 1 (sequential). More workers speed up parametric "
+              "feature building without changing results. The effective count is capped by CPU and available memory. Applies to the next runs."},
     "field_scan_jobs": {"fr": "Workers de calcul des modèles (sélection + entraînements)",
                         "en": "Model compute workers (selection + training)"},
     "hint_scan_jobs": {

@@ -43,6 +43,7 @@ import time
 import traceback
 import uuid
 from dataclasses import dataclass, field
+from dataclasses import replace as dc_replace
 
 import numpy as np
 import pandas as pd
@@ -101,7 +102,13 @@ from patrick.models.uniqueness import (
     build_indicator_matrix,
     effective_sample_size,
 )
-from patrick.pipeline import early_stop_shadow, parallel, pause, scan_checkpoint
+from patrick.pipeline import (
+    early_stop_shadow,
+    mem_cache,
+    parallel,
+    pause,
+    scan_checkpoint,
+)
 from patrick.pipeline.identity import (  # noqa: F401 -- réexport : engine._config_hash reste valable (B7)
     _ALPHA_FIELDS,
     _config_hash,
@@ -123,9 +130,12 @@ from patrick.tracking import stats as trackstats
 from patrick.tracking.export import export_best_model
 from patrick.tuning.optuna_runner import (
     InnerCVInfeasible,
+    init_storage,
     safe_resample,
     study_name_for,
     tune_config,
+    tune_config_task,
+    tuning_jobs,
 )
 from patrick.validation import cpcv as cpcv_module
 from patrick.validation import direction as direction_lib
@@ -513,7 +523,7 @@ class _FoldPoolBuilder:
     def __init__(self, raw: pd.DataFrame, config: RunConfig, target_col: str,
                  base_pool: pd.DataFrame, fold_cuts: list[int],
                  conn=None, snapshot_id: str | None = None,
-                 interaction_formulas: list[str] | None = None):
+                 interaction_formulas: list[str] | None = None, max_bytes: int | None = None):
         self.raw = raw
         self.config = config
         self.target_col = target_col
@@ -521,7 +531,9 @@ class _FoldPoolBuilder:
         self.fold_cuts = fold_cuts
         self.conn = conn
         self.snapshot_id = snapshot_id
-        self._cache: dict[int, pd.DataFrame] = {}
+        # A30 (200 idées) : un pool par coupure, borné en octets (moitié du budget des caches du run) ; un pool évincé est reconstruit,
+        # relu du cache disque des pools, à l'identique.
+        self._cache = mem_cache.ByteLRU(max_bytes if max_bytes is not None else mem_cache.run_budget_bytes() // 2)
         self.interaction_formulas: list[str] = []
         if interaction_formulas is not None:
             # Formulas already discovered by another builder on the same pilot training bars (the total-window
@@ -550,16 +562,17 @@ class _FoldPoolBuilder:
             pilot_pool, self.config, self.target_col, pilot_cut)
         print(f"  [INTERACTIONS] {len(self.interaction_formulas)} formulas discovered (pilot fold).")
         inter = _apply_interaction_formulas(pilot_pool, self.interaction_formulas)
-        self._cache[pilot_cut] = pd.concat([pilot_pool, inter], axis=1)
+        self._cache.put(pilot_cut, pd.concat([pilot_pool, inter], axis=1))
+
+    def _build(self, cut_idx: int) -> pd.DataFrame:
+        merged = self._merge_base_and_parametric(cut_idx)
+        if self.interaction_formulas:
+            inter = _apply_interaction_formulas(merged, self.interaction_formulas)
+            merged = pd.concat([merged, inter], axis=1)
+        return merged
 
     def get(self, cut_idx: int) -> pd.DataFrame:
-        if cut_idx not in self._cache:
-            merged = self._merge_base_and_parametric(cut_idx)
-            if self.interaction_formulas:
-                inter = _apply_interaction_formulas(merged, self.interaction_formulas)
-                merged = pd.concat([merged, inter], axis=1)
-            self._cache[cut_idx] = merged
-        return self._cache[cut_idx]
+        return self._cache.get_or_compute(cut_idx, lambda: self._build(cut_idx))
 
 
 class _FoldUniverse:
@@ -678,7 +691,7 @@ class _FoldContext:
 
     def __init__(self, pool_builder: _FoldPoolBuilder, target_col: str, feature_pool: list[str],
                  config: RunConfig, all_dates: pd.DatetimeIndex, fold_cuts: list[int],
-                 universe: _FoldUniverse | None = None):
+                 universe: _FoldUniverse | None = None, max_bytes: int | None = None):
         self.pool_builder = pool_builder
         self.target_col = target_col
         self.feature_pool = feature_pool
@@ -686,6 +699,9 @@ class _FoldContext:
         self.all_dates = all_dates
         self.fold_cuts = fold_cuts
         self.universe = universe
+        # A3 (200 idées, « PreparedFoldCache ») : les plis déjà préparés, par (horizon, pli, régime, repères) ; le réglage, le
+        # diagnostic du holdout et la comparaison au repère les relisent. Borné en octets (moitié du budget des caches du run).
+        self._prepared = mem_cache.ByteLRU(max_bytes if max_bytes is not None else mem_cache.run_budget_bytes() // 2)
 
     def fold_features(self, fold_idx: int) -> list[str]:
         """Feature pool of fold `fold_idx`, after the universe reduction
@@ -708,7 +724,22 @@ class _FoldContext:
         original behavior -- this parameter is purely additive. Rows where
         `external_regime_series` is NaN (e.g. not enough history yet for the
         HMM to have produced a label) are excluded from both train and test,
-        never silently included in either."""
+        never silently included in either.
+
+        Un pli préparé sans `external_regime_series` est gardé (`self._prepared`) et rendu tel quel à la demande suivante : personne
+        ne modifie un `FoldData` après coup (les sous-ensembles de colonnes `X[:, cols]` sont des copies)."""
+        if external_regime_series is not None:
+            return self._prepare(horizon, fold_idx, regime, want_baselines, external_regime_series)
+        key = (int(horizon), int(fold_idx), str(regime))
+        if not want_baselines and (key, True) in self._prepared:
+            # Le balayage a préparé ce pli avec ses repères : mêmes tableaux, repères retirés (la demande ne les voulait pas).
+            full = self._prepared.get((key, True))
+            return None if full is None else dc_replace(full, baselines=None, baseline_predictions=None)
+        return self._prepared.get_or_compute((key, bool(want_baselines)),
+                                             lambda: self._prepare(horizon, fold_idx, regime, want_baselines, None))
+
+    def _prepare(self, horizon: int, fold_idx: int, regime: str, want_baselines: bool,
+                 external_regime_series: pd.Series | None) -> FoldData | None:
         cfg = self.config
         cut, nxt = self.fold_cuts[fold_idx], self.fold_cuts[fold_idx + 1]
         cut_date, nxt_date = self.all_dates[cut], self.all_dates[nxt - 1]
@@ -2269,33 +2300,52 @@ def _without_stack(board: Leaderboard) -> Leaderboard:
     return out
 
 
+def _tune_inputs(st: _RunState, cfg: dict, optuna_storage_path: str) -> dict | None:
+    """Ce que l'étude Optuna d'une config reçoit (lu dans le parent : préparation du pli, sélection, nom d'étude) ; None si le
+    dernier pli est trop court."""
+    config = st.config
+    horizon, regime, n_feat = int(cfg["horizon"]), cfg["regime"], int(cfg["N"])
+    sampler_name, algo = cfg["sampler"], cfg["algo"]
+    fd = st.ctx.prepare(horizon, st.last_fold, regime)
+    if fd is None or len(fd.y_tr) < config.validation.min_train_rows * 2:
+        return None
+    cols = _select(st.conn, st.target_col, horizon, st.snapshot_id, config, fd.X_tr, fd.y_tr, n_feat, st.seed)
+    study_name = study_name_for(config.name, st.config_hash, horizon, regime, n_feat, sampler_name, algo)
+    return {
+        "X": fd.X_tr[:, cols], "y": fd.y_tr, "algo": algo, "sampler_name": sampler_name, "n_trials": config.tuning.n_trials,
+        "r": fd.value.r_tr if fd.value is not None else None,
+        "cv_splits": config.tuning.cv_splits, "seed": st.seed, "storage_path": optuna_storage_path,
+        "study_name": study_name, "bounds": config.tuning.optuna_bounds, "horizon": horizon,
+        "embargo_bars": config.validation.embargo_bars, "purge": config.validation.purge,
+        "embargo_enabled": config.validation.embargo_enabled, "criterion": _criterion(config),
+        "metric_digits": config.validation.metric_digits, "pruner": config.tuning.pruner}
+
+
 def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
     """Optuna on the last fold's train (purged inner CV, F02; every trial
     registered, F03), then the tuned config re-evaluated on every fold."""
     config = st.config
+    horizon = int(cfg["horizon"])
+    t_tune_start = time.time()
+    kwargs = _tune_inputs(st, cfg, optuna_storage_path)
+    if kwargs is None:
+        return
+    try:
+        best_params, best_cv = tune_config(
+            **kwargs, registry=trackdb.TrialRecorder(st.conn, config.objective.run_label(), horizon,
+                                                     run_id=st.run_ids[horizon], detail=kwargs["study_name"]))
+    except InnerCVInfeasible as exc:
+        print(f"  [WARN] h={horizon}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: Optuna skipped -- {exc}")
+        return
+    _tune_finish(st, cfg, best_params, best_cv, t_tune_start)
+
+
+def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_tune_start: float) -> None:
+    """Essai réglé créé puis réévalué sur chaque pli (dans le parent, dans l'ordre des configs)."""
+    config = st.config
     horizon, regime, n_feat = int(cfg["horizon"]), cfg["regime"], int(cfg["N"])
     sampler_name, algo = cfg["sampler"], cfg["algo"]
     run_id = st.run_ids[horizon]
-    fd = st.ctx.prepare(horizon, st.last_fold, regime)
-    if fd is None or len(fd.y_tr) < config.validation.min_train_rows * 2:
-        return
-    t_tune_start = time.time()
-    cols = _select(st.conn, st.target_col, horizon, st.snapshot_id, config, fd.X_tr, fd.y_tr, n_feat, st.seed)
-    study_name = study_name_for(config.name, st.config_hash, horizon, regime, n_feat, sampler_name, algo)
-    try:
-        best_params, best_cv = tune_config(
-            fd.X_tr[:, cols], fd.y_tr, algo, sampler_name, n_trials=config.tuning.n_trials,
-            r=fd.value.r_tr if fd.value is not None else None,
-            cv_splits=config.tuning.cv_splits, seed=st.seed, storage_path=optuna_storage_path,
-            study_name=study_name, bounds=config.tuning.optuna_bounds, horizon=horizon,
-            embargo_bars=config.validation.embargo_bars, purge=config.validation.purge,
-            embargo_enabled=config.validation.embargo_enabled, criterion=_criterion(config),
-            metric_digits=config.validation.metric_digits,
-            registry=trackdb.TrialRecorder(st.conn, config.objective.run_label(), horizon,
-                                           run_id=run_id, detail=study_name))
-    except InnerCVInfeasible as exc:
-        print(f"  [WARN] h={horizon}d {regime} N={n_feat} {sampler_name} {algo}: Optuna skipped -- {exc}")
-        return
     best_params = _model_params(config, algo, best_params)
     print(f"  h={horizon}d {regime} N={n_feat} {sampler_name} {algo}: "
           f"cv_{_criterion(config)}={best_cv:.4f} params={best_params}")
@@ -2342,8 +2392,35 @@ def _tune(st: _RunState) -> None:
           f"per_horizon={config.tuning.optuna_select_top_k_per_horizon})...")
     os.makedirs(config.output.dir, exist_ok=True)
     optuna_storage_path = os.path.join(config.output.dir, "optuna.db")
-    for cfg in top_configs:
-        _tune_one(st, cfg, optuna_storage_path)
+    jobs = tuning_jobs(len(top_configs))
+    if jobs <= 1:
+        for cfg in top_configs:
+            _tune_one(st, cfg, optuna_storage_path)
+        return
+    _tune_parallel(st, top_configs, optuna_storage_path, jobs)
+
+
+def _tune_parallel(st: _RunState, top_configs: list[dict], optuna_storage_path: str, jobs: int) -> None:
+    """A1 (200 idées, 2026-12-09) : les études Optuna (indépendantes, chacune sa graine) tournent dans `jobs` processus ; chaque
+    processus enregistre ses essais au fil de l'eau par sa propre connexion (même comptage F03 qu'en séquentiel, interruption
+    comprise). Les essais réglés sont ensuite créés et réévalués dans le parent, dans l'ordre des configs."""
+    config = st.config
+    t_start = time.time()
+    prepared = [(cfg, _tune_inputs(st, cfg, optuna_storage_path)) for cfg in top_configs]
+    todo = [(cfg, kw) for cfg, kw in prepared if kw is not None]
+    print(f"[OPTUNA] {len(todo)} études en parallèle ({jobs} processus)")
+    db_path = st.conn.execute("PRAGMA database_list").fetchone()[2]      # la base du run (`db_path` de run_pipeline)
+    tasks = [(tune_config_task, (), {**kw, "recorder": (db_path, config.objective.run_label(), int(cfg["horizon"]),
+                                                       st.run_ids[int(cfg["horizon"])], kw["study_name"])})
+             for cfg, kw in todo]
+    init_storage(optuna_storage_path)
+    results = parallel.run_ordered(tasks, jobs)
+    for (cfg, _kw), result in zip(todo, results, strict=True):
+        if result[0] == "infeasible":
+            print(f"  [WARN] h={int(cfg['horizon'])}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: "
+                  f"Optuna skipped -- {result[1]}")
+            continue
+        _tune_finish(st, cfg, result[1], result[2], t_start)
 
 
 def _export_tables(st: _RunState) -> pd.DataFrame:
@@ -2726,6 +2803,8 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
                     conn, run_ids[final_horizon], metric="F1_dir")
 
         _finish_runs(st)
+        if st.ctx is not None:                             # A3 / A30 : ce que les caches bornés du run ont servi
+            print(f"[CACHES] plis préparés {st.ctx._prepared.stats()} ; pools par coupure {st.ctx.pool_builder._cache.stats()}")
         if st.scan_checkpoint is not None:                 # A14 : run terminé, ses points de reprise ne servent plus
             if st.scan_checkpoint.hits:
                 print(f"[REPRISE] {st.scan_checkpoint.hits} ajustement(s) du scan repris du lancement interrompu.")

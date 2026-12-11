@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import rankdata
 
+from patrick.core.lazy import lazy_module
 from patrick.validation.fdr import benjamini_hochberg
+
+_scipy_stats = lazy_module("scipy.stats")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 DEFAULT_SHIFTS = 1000
 MIN_DATES = 80
@@ -38,7 +40,7 @@ def shift_test(y, score, horizon: int, n_shift: int = DEFAULT_SHIFTS, seed: int 
     nan = {"auc": float("nan"), "p_value": float("nan"), "null_sd": float("nan"), "n": int(n)}
     if n < MIN_DATES or len(np.unique(y)) < 2:
         return nan
-    ranks = rankdata(s)
+    ranks = _scipy_stats.rankdata(s)
     auc = _auc_from_ranks(ranks, y)
     low = max(int(horizon), 5)
     high = n - low
@@ -78,7 +80,7 @@ def test_pair(frames: list[pd.Series], y: pd.Series, horizon: int, n_shift: int 
     for frame in frames:
         both = frame.dropna().index.intersection(common)
         if len(both) >= MIN_DATES and len(np.unique(y.loc[both])) == 2:
-            singles.append(_auc_from_ranks(rankdata(frame.loc[both].to_numpy()), y.loc[both].astype(int).to_numpy()))
+            singles.append(_auc_from_ranks(_scipy_stats.rankdata(frame.loc[both].to_numpy()), y.loc[both].astype(int).to_numpy()))
     if singles:
         out["auc_run_mean"] = float(np.mean(singles))
     return out

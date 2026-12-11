@@ -230,6 +230,8 @@
     let activeJobId = null;
     let resultsLoaded = false;
     let detailPollTimer = null;
+    let detailStream = null;
+    let runFinished = false;
 
     // scaleX plutôt que width : évite le reflow (transform anime en GPU).
     //
@@ -354,9 +356,10 @@
     // --- suivi détaillé d'un run (progression/logs/résultats) ---
 
     function startTracking(runId) {
-        if (runId === trackedRunId && detailPollTimer) return;
+        if (runId === trackedRunId && (detailPollTimer || detailStream)) return;
         trackedRunId = runId;
         resultsLoaded = false;
+        runFinished = false;
         noRunMessage.classList.add("hidden");
         if (recentRuns) recentRuns.classList.add("hidden");
         statusPanel.classList.remove("hidden");
@@ -367,9 +370,45 @@
         logTail.textContent = "";
         renderSteps([], false);
         statusLine.textContent = "…";
-        if (detailPollTimer) clearInterval(detailPollTimer);
+        stopTracking();
         detailPoll();
-        detailPollTimer = setInterval(detailPoll, 1500);
+        if (!openDetailStream(runId)) detailPollTimer = setInterval(detailPoll, 1500);
+    }
+
+    // A18 (200 idées) : l'état du run poussé par le serveur (Server-Sent Events), seulement quand il change. Sans `EventSource`,
+    // ou si le flux tombe avant la fin du run, on revient à l'interrogation toutes les 1,5 s.
+    function openDetailStream(runId) {
+        if (typeof window.EventSource !== "function") return false;
+        let stream;
+        try {
+            stream = new EventSource(`/api/runs/${encodeURIComponent(runId)}/status/stream`);
+        } catch (e) {
+            return false;
+        }
+        detailStream = stream;
+        stream.onmessage = function (event) {
+            if (runId !== trackedRunId) return;
+            let data;
+            try { data = JSON.parse(event.data); } catch (e) { return; }
+            renderStatus(data);
+        };
+        stream.onerror = function () {
+            stream.close();
+            if (detailStream !== stream) return;
+            detailStream = null;
+            if (runId === trackedRunId && !runFinished && !detailPollTimer) {
+                detailPoll();
+                detailPollTimer = setInterval(detailPoll, 1500);
+            }
+        };
+        return true;
+    }
+
+    function stopTracking() {
+        if (detailPollTimer) clearInterval(detailPollTimer);
+        detailPollTimer = null;
+        if (detailStream) detailStream.close();
+        detailStream = null;
     }
 
     // 95 -> « 1 min 35 s » : des secondes brutes ne se lisent pas au-delà d'une minute.
@@ -404,7 +443,7 @@
     // Un onglet caché n'interroge pas le serveur (chaque appel ouvre une connexion à la base) ; il se remet à jour dès
     // qu'on y revient.
     document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && trackedRunId && detailPollTimer) detailPoll();
+        if (!document.hidden && trackedRunId && detailPollTimer && !detailStream) detailPoll();
     });
 
     async function detailPoll() {
@@ -417,7 +456,10 @@
             statusLine.textContent = tr("status_connection_lost", "Connection to server lost — retrying…");
             return;
         }
+        renderStatus(data);
+    }
 
+    function renderStatus(data) {
         if (runNameLine) runNameLine.textContent = data.name || "";
 
         if (data.status === "queued") {
@@ -507,12 +549,14 @@
             statusLine.textContent = tr("run_paused", "Paused — resume any time.");
         } else if (data.status === "error") {
             statusLine.innerHTML = `<span class="error-text">${escapeHtml(fmtStr(tr("status_error", "Error: {error}"), { error: data.error }))}</span>`;
-            clearInterval(detailPollTimer);
+            runFinished = true;
+            stopTracking();
         } else if (data.status === "done") {
             statusLine.textContent = fmtStr(tr("status_done", "Done in {elapsed}."), { elapsed: fmtDuration(data.elapsed_s) });
             gauge.pct = 100;
             setProgress(100, false);
-            clearInterval(detailPollTimer);
+            runFinished = true;
+            stopTracking();
             if (!resultsLoaded) {
                 resultsLoaded = true;
                 loadResults(trackedRunId);

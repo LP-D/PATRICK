@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 
+from patrick.config import defaults as D
 from patrick.config.crypto_context import is_crypto_target
 from patrick.config.equity_universe import is_equity_symbol
 from patrick.config.schema import RunConfig
@@ -123,6 +124,9 @@ def _config_hash(config: RunConfig) -> str:
     features_exclude |= _inert_feature_flags(config)             # ADR 0035 : contexte crypto, tension croisée, calendrier
     if features_exclude:
         exclude["features"] = features_exclude
+    # Idem pour l'élagage Optuna (A37) : « median » (tout run d'avant le champ) garde son hachage.
+    if config.tuning.pruner == D.DEFAULT_TUNING_PRUNER:
+        exclude["tuning"] = {"pruner"}
     # Idem pour la fenêtre récente des portes de qualité (ADR 0035) : `None` (tout run d'avant le champ) garde son hachage.
     if config.data_quality.window_years is None:
         exclude["data_quality"] = {"window_years"}

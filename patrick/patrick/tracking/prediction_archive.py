@@ -57,8 +57,13 @@ def keep_trials(conn: sqlite3.Connection, run_id: str, top_k: int = DEFAULT_TOP_
     return keep
 
 
-def _scan_where(trial_ids: list[int]) -> tuple[str, list]:
+def _scan_where(trial_ids: list[int], exclude_splits: tuple[str, ...] | None = None) -> tuple[str, list]:
+    """Prédictions de scan des essais (`SCAN_SPLITS`) ; avec `exclude_splits`, TOUTES les prédictions des essais sauf ces échantillons
+    (A49 : un run archivé garde seulement ses prédictions `live`)."""
     marks = ",".join("?" for _ in trial_ids)
+    if exclude_splits is not None:
+        excl = ",".join("?" for _ in exclude_splits)
+        return f"trial_id IN ({marks}) AND split NOT IN ({excl})", [*trial_ids, *exclude_splits]
     splits = ",".join("?" for _ in SCAN_SPLITS)
     return f"trial_id IN ({marks}) AND split IN ({splits})", [*trial_ids, *SCAN_SPLITS]
 
@@ -68,15 +73,15 @@ def _chunks(items: list[int], size: int):
         yield items[start:start + size]
 
 
-def _read_rows(conn: sqlite3.Connection, trial_ids: list[int]) -> pd.DataFrame:
-    where, params = _scan_where(trial_ids)
+def _read_rows(conn: sqlite3.Connection, trial_ids: list[int], exclude_splits: tuple[str, ...] | None = None) -> pd.DataFrame:
+    where, params = _scan_where(trial_ids, exclude_splits)
     rows = conn.execute(f"SELECT {', '.join(COLUMNS)} FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE {where}",
                         params).fetchall()
     return pd.DataFrame(rows, columns=list(COLUMNS))
 
 
-def _count_rows(conn: sqlite3.Connection, trial_ids: list[int]) -> int:
-    where, params = _scan_where(trial_ids)
+def _count_rows(conn: sqlite3.Connection, trial_ids: list[int], exclude_splits: tuple[str, ...] | None = None) -> int:
+    where, params = _scan_where(trial_ids, exclude_splits)
     return int(conn.execute(f"SELECT COUNT(*) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE {where}",
                             params).fetchone()[0])
 
@@ -105,12 +110,19 @@ def archive_run(conn: sqlite3.Connection, run_id: str, *, top_k: int = DEFAULT_T
     trial_ids = [t for (t,) in conn.execute("SELECT trial_id FROM trial WHERE run_id = ? ORDER BY trial_id", (run_id,))
                  if t not in keep]
     out = {"run_id": run_id, "kept_trials": len(keep), "trials": len(trial_ids), "rows": 0, "deleted": 0, "bytes": 0, "path": None}
+    return _export_then_delete(conn, run_id, trial_ids, None, root, dry_run, out)
+
+
+def _export_then_delete(conn: sqlite3.Connection, run_id: str, trial_ids: list[int], exclude_splits: tuple[str, ...] | None,
+                        root: str | Path | None, dry_run: bool, out: dict) -> dict:
+    """Écrit les lignes visées dans l'archive Parquet du run (fusionnée avec une archive précédente), relit le nombre de lignes écrites,
+    puis seulement supprime ces lignes de la base."""
     if not trial_ids:
         return out
     if dry_run:
-        out["rows"] = sum(_count_rows(conn, chunk) for chunk in _chunks(trial_ids, _TRIAL_CHUNK))
+        out["rows"] = sum(_count_rows(conn, chunk, exclude_splits) for chunk in _chunks(trial_ids, _TRIAL_CHUNK))
         return out
-    frames = [f for chunk in _chunks(trial_ids, _TRIAL_CHUNK) if len(f := _read_rows(conn, chunk))]
+    frames = [f for chunk in _chunks(trial_ids, _TRIAL_CHUNK) if len(f := _read_rows(conn, chunk, exclude_splits))]
     if not frames:
         return out
     new = pd.concat(frames, ignore_index=True)
@@ -124,10 +136,8 @@ def archive_run(conn: sqlite3.Connection, run_id: str, *, top_k: int = DEFAULT_T
         raise RuntimeError(f"archive {path} incomplète ({written} lignes relues sur {len(frame)}) : rien n'est supprimé")
     out.update(rows=len(new), path=str(path), bytes=path.stat().st_size)
     deleted = 0
-    where_cache: dict[int, str] = {}
     for i, chunk in enumerate(_chunks(trial_ids, _TRIAL_CHUNK)):
-        where, params = _scan_where(chunk)
-        where_cache[len(chunk)] = where
+        where, params = _scan_where(chunk, exclude_splits)
         cur = conn.execute(f"DELETE FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE {where}", params)
         deleted += cur.rowcount
         if (i + 1) % _DELETE_COMMIT_EVERY == 0:
@@ -135,6 +145,51 @@ def archive_run(conn: sqlite3.Connection, run_id: str, *, top_k: int = DEFAULT_T
     conn.commit()
     out["deleted"] = deleted
     return out
+
+
+# --------------------------------------------------------------------------- A49 : rétention des runs archivés
+
+# Échantillons qu'un run archivé garde en base : ses prédictions réelles (`live`), relues par le tableau du résultat réel et le journal.
+ARCHIVED_KEEP_SPLITS = ("live",)
+
+
+def protected_run_ids(conn: sqlite3.Connection) -> set[str]:
+    """Runs dont les prédictions restent en base quoi qu'il arrive : champions en place et challengers en ombre."""
+    protected = {r for (r,) in conn.execute("SELECT run_id FROM champion")}
+    try:
+        protected |= {r for (r,) in conn.execute("SELECT run_id FROM shadow_challenger")}
+    except sqlite3.OperationalError:                    # base antérieure à la migration 0067
+        pass
+    return protected
+
+
+def archived_run_ids(conn: sqlite3.Connection) -> list[str]:
+    """Runs archivés (`run.is_archived`, cibles sorties de l'univers), terminés ou en échec, hors champions et ombres."""
+    protected = protected_run_ids(conn)
+    return [r for (r,) in conn.execute(
+        "SELECT run_id FROM run WHERE is_archived = 1 AND status IN ('done', 'failed') ORDER BY started_at") if r not in protected]
+
+
+def superseded_run_ids(conn: sqlite3.Connection, older_than_days: int) -> list[str]:
+    """Runs terminés depuis plus de `older_than_days` jours, remplacés (un run plus récent existe pour la même cible et le même horizon),
+    hors champions et ombres : leurs essais de tête (top-K) ne sont plus relus, seul le meilleur sert encore."""
+    protected = protected_run_ids(conn)
+    rows = conn.execute(
+        "SELECT r.run_id FROM run r WHERE r.status = 'done' AND r.finished_at < datetime('now', ?) "
+        "AND EXISTS (SELECT 1 FROM run n WHERE n.target = r.target AND n.horizon = r.horizon AND n.status = 'done' "
+        "AND n.finished_at > r.finished_at) ORDER BY r.started_at", (f"-{int(older_than_days)} days",)).fetchall()
+    return [r for (r,) in rows if r not in protected]
+
+
+def archive_archived_run(conn: sqlite3.Connection, run_id: str, *, root: str | Path | None = None, dry_run: bool = False) -> dict:
+    """A49 (200 idées, 2026-12-09) : TOUTES les prédictions d'un run archivé (scan, holdout, chemins), sauf `live`, vont dans son
+    archive Parquet puis quittent la base. `restore_run` les remet. Un champion ou une ombre n'est jamais touché."""
+    out = {"run_id": run_id, "kept_trials": 0, "trials": 0, "rows": 0, "deleted": 0, "bytes": 0, "path": None}
+    if run_id in protected_run_ids(conn):
+        return out
+    trial_ids = [t for (t,) in conn.execute("SELECT trial_id FROM trial WHERE run_id = ? ORDER BY trial_id", (run_id,))]
+    out["trials"] = len(trial_ids)
+    return _export_then_delete(conn, run_id, trial_ids, ARCHIVED_KEEP_SPLITS, root, dry_run, out)
 
 
 def restore_run(conn: sqlite3.Connection, run_id: str, root: str | Path | None = None) -> int:

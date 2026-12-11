@@ -16,7 +16,10 @@ Non fait : défaut jobs>1, CPCV (un seul pool paramétrique : gain attendu faibl
 **Étape 2 faite (non chronométrée)** : sélection SHAP + fits du scan (walk-forward et CPCV) en parallèle (`pipeline/parallel.py`, `PATRICK_SCAN_JOBS` ou page Lancer).
 Exactitude vérifiée : artefacts identiques à la baseline sur le benchmark de référence walk-forward (jobs=4) et sur le profil tiny (walk-forward + CPCV).
 Gain de durée NON mesuré proprement : le run GSPC de l'utilisateur tournait en parallèle et saturait la machine (mesure à 1538 s, toutes phases ralenties, donc inutilisable). À refaire sur machine au repos.
-Reste à paralléliser : Optuna (études indépendantes, mais persistance `optuna.db` + callback `TrialRecorder` à rejouer dans le parent), holdout_diagnostic, export_models.
+Optuna parallélisé le 2026-12-09 (A1 des 200 idées, `PATRICK_TUNING_JOBS`, défaut 1) : artefacts identiques sur le profil tiny à deux études.
+Reste à paralléliser : holdout_diagnostic, export_models.
+À chronométrer machine au repos (A2, A5) : `python -m patrick.benchmark run` avec `PATRICK_SCAN_JOBS=1/2/4`, puis `PATRICK_PARAMETRIC_JOBS=2/3/4`
+avec `OMP_NUM_THREADS` fixé, chaque fois suivi de `compare benchmarks/baseline/walkforward` (digests identiques exigés).
 
 Proposition initiale des étapes (la 1 est faite) :
 

@@ -12,9 +12,12 @@ en deçà, pas de verdict (NaN), jamais une p-value optimiste."""
 from __future__ import annotations
 
 import numpy as np
-from scipy import stats
 
+from patrick.core.lazy import lazy_module
 from patrick.validation.diebold_mariano import MIN_BLOCKS_PER_HORIZON
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+stats = lazy_module("scipy.stats")
 
 MIN_ROWS = 20
 

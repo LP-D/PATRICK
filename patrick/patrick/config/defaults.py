@@ -104,6 +104,9 @@ DEFAULT_TUNING_ENABLED = True
 DEFAULT_TUNING_TOP_K = 1
 DEFAULT_TUNING_N_TRIALS = 100
 DEFAULT_TUNING_CV_SPLITS = 3
+# A37 (200 idées, 2026-12-09) : élagage des essais Optuna -- « median » (MedianPruner, le comportement d'avant) ou « hyperband ».
+DEFAULT_TUNING_PRUNER = "median"
+TUNING_PRUNERS = ("median", "hyperband")
 # Audit report, C3: `top_k` used to be selected GLOBALLY across all horizons --
 # a multi-horizon run could see 100% of the Optuna budget concentrated on a
 # single horizon (whichever had the dominant best SCAN trial), the others

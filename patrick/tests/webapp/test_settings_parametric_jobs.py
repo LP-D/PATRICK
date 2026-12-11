@@ -18,22 +18,26 @@ def _isolated_settings(tmp_path, monkeypatch):
     monkeypatch.delenv(parametric_parallel.ENV_JOBS, raising=False)
 
 
-def test_default_is_sequential_and_roundtrip():
-    assert settings.get_parametric_jobs() == 1
+def test_default_is_two_workers_and_roundtrip():
+    assert settings.get_parametric_jobs() == settings.DEFAULT_PARAMETRIC_JOBS == 2     # A4 (200 idées) : 2 sans réglage
+    assert not settings.parametric_jobs_explicit()
     settings.save({settings.KEY_PARAMETRIC_JOBS: 3})
     assert settings.get_parametric_jobs() == 3
     settings.save({"other": 1})                       # fusion, pas écrasement
     assert settings.get_parametric_jobs() == 3
 
 
-def test_corrupt_file_falls_back_to_one(tmp_path):
+def test_corrupt_file_counts_as_no_setting(tmp_path):
     settings.settings_path().write_text("{not json")
-    assert settings.get_parametric_jobs() == 1
+    assert settings.get_parametric_jobs() == settings.DEFAULT_PARAMETRIC_JOBS and not settings.parametric_jobs_explicit()
+    settings.settings_path().write_text('{"parametric_jobs": "x"}')
+    assert settings.get_parametric_jobs() == 1                                        # valeur illisible : séquentiel
 
 
 def test_resolve_jobs_uses_setting_then_env_wins(monkeypatch):
     # le plafond de mémoire (`resource_budget.cap_workers`) ne doit pas dépendre de la mémoire libre de la machine qui lance les tests
     monkeypatch.setattr("patrick.system.resource_budget.psutil.virtual_memory", lambda: type("M", (), {"available": 16 * 1024**3})())
+    monkeypatch.delenv(parametric_parallel.ENV_JOBS, raising=False)
     cpu = os.cpu_count() or 1
     settings.save({settings.KEY_PARAMETRIC_JOBS: 2})
     assert parametric_parallel.resolve_jobs(10) == min(2, cpu)
@@ -44,7 +48,7 @@ def test_resolve_jobs_uses_setting_then_env_wins(monkeypatch):
 def test_api_get_and_set():
     client = TestClient(app)
     body = client.get("/api/settings").json()
-    assert body["parametric_jobs"] == 1 and body["max_parametric_jobs"] >= 1
+    assert body["parametric_jobs"] == 2 and body["max_parametric_jobs"] >= 1
     assert client.post("/api/settings/parametric-jobs", json={"jobs": 1}).status_code == 200
     assert client.post("/api/settings/parametric-jobs", json={"jobs": 0}).status_code == 400
     assert client.post("/api/settings/parametric-jobs", json={"jobs": 10_000}).status_code == 400

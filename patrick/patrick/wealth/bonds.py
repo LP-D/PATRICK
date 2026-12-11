@@ -25,7 +25,10 @@ import math
 import re
 
 import pandas as pd
-from scipy.optimize import brentq
+
+from patrick.core.lazy import lazy_module
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 SETTLEMENT_LAG_BDAYS = 2          # EU bonds settle T+2 (CSDR)
 COUPON_GRID = 0.00025             # coupons are multiples of 0.025 % (2 %, 2.4 %, 2.75 %, 0.125 %...)
@@ -97,7 +100,7 @@ def yield_to_maturity(rate: float, maturity, day, price: float) -> float:
     if pd.Timestamp(day) >= pd.Timestamp(maturity):
         raise BondError("obligation échue")
     try:
-        return float(brentq(lambda y: clean_price(rate, maturity, day, y) - price, -0.5, 2.0, xtol=1e-12))
+        return float(_scipy_optimize.brentq(lambda y: clean_price(rate, maturity, day, y) - price, -0.5, 2.0, xtol=1e-12))
     except ValueError as exc:
         raise BondError(f"prix {price:.4f} hors de portée d'un rendement réaliste") from exc
 

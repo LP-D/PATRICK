@@ -19,9 +19,6 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from scipy import stats as sst
-from scipy.cluster import hierarchy
-from scipy.spatial.distance import squareform
 from statsmodels.stats.diagnostic import acorr_ljungbox, het_arch
 from statsmodels.tsa.ar_model import ar_select_order
 from statsmodels.tsa.stattools import (
@@ -32,7 +29,15 @@ from statsmodels.tsa.stattools import (
     pacf,
 )
 
+from patrick.core.lazy import lazy_module
 from patrick.validation.fdr import benjamini_hochberg
+
+_scipy_spatial_distance = lazy_module("scipy.spatial.distance")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
+
+hierarchy = lazy_module("scipy.cluster.hierarchy")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
+
+# A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
+sst = lazy_module("scipy.stats")
 
 ALPHA = 0.05
 MAX_PAIR_TESTS = 800
@@ -99,7 +104,7 @@ def cluster_order(corr: pd.DataFrame) -> list[str]:
     dist = np.sqrt(np.clip(0.5 * (1.0 - corr.fillna(0.0).to_numpy()), 0.0, 1.0))
     np.fill_diagonal(dist, 0.0)
     dist = (dist + dist.T) / 2.0
-    link = hierarchy.linkage(squareform(dist, checks=False), method="average")
+    link = hierarchy.linkage(_scipy_spatial_distance.squareform(dist, checks=False), method="average")
     leaves = hierarchy.leaves_list(link)
     return [corr.columns[i] for i in leaves]
 

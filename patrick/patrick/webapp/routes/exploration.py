@@ -17,12 +17,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from patrick.core.lazy import lazy_module
 from patrick.data.freshness import fred_periodicity
-from patrick.econometrics import multivariate as MV
-from patrick.exploration import dependence as DEP
-from patrick.exploration import panel as P
-from patrick.exploration import studies as S
 from patrick.webapp import forms, market_data
+
+# A48 (200 idées, 2026-12-09) : statsmodels et les études ne sont chargés qu'à la première étude demandée.
+MV = lazy_module("patrick.econometrics.multivariate")
+DEP = lazy_module("patrick.exploration.dependence")
+P = lazy_module("patrick.exploration.panel")
+S = lazy_module("patrick.exploration.studies")
 
 STUDIES = ("correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag", "granger",
            "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "seasonality", "var", "johansen")

@@ -28,9 +28,11 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
-import yfinance as yf
 
+from patrick.core.lazy import lazy_module
 from patrick.storage.cache_manager import LocalCache
+
+yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
 
 logger = logging.getLogger(__name__)
 

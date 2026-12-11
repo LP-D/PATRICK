@@ -17,7 +17,6 @@ from __future__ import annotations
 import sqlite3
 
 import numpy as np
-from scipy import stats
 
 from patrick.core.numeric import is_nan
 
@@ -66,6 +65,8 @@ def spearman_test_vs_holdout(conn: sqlite3.Connection, run_id: str, metric: str 
 
     test_vals = [test_map[t] for t in common]
     holdout_vals = [holdout_map[t] for t in common]
+    # A48 (200 idées) : scipy au premier calcul, pas au démarrage de l'application
+    from scipy import stats
     rho, p = stats.spearmanr(test_vals, holdout_vals)
     rho = float(rho) if np.isfinite(rho) else float("nan")
     p = float(p) if np.isfinite(p) else float("nan")

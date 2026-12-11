@@ -31,7 +31,10 @@ import sqlite3
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
+
+from patrick.core.lazy import lazy_module
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 TRADING_DAYS = 252
 GAUSSIAN_MEAN_ABS = float(np.sqrt(2.0 / np.pi))
@@ -98,7 +101,7 @@ def optimal_weights(mu: pd.Series, cov: pd.DataFrame, risk_aversion: float = DEF
     x0 = x0 / x0.sum()
     m, s = mu.values.astype(float), cov.values.astype(float)
 
-    res = minimize(lambda w: -(m @ w) + 0.5 * risk_aversion * w @ s @ w, x0, jac=lambda w: -m + risk_aversion * s @ w,
+    res = _scipy_optimize.minimize(lambda w: -(m @ w) + 0.5 * risk_aversion * w @ s @ w, x0, jac=lambda w: -m + risk_aversion * s @ w,
                    method="SLSQP", bounds=[(0.0, cap)] * n,
                    constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": lambda w: np.ones_like(w)}],
                    options={"maxiter": 500, "ftol": 1e-12})

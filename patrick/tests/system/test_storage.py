@@ -91,6 +91,48 @@ def test_restore_puts_back_exactly_what_was_archived(conn, tmp_path):
     assert again == snapshot
 
 
+def test_an_archived_run_keeps_only_its_live_predictions_and_restores_whole(conn, tmp_path):
+    """A49 (200 idées, 2026-12-09) : un run archivé (cible sortie de l'univers) n'a plus en base que ses prédictions réelles ; tout le
+    reste (scan ET holdout) est dans son archive Parquet, et `restore_run` le remet à l'identique."""
+    trial_ids = _seed(conn)
+    cols = "trial_id, ts, fold_index, split, y_true, y_pred, y_proba, path_id, p_up"
+    snapshot = conn.execute(f"SELECT {cols} FROM prediction ORDER BY 1, 2, 4").fetchall()
+    assert archive.archived_run_ids(conn) == []                                  # pas encore archivé
+    conn.execute("UPDATE run SET is_archived = 1 WHERE run_id = 'r1'")
+    conn.commit()
+    assert archive.archived_run_ids(conn) == ["r1"]
+    dry = archive.archive_archived_run(conn, "r1", root=tmp_path / "arch", dry_run=True)
+    assert dry["rows"] == len(trial_ids) * 12 and _count(conn) == len(snapshot)  # test + holdout de chaque essai, rien de changé
+    res = archive.archive_archived_run(conn, "r1", root=tmp_path / "arch")
+    assert res["deleted"] == len(trial_ids) * 12 and _count(conn) == _count(conn, "live") == len(trial_ids) * 6
+    assert set(pd.read_parquet(res["path"])["split"]) == {"test", "holdout"}
+    archive.restore_run(conn, "r1", tmp_path / "arch")
+    assert conn.execute(f"SELECT {cols} FROM prediction ORDER BY 1, 2, 4").fetchall() == snapshot
+
+
+def test_only_old_superseded_runs_are_listed_for_best_trial_only_retention(conn):
+    _seed(conn)
+    trackdb.create_run(conn, "r2", target="AAA", horizon=1, snapshot_id="snap", config_json="{}", config_hash="y", git_sha="x", seed=1)
+    trackdb.finish_run(conn, "r2", status="done", n_trials=0)
+    conn.execute("UPDATE run SET finished_at = datetime('now', '-40 days') WHERE run_id = 'r1'")
+    conn.commit()
+    assert archive.superseded_run_ids(conn, 30) == ["r1"]                         # remplacé par r2, terminé il y a 40 jours
+    assert archive.superseded_run_ids(conn, 60) == []                             # pas assez ancien
+    conn.execute("INSERT INTO champion (target, horizon, run_id, trial_id, promoted_at, reason) VALUES ('AAA', 1, 'r1', 1, datetime('now'), 'first')")
+    conn.commit()
+    assert archive.superseded_run_ids(conn, 30) == []                             # champion : jamais
+
+
+def test_a_champion_or_a_shadow_run_is_never_purged_even_archived(conn, tmp_path):
+    trial_ids = _seed(conn)
+    conn.execute("UPDATE run SET is_archived = 1 WHERE run_id = 'r1'")
+    conn.execute("INSERT INTO champion (target, horizon, run_id, trial_id, promoted_at, reason) VALUES ('AAA', 1, 'r1', ?, datetime('now'), 'first')",
+                 (trial_ids[-1],))
+    conn.commit()
+    assert archive.archived_run_ids(conn) == []
+    assert archive.archive_archived_run(conn, "r1", root=tmp_path / "arch")["deleted"] == 0
+
+
 def test_the_four_class_probabilities_survive_archiving_and_an_older_archive_restores_with_nulls(conn, tmp_path):
     """I3 (migration 0066) : `p_cls0..3` partent dans l'archive et en reviennent ; une archive écrite avant 0066 n'a pas ces colonnes."""
     trial_ids = _seed(conn)

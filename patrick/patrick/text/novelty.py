@@ -14,13 +14,21 @@ base étaient dans ce cas). Les news périmées reçoivent toujours un score, ma
 """
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 import pandas as pd
-from sklearn.feature_extraction.text import HashingVectorizer
 
 VERSION = "2"           # 2 : les news périmées ne servent plus de référence (C47)
 
-_VEC = HashingVectorizer(n_features=2 ** 18, alternate_sign=False, norm="l2", ngram_range=(1, 2), lowercase=True)
+
+
+@functools.cache
+def _vectorizer():
+    """Le vectoriseur (sans état : hachage), construit au premier usage -- sklearn n'est pas chargé au démarrage de l'application
+    (A48 des 200 idées)."""
+    from sklearn.feature_extraction.text import HashingVectorizer
+    return HashingVectorizer(n_features=2 ** 18, alternate_sign=False, norm="l2", ngram_range=(1, 2), lowercase=True)
 
 
 def novelty_scores(texts, times, window_days: float = 7.0, index=None, reference=None) -> pd.Series:
@@ -39,7 +47,7 @@ def novelty_scores(texts, times, window_days: float = 7.0, index=None, reference
     sorted_ns = ns[order]
     ref = np.ones(n, dtype=bool) if reference is None else np.asarray(reference, dtype=bool)
     ref_sorted = ref[order]
-    xs = _VEC.transform([texts[i] for i in order]).tocsr()
+    xs = _vectorizer().transform([texts[i] for i in order]).tocsr()
     window = int(window_days * 86_400 * 1e9)
     scores_sorted = np.ones(n)
     for pos in range(n):

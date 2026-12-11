@@ -45,9 +45,9 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq
 
 from patrick.core.clock import utc_today
+from patrick.core.lazy import lazy_module
 from patrick.wealth import bonds
 from patrick.wealth.ledger import (
     EXTERNAL_FLOW_KINDS,
@@ -56,6 +56,8 @@ from patrick.wealth.ledger import (
     apply_movement,
     replay,
 )
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 PriceProvider = Callable[[str], "pd.Series | None"]
 TRADING_DAYS = 252
@@ -242,7 +244,7 @@ def xirr(flows: list[tuple], lo: float = -0.9999, hi: float = 10.0) -> float | N
         f_lo, f_hi = npv(lo), npv(hi)
         if f_lo * f_hi > 0:
             return None
-        return float(brentq(npv, lo, hi, xtol=1e-10, maxiter=200))
+        return float(_scipy_optimize.brentq(npv, lo, hi, xtol=1e-10, maxiter=200))
     except (ValueError, OverflowError, FloatingPointError):
         return None
 

@@ -47,9 +47,9 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq
 
 from patrick.config.target_label import is_alpha_label
+from patrick.core.lazy import lazy_module
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.simulate import metrics as simmetrics
@@ -57,6 +57,8 @@ from patrick.simulate import moves
 from patrick.tracking import db as trackdb
 from patrick.tracking import stats as trackstats
 from patrick.validation.dsr import deflated_sharpe_ratio, probabilistic_sharpe_ratio
+
+_scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 _UP_CLASSES = (2, 3)
 
@@ -414,7 +416,7 @@ def solve_break_even_cost_bps(gross_returns: pd.Series, turnover: pd.Series,
             "break-even cost is undetermined.", stacklevel=2)
         return float("nan")
 
-    c_star = brentq(net_total_return, 0.0, c_hi, xtol=1e-14, rtol=1e-12)
+    c_star = _scipy_optimize.brentq(net_total_return, 0.0, c_hi, xtol=1e-14, rtol=1e-12)
     return c_star * 10000.0
 
 
