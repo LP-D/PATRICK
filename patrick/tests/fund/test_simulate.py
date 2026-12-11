@@ -19,7 +19,7 @@ from patrick.tracking import stats as trackstats
 TARGET = "^TEST"
 
 
-def _setup_run_with_predictions(tmp_path, seed=0, n=300, horizon=5, good_signal=True, target=TARGET):
+def _setup_run_with_predictions(tmp_path, seed=0, n=300, horizon=5, good_signal=True, target=TARGET, start=20):
     db_path = str(tmp_path / "patrick.db")
     conn = trackdb.connect(db_path)
 
@@ -39,7 +39,7 @@ def _setup_run_with_predictions(tmp_path, seed=0, n=300, horizon=5, good_signal=
                                      n_features=1, selector="shap")
 
     ts_list, y_pred_list, y_proba_list, y_true_list = [], [], [], []
-    for i in range(20, n - horizon, horizon):
+    for i in range(start, n - horizon, horizon):
         d = idx[i]
         fut_ret = price[i + horizon] / price[i] - 1
         true_up = fut_ret > 0
@@ -105,8 +105,13 @@ def test_kelly_disabled_without_good_calibration(tmp_path):
 
 
 def test_kelly_enabled_with_strong_signal(tmp_path):
+    """C29 : `heuristic_leverage`/`kelly_fraction` restent acceptés (anciens noms) ; le mode demande une vraie P(hausse)."""
     db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path, good_signal=True)
     params = sim.SimParams(position_mode="heuristic_leverage", kelly_fraction=0.5)
+    assert params.position_mode == "leverage_scale" and params.leverage_scale == 0.5 and "kelly_fraction" not in params.to_dict()
+    refused = sim.simulate(trial_id, params, db_path=db_path, store_root=store_root)
+    assert refused["ok"] is False and "P(hausse)" in refused["message"]
+    _set_p_up(db_path, trial_id)
     result = sim.simulate(trial_id, params, db_path=db_path, store_root=store_root)
     assert result["ok"] is True
 
@@ -369,3 +374,123 @@ def test_an_untradable_index_gets_no_deflated_sharpe_and_says_why(tmp_path, targ
     assert result["ok"] and result["untradable"] == kind
     assert result["strategy"]["deflated_sharpe"] is None and result["strategy"]["sharpe_p_value"] is None
     assert "illustratif" in result["untradable_warning"]
+
+
+
+def _set_p_up(db_path, trial_id):
+    """P(hausse) enregistrée : 0,8 sur les signaux haussiers, 0,2 sur les baissiers."""
+    conn = trackdb.connect(db_path)
+    conn.execute("UPDATE prediction SET p_up = CASE WHEN y_pred >= 2 THEN 0.8 ELSE 0.2 END WHERE trial_id = ?", (trial_id,))
+    conn.commit()
+    conn.close()
+
+
+def test_short_positions_can_carry_their_own_rate():
+    """C25 : un court paie l'emprunt du titre, un long son financement ; sans taux court, le même taux (comportement d'avant)."""
+    same = sim.SimParams(carry_bps_per_year=100.0)
+    own = sim.SimParams(carry_bps_per_year=100.0, short_carry_bps_per_year=300.0)
+    assert same.short_carry_bps_per_year is None and own.to_dict()["short_carry_bps_per_year"] == 300.0
+
+
+def test_a_short_carry_rate_changes_the_simulated_return_only_on_short_days(tmp_path):
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path)
+    base = sim.simulate(trial_id, sim.SimParams(position_mode="direction", carry_bps_per_year=100.0), db_path=db_path,
+                        store_root=store_root)
+    same = sim.simulate(trial_id, sim.SimParams(position_mode="direction", carry_bps_per_year=100.0,
+                                                short_carry_bps_per_year=100.0), db_path=db_path, store_root=store_root)
+    dear = sim.simulate(trial_id, sim.SimParams(position_mode="direction", carry_bps_per_year=100.0,
+                                                short_carry_bps_per_year=2000.0), db_path=db_path, store_root=store_root)
+    assert base["equity_curve"] == same["equity_curve"]
+    assert dear["strategy"]["cagr"] < base["strategy"]["cagr"]
+
+
+def test_the_threshold_does_not_sort_signals_without_a_probability():
+    """C28 : sans P(hausse), le score de repli n'est pas une probabilité : la ligne se trade dans le sens de la prédiction."""
+    score = np.array([0.52, 0.48, 0.9, 0.1, 0.52])
+    has = np.array([False, False, True, True, True])
+    pos = sim._position_from_score(score, sim.SimParams(threshold=0.6), has_p_up=has)
+    assert pos.tolist() == [1.0, -1.0, 1.0, -1.0, 0.0]
+
+
+def test_a_threshold_simulation_of_an_old_model_says_how_many_rows_ignored_the_threshold(tmp_path):
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path)
+    old = sim.simulate(trial_id, sim.SimParams(threshold=0.55), db_path=db_path, store_root=store_root)
+    assert old["ok"] and old["threshold_rows_without_p_up"] == old["n_signals"]
+    _set_p_up(db_path, trial_id)
+    new = sim.simulate(trial_id, sim.SimParams(threshold=0.55), db_path=db_path, store_root=store_root)
+    assert new["threshold_rows_without_p_up"] == 0
+
+
+def test_vol_target_scales_the_position_by_the_inverse_of_the_realized_volatility():
+    """I9 : position = sens × σ_cible / σ̂ ; une volatilité double divise la position par deux."""
+    params = sim.SimParams(position_mode="vol_target", vol_target_annual=0.10, max_leverage=10.0, max_position=10.0)
+    pos = sim._position_from_score(np.array([0.7, 0.7, 0.3]), params, realized_vol=np.array([0.10, 0.20, 0.05]))
+    assert pos == pytest.approx([1.0, 0.5, -2.0])
+
+
+def test_vol_target_and_kelly_and_cost_threshold_simulations_run(tmp_path):
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path, n=700, start=300)
+    vt = sim.simulate(trial_id, sim.SimParams(position_mode="vol_target"), db_path=db_path, store_root=store_root)
+    assert vt["ok"] is True
+    kelly_old = sim.simulate(trial_id, sim.SimParams(position_mode="kelly"), db_path=db_path, store_root=store_root)
+    assert kelly_old["ok"] is False                                    # pas de vraie P(hausse)
+    _set_p_up(db_path, trial_id)
+    for mode in ("kelly", "cost_threshold"):
+        res = sim.simulate(trial_id, sim.SimParams(position_mode=mode, spread_bps=2.0, commission_bps=2.0), db_path=db_path,
+                           store_root=store_root)
+        assert res["ok"] is True, res.get("message")
+        assert res["move_sizes"]["n"] >= 20 and 0.0 <= res["cost_threshold_short"] <= res["cost_threshold_long"] <= 1.0
+
+
+def test_kelly_is_the_scaled_expected_return_over_the_variance():
+    """I10 : f* = μ/σ², μ = p·hausse − (1 − p)·baisse."""
+    sizes = {"up": 0.02, "down": 0.03, "var": 0.0009, "n": 100}
+    params = sim.SimParams(position_mode="kelly", leverage_scale=0.5, max_leverage=100.0, max_position=100.0)
+    pos = sim._position_from_score(np.array([0.7]), params, sizes=sizes)
+    assert pos[0] == pytest.approx(0.5 * (0.7 * 0.02 - 0.3 * 0.03) / 0.0009)
+
+
+def test_the_cost_thresholds_follow_the_costs_and_the_move_asymmetry():
+    """I47 : long dès que p ≥ (c + baisse)/(hausse + baisse) ; tailles égales et coût nul : 0,5."""
+    from patrick.simulate import moves
+
+    assert moves.cost_thresholds({"up": 0.02, "down": 0.02}, 0.0) == pytest.approx((0.5, 0.5))
+    lo_cost, hi_cost = moves.cost_thresholds({"up": 0.02, "down": 0.03}, 0.0), moves.cost_thresholds({"up": 0.02, "down": 0.03}, 0.005)
+    assert lo_cost[0] == pytest.approx(0.6) and hi_cost[0] == pytest.approx(0.7) and hi_cost[1] == pytest.approx(0.5)
+
+
+def test_move_sizes_never_read_the_simulated_segment():
+    from patrick.simulate import moves
+
+    idx = pd.bdate_range("2015-01-01", periods=400)
+    prices = pd.Series(100 * np.cumprod(1 + np.random.default_rng(2).normal(0, 0.01, 400)), index=idx)
+    before = moves.move_sizes(prices, 5, before=idx[300])
+    shocked = prices.copy()
+    shocked.iloc[300:] *= 3.0
+    assert moves.move_sizes(shocked, 5, before=idx[300]) == before
+
+
+def test_the_sharpe_interval_widens_when_returns_are_autocorrelated():
+    """I14 : rendements de positions qui se recouvrent sur h jours : l'erreur-type iid est trop petite."""
+    from patrick.simulate import metrics as simmetrics
+
+    rng = np.random.default_rng(4)
+    iid = pd.Series(rng.normal(0.0005, 0.01, 3000), index=pd.bdate_range("2010-01-01", periods=3000))
+    ma = iid.rolling(10).mean().dropna()                                          # recouvrement de 10 jours
+    a = simmetrics.sharpe_confidence_interval(iid, lags=10)
+    b = simmetrics.sharpe_confidence_interval(ma, lags=10)
+    assert a["se"] == pytest.approx(a["se_iid"], rel=0.15)
+    assert b["se"] > 2 * b["se_iid"] and b["low"] < b["sharpe"] < b["high"]
+
+
+def test_a_simulation_reports_the_probabilistic_sharpe_and_its_hac_interval(tmp_path):
+    """I15 : PSR au résultat, une seule implémentation (la même que `strategylab/robustness.psr`)."""
+    from patrick.strategylab import robustness
+    from patrick.validation.dsr import probabilistic_sharpe_ratio
+
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path)
+    res = sim.simulate(trial_id, sim.SimParams(position_mode="direction"), db_path=db_path, store_root=store_root)
+    st = res["strategy"]
+    assert 0.0 <= st["psr"] <= 1.0 and st["sharpe_ci_low"] < st["sharpe"] < st["sharpe_ci_high"]
+    r = np.random.default_rng(5).normal(0.001, 0.01, 200)
+    assert robustness.psr(r) == probabilistic_sharpe_ratio(r)

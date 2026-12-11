@@ -27,7 +27,7 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
         "Launch a run with calibration enabled, then the daily prediction. An uncalibrated probability is not used."),
     "pf_bl_no_prices": _s("Historique de prix insuffisant en cache local pour estimer la covariance.",
                           "Not enough price history in the local cache to estimate the covariance."),
-    "pf_bl_col_ref": _s("Poids de référence", "Reference weight"),
+    "pf_bl_col_ref": _s("Poids de référence (HRP)", "Reference weight (HRP)"),
     "pf_bl_col_bl": _s("Poids Black-Litterman", "Black-Litterman weight"),
     "pf_bl_col_tilt": _s("Écart (pts)", "Shift (pts)"),
     "pf_bl_col_p": _s("Probabilité de hausse", "Probability of a rise"),
@@ -39,8 +39,14 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
         "{n} asset(s), {v} decisive view(s) out of {p} calibrated probabilit(ies); Ledoit-Wolf covariance over {o} common returns; "
         "prices as of {d}."),
     "pf_bl_caveat": _s(
-        "Le portefeuille n'a pas été comparé à la référence hors échantillon : c'est une lecture, pas une preuve de supériorité.",
-        "The portfolio has not been compared with the reference out of sample: it is a reading, not proof of superiority."),
+        "Le portefeuille n'a pas été comparé à la référence hors échantillon : c'est une lecture, pas une preuve de supériorité. "
+        "Le point de départ est le portefeuille HRP, pas un équilibre de marché (aucune capitalisation pour les matières premières, "
+        "les devises ou les cryptos) : les écarts se lisent « vues contre la référence HRP ». Rendement visé : tailles de hausse et "
+        "de baisse mesurées sur 5 ans d'historique de l'actif, pas supposées égales.",
+        "The portfolio has not been compared with the reference out of sample: it is a reading, not proof of superiority. "
+        "The starting point is the HRP portfolio, not a market equilibrium (no capitalisation exists for commodities, currencies "
+        "or cryptos): the shifts read as \"views against the HRP reference\". Target return: up and down move sizes measured over "
+        "5 years of the asset's history, not assumed equal."),
 
     # ------------------------------------------------------------------ navigation et page /news
     "nav_news": _s("News", "News"),

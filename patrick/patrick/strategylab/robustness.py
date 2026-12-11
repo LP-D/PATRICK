@@ -136,13 +136,9 @@ def bootstrap(ret: pd.Series, n: int = 1000, mean_block: int = 20, seed: int = 3
 def psr(r: np.ndarray, sr0_daily: float = 0.0) -> float | None:
     """Sharpe probabiliste : P(vrai Sharpe > sr0) compte tenu de la longueur, de l'asymétrie et des queues épaisses. Même calcul que
     `validation.dsr` (un seul module pour le Sharpe déflaté du dépôt)."""
-    from patrick.validation.dsr import deflated_sharpe_ratio
+    from patrick.validation.dsr import probabilistic_sharpe_ratio
 
-    r = np.asarray(r, dtype=float)
-    if len(r) < 30 or r.std(ddof=1) == 0:
-        return None
-    out = deflated_sharpe_ratio(r, 1, benchmark_sr=sr0_daily)
-    return None if not np.isfinite(out["dsr"]) else float(out["dsr"])
+    return probabilistic_sharpe_ratio(r, benchmark_sr=sr0_daily)
 
 
 def deflated(r: np.ndarray, trial_sharpes_daily: np.ndarray) -> dict | None:

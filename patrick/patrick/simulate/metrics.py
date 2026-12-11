@@ -93,6 +93,50 @@ def profit_factor(trade_returns: pd.Series) -> float:
     return gains / losses
 
 
+def newey_west_lags(n_obs: int) -> int:
+    """Règle de Newey-West (1994) pour le nombre de retards : ⌊4·(T/100)^(2/9)⌋."""
+    return int(np.floor(4 * (max(int(n_obs), 1) / 100.0) ** (2.0 / 9.0)))
+
+
+def sharpe_confidence_interval(returns: pd.Series, lags: int | None = None, level: float = 0.95,
+                               periods: int | None = None) -> dict:
+    """I14 (200 idées) : intervalle de confiance du Sharpe annualisé corrigé de l'autocorrélation (Lo 2002, estimateur GMM).
+
+    Une stratégie en tranches de h jours tient des positions qui se recouvrent : ses rendements quotidiens sont autocorrélés et
+    l'erreur-type iid du Sharpe, √((1 + SR²/2)/T), est fausse. Méthode delta sur (moyenne, variance) avec une matrice de covariance
+    de long terme de Newey-West (noyau de Bartlett, `lags` retards ; défaut : règle de Newey-West 4·(T/100)^(2/9)). Renvoie le Sharpe
+    annualisé, l'erreur-type corrigée et l'iid (annualisées), et les bornes de l'intervalle."""
+    from scipy import stats
+
+    r = np.asarray(returns, dtype=float)
+    r = r[np.isfinite(r)]
+    t = len(r)
+    nan = float("nan")
+    out = {"sharpe": nan, "se": nan, "se_iid": nan, "low": nan, "high": nan, "lags": None, "level": level}
+    if t < 30:
+        return out
+    mu, var = float(r.mean()), float(r.var())
+    if var <= 0:
+        return out
+    sigma = np.sqrt(var)
+    n = _periods(returns, periods)
+    sr = mu / sigma
+    lags = newey_west_lags(t) if lags is None else max(int(lags), 0)
+    u = np.column_stack([r - mu, (r - mu) ** 2 - var])
+    omega = u.T @ u / t
+    for k in range(1, min(lags, t - 1) + 1):
+        w = 1.0 - k / (lags + 1.0)
+        gamma = u[k:].T @ u[:-k] / t
+        omega += w * (gamma + gamma.T)
+    grad = np.array([1.0 / sigma, -mu / (2.0 * sigma ** 3)])
+    se = float(np.sqrt(max(grad @ omega @ grad, 0.0) / t))
+    z = float(stats.norm.ppf(0.5 + level / 2.0))
+    scale = np.sqrt(n)
+    out.update(sharpe=float(sr * scale), se=se * scale, se_iid=float(np.sqrt((1 + sr * sr / 2.0) / t) * scale),
+               low=float((sr - z * se) * scale), high=float((sr + z * se) * scale), lags=lags)
+    return out
+
+
 def performance_summary(equity: pd.Series, returns: pd.Series, exposure: pd.Series) -> dict:
     """Groups all Phase 4.4 metrics for a given leg (strategy or
     buy-and-hold) -- `exposure` is only used for the average exposure

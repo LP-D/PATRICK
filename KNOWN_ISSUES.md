@@ -292,8 +292,10 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
   du modèle refit sur tout l'historique ; seul `p_up` passe par le calibrateur : son modèle sous-jacent est ajusté sur les ~85 % les plus anciens
   de l'historique et sa carte isotonique/Platt sur les ~7,5 % suivants (même découpage que dans le walk-forward, un trou d'une longueur
   d'horizon entre les deux) ; les lignes les plus récentes ne servent donc pas à cette probabilité.
-- **Black-Litterman** : conversion P(hausse) -> rendement attendu par une hypothèse gaussienne (tailles de hausse et de baisse égales) ;
-  prior = portefeuille HRP faute de capitalisations ; aucune comparaison hors échantillon avec la pondération de référence.
+- **Black-Litterman** : conversion P(hausse) -> rendement attendu par les tailles moyennes de hausse et de baisse à l'horizon mesurées
+  sur 5 ans d'historique de l'actif (C45, 2026-12-07 ; repli gaussien à tailles égales sans historique) ; prior = rendements implicites
+  du portefeuille HRP faute de capitalisations, donc pas un équilibre de marché (C46 : l'interface dit « vues contre la référence
+  HRP ») ; aucune comparaison hors échantillon avec la pondération de référence.
 
 ---
 

@@ -178,3 +178,18 @@ def test_table_rows_pair_each_weight_with_its_view_when_it_has_one():
     assert a["p_up"] == pytest.approx(0.85) and a["view_return"] > 0 and 0 < a["confidence"] <= 1
     assert all(r["p_up"] is None and r["view_return"] is None for r in rows[1:])
     assert sum(r["weight"] for r in rows) == pytest.approx(1.0, abs=1e-6)
+
+
+
+def test_views_use_the_measured_asymmetry_of_up_and_down_moves():
+    """C45 : sur un actif aux hausses petites et fréquentes, P(hausse) = 0,6 ne vaut pas la même espérance qu'à tailles égales."""
+    vol = pd.Series({"A": 0.20, "B": 0.20})
+    sizes = {"A": {"up": 0.02, "down": 0.04, "var": 0.001, "n": 200}}
+    q = bl.view_returns(pd.Series({"A": 0.6, "B": 0.6}), vol, horizon=21, sizes=sizes)
+    assert q["A"] == pytest.approx((0.6 * 0.02 - 0.4 * 0.04) * 252 / 21)            # négatif : les baisses pèsent plus
+    assert q["B"] == pytest.approx(0.2 * np.sqrt(2 / np.pi) * 0.20 * np.sqrt(252 / 21))   # sans tailles : repli gaussien
+    cov = _cov().iloc[:2, :2]
+    cov.index = cov.columns = ["A", "B"]
+    out = bl.black_litterman(cov, pd.Series({"A": 0.5, "B": 0.5}), pd.Series({"A": 0.6, "B": 0.6}), horizon=21, max_weight=1.0,
+                             move_sizes=sizes)
+    assert out["views"]["view_method"].to_dict() == {"A": "asymmetric", "B": "gaussian"}
