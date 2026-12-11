@@ -30,6 +30,8 @@ def _inert_feature_flags(config: RunConfig) -> set[str]:
         inert.add("enable_cross_market_features")
     if not f.enable_calendar_features:
         inert.add("enable_calendar_features")
+    if not f.enable_cross_sectional_features:                     # I29
+        inert.add("enable_cross_sectional_features")
     return inert
 
 

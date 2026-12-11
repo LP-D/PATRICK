@@ -155,3 +155,18 @@ def test_track_stability_disabled_skips_persistence(tmp_path, monkeypatch):
     stability = trackdb.get_feature_stability(conn, run_id)
     conn.close()
     assert stability is None
+
+
+def test_rank_stability_tells_a_reordered_selection_from_a_stable_one():
+    """I45 (200 idées, 2026-12-11) : mêmes ensembles, ordre inversé -> Jaccard 1 mais Spearman des rangs négatif."""
+    from patrick.selection.stability import (
+        feature_selection_stability,
+        rank_correlation,
+    )
+
+    order = ["a", "b", "c", "d", "e"]
+    assert rank_correlation(order, order) == 1.0 and rank_correlation(order, order[::-1]) == -1.0
+    assert 0 < rank_correlation(order, ["a", "b", "c", "x", "y"]) < 1
+    out = feature_selection_stability({1: order, 2: order[::-1], 3: order})
+    assert out["mean_jaccard"] == 1.0 and out["mean_rank_spearman"] < 0
+    assert out["pairwise_matrix"]["consecutive_rank_spearman"] == [-1.0, -1.0]

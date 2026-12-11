@@ -215,6 +215,8 @@ class FeaturesConfig(BaseModel):
     enable_crypto_context_features: bool = False
     enable_cross_market_features: bool = False
     enable_calendar_features: bool = False
+    # I29 (200 idées, 2026-12-11) : rang de la cible parmi ses pairs de l'univers (`features/cross_section.py`) ; sur option, hors hachage.
+    enable_cross_sectional_features: bool = False
     technical_lookbacks: TechnicalLookbacksConfig = Field(default_factory=TechnicalLookbacksConfig)
 
 
@@ -305,7 +307,7 @@ class ValidationConfig(BaseModel):
 
 
 class SelectionConfig(BaseModel):
-    method: Literal["shap", "rfe", "lasso"] = D.DEFAULT_SELECTION_METHOD
+    method: Literal["shap", "rfe", "lasso", "mda_cluster", "knockoff"] = D.DEFAULT_SELECTION_METHOD
     n_features_grid: list[int] = Field(default_factory=lambda: list(D.DEFAULT_N_FEATURES_GRID))
     shap_sample: int = D.DEFAULT_SHAP_SAMPLE
     # exhaustive: every candidate on every fold. staged: whole grid on the FIRST fold, then the finalists on the

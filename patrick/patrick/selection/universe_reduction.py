@@ -55,6 +55,7 @@ from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 
 from patrick.features.cross_market import cross_market_dependencies
+from patrick.features.cross_section import cross_section_dependencies
 from patrick.features.crypto_context import crypto_context_dependencies
 from patrick.features.equity_context import context_dependencies
 from patrick.features.guida import multi_series_dependencies
@@ -232,7 +233,8 @@ def feature_dependencies(feature: str, raw_columns: Sequence[str]) -> frozenset[
         a, b = (feature_dependencies(p, raw_columns) for p in parts)
         return None if a is None or b is None else a | b
     group = None
-    for resolver in (multi_series_dependencies, context_dependencies, crypto_context_dependencies, cross_market_dependencies):
+    for resolver in (multi_series_dependencies, context_dependencies, crypto_context_dependencies, cross_market_dependencies,
+                     cross_section_dependencies):
         group = resolver(feature, raw_columns)
         if group is not None:
             break

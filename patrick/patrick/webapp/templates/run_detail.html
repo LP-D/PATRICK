@@ -473,6 +473,11 @@
 </p>
 {# D9 (2026-12-08) : carte de chaleur des Jaccard pli × pli -- un pli isolé (ligne pâle) trahit une période où la sélection change #}
 {% set pw = detail.feature_stability.pairwise %}
+{% if pw and pw.mean_rank_spearman is not none and pw.mean_rank_spearman is defined %}
+<p><strong>{{ t('rd_rank_stab') }}</strong> {{ status_badge('%.2f' | format(pw.mean_rank_spearman), 'ok' if pw.mean_rank_spearman >= 0.3 else 'warning') }}
+   {% if pw.consecutive_rank_spearman %}<span class="hint">{{ t('rd_rank_consecutive') }} :
+   {% for r in pw.consecutive_rank_spearman %}{{ '%.2f' | format(r) if r is not none else '—' }}{% if not loop.last %} → {% endif %}{% endfor %}</span>{% endif %}</p>
+{% endif %}
 {% if pw and pw.folds | length > 1 %}
 <table class="jacc-map" aria-label="{{ t('rd_jacc_map') }}">
 <caption class="hint">{{ t('rd_jacc_map') }}</caption>

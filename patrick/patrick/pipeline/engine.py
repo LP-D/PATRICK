@@ -286,6 +286,9 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
         parts.append(cross_market.build_cross_market_features(raw, config.objective.target_symbol))
     if config.features.enable_calendar_features:
         parts.append(feat_calendar.build_calendar_features(raw.index, target_col))
+    if config.features.enable_cross_sectional_features:          # I29 : rang parmi les pairs de l'univers
+        from patrick.features import cross_section
+        parts.append(cross_section.build_cross_section_features(raw, config.objective.target_symbol, list(config.universe.yf_tickers)))
 
     # A4 : sentiment des nouvelles de la cible et ton des banques centrales, point-in-time ; refusé si l'historique est trop court.
     if config.features.enable_text_features:
