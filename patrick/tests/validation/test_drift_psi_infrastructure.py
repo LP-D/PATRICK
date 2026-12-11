@@ -120,8 +120,14 @@ def test_export_best_model_rewrites_drift_reference_not_duplicates_on_refit(tmp_
 DRIFTED_INPUTS = ("SPX_LIKE", "NFCI", "T10Y2Y")
 
 
+# Transformations invariantes à `x -> a x + b` (le décalage simulé) : leur loi ne change pas une fois la rupture sortie de leur fenêtre,
+# rien à détecter (avant A29, le seuil commun de 0,25 les déclarait quand même « significatives »).
+SCALE_INVARIANT = ("_hurst_",)
+
+
 def _derived_from_drifted_input(feature: str) -> bool:
-    return any(feature.startswith(col) for col in DRIFTED_INPUTS) and TARGET_COL not in feature
+    return (any(feature.startswith(col) for col in DRIFTED_INPUTS) and TARGET_COL not in feature
+            and not any(mark in feature for mark in SCALE_INVARIANT))
 
 
 @pytest.mark.slow
@@ -139,8 +145,12 @@ def test_compute_drift_for_ticker_horizon_detects_simulated_drift_and_records_hi
     fixed thread count). The previous version pinned the exported features
     through a monkeypatch because Linux and Windows selected different
     models (RandomForest N=8 vs XGBoost N=5): that masked the
-    non-determinism instead of removing it."""
-    clean_raw = _synthetic_raw()
+    non-determinism instead of removing it.
+
+    The model is trained on the first 1300 sessions only; the drift starts right after (session 1300 onward), as a real drift does.
+    Rewriting sessions the model was trained on (the previous setup) no longer counts as drift since A29: the per-feature threshold is
+    read on the feature's own training-period history (`drift_measure.measure_pool`, `train_end` of the reference)."""
+    clean_raw = _synthetic_raw().iloc[:1300]
     monkeypatch.setattr(
         engine_module, "ingest",
         lambda objective, universe, store=None, force=False, data_quality=None: clean_raw)

@@ -15,6 +15,7 @@ import os
 
 import joblib
 import numpy as np
+import pandas as pd
 from sklearn.preprocessing import RobustScaler
 
 from patrick.config import defaults as D
@@ -151,8 +152,11 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
         from patrick.validation.drift import decile_reference
 
         raw_feature_values = X_pool_df[feat_names].values[sel]  # pre-scaling, matches on-demand reconstruction
+        train_end = str(pd.Timestamp(np.asarray(idx)[sel].max()).date()) if sel.any() else None
         for i, feature in enumerate(feat_names):
             reference = decile_reference(raw_feature_values[:, i])
+            if train_end is not None:
+                reference["train_end"] = train_end      # le seuil propre de la variable se lit sur son passé d'entraînement (drift_measure)
             trackdb.save_drift_reference(conn, symbol, horizon, feature, reference)
 
     os.makedirs(out_dir, exist_ok=True)

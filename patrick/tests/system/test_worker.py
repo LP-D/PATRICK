@@ -17,6 +17,7 @@ import sys
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import NEW_RUN_INGEST_TAG
 
 from patrick.config.schema import RunConfig
 from patrick.data.publication_lag import PIT_VERSION
@@ -76,7 +77,7 @@ def _isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_STORE_ROOT", str(tmp_path / "store"))
     # Point-in-time version expected by `ingest()` (F01), else the worker fetches real data.
     DataStore(root=str(tmp_path / "store")).save(f"raw_{TARGET_SYMBOL}", _synthetic_raw_no_floor(),
-                                                 meta={"pit_version": f"{PIT_VERSION}:publication_lag"})
+                                                 meta={"pit_version": f"{PIT_VERSION}:publication_lag{NEW_RUN_INGEST_TAG}"})
 
 
 def test_run_worker_loop_finishes_job_without_any_web_process(tmp_path):
