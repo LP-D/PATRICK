@@ -20,7 +20,9 @@ grossly underestimated because it ignores that correlated features are
 chosen TOGETHER, not independently, by an importance-based selector."""
 from __future__ import annotations
 
+import math
 from itertools import combinations
+from itertools import pairwise as pairwise_folds
 
 MIN_MEAN_JACCARD_WARNING = 0.40
 
@@ -30,6 +32,29 @@ def jaccard(a: set, b: set) -> float:
     if not union:
         return 1.0
     return len(a & b) / len(union)
+
+
+def rank_correlation(a: list[str], b: list[str]) -> float:
+    """I45 (200 idées, 2026-12-11) : corrélation de Spearman des RANGS d'importance de deux plis (l'ordre de sélection : SHAP, RFE ou
+    lasso classent du plus au moins important), sur l'union des variables ; une variable absente d'un pli prend le rang moyen des
+    places restantes (ex-aequo derrière la dernière retenue). 1 = même ordre, 0 = aucun lien, < 0 = ordre inversé."""
+    union = list(dict.fromkeys([*a, *b]))
+    if len(union) < 2:
+        return float("nan")
+
+    def ranks(order: list[str]) -> list[float]:
+        pos = {f: i + 1 for i, f in enumerate(order)}
+        missing = len(union) - len(order)
+        tied = len(order) + (missing + 1) / 2
+        return [float(pos.get(f, tied)) for f in union]
+
+    ra, rb = ranks(a), ranks(b)
+    n = len(union)
+    ma, mb = sum(ra) / n, sum(rb) / n
+    cov = sum((x - ma) * (y - mb) for x, y in zip(ra, rb, strict=True))
+    va = sum((x - ma) ** 2 for x in ra)
+    vb = sum((y - mb) ** 2 for y in rb)
+    return cov / (va * vb) ** 0.5 if va > 0 and vb > 0 else float("nan")
 
 
 def feature_selection_stability(fold_feature_sets: dict[int, list[str]]) -> dict:
@@ -69,6 +94,13 @@ def feature_selection_stability(fold_feature_sets: dict[int, list[str]]) -> dict
     # D9 (200 idées, 2026-12-08) : la matrice pli × pli, pour la carte de chaleur de la page d'un run
     folds = sorted(sets)
     matrix = [[round(jaccard(sets[a], sets[b]), 4) for b in folds] for a in folds]
+    # I45 : l'ordre d'importance dérive-t-il d'un pli à l'autre ? Le Jaccard ne voit que les ensembles ; les plis consécutifs disent
+    # si la dérive est progressive (changement de régime) ou erratique (sélection instable).
+    rank_pairs = [rank_correlation(list(fold_feature_sets[i]), list(fold_feature_sets[j])) for i, j in combinations(folds, 2)]
+    rank_pairs = [r for r in rank_pairs if not math.isnan(r)]
+    consecutive = [rank_correlation(list(fold_feature_sets[i]), list(fold_feature_sets[j])) for i, j in pairwise_folds(folds)]
+    rank_info = {"mean_rank_spearman": round(sum(rank_pairs) / len(rank_pairs), 4) if rank_pairs else None,
+                 "consecutive_rank_spearman": [None if math.isnan(r) else round(r, 4) for r in consecutive]}
     return {"mean_jaccard": mean_jaccard, "pairwise_jaccard": pairwise,
             "selection_freq": selection_freq, "n_folds": n_folds, "warning": warning,
-            "pairwise_matrix": {"folds": [int(f) for f in folds], "matrix": matrix}}
+            "pairwise_matrix": {"folds": [int(f) for f in folds], "matrix": matrix, **rank_info}, **rank_info}

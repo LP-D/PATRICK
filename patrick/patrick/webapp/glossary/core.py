@@ -207,6 +207,21 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "selection inside training rather than a separate step."),
     },
 
+    "mda_cluster": {
+        "fr": ("MDA par groupes : les variables très corrélées sont réunies en groupes, puis on mesure combien la prévision se dégrade "
+               "quand on mélange tout un groupe à la fois. SHAP, lui, partage l'importance entre variables corrélées et la dilue."),
+        "en": ("Clustered MDA: highly correlated features are grouped, then we measure how much the forecast degrades when a whole "
+               "group is shuffled at once. SHAP splits importance across correlated features and dilutes it."),
+    },
+
+    "knockoff": {
+        "fr": ("Knockoffs : chaque variable reçoit un leurre de même structure mais sans lien avec la cible ; une variable n'est gardée "
+               "que si elle bat nettement son leurre, avec un taux de fausses découvertes visé de 10 % (garantie affaiblie en séries "
+               "temporelles)."),
+        "en": ("Knockoffs: each feature gets a decoy with the same structure but no link to the target; a feature is kept only if it "
+               "clearly beats its decoy, targeting a 10% false discovery rate (weaker guarantee on time series)."),
+    },
+
     # Samplers (class rebalancing)
     "SMOTE": {
         "fr": ("SMOTE (Synthetic Minority Over-sampling) : génère des exemples "

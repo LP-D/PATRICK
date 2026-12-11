@@ -100,4 +100,4 @@ def test_all_ml_algos_superset_of_default():
 
 
 def test_selection_methods_constant_matches_config_literal():
-    assert set(SELECTION_METHODS) == {"shap", "rfe", "lasso"}
+    assert set(SELECTION_METHODS) == {"shap", "rfe", "lasso", "mda_cluster", "knockoff"}     # I19, I20 (paquet 16)

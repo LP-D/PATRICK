@@ -9,7 +9,7 @@ from patrick.selection.lasso_select import lasso_rank
 from patrick.selection.rfe_select import rfe_rank
 from patrick.selection.shap_select import shap_rank
 
-SELECTION_METHODS = ("shap", "rfe", "lasso")
+SELECTION_METHODS = ("shap", "rfe", "lasso", "mda_cluster", "knockoff")      # I19 : MDA par groupes ; I20 : knockoffs (FDR)
 
 
 def select_features(method: str, X_tr: np.ndarray, y_tr: np.ndarray, top_n: int,
@@ -21,4 +21,10 @@ def select_features(method: str, X_tr: np.ndarray, y_tr: np.ndarray, top_n: int,
         return list(rfe_rank(X_tr, y_tr, top_n, prefilter, seed=seed))
     if method == "lasso":
         return list(lasso_rank(X_tr, y_tr, top_n, prefilter, seed=seed))
+    if method == "mda_cluster":
+        from patrick.selection.mda_cluster import mda_cluster_rank
+        return mda_cluster_rank(X_tr, y_tr, top_n, prefilter, seed=seed)
+    if method == "knockoff":
+        from patrick.selection.knockoff_select import knockoff_rank
+        return knockoff_rank(X_tr, y_tr, top_n, prefilter, seed=seed)
     raise ValueError(f"Unknown selection method: '{method}' (expected: {SELECTION_METHODS})")

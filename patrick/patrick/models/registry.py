@@ -62,7 +62,23 @@ def set_stack_defaults(settings: dict | None) -> None:
 MODEL_N_JOBS = 1
 
 
+# I46 : bagging temporel du run en cours (`RunConfig.models.temporal_bags`), posé par `run_pipeline` comme les réglages ci-dessus ; les
+# processus de calcul parallèle le reçoivent explicitement (argument `temporal_bags`).
+_BAGS_ACTIVE: dict = {}
+
+
+def set_temporal_bags(n_bags: int | None) -> None:
+    _BAGS_ACTIVE.clear()
+    if n_bags and int(n_bags) > 1:
+        _BAGS_ACTIVE["n"] = int(n_bags)
+
+
 def get_classifier(algo: str, seed: int = 42, **overrides):
+    bags = overrides.pop("temporal_bags", None)
+    n_bags = int(bags if bags is not None else _BAGS_ACTIVE.get("n", 1))
+    if n_bags > 1 and algo != STACK_ALGO and algo not in DL_ALGOS:
+        from patrick.models.temporal_bagging import TemporalBaggingClassifier
+        return TemporalBaggingClassifier(algo, n_bags=n_bags, seed=seed, params=overrides)
     deep = overrides.pop("deep", None)          # réglages neuronaux explicites : ignorés des algorithmes à arbres
     stack = overrides.pop("stack", None)        # réglages d'empilement explicites : ignorés de tout algorithme sauf « Stacking »
     if algo == STACK_ALGO:

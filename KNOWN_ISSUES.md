@@ -370,8 +370,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   seule méthode qui ne le dégrade pas, mais elle ne corrige pas des proportions de classes faussées. Le défaut n'a pas changé (mesure
   sur données réelles à faire, décision à Léon) ; détail : `idees/suivi.md`, paquet 7. Les 4 probabilités (`p_cls0..3`) n'existent que
   pour le holdout, l'essai réglé et le réel ; les ensembles Mondrian s'affichent sur la page d'un run (test et holdout).
-- **CPCV, deux approximations documentées** : variables paramétriques (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique ;
-  seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
+- **CPCV, variables paramétriques** (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique. Le réajustement par combinaison
+  (A13) n'est pas fait : l'entraînement d'une combinaison est troué par ses groupes de test et contient des données postérieures, or ces
+  filtres sont récursifs et demandent une série continue (les faire courir à travers les trous lit le test, les relancer après chaque
+  trou change la variable d'un groupe à l'autre). Seuls les paramètres voient le futur, pas les états filtrés. Les seuils de classes et
+  les régimes sont, eux, ajustés sur l'entraînement de chaque combinaison pour un run neuf depuis le 24/11 (A14,
+  `validation.cpcv_thresholds_per_combo`) ; un run plus ancien garde le seul groupe 0.
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run
   (`contrat_continu_non_ajuste`, page « Santé des données »), la série est conservée. Correction : règle de roll explicite, source de
   contrats individuels absente (`docs/modelisation/chantiers-lointains.md` §3). Depuis le 2026-12-11 (I12), `analysis/futures_rolls.py::
@@ -552,3 +556,27 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   contre 0,512 (méga-capitalisations US), 0,476 contre 0,486 (indices mondiaux), à 20 séances, variables simples.
 - Alpha sectoriel (I42) : « secteur » dans le champ benchmark donne l'ETF SPDR du secteur d'une action américaine (secteur lu chez
   Yahoo, enregistré comme choix manuel) ; hors États-Unis, saisir l'indice sectoriel à la main.
+
+## Variables et sélection — limites assumées (2026-12-11, paquet 16)
+
+- **Surprises macro (I30)** : écart de chaque publication américaine (IPC, PCE, emploi, chômage, production, ventes, commandes) à la
+  moyenne de ses 12 variations précédentes, en écarts-types. Pas de consensus d'économistes gratuit et daté : c'est un écart à la
+  tendance, pas au marché. Les dates sont celles du cadre brut (délais de `publication_lag`, ALFRED si actif). Sur option.
+- **Positionnement CFTC (I31)** : rapport « Commitments of Traders » (non-commerciaux, contrats à terme seuls) pour 15 marchés
+  (métaux, énergie, grains, S&P 500, 6 devises). Rapport du mardi utilisé le mardi suivant ; mardis pris dans les fermetures de
+  l'administration (2013, 2018-2019, 2025) repoussés à une fin de rattrapage prise large. Signal réputé faible ; sur option.
+- **Variables transversales (I29)** : rangs de momentum et de volatilité de la cible parmi les actifs de même classe de l'univers ;
+  il faut au moins 3 pairs. Sur option.
+- **Bagging temporel (I46)** : sur 16 mondes nuls (LightGBM, 5 plis), 4 fenêtres réduisent l'écart de Brier à la baseline de +0,081 à
+  +0,070 (−14 %) ; le modèle reste pire que la baseline dans tous les mondes. La variance n'explique donc qu'une partie du DM « pire
+  que la baseline ». Coût multiplié par le nombre de fenêtres, Optuna compris. Réseaux, « Stacking » et RandomForest à bootstrap
+  séquentiel non enveloppés. Sur option.
+- **MDA par grappes (I19) et knockoffs (I20)** : deux méthodes de sélection de plus, jamais cochées par défaut. Les knockoffs gaussiens
+  supposent des variables à peu près gaussiennes ; sur des rendements à queues épaisses, le contrôle du taux de fausses découvertes
+  est approché.
+- **Réseaux de neurones** : ajustement en mode déterministe de torch (A21), probabilités identiques au bit près sur une même machine
+  et une même version de torch ; pas de golden entre plateformes (noyaux différents d'une version à l'autre). Pour un run neuf, les
+  `lookback − 1` premières lignes de chaque pli des réseaux à fenêtre sortent des mesures du pli (A22) ; leurs prédictions restent
+  enregistrées et le simulateur les lit encore. La pondération par unicité atteignait déjà les réseaux (A23, vérifié).
+- **Graine** : même graine sur tous les plis d'un run (A25), voulu : deux plis ne diffèrent que par leurs données.
+
