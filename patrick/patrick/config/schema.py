@@ -476,6 +476,17 @@ class OutputConfig(BaseModel):
         return data
 
 
+class Preregistration(BaseModel):
+    """I44 (200 idées, 2026-12-11) : hypothèse et critère de succès saisis AVANT le lancement, figés dans la configuration enregistrée du
+    run (pré-enregistrement à la manière des essais cliniques). Le verdict se lit au holdout (`analysis/hypotheses.py`, page
+    /hypotheses). Hors hachage : la note ne change rien au calcul."""
+    hypothesis: str = Field("", max_length=2000)
+    metric: Literal["AUC_dir", "Brier_up", "F1_dir"] = "AUC_dir"
+    comparator: Literal[">=", "<="] = ">="
+    threshold: float = 0.52
+    registered_at: str = ""
+
+
 class RunConfig(BaseModel):
     name: str = ""
     objective: ObjectiveConfig
@@ -489,6 +500,7 @@ class RunConfig(BaseModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     tuning: TuningConfig = Field(default_factory=TuningConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
+    preregistration: Preregistration | None = None                       # I44 ; absent du JSON quand vide
 
     @classmethod
     def from_stored_json(cls, text: str) -> RunConfig:
@@ -502,6 +514,13 @@ class RunConfig(BaseModel):
                 selection.setdefault("one_se_rule", False)
                 selection.setdefault("criterion", "F1_dir")
         return cls.model_validate(data)
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_preregistration(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("preregistration") is None:
+            data.pop("preregistration", None)            # même JSON qu'avant le champ pour un run sans hypothèse
+        return data
 
     @model_validator(mode="before")
     @classmethod

@@ -23,6 +23,7 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     "nav_ml": _s("Machine learning", "Machine learning"),
     "nav_dl": _s("Deep learning", "Deep learning"),
     "nav_rl": _s("Reinforcement learning", "Reinforcement learning"),
+    "nav_hypotheses": _s("Hypothèses", "Hypotheses"),
     "nav_exploration": _s("Exploration", "Exploration"),
 
     # --- aide « ? » (help.js)

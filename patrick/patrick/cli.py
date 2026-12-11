@@ -171,6 +171,105 @@ def run_cmd(
     _echo_exported_models(result)
 
 
+
+@app.command(name="diff-runs")
+def diff_runs_cmd(
+    run_a: str = typer.Argument(..., help="Premier run"),
+    run_b: str = typer.Argument(..., help="Second run"),
+    as_json: bool = typer.Option(False, "--json", help="Sortie JSON"),
+) -> None:
+    """Différences entre deux runs : configuration, variables retenues, mesures, prédictions divergentes (I49)."""
+    from patrick.analysis import run_diff
+
+    conn = trackdb.connect()
+    try:
+        out = run_diff.diff_runs(conn, run_a, run_b)
+    except KeyError as exc:
+        typer.echo(f"Run introuvable : {exc}")
+        raise typer.Exit(code=1) from exc
+    finally:
+        conn.close()
+    if as_json:
+        typer.echo(json.dumps(out, indent=2, default=str, ensure_ascii=False))
+        return
+    typer.echo(f"{len(out['config_diff'])} clé(s) de configuration différentes")
+    for row in out["config_diff"][:30]:
+        typer.echo(f"    {row['key']} : {row['values'][0]}  ->  {row['values'][1]}")
+    f = out["features"]
+    typer.echo(f"Variables : {len(f['common'])} communes, {len(f['only_a'])} propres à A, {len(f['only_b'])} propres à B")
+    for row in out["metrics"]:
+        if row["metric"] in ("AUC_dir", "Brier_up", "F1_dir", "accuracy") and row.get("delta") is not None:
+            typer.echo(f"    {row['split']:8s} {row['metric']:10s} {row['value_a']:.4f} -> {row['value_b']:.4f} ({row['delta']:+.4f})")
+    p = out["predictions"]
+    if p.get("n_common"):
+        typer.echo(f"Prédictions : {p['n_common']} dates communes, classe différente {p['share_class_differs'] * 100:.1f} %, "
+                   f"sens opposé {(p['share_direction_differs'] or 0) * 100:.1f} %")
+
+
+@app.command(name="dossier")
+def dossier_cmd(
+    target: str = typer.Argument(..., help="Cible du champion"),
+    horizon: int = typer.Option(..., "--horizon", help="Horizon en séances"),
+    out: str = typer.Option("", "--out", help="Fichier de sortie (défaut : dossier_<cible>_h<horizon>.json)"),
+) -> None:
+    """Dossier de validation d'un champion en un fichier JSON signé par son empreinte (I50)."""
+    from patrick.tracking import validation_dossier
+
+    conn = trackdb.connect()
+    try:
+        doc = validation_dossier.build(conn, target, horizon)
+    except KeyError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+    finally:
+        conn.close()
+    path = out or f"dossier_{target.replace('^', 'IDX_').replace('=', '_')}_h{horizon}.json"
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    typer.echo(f"{path} (sha256 {doc['sha256']})")
+
+
+@app.command(name="dossier-verify")
+def dossier_verify_cmd(path: str = typer.Argument(..., help="Dossier JSON à vérifier")) -> None:
+    """Vérifie l'empreinte d'un dossier de validation (I50)."""
+    from patrick.tracking import validation_dossier
+
+    with open(path, encoding="utf-8") as fh:
+        ok = validation_dossier.verify(json.load(fh))
+    typer.echo("Empreinte valide." if ok else "Empreinte INVALIDE : le fichier a changé depuis son export.")
+    if not ok:
+        raise typer.Exit(code=1)
+
+
+@app.command(name="reproduce")
+def reproduce_cmd(
+    run_id: str = typer.Argument(..., help="Run à rejouer"),
+    work_dir: str = typer.Option("", "--work-dir", help="Dossier de travail neuf (défaut : un dossier temporaire)"),
+    as_json: bool = typer.Option(False, "--json", help="Sortie JSON"),
+) -> None:
+    """Rejoue un run (même configuration, même snapshot, même graine) dans une base neuve et compare ses résultats (I32)."""
+    import tempfile
+
+    from patrick.tracking import reproduce as repro
+
+    conn = trackdb.connect()
+    try:
+        with keep_awake():
+            out = repro.reproduce(conn, run_id, work_dir or tempfile.mkdtemp(prefix="patrick-reproduce-"))
+    finally:
+        conn.close()
+    if as_json:
+        typer.echo(json.dumps(out, indent=2, default=str, ensure_ascii=False))
+        return
+    typer.echo(f"Rejeu de {run_id} -> {out['replay_run_id']} ({out['work_dir']})")
+    typer.echo("Résultats identiques." if out["identical"] else "Résultats DIFFÉRENTS :")
+    for d in out["differences"]:
+        extra = f", écart max {d['max_abs_diff']:.3g}" if "max_abs_diff" in d else ""
+        typer.echo(f"    {d['artifact']} : lignes {d['rows'][0]} / {d['rows'][1]}{extra}")
+    if not out["same_code"]:
+        typer.echo(f"Code différent : {out['original_git_sha']} à l'origine, {out['current_git_sha']} aujourd'hui.")
+
+
 @app.command(name="resume")
 def resume_cmd(
     run_id: str = typer.Option(..., "--run-id", help="Identifiant du run à reprendre (table `run`)"),
@@ -528,6 +627,24 @@ def audit_global_model_cmd(
     for name, auc in out["mean_auc"].items():
         typer.echo(f"    {name:15s} AUC moyenne {auc:.4f}")
     typer.echo(f"    le modèle global bat le modèle par actif sur {out['share_global_beats_local'] * 100:.0f} % des actifs")
+
+
+@audit_app.command(name="mcs-ensemble")
+def audit_mcs_ensemble_cmd(
+    target: str = typer.Argument(..., help="Symbole de la cible"),
+    horizon: int = typer.Option(5, "--horizon", help="Horizon en séances"),
+) -> None:
+    """Moyenne des P(hausse) des modèles du MCS contre le champion seul, au holdout (I25, lecture diagnostique)."""
+    from patrick.validation import model_set
+
+    conn = trackdb.connect()
+    out = model_set.ensemble_comparison(conn, target, horizon)
+    if out.get("reason"):
+        typer.echo(out["reason"])
+        return
+    typer.echo(f"{target} h = {horizon} : {out['n_members']} modèle(s) dans le MCS, {out['n_obs']} dates communes")
+    typer.echo(f"    Brier  champion {out['brier_champion']:.4f}  moyenne du MCS {out['brier_ensemble']:.4f}")
+    typer.echo(f"    AUC    champion {out['auc_champion']:.4f}  moyenne du MCS {out['auc_ensemble']:.4f}")
 
 
 @audit_app.command(name="cb-decisions")
