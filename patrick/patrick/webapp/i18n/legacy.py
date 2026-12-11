@@ -172,6 +172,7 @@ LEGACY_STRINGS: dict[str, dict[str, str]] = {
     'rd_section_trials': _s('Essais', 'Trials'),
     'rd_section_config': _s('Configuration', 'Configuration'),
     'rd_cum_rel': _s('Toutes les configurations testées sur cette cible/horizon, tout run confondu.', 'All configurations tested on this target/horizon, across all runs.'),
+    'rd_cum_eff': _s('≈ {e} paris distincts : les {n} essais du scan de ce run en valent ≈ {k} indépendants (corrélation de leurs prédictions).', '≈ {e} distinct bets: the {n} scan trials of this run are worth ≈ {k} independent ones (correlation of their predictions).'),
     'rd_pbo_none': _s("Pas assez d'essais avec folds/chemins complets sur cette cible/horizon/régime.", 'Not enough trials with complete folds/paths for this target/horizon/regime.'),
     # C22 / C43 : ce qui sort du calcul est compté et dit, pas jeté en silence.
     'pbo_exclusions': _s("exclus : {k} essai(s) incomplet(s) (élagués ou interrompus : l'élagage est une sélection, le PBO peut être sous-estimé), {r} run(s) d'un autre découpage",

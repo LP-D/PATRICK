@@ -43,12 +43,16 @@ def direction_from_p_up(p_up, window: int = TRAIL_WINDOW, min_history: int = MIN
     return (p > trailing_median(p, window, min_history)).astype(int)
 
 
-def direction_metrics(y_up, p_up, window: int = TRAIL_WINDOW, min_history: int = MIN_HISTORY) -> dict[str, float]:
+def direction_metrics(y_up, p_up, window: int = TRAIL_WINDOW, min_history: int = MIN_HISTORY,
+                      digits: int | None = 4) -> dict[str, float]:
     """`{AUC_dir, F1_dir_p, Acc_dir_p}` pour une série chronologique de lignes de test.
 
     `y_up` : 1 si la classe réelle est une hausse (classes 2 et 3), 0 sinon. `p_up` : P(hausse) du modèle. `AUC_dir` : aire sous la courbe
     ROC de P(hausse) contre la direction réelle (0,5 = hasard, aucun seuil). `F1_dir_p` : F1 moyen des deux directions pour la décision
-    `direction_from_p_up`. NaN quand une seule direction est présente ou que P(hausse) manque (une métrique absente vaut mieux qu'un 0)."""
+    `direction_from_p_up`. NaN quand une seule direction est présente ou que P(hausse) manque (une métrique absente vaut mieux qu'un 0).
+    `digits` : comme `validation.metrics.metrics` (4 décimales pour un run enregistré, aucun arrondi pour un run neuf, A11)."""
+    from patrick.validation.metrics import rounded
+
     y = np.asarray(y_up, dtype=float).ravel()
     p = np.asarray(p_up, dtype=float).ravel()
     if len(y) != len(p) or not len(y) or not (np.isfinite(y) & np.isfinite(p)).any():
@@ -56,9 +60,9 @@ def direction_metrics(y_up, p_up, window: int = TRAIL_WINDOW, min_history: int =
     keep = np.isfinite(y) & np.isfinite(p)
     y, p = y[keep].astype(int), p[keep]
     decided = direction_from_p_up(p, window, min_history)
-    out = {METRIC_ACC: round(float((decided == y).mean()), 4)}
+    out = {METRIC_ACC: rounded(float((decided == y).mean()), digits)}
     if len(np.unique(y)) < 2:
         return {METRIC_AUC: float("nan"), METRIC_F1: float("nan"), **out}
-    out[METRIC_AUC] = round(float(roc_auc_score(y, p)), 4)
-    out[METRIC_F1] = round(float(f1_score(y, decided, average="macro", zero_division=0)), 4)
+    out[METRIC_AUC] = rounded(float(roc_auc_score(y, p)), digits)
+    out[METRIC_F1] = rounded(float(f1_score(y, decided, average="macro", zero_division=0)), digits)
     return out

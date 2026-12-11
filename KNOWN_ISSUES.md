@@ -350,7 +350,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   2026-12-04 (migration 0064) il compte aussi chaque simulation du segment holdout (`simulation`) et le réemploi par le duel de la
   lecture `final_eval` (`champion_duel_reuse`, compté dans « pour choisir »). Restent hors registre : les règles du fonds sur le
   segment holdout (`fund/systematic.py`, `fund/combo.py`), qui relisent ces prédictions par `_load_predictions` sans passer par
-  `simulate`.
+  `simulate`. Bruit de la règle mesuré le 2026-12-08 (A24, `validation/duel_noise.py`) : à talent égal, le challenger gagne environ un
+  duel sur deux ; la tolérance du Brier n'y change presque rien ; un DeLong décisif à 5 % ramènerait les faux remplacements à 4-5 %
+  (décision C27 en attente). Chaque duel rejoue aussi la référence logistique (A35, lecture « diagnostic », informative).
+- **Nombre effectif d'essais (I40, A7)** : mesuré sur les prédictions de test des essais du scan, il n'existe pas pour un run à
+  présélection (seuls les finalistes ont des prédictions) ni pour un run élagué ; le compteur brut reste alors. Les runs antérieurs d'une
+  cible, élagués, se voient prêter la redondance du run mesuré. Le DSR effectif est affiché à côté du DSR habituel, il ne le remplace pas.
 - **CPCV, deux approximations documentées** : variables paramétriques (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique ;
   seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run

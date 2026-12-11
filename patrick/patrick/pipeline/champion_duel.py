@@ -189,6 +189,36 @@ def delong_record(chal_eval: dict | None, champ_eval: dict | None, horizon: int)
     return {"auc_challenger": out["auc_a"], "auc_champion": out["auc_b"], "z": out["z"], "p_value": out["p_value"], "n": out["n"]}
 
 
+def linear_baseline_record(st, horizon: int, best_h: dict, run_id: str, chal_eval: dict | None) -> dict | None:
+    """A35 (200 idées, 2026-12-08) : la configuration du challenger (variables, N, échantillonneur, régime) rejouée sur le MÊME holdout avec
+    une régression logistique à filet élastique, réglages par défaut (`models/linear.py`). Un modèle qui ne bat pas cette logistique
+    n'apporte rien. INFORMATIF : enregistré avec le duel (`duel_outcome.beats_linear`, migration 0065), il ne change pas la règle (ADR
+    0023). La lecture du holdout est inscrite comme `diagnostic` : elle ne sert pas à choisir. `None` quand le challenger est lui-même
+    linéaire, non évaluable, ou en cas de panne."""
+    from patrick.models.linear import LINEAR_ALGO
+
+    if chal_eval is None or best_h.get("algo") == LINEAR_ALGO or not _evaluable(chal_eval):
+        return None
+    cfg = {**best_h, "algo": LINEAR_ALGO, "best_params": {}}
+    try:
+        lin_eval = _read_holdout(
+            "diagnostic", run_id,
+            st.conn, st.snapshot_id, st.pool_builder, st.target_col, st.feature_pool, st.config,
+            st.all_dates_full, st.n_wf, cfg, st.seed, universe=st.universe)
+    except Exception:  # noqa: BLE001 -- mesure d'appoint : jamais un échec de duel
+        traceback.print_exc()
+        return None
+    if not _evaluable(lin_eval):
+        return None
+    verdict = metric_panel.duel_verdict(chal_eval.get("metrics"), (lin_eval or {}).get("metrics"))
+    if verdict is None:
+        return None
+    return {"algo": LINEAR_ALGO, "N": int(best_h["N"]), "sampler": best_h.get("sampler"), "criterion": verdict["criterion"],
+            "challenger_score": verdict["challenger_score"], "linear_score": verdict["champion_score"],
+            "challenger_beats_linear": verdict["winner"] == "challenger", "reason": verdict["reason"],
+            "panel": verdict["champion"], "delong": delong_record(chal_eval, lin_eval, horizon)}
+
+
 def worse_than_baseline(conn, run_id: str) -> dict | None:
     """Le modèle de ce run fait-il SIGNIFICATIVEMENT PIRE que sa baseline sur le holdout ? DM bilatéral de `dm_result` (classe d'actifs,
     échantillon holdout), statistique positive (le modèle perd plus) et p < `WORSE_THAN_BASELINE_ALPHA`. `None` sinon ou sans résultat.
@@ -250,6 +280,15 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
     if chal_reason:
         # Un score pareil est une fuite de données, pas une performance : jamais de titre (data/alignment.py).
         return {"decision": "suspect_not_promoted", "why": chal_reason, "challenger_f1_dir": chal_f1}
+    linear = linear_baseline_record(st, horizon, best_h, run_id, chal_eval)
+    decision = _judge(st, target, horizon, run_id, trial_id, best_h, champion, chal_eval, chal_f1, linear)
+    decision.setdefault("linear_baseline", linear)
+    return decision
+
+
+def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: dict, champion: dict | None, chal_eval: dict | None,
+           chal_f1: float | None, linear: dict | None) -> dict:
+    """Suite du duel, une fois le challenger lu, sain, et mesuré contre la référence linéaire (`linear`)."""
     if champion is None:
         champions.promote(st.conn, target, horizon, run_id, trial_id, reason="first", holdout_f1_dir=chal_f1)
         return {"decision": "promoted_first", "run_id": run_id, "challenger_f1_dir": chal_f1}
@@ -282,7 +321,7 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
     if champ_reason:
         return _replace_suspect_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, champ_f1, champ_reason)
 
-    verdict = metric_panel.duel_verdict(chal_eval.get("metrics"), champ_eval.get("metrics"))
+    verdict = metric_panel.duel_verdict((chal_eval or {}).get("metrics"), (champ_eval or {}).get("metrics"))
     if verdict is None:
         return {"decision": "not_compared", "why": "no common metric on this holdout", "champion": champion["run_id"]}
     chal_score, champ_score = verdict["challenger_score"], verdict["champion_score"]
@@ -309,6 +348,7 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
         "champion": _describe(champion["run_id"], champion["trial_id"], champ_cfg, champ_eval),
         "winner": "challenger" if challenger_wins else "champion",
         "delong": delong_record(chal_eval, champ_eval, horizon),
+        "linear_baseline": linear,
     }
     if challenger_wins:
         champions.promote(st.conn, target, horizon, run_id, trial_id, reason="won_duel", holdout_f1_dir=chal_f1)
@@ -388,5 +428,9 @@ def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_hor
                 for key in metric_panel.PANEL_KEYS) + f" ; {d['criterion']} -> {d.get('reason')})"
         elif "champion_score" in d and d["champion_score"] is not None and d["challenger_score"] is not None:
             scores = f" (challenger {d['criterion']}={d['challenger_score']:.4f} vs champion {d['champion_score']:.4f})"
+        linear = d.get("linear_baseline")
+        if linear:
+            scores += (f" ; référence logistique {linear['criterion']}={linear['linear_score']:.4f} : "
+                       + ("battue" if linear["challenger_beats_linear"] else "NON battue"))
         print(f"[CHAMPION] h={horizon}d: {d['decision']}{scores} [{time.time() - t_start:.0f}s]")
     return decisions

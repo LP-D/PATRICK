@@ -87,6 +87,8 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "ch_gap": _s("écart {c} : {g}", "{c} gap: {g}"),
     "ch_delong": _s("DeLong p = {p}", "DeLong p = {p}"),
     "ch_noise": _s("dans le bruit", "within noise"),
+    "ch_linear_ok": _s("bat la référence logistique", "beats the logistic baseline"),
+    "ch_linear_no": _s("ne bat pas la référence logistique", "does not beat the logistic baseline"),
     "ch_untested": _s("écart non testé", "gap not tested"),
     "ch_blocks": _s("≈ {n} blocs indépendants", "≈ {n} independent blocks"),
     "ch_live_override": _s("champion sous le hasard en réel", "champion below chance live"),

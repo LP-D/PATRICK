@@ -67,8 +67,10 @@
 <h2 class="flush-top">{{ t('rd_section_summary') }}</h2>
 
 <div class="metric-grid metric-grid-spaced">
+{% set eff = detail.effective_trials %}
 {{ metric(t('tg_cum_title'), detail.cumulative_trials,
-          t('rd_cum_rel'), "neutral") }}
+          t('rd_cum_rel') ~ ((' ' ~ t('rd_cum_eff', e=eff.effective, n=eff.run_trials, k='%.1f' | format(eff.li_ji))) if eff and eff.ratio is not none else ''),
+          "neutral") }}
 
 {# Le point PBO n'est affiché QUE si le diagnostic de fiabilité l'accepte
    (C5) : sous MIN_BLOCKS, `pbo_reliability` refuse explicitement, et son

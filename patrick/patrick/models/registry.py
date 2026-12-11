@@ -8,12 +8,15 @@ from lightgbm import LGBMClassifier
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 
 from patrick.config import defaults as D
+from patrick.models import linear as linear_module
 from patrick.models import stacking as stacking_module
 from patrick.models.xgb_labels import AnyLabelXGBClassifier
 
 ML_ALGOS = ("XGBoost", "LightGBM", "RandomForest", "GradientBoosting", "CatBoost")
 # Réseaux de neurones (`models/deep.py`, PyTorch importé seulement à l'usage) : MLP, GRU, LSTM, CNN1D, Transformer.
 DL_ALGOS = tuple(D.ALL_DL_ALGOS)
+# I1 : référence linéaire (`models/linear.py`), hors `ML_ALGOS` (bornes Optuna à part, voir `config/defaults.py`).
+LINEAR_ALGOS = tuple(D.LINEAR_ALGOS)
 
 # Réglages neuronaux du run en cours (`RunConfig.models.deep`), posés par `run_pipeline` : tous les appels de `get_classifier` d'un même
 # processus (scan, Optuna, holdout, export) les reçoivent sans changer leurs signatures. Les processus de calcul parallèle du scan
@@ -67,6 +70,8 @@ def get_classifier(algo: str, seed: int = 42, **overrides):
     if algo in DL_ALGOS:
         from patrick.models.deep import build_deep_classifier
         return build_deep_classifier(algo, seed=seed, **{**_DEEP_ACTIVE, **(deep or {}), **overrides})
+    if algo in LINEAR_ALGOS:
+        return linear_module.build_linear(seed=seed, **overrides)
     if algo == "XGBoost":
         params = {"n_estimators": 200, "max_depth": 4, "learning_rate": 0.05, "subsample": 0.8,
                       "colsample_bytree": 0.8, "min_child_weight": 3, "eval_metric": "mlogloss",
@@ -95,4 +100,4 @@ def get_classifier(algo: str, seed: int = 42, **overrides):
                       "allow_writing_files": False, "thread_count": MODEL_N_JOBS}
         params.update(overrides)
         return CatBoostClassifier(**params)
-    raise ValueError(f"Unknown ML algo: '{algo}' (expected: {ML_ALGOS + DL_ALGOS})")
+    raise ValueError(f"Unknown ML algo: '{algo}' (expected: {ML_ALGOS + LINEAR_ALGOS + DL_ALGOS})")

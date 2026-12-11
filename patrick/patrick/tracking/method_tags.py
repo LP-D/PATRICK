@@ -44,6 +44,7 @@ RULES: dict[str, tuple[Callable[[dict], object], object]] = {
     "sign_first_classes": (lambda c: bool(_section(c, "validation").get("sign_first_classes", False)), True),
     "drop_stale_returns": (lambda c: bool(_section(c, "validation").get("drop_stale_returns", False)), True),
     "kalman": (_kalman, "kalman_mm"),
+    "metric_digits": (lambda c: _section(c, "validation").get("metric_digits", 4), None),     # A11 : mesures arrondies à 4 décimales
 }
 # Le critère d'une valeur exacte (IC, R2_oos) n'est pas un écart : c'est sa règle d'aujourd'hui.
 _NOT_LEGACY = {"criterion": {"IC", "R2_oos"}, "kalman": {None, "kalman_mm", "kalman_em"}}

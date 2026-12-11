@@ -192,10 +192,10 @@
    ]
   }
  },
- "leaderboard": "b66862fe27aaa00c7e44769e07bd38c52f55b7b4fc9fd28385a816f2cdb31d74",
+ "leaderboard": "892ed384da12a72b3d2317d13ce8c61f0634e0114dfe009a767daef5f95009de",
  "result": {
   "best_before_tuning": {
-   "F1_dir": 0.5119,
+   "F1_dir": 0.5119077058,
    "N": 6,
    "algo": "XGBoost",
    "horizon": 3,
@@ -206,7 +206,7 @@
   "cumulative_trials": 8,
   "diebold_mariano": null,
   "final_best": {
-   "F1_dir": 0.5119,
+   "F1_dir": 0.5119077058,
    "N": 6,
    "algo": "XGBoost",
    "horizon": 3,
@@ -218,6 +218,7 @@
   "holdout_diagnostic": null,
   "pbo": {
    "mean_logit": -1.9492,
+   "metric": "F1_dir",
    "n_blocks": 4,
    "n_combinations": 6,
    "n_runs": 1,
@@ -241,7 +242,7 @@
   "baseline_metric": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "dm_result": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "feature_stability": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-  "fold_metric": "64195cee08e9a6a6d0d77b2faaf58ddd3c2caeaaf87606596f16c3ddc5199521",
+  "fold_metric": "a12c50b6c67be5d6c378f1d9e9994777a869dc4a95f28b53ea076ee522eb2932",
   "holdout_diagnostic": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "phases": "dd146f6c9df35197809ab8628373412dafe9eba17e278b34a680a21299f8fc43",
   "prediction": "d21aebf3414cedf4f3137c3a48375c0de7f5803b7d6afeeea214903b21f66b35",

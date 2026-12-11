@@ -24,9 +24,9 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | fait (PR du paquet 3) |
 | 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | fait (PR du paquet 4) |
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | fait (PR du paquet 5) ; C37-C39 à Léon |
-| 6 | Duel et sélection | I1, I35/A35, I40, A7, A9, A10, A11, A24 | à faire |
+| 6 | Duel et sélection | I1, A35, I40, A7, A9, A10, A11, A24 | fait (PR du paquet 6) ; A9 à Léon ; I35 déplacé au paquet 8 |
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | à faire |
-| 8 | Dérive et live | I22, I23, I24, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
+| 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | à faire |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
@@ -108,3 +108,18 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | C41 | fait | docstring de `build_target` : base des régimes selon la méthode (niveau / volatilité), bande plate, `sign_first` |
 | C42 | fait | `tests/repo/test_literal_start_dates.py` : cliquet sur les dates de début littérales des tests qui passent par l'ingestion (29 fichiers figés, aucun nouveau) |
 | C48 | fait | `.github/workflows/extras-windows.yml` : installe `deep` et `rl` sous Windows (hebdomadaire, à chaque changement de `pyproject.toml`), importe torch / gymnasium / SB3 et lance leurs tests ; lien gardé par `test_dependency_floors.py` |
+
+## Paquet 6 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| I1 | fait | `LogisticRegression` (filet élastique, saga, classes pondérées ; `models/linear.py`) : 6e algorithme proposé, hors des listes par défaut (comme les réseaux) pour garder la configuration et le hachage des runs ; Optuna règle `C` et `l1_ratio` ; valeur exacte : `ElasticNet` ; explication par permutation. Passe toute la chaîne (test lent de bout en bout) |
+| A35 | fait (informatif) | à chaque duel, la configuration du challenger est rejouée avec la logistique sur le même holdout (lecture « diagnostic ») ; `duel_outcome.linear_score` / `beats_linear` (migration 0065), duel archivé, journal du worker, frise des champions (« ne bat pas la référence logistique »). La règle de décision ne change pas |
+| I40 | fait (informatif) | `validation/effective_trials.py` : nombre effectif d'essais d'après la corrélation des prédictions de test des essais du scan (base + archive Parquet). Li et Ji retenu pour le DSR ; ONC (variante hiérarchique) donné pour information : sur 20 runs archivés de 10 essais, ONC sautait de 10 à 1 grappe quand Li et Ji donnait 4 à 7. Simulateur : `deflated_sharpe_effective` à côté du DSR habituel ; page d'un run : « ≈ e paris distincts ». Un run à présélection n'a de prédictions que pour ses finalistes : pas de mesure, le compteur brut reste |
+| A7 | fait | Sidak à k effectif (Li et Ji sur les P(hausse) holdout des meilleurs essais des runs de la cible), mesuré seulement pour les cibles que BH pourrait retenir ; `sidak="raw"` redonne l'ancien. Base réelle : k effectif < k pour 9 des 38 cibles mesurées, 23 cibles retenues dans les deux cas ; 0,6 s puis 0,1 s (mémorisé) |
+| A9 | à Léon | 6 plis au lieu de 5 : le PBO walk-forward passerait de 4 à 6 blocs (seuil de fiabilité 6), pour ~20 % de calcul en plus par run |
+| A10 | fait | PBO sur le critère de sélection du dernier run (`selection_metric` : AUC_dir pour un run neuf, IC pour la valeur exacte, F1_dir avant le critère) ; le résultat dit la mesure employée |
+| A11 | fait (runs neufs) | `validation.metric_digits` : 4 décimales pour un run enregistré (hors hachage), aucun arrondi pour un run neuf (scan, Optuna, holdout, CPCV, références) ; balise de méthode « mesures arrondies ». Golden régénéré |
+| A24 | mesuré, documenté | `validation/duel_noise.py` : à talent égal, le challenger gagne 48 à 51 % des duels (125 à 500 lignes indépendantes) ; `BRIER_TOLERANCE` n'en annule que 0,1 à 0,4 % (6 à 9 % à tolérance nulle) ; DeLong décisif à 5 % unilatéral : 4 à 5 %. Éclaire la décision C27 |
+| I35 | déplacé | le challenger en ombre touche la prédiction quotidienne et l'élagage : traité avec le live (paquet 8) |
+

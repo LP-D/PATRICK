@@ -77,6 +77,10 @@ ALL_BY_KEY = {m.key: m for m in (*PANEL, *VALUE_PANEL, *VALUE_EXTRA)}
 
 # Le Brier d'un même modèle bouge de quelques millièmes d'un holdout à l'autre ; le réglage le baisse de 0,006 en moyenne (audit du
 # 2026-10-23). Au-delà de 0,005 de plus que le champion, les probabilités du challenger sont jugées moins fiables : il ne gagne pas.
+# Mesuré par simulation le 2026-12-08 (A24, `validation/duel_noise.py`, 2 000 duels par cas) : à talent ÉGAL, le challenger gagne 48 à
+# 51 % des duels (holdout de 125, 250 ou 500 lignes indépendantes) ; la tolérance n'annule que 0,1 à 0,4 % des victoires à l'AUC (6 à 9 %
+# avec une tolérance nulle). Elle ne protège que d'un Brier nettement pire ; elle ne filtre pas le bruit de l'AUC (DeLong décisif, à
+# α = 5 % unilatéral : 4 à 5 % de faux remplacements -- décision de la correction 27, en attente).
 BRIER_TOLERANCE = 0.005
 # Valeur exacte : sur les 84 premiers champions (27/11/2026), le R² hors échantillon du holdout va de -0,95 à +0,09 (médiane par horizon entre
 # -0,013 et +0,023). Un point de R² de moins que le champion est du bruit d'échantillon ; au-delà, le challenger amplifie ses prévisions à tort.

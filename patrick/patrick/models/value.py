@@ -84,6 +84,12 @@ def get_regressor(algo: str, seed: int = 42, **overrides):
                   "verbose": False, "allow_writing_files": False, "thread_count": n_jobs}
         params.update(overrides)
         return CatBoostRegressor(**params)
+    if algo == "LogisticRegression":
+        # I1 : version « valeur exacte » de la référence linéaire, régression à filet élastique (même C, même l1_ratio).
+        from sklearn.linear_model import ElasticNet
+        c = float(overrides.get("C", 1.0))
+        return ElasticNet(alpha=1.0 / max(c, 1e-12) / 100.0, l1_ratio=float(overrides.get("l1_ratio", 0.5)), max_iter=5000,
+                          random_state=seed)
     raise ValueError(f"Algorithme sans version « valeur exacte » : '{algo}'")
 
 

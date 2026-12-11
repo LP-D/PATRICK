@@ -8,6 +8,9 @@ D41 (200 idées, 2026-12-07) : chaque remplacement porte aussi son critère (`cr
 challenger − champion, dans le sens où plus haut est meilleur), le test de DeLong enregistré avec le duel (`delong_p`, informatif) et le
 nombre de blocs indépendants du holdout (`n_blocks` ≈ séances / horizon). `noise` = True quand DeLong ne distingue pas les deux modèles
 (p ≥ `NOISE_ALPHA`) : le remplacement s'est joué sur un écart que le holdout ne permet pas de trancher (correction 27).
+
+A35 (2026-12-08) : `beats_linear` dit si le modèle du règne battait, quand il a pris le titre, la régression logistique rejouée avec sa
+configuration sur le même holdout (`duel_outcome.beats_linear`, migration 0065) ; None quand la mesure n'existe pas (duel antérieur).
 """
 from __future__ import annotations
 
@@ -53,13 +56,28 @@ def history(conn: sqlite3.Connection, target: str, now: dt.datetime | None = Non
             "WHERE c.target = ? ORDER BY c.horizon", (target,)):
         out.setdefault(int(horizon), []).append({"run_id": run_id, "algo": algo, "start_raw": promoted_at, "end_raw": None,
                                                   "current": True, "lost_by": None, "reason": reason, **duel_detail(None, int(horizon))})
+    linear = beats_linear(conn, [r["run_id"] for reigns in out.values() for r in reigns])
     for reigns in out.values():
         for r in reigns:
+            r["beats_linear"] = linear.get(r["run_id"])
             start, end = _parse(r.pop("start_raw")), _parse(r.pop("end_raw"))
             r["start"] = start.date().isoformat() if start else None
             r["end"] = end.date().isoformat() if end else None
             r["days"] = max(0, ((end or now) - start).days) if start else None
     return dict(sorted(out.items()))
+
+
+def beats_linear(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, bool]:
+    """`{run_id: le modèle battait la référence logistique quand il a pris le titre}` (A35), pour les runs qui ont la mesure."""
+    if not run_ids:
+        return {}
+    try:
+        rows = conn.execute(
+            f"SELECT run_id, beats_linear FROM duel_outcome WHERE run_id IN ({','.join('?' * len(run_ids))}) "
+            "AND decision IN ('promoted_first', 'challenger_wins') AND beats_linear IS NOT NULL ORDER BY duel_id", list(run_ids)).fetchall()
+    except sqlite3.Error:            # base sans `duel_outcome` ou pas encore migrée (0065)
+        return {}
+    return {run_id: bool(flag) for run_id, flag in rows}
 
 
 def duel_detail(duel: dict | None, horizon: int) -> dict:

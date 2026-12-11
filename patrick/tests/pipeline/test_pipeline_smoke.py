@@ -723,3 +723,20 @@ def test_total_window_screening_scores_every_candidate_once_then_walks_forward_t
         assert trackhistory.run_detail(conn, run_id)["phase_breakdown"]["scan_model_fits"] == len(algos) + 2
     finally:
         conn.close()
+
+
+def test_linear_baseline_runs_through_scan_tuning_holdout_and_export(tiny_config, monkeypatch, tmp_path):
+    """I1 (200 idées, 2026-12-08) : la régression logistique passe par toute la chaîne -- grille, Optuna (C, l1_ratio), holdout,
+    export du modèle -- comme un algorithme à arbres."""
+    monkeypatch.setattr(engine_module, "ingest", lambda *a, **k: _synthetic_raw())
+    tiny_config.models.algos = ["LogisticRegression", "RandomForest"]
+
+    result = engine_module.run_pipeline(
+        tiny_config, store=DataStore(root=str(tiny_config.output.dir) + "_store"),
+        db_path=str(tmp_path / "patrick_test.db"))
+
+    board = result["leaderboard"]
+    assert "LogisticRegression" in set(board["algo"])
+    assert board.loc[board["algo"] == "LogisticRegression", "F1_dir"].between(0, 1).all()
+    import os
+    assert result["model_path"] is not None and os.path.exists(result["model_path"])

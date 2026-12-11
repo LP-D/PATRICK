@@ -430,3 +430,22 @@ def test_a_new_run_hash_does_not_depend_on_its_output_folder_and_a_stored_run_ke
     fresh_a.output.dir_in_hash = fresh_b.output.dir_in_hash = False
     assert identity._config_hash(fresh_a) == identity._config_hash(fresh_b)
     assert RunConfig.model_validate_json(fresh_a.model_dump_json()).output.dir_in_hash is False
+
+
+def test_metric_digits_is_a_new_run_rule_outside_the_hash_of_stored_runs():
+    """A11 (200 idées, 2026-12-08) : un run enregistré garde ses mesures à 4 décimales et son hachage ; un run neuf n'arrondit plus."""
+    from patrick.pipeline.identity import _config_hash
+    from patrick.validation.metrics import metrics
+
+    stored = RunConfig.from_stored_json('{"objective": {"target_symbol": "^GSPC"}}')
+    assert stored.validation.metric_digits == 4
+    fresh = stored.model_copy(deep=True)
+    fresh.validation.metric_digits = None
+    assert _config_hash(stored) != _config_hash(fresh)
+    legacy = stored.model_copy(deep=True)
+    legacy.validation.metric_digits = 4
+    assert _config_hash(legacy) == _config_hash(stored)
+    rng = np.random.default_rng(0)
+    y_true, y_pred = rng.integers(0, 4, 301), rng.integers(0, 4, 301)
+    exact = metrics(y_true, y_pred, digits=None)["MCC_4cls"]
+    assert metrics(y_true, y_pred)["MCC_4cls"] == round(exact, 4) and exact != round(exact, 4)

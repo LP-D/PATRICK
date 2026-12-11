@@ -70,3 +70,19 @@ def test_each_replacement_shows_its_criterion_gap_and_delong_test(conn):
 def test_a_duel_without_delong_is_reported_as_untested():
     detail = champion_history.duel_detail({"criterion": "IC+R2_oos", "challenger_score": -0.02, "champion_score": -0.025}, 5)
     assert detail["noise"] is None and detail["delong_p"] is None and abs(detail["gap"] - 0.005) < 1e-9
+
+
+def test_each_reign_says_whether_its_model_beat_the_linear_baseline_when_it_took_the_title(conn):
+    """A35 : `duel_outcome.beats_linear` (migration 0065) du duel où le run a pris le titre ; None sans mesure."""
+    _run(conn, "r1", algo="LightGBM")
+    t2 = _run(conn, "r2", algo="XGBoost")
+    conn.execute("INSERT INTO model_archive (target, horizon, run_id, role, decided_at, algo, run_finished_at, duel_json) "
+                 "VALUES ('AAPL', 1, 'r1', 'replaced_champion', '2026-02-01 08:00:00', 'LightGBM', '2026-01-01 10:00:00', NULL)")
+    conn.execute("INSERT INTO champion (target, horizon, run_id, trial_id, promoted_at, reason) VALUES ('AAPL', 1, 'r2', ?, '2026-02-01 08:00:00', 'won_duel')", (t2,))
+    conn.execute("INSERT INTO duel_outcome (run_id, target, horizon, decision, linear_score, beats_linear) "
+                 "VALUES ('r2', 'AAPL', 1, 'challenger_wins', 0.56, 0)")
+    conn.commit()
+
+    reigns = champion_history.history(conn, "AAPL", now=dt.datetime(2026, 3, 1, tzinfo=dt.UTC))[1]
+
+    assert [r["beats_linear"] for r in reigns] == [None, False]
