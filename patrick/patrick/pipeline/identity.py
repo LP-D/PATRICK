@@ -87,6 +87,8 @@ def _config_hash(config: RunConfig) -> str:
     # C44 : le minimum par classe de la calibration est sans effet sur un run non calibré (0 est déjà retiré par le sérialiseur).
     if not config.models.calibration:
         exclude.setdefault("models", set()).add("calibration_min_class_rows")
+    if config.models.value_distribution == "residuals":           # I27
+        exclude.setdefault("models", set()).add("value_distribution")
     # Idem pour la règle de parcimonie « une erreur-type » : hors du hachage quand elle est désactivée, donc une config qui
     # la désactive garde le hachage d'avant le champ ; activée (défaut), elle change le gagnant et entre dans le hachage.
     selection_exclude = set()
@@ -112,6 +114,10 @@ def _config_hash(config: RunConfig) -> str:
         validation_exclude.add("cpcv_post_test_purge_bars")
     if config.validation.metric_digits == 4:                      # A11 : l'arrondi d'avant le champ garde son hachage
         validation_exclude.add("metric_digits")
+    if config.validation.regime_method == "terciles":             # I21
+        validation_exclude.add("regime_method")
+    if config.validation.label_method == "horizon":               # I8
+        validation_exclude.add("label_method")
     if validation_exclude:
         exclude["validation"] = validation_exclude
     # Idem pour les features de contexte des actions : sans effet sur une cible qui n'est pas une action, et absentes de tout run d'avant

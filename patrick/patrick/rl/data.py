@@ -54,10 +54,24 @@ class RLData:
     price: pd.Series                 # (n + 1) cours, du premier jour utilisable au dernier
     target_col: str
     warnings: list[str] = field(default_factory=list)
+    spread_bps: np.ndarray | None = None   # I11 : demi-spread estimé de chaque ligne (n), None = glissement fixe
 
     @property
     def n(self) -> int:
         return len(self.dates)
+
+
+def liquidity_spread_rows(symbol: str, start: str, dates: pd.DatetimeIndex, floor_bps: float) -> np.ndarray | None:
+    """I11 : demi-spread de Corwin-Schultz de chaque date de décision (au moins `floor_bps`) ; None sans plus hauts / plus bas."""
+    from patrick.data.sources.yfinance_source import download_ohlc
+    from patrick.simulate import liquidity
+
+    try:
+        ohlc = download_ohlc(symbol, start)
+    except Exception:  # noqa: BLE001 -- fournisseur : le glissement fixe s'applique
+        return None
+    spread = liquidity.daily_spread_bps(ohlc, dates, floor_bps)
+    return None if spread is None else spread.to_numpy(dtype=float)
 
 
 def build_rl_data(raw: pd.DataFrame, config: RLRunConfig, target_col: str, base_pool_builder=None, keep_last: bool = False) -> RLData:

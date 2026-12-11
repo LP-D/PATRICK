@@ -102,7 +102,7 @@ def trend_positions(price: pd.Series, rows: np.ndarray, settings: RLSettings) ->
     return sig[rows] * settings.benchmark_position
 
 
-def _net_from_positions(pos: np.ndarray, fwd: np.ndarray, fee: float, prev: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+def _net_from_positions(pos: np.ndarray, fwd: np.ndarray, fee: float | np.ndarray, prev: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     costs = np.abs(np.diff(np.concatenate([[prev], pos]))) * fee
     return pos * fwd - costs, costs
 
@@ -128,6 +128,8 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     s = config.rl
     folds = make_folds(data.n, s)
     fee = (s.cost_bps + s.slippage_bps) / 1e4
+    fee_bps_rows = None if data.spread_bps is None else float(s.cost_bps) + np.asarray(data.spread_bps, dtype=float)   # I11
+    fee_out: list[np.ndarray] = []
     every = int(s.rebalance_every)
     bench = s.benchmark_position
     base_seed = int(config.output.seed)
@@ -173,8 +175,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         x_fit, x_all = rl_data.scale_fold(fit_frame, data.features.iloc[rows_all], cols)
         sd = float(np.std(fwd_fit))
         reward_scale = 1.0 / sd if sd > 0 else 1.0
-        core_train = TradingCore(x_fit, fwd_fit, s, reward_scale, fee_mult=float(s.train_cost_mult))
-        core_eval = TradingCore(x_all, fwd_all, s, reward_scale)
+        core_train = TradingCore(x_fit, fwd_fit, s, reward_scale, fee_mult=float(s.train_cost_mult),
+                                 fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_fit])
+        core_eval = TradingCore(x_all, fwd_all, s, reward_scale, fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_all])
         lo, hi = fold.test_lo - fold.train_lo, fold.test_hi - fold.train_lo
         val_lo, val_hi = n_fit + 1, n_train
 
@@ -227,7 +230,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         test_rows = np.arange(fold.test_lo, fold.test_hi)
         fwd_test = data.fwd_ret[test_rows]
         mpos = momentum_positions(price_by_row, test_rows, s)
-        mnet, _mc = _net_from_positions(mpos, fwd_test, fee, mom_prev)
+        fee_test = np.full(len(test_rows), fee) if fee_bps_rows is None else fee_bps_rows[test_rows] / 1e4
+        fee_out.append(fee_test)
+        mnet, _mc = _net_from_positions(mpos, fwd_test, fee_test, mom_prev)
         mom_prev = float(mpos[-1])
         out_dates.extend(data.dates[test_rows])
         pos_all.append(ens["positions"])
@@ -267,9 +272,10 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     # propre résumé, mais la courbe recollée, le CSV et les tests statistiques voient une seule vie de compte).
     net, pos, costs, _ruin = rl_metrics.apply_ruin(net, pos, costs)
     a_net, a_pos, a_cost, _ = rl_metrics.apply_ruin(np.concatenate(agent_net), np.concatenate(agent_pos), np.concatenate(agent_cost))
-    mom_costs = np.abs(np.diff(np.concatenate([[0.0], mpos]))) * fee
+    fee_all = np.concatenate(fee_out) if fee_out else np.zeros(0)
+    mom_costs = np.abs(np.diff(np.concatenate([[0.0], mpos]))) * fee_all
     mom, mpos, mom_costs, _ = rl_metrics.apply_ruin(mom, mpos, mom_costs)
-    trend, trend_costs = _net_from_positions(tpos, bh, fee)
+    trend, trend_costs = _net_from_positions(tpos, bh, fee_all)
     strategy = rl_metrics.summarize(net, pos, costs, dates)
     control = np.concatenate(controlled)
     strategy["agent_share"] = float(control.mean()) if len(control) else float("nan")

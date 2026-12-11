@@ -28,6 +28,7 @@ l'explique et propose le choix manuel.
 """
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 
@@ -117,12 +118,49 @@ def auto_benchmark(target_symbol: str, source: str = "yfinance") -> Benchmark:
     return _fallback(target, WORLD, "classe d'actif non reconnue : marché mondial")
 
 
+SECTOR_KEYWORDS = frozenset({"SECTEUR", "SECTOR"})
+
+
+def is_sector_request(text: str | None) -> bool:
+    return _norm(text or "") in SECTOR_KEYWORDS
+
+
+@functools.lru_cache(maxsize=256)
+def _sector_of(symbol: str) -> str | None:
+    from patrick.analysis.valuation import load_info
+
+    return load_info(symbol).get("sector") or None
+
+
+def sector_benchmark(target_symbol: str, sector: str | None = None) -> Benchmark:
+    """I42 (200 idées, 2026-12-11) : l'alpha contre le SECTEUR, pas seulement contre l'indice. Benchmark = ETF SPDR du secteur
+    (XLK, XLF...) d'une action américaine, secteur lu chez Yahoo (une fois par session). Enregistré comme un choix manuel (le symbole de
+    l'ETF) : le run reste reproductible même si Yahoo reclasse le titre. Hors États-Unis, pas d'ETF sectoriel de référence chez Yahoo :
+    l'erreur propose de saisir l'indice ou l'ETF du secteur à la main."""
+    from patrick.earnings.exchanges import SECTOR_ETF_US, is_us
+
+    target = _norm(target_symbol)
+    if not (classify_asset_class(target).startswith("equities") and is_us(target)):
+        raise BenchmarkError(f"{target} : l'ETF du secteur n'est proposé que pour une action américaine (ETF SPDR) ; "
+                             "saisir à la main l'indice ou l'ETF sectoriel voulu.")
+    sector = sector or _sector_of(target)
+    etf = SECTOR_ETF_US.get(sector or "")
+    if etf is None:
+        raise BenchmarkError(f"{target} : secteur {'inconnu' if not sector else repr(sector)} chez Yahoo, pas d'ETF sectoriel associé ; "
+                             "saisir le benchmark à la main.")
+    if etf == target:
+        raise BenchmarkError(f"{target} : le benchmark ne peut pas être la cible lui-même.")
+    return Benchmark(etf, "manual", f"ETF du secteur « {sector} » : {etf}")
+
+
 def resolve_benchmark(target_symbol: str, override: str | None = None, source: str = "yfinance") -> Benchmark:
-    """Choix manuel s'il est donné (et valide), sinon détermination automatique."""
+    """Choix manuel s'il est donné (et valide), « secteur » pour l'ETF du secteur (I42), sinon détermination automatique."""
     target = _norm(target_symbol)
     chosen = _norm(override or "")
     if not chosen:
         return auto_benchmark(target, source)
+    if is_sector_request(chosen):
+        return sector_benchmark(target)
     if not _TICKER_RE.fullmatch(chosen):
         raise BenchmarkError(f"benchmark invalide : {override!r}")
     if chosen == target:

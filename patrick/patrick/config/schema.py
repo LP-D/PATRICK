@@ -255,6 +255,12 @@ class ValidationConfig(BaseModel):
     # Décimales des mesures (A11 des 200 idées, 2026-12-08) : 4 pour tout run enregistré (relu tel quel, hors hachage) ; aucun arrondi
     # (`None`) pour un run neuf -- l'arrondi à 4 décimales créait des ex-aequo artificiels (classement, règle 1-SE, PBO).
     metric_digits: int | None = Field(default=4, ge=0)
+    # Régimes CALM / NORMAL / STRESS (I21 des 200 idées, 2026-12-11) : « terciles » (tout run, hors hachage) ou « hmm », l'état le plus
+    # probable d'un modèle de Markov caché à 3 états, FILTRÉ (causal), ajusté sur l'entraînement. Sur option ([S] : à mesurer).
+    regime_method: Literal["terciles", "hmm"] = "terciles"
+    # Étiquette (I8 des 200 idées, 2026-12-11) : « horizon » (rendement à h séances, tout run, hors hachage) ou « triple_barrier »
+    # (première barrière touchée, ramenée aux 4 classes : `features/target.py::apply_triple_barrier`). Cible brute seulement.
+    label_method: Literal["horizon", "triple_barrier"] = "horizon"
     # Correction report, D3: fold-size guard that already existed (verified,
     # not added) -- `_FoldContext.prepare`/`_evaluate_holdout` exclude (now
     # with an explicit warning, see `pipeline/engine.py`) any fold below this
@@ -390,6 +396,9 @@ class ModelsConfig(BaseModel):
     # C44 : minimum de lignes de calibration par classe du modèle pour garder l'isotonique (sinon Platt pour cet ajustement).
     # 0 = pas de minimum (runs enregistrés avant la règle) ; un run neuf calibré reçoit `D.CALIBRATION_MIN_CLASS_ROWS`.
     calibration_min_class_rows: int = Field(0, ge=0)
+    # I27 (200 idées, 2026-12-11), objectif « valeur exacte » : probabilités de classe tirées des erreurs hors échantillon (« residuals »,
+    # même loi pour toutes les lignes) ou de quantiles conditionnels (« quantile » : LightGBM, une forêt par quantile). Hors hachage par défaut.
+    value_distribution: Literal["residuals", "quantile"] = "residuals"
     # Empilement (`models/stacking.py`) : ajoute « Stacking » à la grille du scan. `stacking_n_models` = nombre de modèles de base,
     # saisi à la main ; ils sont tirés au hasard parmi les algorithmes à arbres de `algos` (rigueur allégée : pas d'Optuna, pas de
     # sélection), puis un méta-modèle pondère leurs probabilités hors-échantillon.

@@ -35,7 +35,8 @@ OBS_CLIP = 5.0
 
 
 class TradingCore:
-    def __init__(self, features: np.ndarray, fwd_ret: np.ndarray, settings: RLSettings, reward_scale: float, fee_mult: float = 1.0):
+    def __init__(self, features: np.ndarray, fwd_ret: np.ndarray, settings: RLSettings, reward_scale: float, fee_mult: float = 1.0,
+                 fee_bps_rows: np.ndarray | None = None):
         features = np.asarray(features, dtype=np.float32)
         fwd_ret = np.asarray(fwd_ret, dtype=np.float64)
         if features.ndim != 2 or len(features) != len(fwd_ret):
@@ -48,6 +49,8 @@ class TradingCore:
         self.n_features = features.shape[1]
         self.obs_dim = self.n_features * int(settings.obs_lookback) + (1 if settings.include_position else 0)
         self.fee = (float(settings.cost_bps) + float(settings.slippage_bps)) / 1e4 * float(fee_mult)
+        # I11 : coût de chaque ligne (frais + demi-spread estimé du jour, en points de base) quand `liquidity_spread` est demandé
+        self.fee_rows = None if fee_bps_rows is None else np.asarray(fee_bps_rows, dtype=np.float64) / 1e4 * float(fee_mult)
         self.t = 0
         self.end = self.n
         self.pos = 0.0
@@ -86,7 +89,7 @@ class TradingCore:
         -100 % ; une perte totale (`self.ruined`) termine l'épisode."""
         lev = float(self.s.max_leverage)
         target = float(np.clip(target_pos, -lev if self.s.allow_short else 0.0, lev))
-        cost = abs(target - self.pos) * self.fee
+        cost = abs(target - self.pos) * (self.fee if self.fee_rows is None else self.fee_rows[self.t])
         net = target * self.fwd_ret[self.t] - cost
         if net <= -1.0:
             net = -1.0

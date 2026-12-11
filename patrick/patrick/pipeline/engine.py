@@ -668,6 +668,7 @@ class ValueData:
     hi_te: np.ndarray
     gap: int = 0
     sign_first: bool = False
+    distribution: str = "residuals"        # I27 : `models.value_distribution`
 
 
 def _value_data(config: RunConfig, target_series: pd.Series, tr_mask: np.ndarray, te_mask: np.ndarray, horizon: int) -> ValueData | None:
@@ -680,7 +681,7 @@ def _value_data(config: RunConfig, target_series: pd.Series, tr_mask: np.ndarray
     r = ret.reindex(target_series.index).to_numpy(dtype=float)
     b = bounds.reindex(target_series.index)
     return ValueData(r[tr_mask], r[te_mask], b["lo"].to_numpy(dtype=float)[te_mask], b["hi"].to_numpy(dtype=float)[te_mask], int(horizon),
-                     spec_for(config).sign_first)
+                     spec_for(config).sign_first, config.models.value_distribution)
 
 
 class _FoldContext:
@@ -1145,10 +1146,10 @@ def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: 
                     seed: int, sample_weight: np.ndarray | None, algo_overrides: dict, metric_digits: int | None = 4,
                     return_proba: bool = False):
     """Branche « valeur exacte » de `_fit_eval_full` : mêmes sorties (mesures, classe prédite, confiance, P(hausse))."""
-    model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first).fit(
-        X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
+    model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first,
+                                 distribution=value.distribution).fit(X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
     r_hat = model.predict_value(X_te)
-    proba = value_lib.class_proba(r_hat, model.residuals_, value.lo_te, value.hi_te, value.sign_first)
+    proba = model.predict_proba(X_te, bounds=(value.lo_te, value.hi_te))
     best = np.argmax(proba, axis=1)
     y_pred = value_lib.CLASSES[best]
     confidence = proba[np.arange(len(best)), best]

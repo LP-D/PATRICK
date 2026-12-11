@@ -119,6 +119,12 @@
                 </select>
                 <p class="hint">{{ t('value_criterion_hint') }}</p>
             </label>
+            <label id="value-distribution-field"{% if view.task != 'value' %} hidden{% endif %}>{{ t('field_value_distribution') }}
+                <select name="value_distribution">
+                    <option value="residuals" {% if view.value_distribution != 'quantile' %}selected{% endif %}>{{ t('value_distribution_residuals') }}</option>
+                    <option value="quantile" {% if view.value_distribution == 'quantile' %}selected{% endif %}>{{ t('value_distribution_quantile') }}</option>
+                </select>
+            </label>
 
             <label>{{ t('field_horizons') }}
                 {# Phase 1 (feature/expanded-horizons) : la liste propose
@@ -327,6 +333,18 @@
                 <select name="regime_threshold_mode">
                     <option value="quantile" {% if view.regime_threshold_mode == 'quantile' %}selected{% endif %}>{{ t('regime_threshold_mode_quantile') }}</option>
                     <option value="fixed" {% if view.regime_threshold_mode == 'fixed' %}selected{% endif %}>{{ t('regime_threshold_mode_fixed') }}</option>
+                </select>
+            </label>
+            <label>{{ t('field_label_method') }}
+                <select name="label_method">
+                    <option value="horizon" {% if view.label_method != 'triple_barrier' %}selected{% endif %}>{{ t('label_method_horizon') }}</option>
+                    <option value="triple_barrier" {% if view.label_method == 'triple_barrier' %}selected{% endif %}>{{ t('label_method_triple_barrier') }}</option>
+                </select>
+            </label>
+            <label>{{ t('field_regime_method') }}
+                <select name="regime_method">
+                    <option value="terciles" {% if view.regime_method != 'hmm' %}selected{% endif %}>{{ t('regime_method_terciles') }}</option>
+                    <option value="hmm" {% if view.regime_method == 'hmm' %}selected{% endif %}>{{ t('regime_method_hmm') }}</option>
                 </select>
             </label>
             <label>{{ t('field_regime_threshold_lo') }}
