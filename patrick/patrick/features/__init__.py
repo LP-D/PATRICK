@@ -1,3 +1,5 @@
 """Variables du pipeline."""
 # A3 : GJR-GARCH, APARCH et HAR-RV rejoignent le registre de `vol_models` sans modifier ce fichier (empreinte du cache inchangée).
+# C10/A6 (200 idées) : filtre de Kalman des runs neufs, même principe (empreinte propre, cache de variables inchangé).
+from patrick.features import kalman_variants as _kalman_variants  # noqa: F401
 from patrick.features import vol_models_extra as _vol_models_extra  # noqa: F401

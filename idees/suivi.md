@@ -20,7 +20,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | Paquet | Thème | Codes | État |
 |---|---|---|---|
 | 1 | Comptage des essais, DSR, famille BH | C14, C22, C26, C35, C43, C44, C50 | fait (PR du paquet 1) |
-| 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | à faire |
+| 2 | Fuites et purge (runs neufs) | C9, C10, C12, A6, A12 | fait (PR du paquet 2) |
 | 3 | Simulateur, fonds, Black-Litterman | C25, C28, C29, C45, C46, I9, I10, I14, I15, I47 | à faire |
 | 4 | Honnêteté de l'interface | C27→D41, C30, C33, C34, C47, C49, D20, D38, D47 | à faire |
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | à faire |
@@ -52,3 +52,16 @@ du 2026-08-11), exposer l'appli au réseau local (D37).
 | C43 | fait | la lecture du PBO (run, cible) cite les essais incomplets et les runs d'un autre découpage exclus |
 | C44 | fait (runs neufs calibrés) | sous 10 lignes de calibration pour une classe, l'isotonique cède la place à Platt (walk-forward et calibrateur exporté) ; `models.calibration_min_class_rows`, hors JSON et hors hachage à 0 |
 | C50 | fait | le DSR du simulateur compte les essais de la cible **à l'horizon du run** (+ la simulation), comme le compteur d'essais du run ; METHODOLOGY.md section 4 le dit, et le paragraphe périmé « DSR pas appelé » est corrigé |
+
+## Paquet 2 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| C9 | fait | cible : `bfill` retiré (sans effet sur une cible ingérée, coupée à sa première cotation) ; Kalman des runs neufs : départ à la première valeur finie |
+| C10 | fait (runs neufs) | `kalman_mm` : covariances par les moments des différences, indépendantes de la longueur du train (l'ancienne règle : r = 15,8 à 1 500 lignes, 1 370 à 6 000 pour un vrai bruit de 0,25) |
+| A6 | option, avec sa mesure | `kalman_em` (EM) dans le formulaire : 4,5 s par série à 1 500 lignes, 18 s à 6 000 ; les moments sont la règle des runs neufs |
+| C12 | faux positif (walk-forward) | le train précède le test, aucune fenêtre ne fuit ; la fuite par les fenêtres n'existe qu'en CPCV (A12). Docstring de l'embargo et METHODOLOGY corrigées |
+| A12 | fait (runs neufs, CPCV) | purge après chaque groupe de test = plus longue fenêtre des familles du run (`features/lookback.py`) : 252 par défaut, 756 avec cycles longs ou Guida |
+
+Les runs enregistrés gardent `kalman` et leur purge (valeurs écrites dans leur configuration). Le golden master change (le pipeline des
+runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.

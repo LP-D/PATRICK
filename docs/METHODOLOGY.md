@@ -31,7 +31,18 @@ Deux fuites distinctes, deux mécanismes distincts :
   features à fenêtre glissante (moyennes mobiles, EWMA, volatilité
   réalisée...) calculées juste après la coupure incluent encore des
   observations du train, donc restent corrélées avec lui même une fois le
-  label "propre" (déjà géré par la purge).
+  label "propre" (déjà géré par la purge). En walk-forward, ce n'est pas
+  une fuite : le train précède toujours le test, une ligne de test qui
+  regarde dans le train ne voit que le passé, comme une prédiction live
+  (C12 des 200 idées : un embargo d'une barre à h = 1 n'y est pas une
+  faiblesse). La fuite par les fenêtres va dans l'autre sens — une ligne de
+  **train** placée juste **après** un groupe de test — et n'existe qu'en
+  CPCV : purge après chaque groupe de test (`cpcv_post_test_purge_bars`),
+  aussi large que la plus longue fenêtre des familles de variables du run
+  pour un run neuf (`features/lookback.py`, A12 : 252 barres par défaut,
+  756 avec les cycles longs ou les fenêtres Guida). Les filtres récursifs
+  (EGARCH, Kalman, HMM) ont une mémoire qui décroît sans fin : le plancher
+  de 252 barres les couvre en pratique, pas en toute rigueur.
 
 Vérifié par un test de corruption du futur bout-en-bout
 (`tests/pipeline/test_leakage.py::test_corrupting_the_future_does_not_change_train_features_or_model`)
@@ -841,6 +852,20 @@ sortie mais ne l'étaient pas dans leur AJUSTEMENT.
   d'un fold précoce. Corrigé en réajustant par fold (paramètre
   `fit_end_idx`, train uniquement) — le coût est un réajustement complet à
   chaque fold plutôt qu'un ajustement unique amorti.
+- **Filtre de Kalman** (paquet 2 des 200 idées, runs neufs) : l'ancien
+  filtre (`vol_models.kalman_filtered_level`, gardé pour rejouer les runs
+  enregistrés) fixait le bruit d'observation à 10 % de la variance du
+  NIVEAU sur le train : sur un cours en tendance, cette variance croît avec
+  la longueur du train (marche aléatoire de bruit 0,25 : 15,8 à 1 500
+  lignes, 1 370 à 6 000), donc l'échelle de lissage changeait d'un fold à
+  l'autre (C10) ; il comblait aussi le début de la série par sa première
+  valeur connue, une valeur future (C9). Un run neuf utilise `kalman_mm`
+  (`features/kalman_variants.py`) : covariances du modèle de niveau local
+  par la méthode des moments des différences (r = −autocovariance d'ordre 1,
+  q = Var(d) − 2r, sur le train), indépendantes de la longueur du train ;
+  filtre lancé à la première valeur finie. `kalman_em` (EM de pykalman, A6)
+  est disponible sur demande : 4,5 s par série à 1 500 lignes, 18 s à 6 000,
+  contre un temps négligeable pour les moments.
 - **`features/target.py::build_target`** : les seuils de classification
   (quartiles définissant DOWN_FORT/DOWN_FAIBLE/UP_FAIBLE/UP_FORT) étaient
   fittés sur des fenêtres de label qui chevauchaient la coupure

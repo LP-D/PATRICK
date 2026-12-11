@@ -70,6 +70,7 @@ from patrick.features import (
     equity_context,
     equity_fundamentals,
     guida,
+    kalman_variants,
     long_cycle,
     parametric_parallel,
     pool_cache,
@@ -77,6 +78,7 @@ from patrick.features import (
     technical,
     vol_models,
 )
+from patrick.features import lookback as feature_lookback
 from patrick.features import macro as feat_macro
 from patrick.features.alpha_target import baseline_price_series, run_target
 from patrick.features.fracdiff import fracdiff_level
@@ -2586,8 +2588,12 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         config.validation.drop_stale_returns = True
         config.validation.cpcv_thresholds_per_combo = True
         config.validation.sign_first_classes = True
+        # C10/A6/C9 : l'ancien filtre de Kalman (échelle de lissage liée à la longueur du train, début comblé par le futur) cède la
+        # place à `kalman_mm` (covariances par les moments, `features/kalman_variants.py`).
+        config.features.vol_models = kalman_variants.new_run_models(config.features.vol_models)
         if config.validation.cpcv_post_test_purge_bars is None:
-            config.validation.cpcv_post_test_purge_bars = cpcv_module.CPCV_FEATURE_LOOKBACK_BARS
+            # A12 : purge après chaque groupe de test du CPCV = plus longue fenêtre des familles de variables du run (au moins 252).
+            config.validation.cpcv_post_test_purge_bars = feature_lookback.max_feature_lookback(config)
         if config.models.calibration and not config.models.calibration_min_class_rows:
             config.models.calibration_min_class_rows = D.CALIBRATION_MIN_CLASS_ROWS     # C44
     t0 = time.time()
