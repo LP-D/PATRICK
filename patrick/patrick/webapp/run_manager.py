@@ -215,6 +215,9 @@ def _timing(job: dict, conn, ctx: tuple | None = None) -> dict:
         remaining, overdue = eta.remaining_seconds(estimate, job["phase"], active, spent)
         out.update(estimated_remaining_s=round(remaining), eta_overdue=overdue,
                    eta_confidence="moderate" if estimate.basis == "exact" and estimate.n >= _ETA_SOLID_N else "low")
+        if estimate.low_ratio is not None and estimate.high_ratio is not None and not overdue:
+            # D26 : intervalle à 80 % du reste, d'après la dispersion des durées des runs comparables
+            out.update(estimated_remaining_lo_s=round(remaining * estimate.low_ratio), estimated_remaining_hi_s=round(remaining * estimate.high_ratio))
     return out
 
 
@@ -236,6 +239,8 @@ def _job_view(job: dict, queue_position: int | None, conn=None, ctx: tuple | Non
         if from_progress is not None and weak:
             timing.update(estimated_remaining_s=from_progress, eta_basis="progress", eta_overdue=False,
                           eta_confidence=_eta_confidence(progress_done, progress_total))
+            timing.pop("estimated_remaining_lo_s", None)          # l'intervalle venait de l'historique, pas de l'extrapolation
+            timing.pop("estimated_remaining_hi_s", None)
     return {
         "id": job["job_id"],
         "name": name,
@@ -398,6 +403,25 @@ def queued_runs() -> list[dict]:
         return views
     finally:
         conn.close()
+
+
+def night_queue(active: dict | None, queue: list[dict], auto_ids: set[str] | None = None) -> dict:
+    """D27 (200 idées, 2026-12-08) : la file posée sur une frise, à partir de maintenant -- le run en cours pour son reste, puis chaque run
+    en file pour sa durée attendue, l'un après l'autre (la file passe un run à la fois). Un run sans run comparable terminé reçoit la
+    médiane des durées connues (`guessed`) pour garder sa place. `{items: [{id, name, kind, start_s, dur_s, guessed, auto, running}],
+    total_s}` ; `auto` : mis en file par le réentraînement automatique."""
+    auto_ids = auto_ids or set()
+    rows = ([(active, True, active.get("estimated_remaining_s"))] if active is not None else []) + \
+           [(job, False, job.get("estimated_duration_s")) for job in queue]
+    known = sorted(float(d) for _, _, d in rows if d is not None)
+    fallback = known[len(known) // 2] if known else 1800.0
+    items, t = [], 0.0
+    for job, running, dur in rows:
+        d = float(dur) if dur is not None else fallback
+        items.append({"id": job["id"], "name": job.get("name") or job["id"], "kind": job.get("kind"), "start_s": t, "dur_s": d,
+                      "guessed": dur is None, "auto": job["id"] in auto_ids, "running": running})
+        t += d
+    return {"items": items, "total_s": t}
 
 
 def queue_eta(active: dict | None, queue: list[dict]) -> dict:

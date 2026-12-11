@@ -35,10 +35,10 @@ from jinja2 import pass_context
 
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
-from patrick.core.numeric import is_nan
 from patrick.tracking import db as trackdb
 from patrick.wealth import importer, ledger, service, symbols
 from patrick.wealth import prices as wealth_prices
+from patrick.webapp import numfmt
 from patrick.webapp.i18n import server as i18n_server
 
 
@@ -96,34 +96,17 @@ def _ledger_call(fn, *args, **kwargs):
         conn.close()
 
 
-def _fmt_number(value, digits: int) -> str:
-    return f"{value:,.{digits}f}".replace(",", "\u202f").replace(".", ",")
-
-
-def _en_number(value: float, digits: int) -> str:
-    return f"{value:,.{digits}f}"
-
-
 def fmt_eur(value, digits: int = 2) -> str:
-    """French money format (narrow no-break space thousands, decimal comma)."""
-    if value is None or is_nan(value):
-        return "—"
-    return _fmt_number(float(value), digits) + "\u00a0€"
+    """French money format (narrow no-break space thousands, decimal comma) : `webapp/numfmt` (D23)."""
+    return numfmt.eur(value, digits)
 
 
 def fmt_pct(value, digits: int = 1, signed: bool = False) -> str:
-    if value is None or is_nan(value):
-        return "—"
-    v = float(value) * 100
-    sign = "+" if signed and v > 0 else ""
-    return sign + _fmt_number(v, digits) + "\u00a0%"
+    return numfmt.pct(value, digits, signed)
 
 
 def fmt_qty(value) -> str:
-    if value is None or is_nan(value):
-        return "—"
-    v = float(value)
-    return _fmt_number(v, 0 if abs(v - round(v)) < 1e-9 else 4)
+    return numfmt.qty(value)
 
 
 def register(app: FastAPI, templates, context) -> None:
@@ -134,26 +117,15 @@ def register(app: FastAPI, templates, context) -> None:
 
     @pass_context
     def _eur(context, value, digits: int = 2) -> str:
-        text = fmt_eur(value, digits)
-        if not _english(context) or text == "—":
-            return text
-        return "€" + _en_number(float(value), digits)
+        return numfmt.eur(value, digits, "en" if _english(context) else "fr")
 
     @pass_context
     def _pct(context, value, digits: int = 1, signed: bool = False) -> str:
-        text = fmt_pct(value, digits, signed)
-        if not _english(context) or text == "—":
-            return text
-        v = float(value) * 100
-        return ("+" if signed and v > 0 else "") + _en_number(v, digits) + "%"
+        return numfmt.pct(value, digits, signed, "en" if _english(context) else "fr")
 
     @pass_context
     def _qty(context, value) -> str:
-        text = fmt_qty(value)
-        if not _english(context) or text == "—":
-            return text
-        v = float(value)
-        return _en_number(v, 0 if abs(v - round(v)) < 1e-9 else 4)
+        return numfmt.qty(value, "en" if _english(context) else "fr")
 
     templates.env.filters["eur"] = _eur
     templates.env.filters["pct"] = _pct

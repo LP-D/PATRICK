@@ -92,6 +92,7 @@ from patrick.webapp import (
     market_data,
     market_regime,
     nav_registry,
+    numfmt,
     predictions_snapshot,
     progress_steps,
     rl_compare,
@@ -312,6 +313,15 @@ def _tx_filter(context, text):
 
 
 templates.env.filters["tx"] = _tx_filter
+
+
+@pass_context
+def _num_filter(context, value, digits: int = 2, signed: bool = False, unit: str | None = None, scale: float = 1.0):
+    """`{{ v | num(1, unit="%", scale=100) }}` : nombre aux séparateurs de la langue de la page (D23, `webapp/numfmt.py`)."""
+    return numfmt.number(value, digits, context.get("lang") or i18n.DEFAULT_LANG, signed=signed, unit=unit, scale=scale)
+
+
+templates.env.filters["num"] = _num_filter
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -2693,6 +2703,29 @@ def macro_page(request: Request):
     )
 
 
+@app.get("/fragments/dcc-map")
+async def dcc_map_fragment(request: Request, symbols: str | None = None):
+    """D35 (200 idées, 2026-12-08) : corrélations dynamiques (DCC) entre cibles, avec un curseur de date ; calculé à l'ouverture du bloc."""
+    import json as _json
+
+    from patrick.webapp import dcc_map
+
+    syms = dcc_map.parse_symbols(symbols)
+    data = await run_in_threadpool(dcc_map.build, syms)
+    payload = _json.dumps({"dates": data["dates"], "classes": data["classes"], "matrices": data["matrices"]}, separators=(",", ":"))
+    return templates.TemplateResponse(request, "_dcc_map.html", {"dm": data, "payload": payload, "symbols_raw": ",".join(syms),
+                                                                 **_i18n_context(request)})
+
+
+@app.get("/fragments/macro-curves")
+async def macro_curves_fragment(request: Request):
+    """D33 (200 idées, 2026-12-08) : structure par terme du VIX et courbe des taux du jour (lac local, ~0,7 s), sous le titre de /macro."""
+    from patrick.webapp import macro_curves
+
+    data = await run_in_threadpool(macro_curves.build)
+    return templates.TemplateResponse(request, "_macro_curves.html", {"mc": data, **_i18n_context(request)})
+
+
 @app.get("/fragments/macro-alfred")
 def macro_alfred_fragment(request: Request):
     """Tableau FRED contre ALFRED de la page Macro, lu dans le cache local (jamais d'appel réseau ici)."""
@@ -2888,6 +2921,7 @@ def target_page(request: Request, ticker: str, fdr_alpha: float = 0.10):
     asset = {"symbol": ticker, "group": group, "class_key": class_key,
              "class_url": asset_classes.BY_KEY[class_key].url if class_key else None,
              "source": forms.TARGET_SOURCE_BY_SYMBOL.get(ticker, "yfinance"), "history": asset_view.history(ticker),
+             "freshness": asset_view.freshness(ticker, forms.TARGET_SOURCE_BY_SYMBOL.get(ticker, "yfinance")),     # D40
              "peers": [] if non_target else asset_view.peers(ticker, group, forms.TARGET_GROUPS), "funds": funds,
              "context": asset_view.market_context(ticker),
              "slug": forms.slug_target(ticker),

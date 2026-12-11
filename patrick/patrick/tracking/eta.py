@@ -145,6 +145,29 @@ def signatures(cfg: dict) -> tuple[str, str, str]:
 
 # ---------------------------------------------------------------------------------------------------------------- historique
 
+SPREAD_MIN_N = 5
+SPREAD_Q = (0.10, 0.90)
+
+
+def spread_ratios(values: list[float]) -> tuple[float, float] | tuple[None, None]:
+    """D26 (200 idées, 2026-12-08) : dispersion des durées des runs comparables, en multiples de leur moyenne réduite -- 10e et 90e
+    centiles (interpolation linéaire). Appliquée au reste estimé, elle en donne un intervalle à 80 % ; aucun intervalle sous
+    `SPREAD_MIN_N` runs (centiles trop instables)."""
+    vals = sorted(v for v in values if v > 0)
+    if len(vals) < SPREAD_MIN_N:
+        return None, None
+    mean = trimmed_mean(vals)
+    if mean <= 0:
+        return None, None
+
+    def q(level: float) -> float:
+        pos = level * (len(vals) - 1)
+        lo = int(pos)
+        hi = min(lo + 1, len(vals) - 1)
+        return vals[lo] + (vals[hi] - vals[lo]) * (pos - lo)
+    return min(1.0, q(SPREAD_Q[0]) / mean), max(1.0, q(SPREAD_Q[1]) / mean)
+
+
 def trimmed_mean(values: list[float]) -> float:
     vals = sorted(values)
     k = int(len(vals) * TRIM) if len(vals) >= MIN_TRIM_N else 0
@@ -167,6 +190,8 @@ class Estimate:
     basis: str                        # exact | near | family
     n: int                            # runs terminés sur lesquels repose l'estimation
     n_phases: int = 0                 # dont chronométrés par étape
+    low_ratio: float | None = None    # D26 : 10e et 90e centiles des durées comparables rapportés à leur moyenne (None sous SPREAD_MIN_N runs)
+    high_ratio: float | None = None
 
 
 @dataclass
@@ -186,7 +211,9 @@ class History:
                 if phases and n_phased >= 1:
                     # Les jobs chronométrés par étape sont la mesure la plus récente et la plus fine : leur somme fait foi quand elle existe.
                     total = sum(phases.values())
-                return Estimate(total_s=total, phases=phases, order=order, basis=basis, n=len(bucket.totals), n_phases=n_phased)
+                low, high = spread_ratios(bucket.totals)
+                return Estimate(total_s=total, phases=phases, order=order, basis=basis, n=len(bucket.totals), n_phases=n_phased,
+                                low_ratio=low, high_ratio=high)
         return None
 
 

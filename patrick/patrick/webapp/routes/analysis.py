@@ -28,6 +28,7 @@ from patrick.analysis import (
     registry,
     rl_sections,
 )
+from patrick.core.clock import local_now
 from patrick.tracking import db as trackdb
 from patrick.tracking import health, research_notes, weekly_report
 from patrick.tracking import journal as journal_mod
@@ -173,17 +174,35 @@ def register(app: FastAPI, templates, context) -> None:
         return JSONResponse(result)
 
     @app.get("/api/runs/{run_id}/export/predictions.csv")
-    async def export_predictions(run_id: str):
+    async def export_predictions(run_id: str, trial: int | None = None):
         def work():
             conn = trackdb.connect()
             try:
-                return exports.predictions_csv(conn, run_id)
+                return exports.predictions_csv(conn, run_id, trial)
             finally:
                 conn.close()
         body = await run_in_threadpool(work)
         if body is None:
             raise HTTPException(status_code=404, detail="Run introuvable")
-        return Response(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="predictions_{_safe_name(run_id)}.csv"'})
+        suffix = f"_essai{trial}" if trial is not None else ""
+        return Response(body, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="predictions_{_safe_name(run_id)}{suffix}.csv"'})
+
+    @app.get("/api/runs/{run_id}/export/predictions.parquet")
+    async def export_predictions_parquet(run_id: str, trial: int | None = None):
+        """D43 (200 idées, 2026-12-08) : les prédictions d'un essai en Parquet (format machine, types conservés)."""
+        def work():
+            conn = trackdb.connect()
+            try:
+                return exports.predictions_parquet(conn, run_id, trial)
+            finally:
+                conn.close()
+        body = await run_in_threadpool(work)
+        if body is None:
+            raise HTTPException(status_code=404, detail="Run introuvable")
+        suffix = f"_essai{trial}" if trial is not None else ""
+        return Response(body, media_type="application/vnd.apache.parquet",
+                        headers={"Content-Disposition": f'attachment; filename="predictions_{_safe_name(run_id)}{suffix}.parquet"'})
 
     @app.get("/api/runs/{run_id}/export/equity.csv")
     async def export_equity(run_id: str, cost_bps: float = 5.0):
@@ -199,8 +218,10 @@ def register(app: FastAPI, templates, context) -> None:
         return Response(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="equite_{_safe_name(run_id)}.csv"'})
 
     @app.get("/runs/{run_id}/analyse/export")
-    async def analyse_export(request: Request, run_id: str):
-        """Rapport autonome : un seul fichier HTML (styles, scripts et données de toutes les sections), lisible hors ligne et imprimable en PDF."""
+    async def analyse_export(request: Request, run_id: str, print_pdf: int = Query(0, alias="print")):
+        """Rapport autonome : un seul fichier HTML (styles, scripts et données de toutes les sections), lisible hors ligne et imprimable en PDF.
+        D21 (200 idées, 2026-12-08) : `?print=1` sert le même rapport dans l'onglet (pas en téléchargement) et ouvre la boîte d'impression du
+        navigateur une fois les graphiques tracés -- « Enregistrer au format PDF » y donne le PDF, graphiques compris (`@media print`)."""
         def work():
             conn = trackdb.connect()
             try:
@@ -226,7 +247,10 @@ def register(app: FastAPI, templates, context) -> None:
         i18n_js = i18n.js_strings(ctx["lang"], f"/runs/{run_id}/analyse")
         page = templates.get_template("run_analysis_export.html").render(
             {"info": info, "t": ctx["t"], "lang": ctx["lang"], "css": css, "js": js.replace("</script", "<\\/script"), "embed_json": embed, "i18n_js": i18n_js,
-             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")})  # noqa: DTZ005 -- horodatage local voulu, comme les sauvegardes
+             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),  # noqa: DTZ005 -- horodatage local voulu, comme les sauvegardes
+             "print_pdf": bool(print_pdf)})
+        if print_pdf:
+            return HTMLResponse(page)
         return HTMLResponse(page, headers={"Content-Disposition": f'attachment; filename="analyse_{_safe_name(run_id)}.html"'})
 
     @app.get("/analyses/comparer")
@@ -264,6 +288,41 @@ def register(app: FastAPI, templates, context) -> None:
     def guardrails_page(request: Request):
         return templates.TemplateResponse(request, "garde_fous.html", context(request))
 
+    @app.get("/sante-statistique")
+    def stat_health_page(request: Request, alpha: float = 0.10):
+        """D18 (200 idées, 2026-12-08) : santé statistique de toute la station (famille BH, attendus sous H0), chargée après la page."""
+        alpha = min(0.5, max(0.001, float(alpha)))
+        return templates.TemplateResponse(request, "stat_health.html", {**context(request), "alpha": alpha})
+
+    @app.get("/audit-fuite")
+    async def leak_audit_page(request: Request, target: str | None = None):
+        """D34 (200 idées, 2026-12-08) : séries retardées ou retirées par la garde anti-fuite, et pourquoi (~0,15 s sur la vraie base)."""
+        from patrick.tracking import leak_audit
+
+        def work():
+            conn = trackdb.connect()
+            try:
+                return leak_audit.overview(conn), (leak_audit.for_target(conn, target) if target else None)
+            finally:
+                conn.close()
+        overview, rows = await run_in_threadpool(work)
+        return templates.TemplateResponse(request, "leak_audit.html", {**context(request), "la": overview, "target": target,
+                                                                        "target_rows": rows})
+
+    @app.get("/fragments/stat-health", response_class=HTMLResponse)
+    async def stat_health_fragment(request: Request, alpha: float = 0.10):
+        from patrick.tracking import stat_health
+        alpha = min(0.5, max(0.001, float(alpha)))
+
+        def work():
+            conn = trackdb.connect()
+            try:
+                return stat_health.overview(conn, alpha)
+            finally:
+                conn.close()
+        data = await run_in_threadpool(_cached, f"stat_health:{alpha}", work)
+        return templates.TemplateResponse(request, "_stat_health.html", {**context(request), "sh": data})
+
     @app.get("/api/garde-fous/summary")
     async def guardrails_summary():
         def work():
@@ -295,6 +354,35 @@ def register(app: FastAPI, templates, context) -> None:
                 conn.close()
         items = await run_in_threadpool(work)
         return templates.TemplateResponse(request, "_health_checks.html", {**context(request), "checks": items, "overall": health.overall(items)})
+
+    @app.get("/fragments/night-queue")
+    async def night_queue_fragment(request: Request):
+        """D27 (200 idées, 2026-12-08) : la file d'attente sur une frise (durées attendues) et le budget du réentraînement automatique."""
+        import datetime as dt
+
+        from patrick.tracking import auto_retrain
+        from patrick.webapp import run_manager
+
+        def work():
+            active, queue = run_manager.active_run(), run_manager.queued_runs()
+            conn = trackdb.connect()
+            try:
+                ids = [j["id"] for j in ([active] if active else []) + queue]
+                marks = ",".join("?" for _ in ids)
+                auto = {r[0] for r in conn.execute(f"SELECT job_id FROM relaunch_log WHERE source = ? AND job_id IN ({marks})",
+                                                    (auto_retrain.SOURCE, *ids))} if ids else set()
+                used = auto_retrain.used_this_week(conn)
+            finally:
+                conn.close()
+            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}
+        plan, budget = await run_in_threadpool(work)
+        now = local_now()                                    # heures de la frise : celles de la machine
+        hours = max(1.0, plan["total_s"] / 3600)
+        step = 1 if hours <= 8 else (2 if hours <= 16 else 4)
+        ticks = [{"h": h, "label": (now + dt.timedelta(hours=h)).strftime("%H:%M")} for h in range(0, int(hours) + 1, step)]
+        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget,
+                                                                          "scale_h": hours, "ticks": ticks,
+                                                                          "end": (now + dt.timedelta(seconds=plan["total_s"])).strftime("%d/%m %H:%M")})
 
     @app.get("/fragments/night-history")
     def night_history_fragment(request: Request):

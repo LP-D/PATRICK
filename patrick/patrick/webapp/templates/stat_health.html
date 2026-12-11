@@ -1,0 +1,23 @@
+{% extends "base_v2.html" %}
+{% from "_components.html" import lazy_block %}
+{% block title %}PATRICK — {{ t('sh_title') }}{% endblock %}
+
+{# D18 (200 idées, 2026-12-08) : santé statistique de toute la station. La famille de Benjamini-Hochberg et ses p-values sont celles de
+   `stats.fdr_across_targets` ; `tracking/stat_health.py` y ajoute l'histogramme des p-values, pi0 (Storey) et les attendus sous H0. #}
+{% block content %}
+<h1 class="page-title">{{ t('sh_title') }}</h1>
+<p class="page-subtitle">{{ t('sh_subtitle') }}</p>
+<form class="row sh-alpha" method="get" action="/sante-statistique">
+  <label for="sh-alpha">{{ t('sh_alpha') }}</label>
+  <select id="sh-alpha" name="alpha" onchange="this.form.submit()">
+    {% for a in (0.01, 0.05, 0.10, 0.20) %}<option value="{{ a }}"{{ ' selected' if (a - alpha) | abs < 1e-9 else '' }}>{{ a }}</option>{% endfor %}
+  </select>
+</form>
+{{ lazy_block('/fragments/stat-health?alpha=' ~ alpha, 10, t('sb_loading'), t('lazy_retry')) }}
+<details class="card sh-method">
+  <summary>{{ t('sh_method_title') }}</summary>
+  <p>{{ t('sh_method_family') }}</p>
+  <p>{{ t('sh_method_hist') }}</p>
+  <p>{{ t('sh_method_pi0') }}</p>
+</details>
+{% endblock %}

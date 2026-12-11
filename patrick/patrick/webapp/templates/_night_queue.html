@@ -1,0 +1,21 @@
+{# D27 (200 idées, 2026-12-08) : la file d'attente sur une frise, à partir de maintenant (`run_manager.night_queue`). Une ligne par run :
+   le run en cours (reste estimé) puis chaque run en file (durée attendue d'après les runs comparables), hachuré quand la durée est
+   devinée faute de run comparable. Sous la frise : le budget hebdomadaire du réentraînement automatique. #}
+{% if not plan["items"] %}
+<p class="hint">{{ t('nq_empty') }}</p>
+{% else %}
+{% set row_h = 16 %}{% set label_w = 190 %}{% set width = 760 %}{% set span = width - label_w - 10 %}
+<svg class="night-gantt nq-gantt" viewBox="0 0 {{ width }} {{ plan['items'] | length * row_h + 24 }}" role="img" aria-label="{{ t('nq_aria', n=plan['items'] | length, end=end) }}">
+  {% for it in plan["items"] %}{% set y = loop.index0 * row_h %}
+  <text class="ng-day" x="0" y="{{ y + 11 }}">{{ (it.name[:28] ~ ('…' if it.name | length > 28 else '')) }}</text>
+  {% set x = label_w + (it.start_s / 3600 / scale_h) * span %}{% set w = [(it.dur_s / 3600 / scale_h) * span, 1.5] | max %}
+  <rect class="nq-bar{{ ' nq-running' if it.running else '' }}{{ ' nq-guessed' if it.guessed else '' }}{{ ' nq-auto' if it.auto else '' }}" x="{{ x | round(1) }}" y="{{ y + 2 }}" width="{{ w | round(1) }}" height="{{ row_h - 4 }}">
+    <title>{{ it.name }} · {{ t('nq_running') if it.running else t('nq_queued') }} · {{ ((it.dur_s / 60) | num(0)) }} min{{ (' · ' ~ t('nq_guessed')) if it.guessed else '' }}{{ (' · ' ~ t('nq_auto')) if it.auto else '' }}</title></rect>
+  {% endfor %}
+  {% for tk in ticks %}{% set tx = label_w + (tk.h / scale_h) * span %}
+  <text class="ng-day" x="{{ tx | round(1) }}" y="{{ plan['items'] | length * row_h + 16 }}" text-anchor="{{ 'start' if loop.first else 'middle' }}">{{ tk.label }}</text>
+  {% endfor %}
+</svg>
+<p class="hint">{{ t('nq_total', n=plan['items'] | length, h=((plan.total_s / 3600) | num(1)), end=end) }}</p>
+{% endif %}
+<p class="hint">{% if budget.budget %}{{ t('nq_budget', u=budget.used, b=budget.budget) }}{% else %}{{ t('nq_budget_off') }}{% endif %}</p>

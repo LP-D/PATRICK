@@ -6,7 +6,10 @@ Construit une base SYNTHÉTIQUE (`patrick/scripts/make_demo_db.py`), lance `patr
 ouvre chaque page dans Chromium (Playwright) à 1280 px puis à 375 px, et écrit :
 
 - une capture pleine page par page et par largeur (`<page>-desktop.png`, `<page>-mobile.png`) ;
-- `rapport.md` : erreurs de la console, défilement horizontal à 375 px (règle des 320-375 px), page en erreur.
+- `rapport.md` : erreurs de la console, défilement horizontal à 375 px (règle des 320-375 px), page en erreur ;
+- `accessibilite.md` (D46 des 200 idées, 2026-12-08) : audit axe-core de chaque page à 1280 px (paquet `axe-playwright-python`, qui
+  embarque axe-core) -- règles enfreintes, gravité et nombre d'éléments ; la colonne « axe » du rapport compte les règles graves
+  (impact `serious` ou `critical`).
 
 La tâche de CI qui l'appelle est informative (`continue-on-error`) : les captures sont publiées comme artefact pour être regardées
 dans la PR ; le rapport signale ce qui mérite un coup d'œil. Rien n'est comparé au pixel près (les polices du système changent).
@@ -55,6 +58,23 @@ def _wait(port: int, timeout_s: float = 60) -> None:
     raise SystemExit("le serveur n'a pas répondu en 60 s")
 
 
+def _axe():
+    """L'auditeur axe-core, ou None si le paquet n'est pas installé (le script reste utilisable sans)."""
+    try:
+        from axe_playwright_python.sync_playwright import Axe
+    except ImportError:
+        return None
+    return Axe()
+
+
+def _audit(axe, page) -> list[dict]:
+    """Règles axe-core enfreintes par la page : `[{id, impact, n, help}]`, les plus graves d'abord."""
+    order = {"critical": 0, "serious": 1, "moderate": 2, "minor": 3}
+    violations = axe.run(page).response.get("violations", [])
+    out = [{"id": v["id"], "impact": v.get("impact") or "?", "n": len(v.get("nodes", [])), "help": v.get("help", "")} for v in violations]
+    return sorted(out, key=lambda v: (order.get(v["impact"], 9), -v["n"], v["id"]))
+
+
 def main(out_dir: str) -> int:
     from playwright.sync_api import sync_playwright
 
@@ -67,7 +87,10 @@ def main(out_dir: str) -> int:
     (tmp / "data").mkdir()
     port = _free_port()
     server = subprocess.Popen([sys.executable, "-m", "patrick.cli", "serve", "--port", str(port)], cwd=ROOT / "patrick", env=env)
-    lines = ["# Captures des pages (base de démonstration)", "", "| page | largeur | statut | console | défilement horizontal |", "|---|---|---|---|---|"]
+    lines = ["# Captures des pages (base de démonstration)", "", "| page | largeur | statut | console | défilement horizontal | axe |",
+             "|---|---|---|---|---|---|"]
+    axe = _axe()
+    a11y = ["# Audit d'accessibilité (axe-core, 1280 px)", ""] if axe else ["# Audit d'accessibilité", "", "axe-playwright-python absent."]
     try:
         _wait(port)
         with sync_playwright() as p:
@@ -84,8 +107,20 @@ def main(out_dir: str) -> int:
                     slug = url.strip("/").replace("/", "_").replace("%5E", "") or "accueil"
                     page.screenshot(path=str(out / f"{slug}-{name}.png"), full_page=True)
                     status = response.status if response else "?"
+                    grave = "—"
+                    if axe is not None and name == "desktop":
+                        try:
+                            found = _audit(axe, page)
+                        except Exception as exc:  # noqa: BLE001 -- un audit qui échoue est signalé, la capture continue
+                            found = None
+                            a11y += [f"## `{url}`", "", f"audit impossible : {type(exc).__name__}: {exc}", ""]
+                        if found is not None:
+                            n_grave = sum(1 for v in found if v["impact"] in ("serious", "critical"))
+                            grave = f"{n_grave} ⚠" if n_grave else "0"
+                            a11y += [f"## `{url}`", ""] + ([f"- `{v['id']}` ({v['impact']}) : {v['n']} élément(s) -- {v['help']}" for v in found]
+                                                           or ["aucune règle enfreinte"]) + [""]
                     lines.append(f"| `{url}` | {name} | {status} | {len(errors)} {'⚠' if errors else ''} | "
-                                 f"{str(overflow) + ' px ⚠' if overflow > 1 else 'non'} |")
+                                 f"{str(overflow) + ' px ⚠' if overflow > 1 else 'non'} | {grave} |")
                 page.close()
             browser.close()
     finally:

@@ -33,5 +33,21 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 </main>
 <script id="ra-embed" type="application/json">{{ embed_json | safe }}</script>
 <script>{{ js | safe }}</script>
+{% if print_pdf %}
+{# D21 (200 idées) : impression en PDF -- attend que les sections aient tracé leurs graphiques (plus de mutation pendant 800 ms, 8 s au plus) #}
+<script>
+(function () {
+    var quiet = null, start = Date.now();
+    function go() { window.print(); }
+    var obs = new MutationObserver(function () {
+        window.clearTimeout(quiet);
+        quiet = window.setTimeout(function () { obs.disconnect(); go(); }, 800);
+    });
+    obs.observe(document.getElementById("ra-root"), { childList: true, subtree: true });
+    quiet = window.setTimeout(function () { obs.disconnect(); go(); }, 1500);
+    window.setTimeout(function () { if (Date.now() - start >= 8000) { obs.disconnect(); window.clearTimeout(quiet); go(); } }, 8000);
+})();
+</script>
+{% endif %}
 </body>
 </html>

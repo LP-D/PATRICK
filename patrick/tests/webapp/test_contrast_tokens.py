@@ -44,3 +44,14 @@ def test_every_text_colour_is_readable_on_every_surface(selector):
     assert len(texts) >= 6 and len(surfaces) >= 3
     low = [(t, s, round(_ratio(tv, sv), 2)) for t, tv in texts.items() for s, sv in surfaces.items() if _ratio(tv, sv) < 4.5]
     assert low == [], f"contraste < 4,5:1 : {low}"
+
+
+@pytest.mark.parametrize(("cb", "base"), [(':root[data-palette="cb"]', ":root"),
+                                          (':root[data-palette="cb"][data-theme="light"]', ':root[data-theme="light"]')])
+def test_colour_blind_palette_stays_readable_and_drops_green_red(cb, base):
+    """D24 (200 idées) : la palette pour daltoniens remplace --pos et --neg (bleu / orange) et reste lisible sur chaque surface du thème."""
+    tokens, surfaces = _block(cb), {k: v for k, v in _block(base).items() if SURFACE.match(k)}
+    assert set(tokens) >= {"pos", "neg"} and tokens["pos"] != _block(base)["pos"] and tokens["neg"] != _block(base)["neg"]
+    low = [(t, s, round(_ratio(tokens[t], sv), 2)) for t in ("pos", "neg") for s, sv in surfaces.items() if _ratio(tokens[t], sv) < 4.5]
+    assert low == [], f"contraste < 4,5:1 : {low}"
+

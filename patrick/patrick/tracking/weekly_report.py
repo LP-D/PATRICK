@@ -57,10 +57,39 @@ def build(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
         "duels": duels,
         "champions_replaced": _count(conn, "SELECT COUNT(*) FROM model_archive WHERE role = 'replaced_champion' AND decided_at >= ? AND decided_at < ?", span),
         "fund_replacements": _count(conn, "SELECT COUNT(*) FROM fund_replacement WHERE replaced_at >= ? AND replaced_at < ?", span),
+        "new_champions": _new_champions(conn, span),
+        "drift": _drift(conn, span),
         "lost_series": relaunch_stats.lost_series(conn, days=7),
         "pooled": pooled_signal.summary(conn),
         "health": [c for c in health.checks(conn) if c["status"] in ("warning", "error")],
     }
+
+
+def _new_champions(conn: sqlite3.Connection, span: tuple[str, str], limit: int = 12) -> list[dict]:
+    """D22 (200 idées, 2026-12-08) : les champions entrés en place pendant la semaine (premier champion ou challenger vainqueur)."""
+    try:
+        rows = conn.execute(
+            "SELECT target, horizon, decision, criterion, challenger_score, champion_score FROM duel_outcome "
+            "WHERE decision IN ('challenger_wins', 'promoted_first') AND decided_at >= ? AND decided_at < ? ORDER BY decided_at DESC LIMIT ?",
+            (*span, limit)).fetchall()
+    except sqlite3.Error:
+        return []
+    return [{"target": t, "horizon": int(h), "decision": d, "criterion": c, "challenger": cs, "champion": ch} for t, h, d, c, cs, ch in rows]
+
+
+def _drift(conn: sqlite3.Connection, span: tuple[str, str]) -> dict:
+    """D22 : ruptures de volatilité tombées après l'entraînement (recherche faite pendant la semaine, I22), variables au-delà de leur
+    seuil de PSI (mesures de la semaine, A29 ; seuil commun 0,25 pour les mesures sans seuil propre) et challengers en ombre (I35)."""
+    breaks: list[dict] = []
+    try:
+        breaks = [{"symbol": s, "horizon": int(h), "break_date": b} for s, h, b in conn.execute(
+            "SELECT symbol, horizon, break_date FROM drift_break WHERE after_training = 1 AND computed_at >= ? AND computed_at < ? "
+            "ORDER BY break_date DESC LIMIT 12", span)]
+    except sqlite3.Error:
+        pass
+    psi = _count(conn, "SELECT COUNT(DISTINCT symbol || '|' || horizon || '|' || feature) FROM drift_psi_history "
+                       "WHERE computed_at >= ? AND computed_at < ? AND psi > COALESCE(threshold, 0.25)", span)
+    return {"breaks": breaks, "n_psi_over": psi, "n_shadows": _count(conn, "SELECT COUNT(*) FROM shadow_challenger", ())}
 
 
 def _pct(value: float | None) -> str:
@@ -93,6 +122,21 @@ def render(report: dict) -> str:
               (f"- Duels : {duels.get('challenger_wins', 0)} gagnés par le challenger, {duels.get('champion_wins', 0)} gardés par le champion, "
                f"{duels.get('promoted_first', 0)} premiers champions."),
               f"- Champions remplacés : {report['champions_replaced']} ; modèles remplacés dans les fonds : {report['fund_replacements']}."]
+    new = report.get("new_champions") or []
+    if new:
+        lines += ["", "## Nouveaux champions", ""]
+        for c in new:
+            how = "premier champion" if c["decision"] == "promoted_first" else "challenger vainqueur"
+            score = (f" ({c['criterion']} {c['challenger']:.3f} contre {c['champion']:.3f})"
+                     if c["challenger"] is not None and c["champion"] is not None and c["criterion"] else "")
+            lines.append(f"- {c['target']} à {c['horizon']} j : {how}{score}.")
+    drift = report.get("drift") or {}
+    if drift:
+        lines += ["", "## Dérive", "",
+                  f"- Variables au-delà de leur seuil de PSI (mesures de la semaine) : {drift['n_psi_over']}.",
+                  f"- Challengers en ombre suivis : {drift['n_shadows']}."]
+        lines += [f"- Rupture de volatilité après l'entraînement : {b['symbol']} à {b['horizon']} j (le {b['break_date']})."
+                  for b in drift["breaks"]] or ["- Aucune rupture de volatilité après l'entraînement trouvée cette semaine."]
     pooled = report["pooled"]
     if pooled:
         lines.append(f"- Signal regroupé : {pooled['n_significant']} paires significatives sur {pooled['n_tested']} testées "

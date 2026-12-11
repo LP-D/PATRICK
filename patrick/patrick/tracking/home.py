@@ -154,7 +154,17 @@ def action_items(conn: sqlite3.Connection, n_recent_failures: int, n_suspect: in
     if lost:
         items.append({"key": "inputs_lost", "n": sum(s["n_models"] for s in lost), "level": "error", "href": "/data-quality",
                       "series": ", ".join(f"{s['series']} ({s['n_models']})" for s in lost[:3]) + ("…" if len(lost) > 3 else "")})
-    return items
+    return sort_by_urgency(items)
+
+
+URGENCY = {"error": 0, "warning": 1, "neutral": 2}
+TOP_ACTIONS = 3
+
+
+def sort_by_urgency(items: list[dict]) -> list[dict]:
+    """D50 (200 idées, 2026-12-08) : l'accueil montre d'abord les `TOP_ACTIONS` lignes les plus urgentes -- erreurs, puis avertissements,
+    puis le reste ; à urgence égale, la ligne qui touche le plus d'éléments d'abord (tri stable)."""
+    return sorted(items, key=lambda a: (URGENCY.get(a.get("level", "neutral"), 3), -int(a.get("n") or 0)))
 
 
 def home_summary(conn: sqlite3.Connection, groups: dict[str, list[tuple[str, str]]],

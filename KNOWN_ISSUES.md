@@ -480,3 +480,22 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   fiscalité ; le premier mois part du premier jour commun et peut donc être partiel.
 - **Distribution des opérations (D16)** : le diagramme quantile-quantile garde au plus 200 points (quantiles réguliers) ; sous 8
   opérations, rien n'est tracé.
+
+## Affichage global — limites assumées (2026-12-08, paquet 12)
+
+- **Format des nombres (D23)** : écarts volontaires au filtre `num` -- `pmfmt` (panneau des mesures de modèle) garde le point décimal,
+  pour se comparer aux articles et aux journaux ; le JavaScript formate avec `toLocaleString(LANG)` (mêmes séparateurs en français) ;
+  182 `'%.Nf' | format(...)` subsistent dans les gabarits (point décimal), plafonnés par `test_numfmt`. Les « pb » (points de base) ne sont
+  pas unifiés.
+- **Santé statistique (D18)** : pi0 de Storey à lambda = 0,5, pas de lissage sur lambda ; non estimé sous 20 p-values. L'attendu des fausses
+  découvertes BH (alpha · pi0 · découvertes) est une espérance, pas un compte.
+- **Audit de fuite (D34)** : seul le dernier instantané de chaque cible compte ; les motifs sont lus dans le texte écrit par
+  `data/alignment.py` (un changement de formulation y casserait le classement par mécanisme, test à l'appui).
+- **Courbes macro (D33)** : la courbe des taux vient de l'univers joint, reporté jour après jour : un jour férié américain répète la veille.
+- **Corrélations dynamiques (D35)** : rendements simples en devise locale, jours ouvrés, trous de 3 jours au plus comblés ; ~5 s au premier
+  affichage d'un jeu de cibles.
+- **ETA (D26)** : l'intervalle suppose que le run en cours ressemble aux runs comparables terminés ; il disparaît quand le run dépasse son
+  estimation.
+- **Accessibilité (D46)** : l'audit axe-core ne couvre que les pages des captures, sur la base de démonstration, et n'empêche jamais une
+  fusion.
+

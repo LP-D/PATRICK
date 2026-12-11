@@ -701,6 +701,7 @@
         box.addEventListener("change", function () {
             try { if (box.checked) window.localStorage.setItem(key, on); else window.localStorage.removeItem(key); } catch (e) { /* stockage bloqué */ }
             if (box.checked) root.setAttribute(attr, on); else root.removeAttribute(attr);
+            if (attr === "data-palette") announceTheme();      // D24 : les graphiques relisent --pos / --neg et se redessinent
         });
     });
 })();

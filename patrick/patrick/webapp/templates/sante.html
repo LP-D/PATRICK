@@ -30,6 +30,9 @@
   </div>
   <p class="hint">{{ t('hl_night_hint') }}</p>
   {% endif %}
+  {# D27 (200 idées) : la file d'attente posée sur une frise à partir de maintenant, et le budget du réentraînement automatique #}
+  <h3>{{ t('nq_title') }}</h3>
+  {{ lazy_block('/fragments/night-queue', 3, t('sb_loading'), t('lazy_retry')) }}
   {# VI10 (26/11) : frise des 30 dernières nuits, une ligne par nuit, une barre par étape (system/night_history.py) #}
   <h3>{{ t('hl_nights_title') }}</h3>
   {{ lazy_block('/fragments/night-history', 4, t('sb_loading'), t('lazy_retry')) }}
