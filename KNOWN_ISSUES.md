@@ -114,6 +114,10 @@ Après correction : suite complète rapide vérifiée verte —
 
 ### `test_webapp_smoke.py` (tests slow lançant un vrai pipeline) — `deadline_s=240` insuffisant sous charge externe, identifié 2026-08-11
 
+Mis à jour le 2026-12-11 (A17 des 200 idées) : les délais sont désormais rapportés à la vitesse mesurée de la machine (étalon chronométré
+au premier appel, 0,17 s sur le PC de référence ; jusqu'à 4 fois plus de temps sur une machine plus lente), la règle du `xfail` sur
+machine saturée reste.
+
 `pytest -m slow` complet (session C1-C4) : 2 échecs sur 16 tests slow,
 `test_audit_degradation...` (point 4 ci-dessus, résolu) et
 `test_relaunch_reuses_config_with_fresh_name`
@@ -379,8 +383,9 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - **Branche `stable`** : existe depuis le 2026-10-20 (créée par le job `promote`, premier passage : a3d0103). Elle n'avance que si toute
   la CI de `main` est verte ; le push 675f321, dont le golden était rouge, ne l'a pas déplacée (la protection a joué). L'application
   suit `stable` : une CI rouge sur `main` retarde donc les mises à jour au lieu de les casser.
-- **Python 3.10 retiré** (`requires-python >= 3.11`) : un PC encore sous 3.10 ne pourra plus installer les composants d'une mise à jour
-  (retour en arrière automatique). Vérifier la version de Python des deux PC avant de fusionner.
+- **Python 3.10 retiré** (`requires-python >= 3.11`) : depuis le 2026-12-11 (A45 des 200 idées), la mise à jour lit le
+  `requires-python` de la nouvelle version AVANT tout changement et se reporte, avec le message, si le Python du PC ne convient pas
+  (plus de retour en arrière après l'échec de l'installation). Chaque PC se contrôle lui-même au moment de sa mise à jour.
 - **Tests de mutation** (`.github/workflows/mutation.yml`) : exécutés sur GitHub (Linux) le 2026-10-20, car mutmut ne tourne pas sous
   Windows. Sur les 7 modules statistiques : **711 mutants tués sur 978 (73 %)**, 267 survivants — cpcv 220/256, diebold_mariano
   164/233, dsr 113/211, embargo 12/14, fdr 84/100, pbo 79/112, purge 39/52. Un survivant n'est pas toujours un défaut (message,
@@ -510,3 +515,15 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - Rétention des prédictions (A49) : rien n'est lancé automatiquement ; les commandes sont à lancer à la main, puis `patrick storage vacuum`
   pour rendre la place au disque.
 - A2 et A5 (durées avec plusieurs processus) restent à chronométrer sur une machine au repos.
+
+## Données et robustesse — limites assumées (2026-12-11, paquet 14)
+
+- Version d'ingestion 1 (A39, A32), runs neufs seulement : un run d'avant garde ses lignes de jours fériés et ses cours négatifs (il les
+  rejoue à l'identique, prédiction du jour comprise). Une cible FRED garde le report jour par jour (seules les cibles Yahoo sont
+  ramenées à leurs séances).
+- Patrimoine chiffré sur le dossier partagé (A41) : seulement si `PATRICK_SYNC_PASSPHRASE` est définie, la même sur chaque PC
+  (12 caractères au moins, `pip install -e ".[backup]"`). Un PC sans la phrase signale le fichier chiffré de l'autre sans le fusionner.
+  La base de recherche du partage reste en clair (aucune donnée personnelle : tables `wealth_*`, `fund_*` et `simulation` retirées).
+- Copies en conflit du dossier partagé (A43) : seules celles des fichiers communs (manifeste, base, index) sont retirées ; leur contenu
+  revient par la republication du PC qui les a écrites. Celles des fichiers propres à un PC sont lues comme les autres par leur contenu.
+- Cache disque FRED (A31) : relu tel quel un jour, secours hors ligne jusqu'à 7 jours ; au-delà, une série sans réseau reste exclue.

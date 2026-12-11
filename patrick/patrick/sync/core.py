@@ -1238,6 +1238,42 @@ def _push_too_soon(state: dict, hours: float) -> str | None:
             f"réglage « {KEY_MIN_PUSH_HOURS} » ; `patrick sync auto --min-push-hours 0` publie tout de suite)")
 
 
+# A43 (200 idées, 2026-12-11) : deux PC qui publient au même moment écrivent les mêmes noms (`manifest.json`, `db/patrick.db`...) ; le
+# service du dossier en garde un et renomme l'autre : « manifest (1).json » (Google Drive), « manifest-PC2.json » (OneDrive),
+# « manifest (conflicted copy ...).json » (Dropbox). Le lecteur ne lit que `manifest.json` : la copie renommée restait là, ignorée, et
+# pesait des gigaoctets. Son contenu n'est pas perdu : il est encore dans la base du PC qui l'a écrite, et ce PC, voyant que le
+# partage a changé sans lui, fusionne le manifeste en place puis republie l'union. Les copies sont donc retirées (corbeille du
+# service, 30 jours chez Google Drive) et signalées.
+_RESEARCH_SHARED = (MANIFEST, sync_tree.DB_REL, sync_tree.MODELS_INDEX_REL, sync_tree.STORE_INDEX_REL, sync_tree.STORE_SERIES_REL)
+
+
+def research_conflict_copies(folder: str | Path) -> list[Path]:
+    """Copies en conflit des fichiers communs du partage (voir plus haut), jamais les fichiers propres à un PC (`funds-<pc>`,
+    `wealth-<pc>`) : un nom de PC peut contenir un tiret, et ces fichiers sont de toute façon lus par leur contenu (`pc`)."""
+    out = []
+    for rel in _RESEARCH_SHARED:
+        path = Path(folder) / rel
+        if not path.parent.is_dir():
+            continue
+        pattern = re.compile(rf"{re.escape(path.stem)}(?: \(\d+\)|-[^\\/]+| \((?:conflicted copy|copie en conflit)[^)]*\)){re.escape(path.suffix)}",
+                             re.IGNORECASE)
+        out += sorted(c for c in path.parent.glob(f"{path.stem}*{path.suffix}") if c.name != path.name and pattern.fullmatch(c.name))
+    return out
+
+
+def _drop_research_conflicts(folder: str, out: dict) -> None:
+    removed = []
+    for copy in research_conflict_copies(folder):
+        try:
+            copy.unlink()
+            removed.append(copy.relative_to(folder).as_posix())
+        except OSError as exc:
+            out["skipped"].append(f"copie en conflit {copy.name} non supprimée : {exc}")
+    if removed:
+        out["actions"].append(f"copies en conflit du dossier partagé retirées : {', '.join(removed)} (leur contenu reste sur le PC "
+                              "qui les a écrites, qui le republie après avoir fusionné le partage)")
+
+
 def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None = None, db_path: str | None = None,
          store_root: str | None = None, models_dir: str | None = None, models_roots: list[str] | None = None,
          backup_dir: str | None = None, min_push_hours: float | None = None) -> dict:
@@ -1259,6 +1295,8 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
     if problem:                  # sauvegardes, modèles et magasin vivent sur le disque de données : rien à faire sans lui
         out["skipped"].append(f"synchronisation reportée : {problem}")
         return out
+    if os.path.isdir(folder):
+        _drop_research_conflicts(folder, out)
     state, stamp = load_state(), remote_stamp(folder)
 
     if only in (None, "pull") and stamp is not None and stamp["sha"] != state.get("remote_sha"):
@@ -1415,6 +1453,15 @@ def _funds_stage(folder: str, db_path: str, backup_dir: str | None, out: dict) -
 # `wealth_mode` ("merge" une fois passé à la fusion).
 
 WEALTH_PREFIX = "wealth-"
+# A41 (200 idées, 2026-12-09) : le patrimoine publié sur le dossier partagé (un service tiers : Google Drive) était seulement
+# compressé. Avec une phrase secrète dans `PATRICK_SYNC_PASSPHRASE` (la même sur chaque PC, 12 caractères au moins), il part chiffré
+# (AES-256-GCM, même format que la copie hors site, `storage/offsite.py`) sous `wealth-<pc>.db.gz.enc` et la copie en clair est retirée
+# du dossier. Sans phrase : comportement d'avant. Un PC sans la phrase signale le fichier chiffré d'un autre sans le fusionner.
+ENV_SYNC_PASSPHRASE = "PATRICK_SYNC_PASSPHRASE"
+
+
+def _sync_passphrase() -> str:
+    return os.environ.get(ENV_SYNC_PASSPHRASE, "")
 
 
 def _wealth_peers(folder: str, out: dict) -> list[tuple[Path, dict, str]]:
@@ -1436,11 +1483,21 @@ def _wealth_peers(folder: str, out: dict) -> list[tuple[Path, dict, str]]:
 
 def _with_peer_wealth(meta_path: Path, meta: dict, action):
     """Décompresse le fichier d'un autre PC (vérifié par son sha256) et lui applique `action(chemin de la base)`."""
-    gz = meta_path.with_name(meta_path.name[: -len(".json")] + ".db.gz")
+    encrypted = bool(meta.get("encrypted"))
+    gz = meta_path.with_name(meta_path.name[: -len(".json")] + (".db.gz.enc" if encrypted else ".db.gz"))
     if not gz.exists() or _sha256(gz) != meta["sha256"]:
         raise SyncError("fichier pas encore entièrement recopié par le dossier partagé")
+    if encrypted and not _sync_passphrase():
+        raise SyncError(f"fichier chiffré : mettre sur ce PC la même phrase secrète que sur l'autre ({ENV_SYNC_PASSPHRASE})")
     with tempfile.TemporaryDirectory() as tmp_s:
         incoming = Path(tmp_s) / "incoming.db"
+        if encrypted:
+            from patrick.storage import offsite
+            try:
+                offsite.decrypt_file(gz, Path(tmp_s) / "incoming.db.gz", _sync_passphrase())
+            except offsite.OffsiteError as exc:
+                raise SyncError(f"déchiffrement refusé ({exc})") from exc
+            gz = Path(tmp_s) / "incoming.db.gz"
         _gunzip_file(gz, incoming)
         return action(incoming)
 
@@ -1511,9 +1568,19 @@ def _wealth_publish(folder: str, db_path: str, out: dict) -> None:
     découvrent."""
     wealth_share.ensure_identities(db_path)
     merged, reference = wealth_merged(), is_wealth_reference()
-    fp = f"{wealth_share.fingerprint(db_path)}:{int(merged)}{int(reference)}"
+    passphrase = _sync_passphrase()
+    if passphrase:
+        from patrick.storage import offsite
+        try:
+            offsite._key(passphrase, bytes(16))               # phrase trop courte ou `cryptography` absent : rien ne part en clair
+            offsite._aesgcm(bytes(32))
+        except offsite.OffsiteError as exc:
+            out["skipped"].append(f"patrimoine non publié : {exc}")
+            return
+    fp = f"{wealth_share.fingerprint(db_path)}:{int(merged)}{int(reference)}{'e' if passphrase else ''}"
     name = pc_name()
-    gz_name, json_name = f"{WEALTH_PREFIX}{name}.db.gz", f"{WEALTH_PREFIX}{name}.json"
+    clear_name = f"{WEALTH_PREFIX}{name}.db.gz"
+    gz_name, json_name = clear_name + (".enc" if passphrase else ""), f"{WEALTH_PREFIX}{name}.json"
     published = (Path(folder) / json_name).exists()
     if (fp == load_state().get("wealth_fp") and published) or (not published and not wealth_share.has_wealth(db_path)):
         if fp != load_state().get("wealth_fp"):
@@ -1522,12 +1589,18 @@ def _wealth_publish(folder: str, db_path: str, out: dict) -> None:
     with tempfile.TemporaryDirectory() as tmp_s:
         tmp = Path(tmp_s)
         info = wealth_share.export_wealth(db_path, tmp / "wealth.db")
-        _gzip_file(tmp / "wealth.db", tmp / gz_name)
+        _gzip_file(tmp / "wealth.db", tmp / clear_name)
+        if passphrase:
+            from patrick.storage import offsite
+            offsite.encrypt_file(tmp / clear_name, tmp / gz_name, passphrase, "g")
         meta = {"format": 1, "pc": name, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "sha256": _sha256(tmp / gz_name), "size": (tmp / gz_name).stat().st_size,
-                "merged": merged, "reference": reference, **info}
+                "merged": merged, "reference": reference, "encrypted": bool(passphrase), **info}
         (tmp / json_name).write_text(json.dumps(meta, indent=1), encoding="utf-8")
         FolderTransport(folder).upload({gz_name: tmp / gz_name, json_name: tmp / json_name})   # le .json en dernier
+    stale = Path(folder) / (clear_name if passphrase else clear_name + ".enc")
+    if stale.exists():                                  # l'autre forme (en clair après passage au chiffré) ne reste pas sur le Drive
+        stale.unlink()
     save_state(wealth_fp=fp)
     if merged:
         out["actions"].append(f"patrimoine publié : {info['accounts']} compte(s), {info['movements']} mouvement(s)")

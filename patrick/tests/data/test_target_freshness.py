@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from patrick.config.defaults import CURRENT_INGEST_VERSION
 from patrick.config.schema import (
     DataQualityConfig,
     ObjectiveConfig,
@@ -85,7 +86,7 @@ def _universe() -> UniverseConfig:
 
 
 def _ingest(store: DataStore, symbol: str, force: bool = True) -> pd.DataFrame:
-    return ingest_module.ingest(_objective(symbol), _universe(), store=store, force=force, data_quality=DataQualityConfig())
+    return ingest_module.ingest(_objective(symbol), _universe(), store=store, force=force, data_quality=DataQualityConfig(ingest_version=CURRENT_INGEST_VERSION))
 
 
 def _config(tmp_path, symbol: str) -> RunConfig:

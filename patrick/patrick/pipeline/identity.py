@@ -128,8 +128,13 @@ def _config_hash(config: RunConfig) -> str:
     if config.tuning.pruner == D.DEFAULT_TUNING_PRUNER:
         exclude["tuning"] = {"pruner"}
     # Idem pour la fenêtre récente des portes de qualité (ADR 0035) : `None` (tout run d'avant le champ) garde son hachage.
+    dq_exclude = set()
     if config.data_quality.window_years is None:
-        exclude["data_quality"] = {"window_years"}
+        dq_exclude.add("window_years")
+    if not config.data_quality.ingest_version:              # A39/A32 : idem pour la version de l'ingestion
+        dq_exclude.add("ingest_version")
+    if dq_exclude:
+        exclude["data_quality"] = dq_exclude
     # C18 : un run neuf (`output.dir_in_hash` faux) a un hachage indépendant de son dossier de sortie ; l'indicateur lui-même n'y entre
     # jamais (le sérialiseur le retire quand il est vrai, comme avant le champ).
     if not config.output.dir_in_hash:

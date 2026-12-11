@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import OLD_ENOUGH_START
 
 from patrick.config import defaults as D
 from patrick.config.schema import (
@@ -157,3 +158,79 @@ def test_a_short_provider_glitch_excludes_a_series_only_before_the_field(tmp_pat
     assert {i["series"]: i["reason"] for i in legacy.attrs["quality_issues"]}.get("QWGLITCH") == "prix_figes"
     recent = _ingest(tmp_path / "b", monkeypatch, 10, tickers=("QWOLD", "QWGLITCH"))
     assert "QWGLITCH" in recent.columns and not recent.attrs["quality_issues"]
+
+
+def test_a_holiday_of_the_target_adds_no_row_when_only_target_days_are_kept(tmp_path, monkeypatch):
+    """A39 (200 idées, 2026-12-09) : un jour où seule une variable cote (férié de la cible) n'ajoute plus de ligne au cours recopié ;
+    la valeur de la variable ce jour-là passe à la séance suivante de la cible. Sans l'option (runs d'avant), la ligne reste."""
+    holidays = [pd.Timestamp("2024-07-04"), pd.Timestamp("2024-11-28")]
+    base = _closes()
+
+    def download(tickers, start=None, auto_adjust=True, progress=False):
+        closes = {name: pd.Series(values, index=IDX) for name, values in base.items()}
+        closes["QWTARGET"] = closes["QWTARGET"].drop(holidays, errors="ignore")
+        syms = tickers if isinstance(tickers, list) else [tickers]
+        cols = {(field, s): closes[s].reindex(DAILY) for field in ("Open", "High", "Low", "Close") for s in syms}
+        df = pd.DataFrame(cols, index=DAILY).dropna(how="all")
+        df.columns = pd.MultiIndex.from_tuples(df.columns)
+        if not isinstance(tickers, list):
+            df.columns = [c[0] for c in df.columns]
+        return df
+
+    monkeypatch.setattr(yfinance_source.yf, "download", download)
+    monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
+    objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
+    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date=OLD_ENOUGH_START)
+    old = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "a")), force=True,
+                               data_quality=DataQualityConfig(window_years=10))
+    assert all(h in old.index for h in holidays)                                       # avant : ligne au cours recopié
+    assert old.loc[holidays[0], "QWTARGET"] == old.loc[holidays[0] - pd.Timedelta(days=1), "QWTARGET"]
+    new = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "b")), force=True,
+                               data_quality=DataQualityConfig(window_years=10, ingest_version=1))
+    assert not any(h in new.index for h in holidays) and len(new) == len(old) - len(holidays)
+    after = new.index[new.index > holidays[0]][0]
+    assert new.loc[after, "QWOLD"] == old.loc[after, "QWOLD"]                          # rien d'autre ne bouge
+
+
+def test_the_ingest_version_is_out_of_the_hash_until_set():
+    from patrick.pipeline.engine import _config_hash
+
+    def cfg(flag):
+        return RunConfig.model_validate({"name": "x", "objective": {"target_symbol": "^GSPC", "horizons": [1]},
+                                         "universe": {"yf_tickers": ["^VIX"]}, "data_quality": {"ingest_version": flag},
+                                         "output": {"dir": "runs/x"}})
+
+    legacy = RunConfig.model_validate({"name": "x", "objective": {"target_symbol": "^GSPC", "horizons": [1]},
+                                       "universe": {"yf_tickers": ["^VIX"]}, "output": {"dir": "runs/x"}})
+    assert _config_hash(cfg(0)) == _config_hash(legacy) != _config_hash(cfg(1))
+
+
+def test_a_quoted_series_starts_after_its_last_non_positive_price_in_version_one(tmp_path, monkeypatch):
+    """A32 (200 idées, 2026-12-11) : cours ajustés négatifs au début de la série (AF.PA 2004-2005, 000660.KS 2000-2002 chez Yahoo) :
+    la série commence après le dernier, cible comprise ; un contrat à terme garde ses cours négatifs (pétrole, avril 2020)."""
+    base = _closes()
+    early = IDX < pd.Timestamp("2003-01-01")
+    base["QWTARGET"] = np.where(early, -base["QWTARGET"], base["QWTARGET"])
+    base["QWOLD"] = np.where(IDX < pd.Timestamp("2002-01-01"), -base["QWOLD"], base["QWOLD"])
+
+    def download(tickers, start=None, auto_adjust=True, progress=False):
+        closes = {name: pd.Series(values, index=IDX) for name, values in base.items()}
+        syms = tickers if isinstance(tickers, list) else [tickers]
+        cols = {(field, s): closes[s].reindex(DAILY) for field in ("Open", "High", "Low", "Close") for s in syms}
+        df = pd.DataFrame(cols, index=DAILY).dropna(how="all")
+        df.columns = pd.MultiIndex.from_tuples(df.columns)
+        if not isinstance(tickers, list):
+            df.columns = [c[0] for c in df.columns]
+        return df
+
+    monkeypatch.setattr(yfinance_source.yf, "download", download)
+    monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
+    objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
+    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date=OLD_ENOUGH_START)
+    df = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "s")), force=True,
+                              data_quality=DataQualityConfig(window_years=10, ingest_version=1, min_history_years=5))
+    assert df.index.min() >= pd.Timestamp("2003-01-01") and (df["QWTARGET"] > 0).all()
+    assert (df["QWOLD"].dropna() > 0).all()
+    assert ingest_module.is_futures("CL=F") and not ingest_module.is_futures("AF.PA")   # contrat à terme : jamais coupé
+    reasons = {(i["series"], i["reason"]) for i in df.attrs["quality_issues"]}
+    assert {("QWTARGET", "prix_non_positif"), ("QWOLD", "prix_non_positif")} <= reasons

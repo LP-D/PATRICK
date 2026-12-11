@@ -292,3 +292,20 @@ def test_after_run_request_is_stored_then_cleared():
     assert update.pending()["requested_at"]
     update.clear_pending()
     assert update.pending() is None
+
+
+def test_a_version_needing_a_newer_python_is_refused_before_anything_changes(world):
+    """A45 (200 idées, 2026-12-11) : contrôle préalable au lieu du retour en arrière après l'échec de l'installation."""
+    before = git(world.stable, "rev-parse", "HEAD")
+    world.publish("patrick/pyproject.toml", 'requires-python = ">=99.0"\n', "chore: Python 99")
+    result, calls = _apply(world, worker_running=lambda: True, stop_worker=True, stop=lambda: 1 / 0)
+    assert result["status"] == "skipped" and "Python >=99.0" in result["message"]
+    assert calls == {"pip": 0, "backup": 0, "stop": 0} and git(world.stable, "rev-parse", "HEAD") == before   # rien d'arrêté ni changé
+
+
+def test_the_python_check_accepts_this_interpreter_and_ignores_what_it_cannot_read():
+    assert update.requires_python('[project]\nrequires-python = ">=3.11"\n') == ">=3.11"
+    assert update.requires_python("deps = 1\n") is None
+    assert update.python_mismatch(">=3.11", (3, 12, 4)) is None
+    assert "3.10.2" in update.python_mismatch(">=3.11", (3, 10, 2))
+    assert update.python_mismatch("pas une contrainte", (3, 10, 2)) is None and update.python_mismatch(None) is None

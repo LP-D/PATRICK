@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from patrick.tracking import backup_verify
 from patrick.tracking import db as trackdb
 
@@ -54,3 +56,42 @@ def test_latest_backup_ignores_incomplete_files(tmp_path):
     good = _backup(live, tmp_path / "backups", "patrick_backup_20260101_000000.db")
     (tmp_path / "backups" / "patrick_backup_20260105_000000.db").write_bytes(b"SQLite format 3\x00" + b"x" * 50)
     assert backup_verify.latest_backup(tmp_path / "backups") == good
+
+
+@pytest.mark.parametrize("old_version", [1, 25, 50])
+def test_an_old_backup_restores_then_migrates_to_the_latest_schema_with_its_rows(tmp_path, monkeypatch, old_version):
+    """A42 (200 idées, 2026-12-09) : sauvegarder une base d'un ancien schéma, la restaurer (copie du fichier de sauvegarde à la place
+    de la base) puis l'ouvrir : toutes les migrations passent et les lignes d'origine sont là."""
+    import shutil
+
+    from patrick.tracking import backup as backup_mod
+
+    old_dir = tmp_path / "migrations_old"
+    old_dir.mkdir()
+    for script in sorted(trackdb.MIGRATIONS_DIR.glob("*.sql")):
+        if int(script.name.split("_", 1)[0]) <= old_version:
+            shutil.copy(script, old_dir / script.name)
+    latest = max(int(p.name.split("_", 1)[0]) for p in trackdb.MIGRATIONS_DIR.glob("*.sql"))
+    src = tmp_path / "old.db"
+    monkeypatch.setattr(trackdb, "MIGRATIONS_DIR", old_dir)
+    conn = trackdb.connect(str(src))
+    assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == old_version
+    conn.execute("INSERT INTO snapshot (snapshot_id, created_at, data_hash) VALUES ('s1', datetime('now'), 'h')")
+    conn.execute("INSERT INTO run (run_id, target, horizon, snapshot_id, config_json, config_hash, git_sha, seed, lib_versions, status, "
+                 "started_at) VALUES ('r1', '^GSPC', 1, 's1', '{}', 'x', 'x', 1, '{}', 'done', datetime('now'))")
+    conn.commit()
+    conn.close()
+    monkeypatch.undo()
+
+    saved = backup_mod.backup_database(str(src), str(tmp_path / "backups"))
+    assert backup_mod.is_complete_backup(saved)
+    restored = tmp_path / "restored.db"
+    shutil.copy(saved, restored)
+    conn = trackdb.connect(str(restored))
+    try:
+        assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == latest
+        assert conn.execute("SELECT target, status FROM run WHERE run_id = 'r1'").fetchone() == ("^GSPC", "done")
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        conn.close()
+    assert backup_verify.verify(restored, full=True)["ok"]                       # la base migrée passe les contrôles d'une sauvegarde

@@ -134,6 +134,14 @@ class DataQualityConfig(BaseModel):
     # comportement de tout run d'avant le champ, relu tel quel (hors du hachage tant qu'il est `None`, `pipeline/identity.py`).
     # Le formulaire met `D.DEFAULT_QUALITY_WINDOW_YEARS` pour tout nouveau run.
     window_years: int | None = None
+    # Version de l'ingestion (`D.CURRENT_INGEST_VERSION`), 0 pour tout run d'avant le champ (hors du hachage tant qu'elle vaut 0) :
+    # - A39 (200 idées) : l'univers est joint à la cible par une jointure externe puis reporté (`ffill`) ; un jour où seule une autre place
+    #   cote (4 juillet, Thanksgiving pour ^GSPC ; 1er mai, lundi de Pâques, 26 décembre pour le CAC 40) ajoutait une ligne où la cible a
+    #   son cours de la veille (label « plat » à tort la veille). Version 1 : seules les séances de la cible restent (cible Yahoo) ;
+    # - A32 : les cours ajustés de Yahoo sont négatifs au début de certaines séries (AF.PA 2004-2005, 000660.KS 2000-2002 : la
+    #   correction des dividendes passe sous zéro). Version 1 : une série cotée (hors contrats à terme `=F`, dont le cours peut être
+    #   négatif) commence après son dernier cours négatif ou nul ; la cible aussi.
+    ingest_version: int = 0
 
 
 class TechnicalLookbacksConfig(BaseModel):

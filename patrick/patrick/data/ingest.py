@@ -204,6 +204,37 @@ def trades_weekends(series: pd.Series) -> bool:
     return bool(len(idx)) and float((idx.dayofweek >= 5).mean()) > 0.05
 
 
+def ingest_version_tag(dq: DataQualityConfig) -> str:
+    """Suffixe de version du cache d'un snapshot : vide pour la version 0 (les snapshots d'avant restent valides pour leurs runs)."""
+    return f":iv{int(dq.ingest_version)}" if dq.ingest_version else ""
+
+
+def is_futures(symbol: str) -> bool:
+    return str(symbol).upper().endswith("=F")
+
+
+def cut_before_non_positive(s: pd.Series) -> tuple[pd.Series, pd.Timestamp | None]:
+    """A32 : la série à partir de la séance qui suit son dernier cours négatif ou nul (l'ajustement des dividendes de Yahoo passe sous
+    zéro au début de certaines séries) ; renvoie aussi la date de ce dernier cours, None s'il n'y en a pas."""
+    bad = s.index[(s <= 0).to_numpy()]
+    if not len(bad):
+        return s, None
+    last = bad.max()
+    return s.where(s.index > last), last
+
+
+def keep_target_days(df: pd.DataFrame, target: pd.Series) -> pd.DataFrame:
+    """A39 : seules les séances où la cible a coté (dates de sa propre série) ; une ligne créée par une autre place (jour férié de la
+    cible) disparaît après le report, ses valeurs passent à la séance suivante de la cible. Les lignes APRÈS la dernière cotation de la
+    cible restent : une cible qui ne cote plus doit être vue comme telle par la porte de fraîcheur (`check_target_fresh`), pas raccourcie."""
+    own = pd.DatetimeIndex(target.dropna().index)
+    if own.empty:
+        return df
+    out = df.loc[df.index.isin(own) | (df.index > own.max())]
+    out.attrs = dict(df.attrs)
+    return out
+
+
 def quality_window_tag(dq: DataQualityConfig) -> str:
     """Suffixe de la version de cache d'un snapshot brut : un snapshot construit sous une autre fenêtre (ou sans) n'est jamais
     resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ.
@@ -309,7 +340,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     # stale whatever its age, never served.
     pit = (f"{publication_lag.PIT_VERSION}:{universe.fred_point_in_time}"
            + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule)
-           + quality_window_tag(dq))
+           + quality_window_tag(dq) + ingest_version_tag(dq))
     latest = store.latest_entry(cache_key)
     if not force and latest is not None and latest.get("pit_version") == pit:
         df = store.load(cache_key)
@@ -337,11 +368,18 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
               f"({latest.get('pit_version') or 'pre-F01'}) -- refetching.")
 
     t0 = time.time()
+    target_issue = None
     if objective.target_source == "yfinance":
         if force:
             # la cible d'une ingestion forcée ne sort jamais du cache de 7 jours (voir `yfinance_source.request_fresh`)
             yfinance_source.request_fresh(objective.target_symbol, universe.start_date)
         target = yfinance_source.download_target(objective.target_symbol, universe.start_date)
+        if dq.ingest_version >= 1 and not is_futures(objective.target_symbol):
+            target, last_bad = cut_before_non_positive(target)
+            if last_bad is not None:
+                target = target.dropna()
+                target_issue = quality_module.QualityIssue(objective.target_symbol, "prix_non_positif",
+                                            f"cible : historique coupé après le cours négatif ou nul du {last_bad.date()}")
     else:
         target = None
         if universe.fred_point_in_time == "alfred" and os.environ.get(fred_source.FRED_API_KEY_ENV):
@@ -368,7 +406,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     df = target.to_frame()
     store.record_series_observations({objective.target_symbol: _last_date(target)},
                                      source=objective.target_source)
-    issues: list = []
+    issues: list = [target_issue] if target_issue is not None else []
     n_requested = len(universe.yf_tickers) + len(universe.fred_series)
     requested_end = pd.Timestamp(df.index.max()) if len(df) else pd.Timestamp.today()
 
@@ -385,6 +423,16 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         lost = {c: t for c, t in reverse.items() if c not in yf_df.columns and c != target.name}
         store.record_series_observations(
             {reverse.get(c, c): _last_date(yf_reported[c]) for c in yf_reported.columns}, source="yfinance")
+        if dq.ingest_version >= 1:
+            for col in list(yf_df.columns):
+                if is_futures(reverse.get(col, col)):
+                    continue
+                yf_df[col], last_bad = cut_before_non_positive(yf_df[col])
+                if last_bad is not None:
+                    if col in yf_reported.columns:           # les portes de qualité lisent les cours rapportés : coupés de même
+                        yf_reported[col] = yf_reported[col].where(yf_reported.index > last_bad)
+                    issues.append(quality_module.QualityIssue(reverse.get(col, col), "prix_non_positif",
+                                               f"historique coupé après le cours négatif ou nul du {last_bad.date()}"))
         yf_df = _apply_session_lag(yf_df, universe.yf_tickers, objective)
         if dq.enabled and len(yf_df.columns):
             # Gates on the closes as REPORTED, never on the forward-filled
@@ -464,6 +512,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # un snapshot de ^GSPC qui gardait BTC. Les runs d'avant le champ gardent leurs lignes (leurs modèles ont été entraînés ainsi).
         df = df.loc[df.index.dayofweek < 5]
     df = df.sort_index().ffill().dropna(subset=[target.name])
+    if dq.ingest_version >= 1 and objective.target_source == "yfinance":
+        df = keep_target_days(df, target)
     print(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
     verdict = _target_frozen_verdict(target, objective, dq, requested_end)
     frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}

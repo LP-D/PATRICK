@@ -2700,6 +2700,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         config.validation.cpcv_thresholds_per_combo = True
         config.validation.sign_first_classes = True
         config.output.dir_in_hash = False                      # C18 : hachage indépendant du dossier de sortie
+        config.data_quality.ingest_version = D.CURRENT_INGEST_VERSION      # A39/A32 : séances de la cible, cours positifs
         config.validation.metric_digits = None                 # A11 : mesures sans arrondi
         # C10/A6/C9 : l'ancien filtre de Kalman (échelle de lissage liée à la longueur du train, début comblé par le futur) cède la
         # place à `kalman_mm` (covariances par les moments, `features/kalman_variants.py`).

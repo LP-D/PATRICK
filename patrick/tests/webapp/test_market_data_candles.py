@@ -43,3 +43,29 @@ def test_fred_history_has_no_candles(monkeypatch):
     out = market_data.price_history("FAKE", "fred", "1y")
     assert out["closes"] == [1.0, 2.0, 3.0]
     assert not any(k in out for k in ("opens", "highs", "lows", "volumes"))
+
+
+def test_a_fred_series_is_kept_on_disk_and_served_offline(monkeypatch):
+    """A31 (200 idées, 2026-12-09) : une série FRED téléchargée une fois reste lisible hors ligne pendant 7 jours."""
+    monkeypatch.delenv(market_data.FRED_API_KEY_ENV, raising=False)
+    calls = []
+
+    def reader(symbol, source, start, end):
+        calls.append(symbol)
+        return pd.DataFrame({symbol: [1.0, 2.0]}, index=pd.to_datetime(["2026-12-01", "2026-12-02"]))
+
+    monkeypatch.setattr(market_data.web, "DataReader", reader)
+    market_data._fred_cache.clear()
+    first = market_data.price_history("DGS10", "fred", "1y")
+    assert first["closes"] == [1.0, 2.0] and calls == ["DGS10"]
+    market_data._fred_cache.clear()                                   # nouveau processus : seul le disque reste
+    assert market_data.price_history("DGS10", "fred", "1y")["closes"] == [1.0, 2.0] and calls == ["DGS10"]   # relu, pas retéléchargé
+
+    def offline(*args, **kwargs):
+        raise OSError("hors ligne")
+
+    monkeypatch.setattr(market_data.web, "DataReader", offline)
+    monkeypatch.setattr(market_data, "FRED_DISK_FRESH_DAYS", 0)       # la copie n'est plus « du jour » : on tente le réseau
+    market_data._fred_cache.clear()
+    offline_answer = market_data.price_history("DGS10", "fred", "1y")
+    assert offline_answer["closes"] == [1.0, 2.0] and "error" not in offline_answer
