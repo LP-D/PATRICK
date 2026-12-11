@@ -17,8 +17,8 @@
         <td>{{ (r.registered_at or r.started_at or '')[:10] }}</td>
         <td><a href="/runs/{{ r.run_id }}">{{ r.target }} h{{ r.horizon }}</a></td>
         <td>{{ r.hypothesis }}</td>
-        <td>{{ r.metric }} {{ '≥' if r.comparator == '>=' else '≤' }} {{ '%.3f' | format(r.threshold) }}</td>
-        <td>{% if r.holdout_value is not none %}{{ '%.4f' | format(r.holdout_value) }}{% else %}—{% endif %}</td>
+        <td>{{ r.metric }} {{ '≥' if r.comparator == '>=' else '≤' }} {{ r.threshold | num(3) }}</td>
+        <td>{% if r.holdout_value is not none %}{{ r.holdout_value | num(4) }}{% else %}—{% endif %}</td>
         <td class="verdict-{{ r.verdict }}">{{ t('hyp_v_' ~ r.verdict) }}</td>
     </tr>
     {% endfor %}
