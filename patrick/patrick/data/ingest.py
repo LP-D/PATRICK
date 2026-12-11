@@ -204,6 +204,18 @@ def trades_weekends(series: pd.Series) -> bool:
     return bool(len(idx)) and float((idx.dayofweek >= 5).mean()) > 0.05
 
 
+TARGET_DAYS_TAG = ":td"
+
+
+def keep_target_days(df: pd.DataFrame, target: pd.Series) -> pd.DataFrame:
+    """A39 : seules les séances où la cible a coté (dates de sa propre série) ; une ligne créée par une autre place (jour férié de la
+    cible) disparaît après le report, ses valeurs passent à la séance suivante de la cible."""
+    own = pd.DatetimeIndex(target.dropna().index)
+    out = df.loc[df.index.isin(own)]
+    out.attrs = dict(df.attrs)
+    return out
+
+
 def quality_window_tag(dq: DataQualityConfig) -> str:
     """Suffixe de la version de cache d'un snapshot brut : un snapshot construit sous une autre fenêtre (ou sans) n'est jamais
     resservi. Vide pour `window_years=None` : les snapshots d'avant le champ restent valides pour les runs d'avant le champ.
@@ -309,7 +321,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     # stale whatever its age, never served.
     pit = (f"{publication_lag.PIT_VERSION}:{universe.fred_point_in_time}"
            + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule)
-           + quality_window_tag(dq))
+           + quality_window_tag(dq) + (TARGET_DAYS_TAG if dq.target_days_only else ""))
     latest = store.latest_entry(cache_key)
     if not force and latest is not None and latest.get("pit_version") == pit:
         df = store.load(cache_key)
@@ -464,6 +476,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # un snapshot de ^GSPC qui gardait BTC. Les runs d'avant le champ gardent leurs lignes (leurs modèles ont été entraînés ainsi).
         df = df.loc[df.index.dayofweek < 5]
     df = df.sort_index().ffill().dropna(subset=[target.name])
+    if dq.target_days_only and objective.target_source == "yfinance":
+        df = keep_target_days(df, target)
     print(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
     verdict = _target_frozen_verdict(target, objective, dq, requested_end)
     frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}

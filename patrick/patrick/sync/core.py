@@ -1415,6 +1415,15 @@ def _funds_stage(folder: str, db_path: str, backup_dir: str | None, out: dict) -
 # `wealth_mode` ("merge" une fois passé à la fusion).
 
 WEALTH_PREFIX = "wealth-"
+# A41 (200 idées, 2026-12-09) : le patrimoine publié sur le dossier partagé (un service tiers : Google Drive) était seulement
+# compressé. Avec une phrase secrète dans `PATRICK_SYNC_PASSPHRASE` (la même sur chaque PC, 12 caractères au moins), il part chiffré
+# (AES-256-GCM, même format que la copie hors site, `storage/offsite.py`) sous `wealth-<pc>.db.gz.enc` et la copie en clair est retirée
+# du dossier. Sans phrase : comportement d'avant. Un PC sans la phrase signale le fichier chiffré d'un autre sans le fusionner.
+ENV_SYNC_PASSPHRASE = "PATRICK_SYNC_PASSPHRASE"
+
+
+def _sync_passphrase() -> str:
+    return os.environ.get(ENV_SYNC_PASSPHRASE, "")
 
 
 def _wealth_peers(folder: str, out: dict) -> list[tuple[Path, dict, str]]:
@@ -1436,11 +1445,21 @@ def _wealth_peers(folder: str, out: dict) -> list[tuple[Path, dict, str]]:
 
 def _with_peer_wealth(meta_path: Path, meta: dict, action):
     """Décompresse le fichier d'un autre PC (vérifié par son sha256) et lui applique `action(chemin de la base)`."""
-    gz = meta_path.with_name(meta_path.name[: -len(".json")] + ".db.gz")
+    encrypted = bool(meta.get("encrypted"))
+    gz = meta_path.with_name(meta_path.name[: -len(".json")] + (".db.gz.enc" if encrypted else ".db.gz"))
     if not gz.exists() or _sha256(gz) != meta["sha256"]:
         raise SyncError("fichier pas encore entièrement recopié par le dossier partagé")
+    if encrypted and not _sync_passphrase():
+        raise SyncError(f"fichier chiffré : mettre sur ce PC la même phrase secrète que sur l'autre ({ENV_SYNC_PASSPHRASE})")
     with tempfile.TemporaryDirectory() as tmp_s:
         incoming = Path(tmp_s) / "incoming.db"
+        if encrypted:
+            from patrick.storage import offsite
+            try:
+                offsite.decrypt_file(gz, Path(tmp_s) / "incoming.db.gz", _sync_passphrase())
+            except offsite.OffsiteError as exc:
+                raise SyncError(f"déchiffrement refusé ({exc})") from exc
+            gz = Path(tmp_s) / "incoming.db.gz"
         _gunzip_file(gz, incoming)
         return action(incoming)
 
@@ -1511,9 +1530,19 @@ def _wealth_publish(folder: str, db_path: str, out: dict) -> None:
     découvrent."""
     wealth_share.ensure_identities(db_path)
     merged, reference = wealth_merged(), is_wealth_reference()
-    fp = f"{wealth_share.fingerprint(db_path)}:{int(merged)}{int(reference)}"
+    passphrase = _sync_passphrase()
+    if passphrase:
+        from patrick.storage import offsite
+        try:
+            offsite._key(passphrase, bytes(16))               # phrase trop courte ou `cryptography` absent : rien ne part en clair
+            offsite._aesgcm(bytes(32))
+        except offsite.OffsiteError as exc:
+            out["skipped"].append(f"patrimoine non publié : {exc}")
+            return
+    fp = f"{wealth_share.fingerprint(db_path)}:{int(merged)}{int(reference)}{'e' if passphrase else ''}"
     name = pc_name()
-    gz_name, json_name = f"{WEALTH_PREFIX}{name}.db.gz", f"{WEALTH_PREFIX}{name}.json"
+    clear_name = f"{WEALTH_PREFIX}{name}.db.gz"
+    gz_name, json_name = clear_name + (".enc" if passphrase else ""), f"{WEALTH_PREFIX}{name}.json"
     published = (Path(folder) / json_name).exists()
     if (fp == load_state().get("wealth_fp") and published) or (not published and not wealth_share.has_wealth(db_path)):
         if fp != load_state().get("wealth_fp"):
@@ -1522,12 +1551,18 @@ def _wealth_publish(folder: str, db_path: str, out: dict) -> None:
     with tempfile.TemporaryDirectory() as tmp_s:
         tmp = Path(tmp_s)
         info = wealth_share.export_wealth(db_path, tmp / "wealth.db")
-        _gzip_file(tmp / "wealth.db", tmp / gz_name)
+        _gzip_file(tmp / "wealth.db", tmp / clear_name)
+        if passphrase:
+            from patrick.storage import offsite
+            offsite.encrypt_file(tmp / clear_name, tmp / gz_name, passphrase, "g")
         meta = {"format": 1, "pc": name, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "sha256": _sha256(tmp / gz_name), "size": (tmp / gz_name).stat().st_size,
-                "merged": merged, "reference": reference, **info}
+                "merged": merged, "reference": reference, "encrypted": bool(passphrase), **info}
         (tmp / json_name).write_text(json.dumps(meta, indent=1), encoding="utf-8")
         FolderTransport(folder).upload({gz_name: tmp / gz_name, json_name: tmp / json_name})   # le .json en dernier
+    stale = Path(folder) / (clear_name if passphrase else clear_name + ".enc")
+    if stale.exists():                                  # l'autre forme (en clair après passage au chiffré) ne reste pas sur le Drive
+        stale.unlink()
     save_state(wealth_fp=fp)
     if merged:
         out["actions"].append(f"patrimoine publié : {info['accounts']} compte(s), {info['movements']} mouvement(s)")

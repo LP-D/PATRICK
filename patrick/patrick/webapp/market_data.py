@@ -17,6 +17,7 @@ from patrick.core.clock import utc_today
 from patrick.core.lazy import lazy_module
 from patrick.data.sources import fred_source
 from patrick.data.sources.fred_source import FRED_API_KEY_ENV
+from patrick.storage.cache_manager import LocalCache
 
 yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
 
@@ -29,6 +30,14 @@ PERIOD_DAYS = {"1mo": 30, "3mo": 90, "6mo": 182, "1y": 365, "5y": 365 * 5, "max"
 # keeps a page reload from re-requesting them all (the FRED API is limited to
 # 120 requests/minute). Successful answers only.
 _FRED_CACHE_TTL_S = 1800
+# A31 (200 idées, 2026-12-09) : copie disque de chaque série FRED (comme `yfinance_source`). Relue telle quelle pendant un jour ;
+# au-delà, retéléchargée, et la copie de moins de 7 jours sert de secours si le réseau ou FRED ne répond pas (Exploration hors ligne).
+FRED_DISK_FRESH_DAYS = 1
+FRED_DISK_KEEP_DAYS = 7
+
+
+def _disk_name(symbol: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in symbol)
 _fred_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 
@@ -42,18 +51,28 @@ def price_history(symbol: str, source: str, period: str = "1y") -> dict:
         end = utc_today()
         days = PERIOD_DAYS[period]
         start = end - dt.timedelta(days=days) if days else dt.date(1970, 1, 1)
-        try:
-            if os.environ.get(FRED_API_KEY_ENV):
-                # Official API when a key is set: the public CSV scrape is
-                # the fragile path (see data/sources/fred_source.py).
-                s = fred_source.download_series(symbol, symbol, start.isoformat())
-                if s is None:
-                    return {"dates": [], "closes": [], "error": f"FRED {symbol}: fetch failed"}
-                s = s.dropna()
-            else:
-                s = web.DataReader(symbol, "fred", start, end).squeeze().dropna()
-        except Exception as e:  # noqa: BLE001 -- provider boundary: the panel shows the error, the page stays up
-            return {"dates": [], "closes": [], "error": str(e)[:200]}
+        disk, disk_key = LocalCache(), f"fred_hist_{_disk_name(symbol)}_{period}"
+        fresh = disk.load_dataframe(disk_key, max_age_days=FRED_DISK_FRESH_DAYS)
+        if fresh is not None and len(fresh.columns):
+            s = fresh.iloc[:, 0].dropna()
+        else:
+            try:
+                if os.environ.get(FRED_API_KEY_ENV):
+                    # Official API when a key is set: the public CSV scrape is
+                    # the fragile path (see data/sources/fred_source.py).
+                    s = fred_source.download_series(symbol, symbol, start.isoformat())
+                    if s is None:
+                        raise RuntimeError(f"FRED {symbol}: fetch failed")
+                    s = s.dropna()
+                else:
+                    s = web.DataReader(symbol, "fred", start, end).squeeze().dropna()
+                if len(s):
+                    disk.save_dataframe(disk_key, s.rename(symbol).to_frame(), max_age_days=FRED_DISK_KEEP_DAYS)
+            except Exception as e:  # noqa: BLE001 -- provider boundary: the panel shows the error, the page stays up
+                old = disk.load_dataframe(disk_key, max_age_days=FRED_DISK_KEEP_DAYS)
+                if old is None or not len(old.columns):
+                    return {"dates": [], "closes": [], "error": str(e)[:200]}
+                s = old.iloc[:, 0].dropna()      # hors ligne : la dernière copie de moins de 7 jours plutôt que rien
     else:
         try:
             hist = yf.Ticker(symbol).history(period=period, interval="1d")

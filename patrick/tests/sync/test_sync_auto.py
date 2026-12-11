@@ -340,6 +340,31 @@ def test_without_a_reference_pc_the_wealth_of_both_pcs_is_merged(pcs):
     assert _wealth(pc1) == _wealth(pc2) == [("acc_1",), ("acc_2",)]
 
 
+def test_with_a_passphrase_the_shared_wealth_is_encrypted_and_still_merged(pcs, monkeypatch):
+    """A41 (200 idées, 2026-12-09) : avec `PATRICK_SYNC_PASSPHRASE`, le patrimoine ne passe jamais en clair par le dossier partagé ;
+    un PC sans la phrase ne fusionne pas le fichier chiffré et le dit."""
+    pytest.importorskip("cryptography")
+    pc1, pc2, share = pcs
+    pc1.seed(["a1"], wealth="acc_1")
+    pc2.seed(["b1"], wealth="acc_2")
+    for pc in (pc1, pc2, pc1, pc2):                          # en clair d'abord (pas de phrase) : les deux PC passent à la fusion
+        pc.auto(share)
+    assert (share / "wealth-pc1.db.gz").exists()
+    monkeypatch.setenv(sync.ENV_SYNC_PASSPHRASE, "une phrase assez longue")
+    added = _new_account(pc1, "secret")
+    pc1.auto(share)
+    assert (share / "wealth-pc1.db.gz.enc").exists() and not (share / "wealth-pc1.db.gz").exists()   # la copie en clair est retirée
+    assert b"secret" not in (share / "wealth-pc1.db.gz.enc").read_bytes()
+    monkeypatch.delenv(sync.ENV_SYNC_PASSPHRASE)
+    out = pc2.auto(share)
+    assert any("phrase secrète" in s for s in out["skipped"]) and (added,) not in _wealth(pc2)
+    monkeypatch.setenv(sync.ENV_SYNC_PASSPHRASE, "une phrase assez longue")
+    pc2.auto(share)
+    pc1.auto(share)
+    assert _wealth(pc1) == _wealth(pc2) == sorted([("acc_1",), ("acc_2",), (added,)])
+    assert not list(share.glob("wealth-*.db.gz"))            # plus aucun patrimoine en clair
+
+
 def test_a_wealth_change_is_published_without_republishing_the_research(pcs):
     ref, other, share = pcs
     ref.seed(["a1"], wealth="acc_ref")

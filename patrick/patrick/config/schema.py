@@ -134,6 +134,12 @@ class DataQualityConfig(BaseModel):
     # comportement de tout run d'avant le champ, relu tel quel (hors du hachage tant qu'il est `None`, `pipeline/identity.py`).
     # Le formulaire met `D.DEFAULT_QUALITY_WINDOW_YEARS` pour tout nouveau run.
     window_years: int | None = None
+    # A39 (200 idées, 2026-12-09) : l'univers est joint à la cible par une jointure externe puis reporté (`ffill`) : un jour où seule une
+    # autre place cote (4 juillet, Thanksgiving pour ^GSPC ; 1er mai, lundi de Pâques, 26 décembre pour le CAC 40) ajoutait une ligne où
+    # la cible a son cours de la veille (label « plat » à tort la veille, rendement de deux séances le jour même). Vrai : seules les
+    # séances de la cible restent (cible cotée sur Yahoo ; les variables de ces jours entrent par le report à la séance suivante).
+    # Faux pour tout run d'avant le champ (hors du hachage tant qu'il est faux) ; vrai pour tout run neuf (`run_pipeline`).
+    target_days_only: bool = False
 
 
 class TechnicalLookbacksConfig(BaseModel):

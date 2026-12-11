@@ -157,3 +157,48 @@ def test_a_short_provider_glitch_excludes_a_series_only_before_the_field(tmp_pat
     assert {i["series"]: i["reason"] for i in legacy.attrs["quality_issues"]}.get("QWGLITCH") == "prix_figes"
     recent = _ingest(tmp_path / "b", monkeypatch, 10, tickers=("QWOLD", "QWGLITCH"))
     assert "QWGLITCH" in recent.columns and not recent.attrs["quality_issues"]
+
+
+def test_a_holiday_of_the_target_adds_no_row_when_only_target_days_are_kept(tmp_path, monkeypatch):
+    """A39 (200 idées, 2026-12-09) : un jour où seule une variable cote (férié de la cible) n'ajoute plus de ligne au cours recopié ;
+    la valeur de la variable ce jour-là passe à la séance suivante de la cible. Sans l'option (runs d'avant), la ligne reste."""
+    holidays = [pd.Timestamp("2024-07-04"), pd.Timestamp("2024-11-28")]
+    base = _closes()
+
+    def download(tickers, start=None, auto_adjust=True, progress=False):
+        closes = {name: pd.Series(values, index=IDX) for name, values in base.items()}
+        closes["QWTARGET"] = closes["QWTARGET"].drop(holidays, errors="ignore")
+        syms = tickers if isinstance(tickers, list) else [tickers]
+        cols = {(field, s): closes[s].reindex(DAILY) for field in ("Open", "High", "Low", "Close") for s in syms}
+        df = pd.DataFrame(cols, index=DAILY).dropna(how="all")
+        df.columns = pd.MultiIndex.from_tuples(df.columns)
+        if not isinstance(tickers, list):
+            df.columns = [c[0] for c in df.columns]
+        return df
+
+    monkeypatch.setattr(yfinance_source.yf, "download", download)
+    monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
+    objective = ObjectiveConfig(target_symbol="QWTARGET", target_source="yfinance", disable_session_lag=True)
+    universe = UniverseConfig(yf_tickers=["QWOLD"], start_date="2000-01-01")
+    old = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "a")), force=True,
+                               data_quality=DataQualityConfig(window_years=10))
+    assert all(h in old.index for h in holidays)                                       # avant : ligne au cours recopié
+    assert old.loc[holidays[0], "QWTARGET"] == old.loc[holidays[0] - pd.Timedelta(days=1), "QWTARGET"]
+    new = ingest_module.ingest(objective, universe, store=DataStore(root=str(tmp_path / "b")), force=True,
+                               data_quality=DataQualityConfig(window_years=10, target_days_only=True))
+    assert not any(h in new.index for h in holidays) and len(new) == len(old) - len(holidays)
+    after = new.index[new.index > holidays[0]][0]
+    assert new.loc[after, "QWOLD"] == old.loc[after, "QWOLD"]                          # rien d'autre ne bouge
+
+
+def test_target_days_only_is_out_of_the_hash_until_set_and_marks_the_snapshot():
+    from patrick.pipeline.engine import _config_hash
+
+    def cfg(flag):
+        return RunConfig.model_validate({"name": "x", "objective": {"target_symbol": "^GSPC", "horizons": [1]},
+                                         "universe": {"yf_tickers": ["^VIX"]}, "data_quality": {"target_days_only": flag},
+                                         "output": {"dir": "runs/x"}})
+
+    legacy = RunConfig.model_validate({"name": "x", "objective": {"target_symbol": "^GSPC", "horizons": [1]},
+                                       "universe": {"yf_tickers": ["^VIX"]}, "output": {"dir": "runs/x"}})
+    assert _config_hash(cfg(False)) == _config_hash(legacy) != _config_hash(cfg(True))
