@@ -245,7 +245,7 @@ def worse_than_baseline(conn, run_id: str) -> dict | None:
         row = conn.execute(
             "SELECT baseline, dm_stat, p_value FROM dm_result WHERE run_id = ? AND kind = 'class_specific' AND sample = 'holdout'",
             (run_id,)).fetchone()
-    except Exception:  # noqa: BLE001 -- garde d'appoint : une base sans la table ne doit pas empêcher le duel
+    except sqlite3.OperationalError:    # A44 : base sans la table (pas encore migrée) ; toute autre erreur remonte, la garde ne saute pas en silence
         return None
     if row is None or row[1] is None or row[2] is None:
         return None

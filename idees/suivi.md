@@ -35,7 +35,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | fait (PR du paquet 14) ; A33 déjà fait ; chiffrement du patrimoine partagé sur option (phrase à poser sur les deux PC) |
 | 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | fait (PR du paquet 15) ; tout sur option ; I26 et I28 mesurés, non branchés |
 | 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | fait (PR du paquet 16) ; nouvelles variables et méthodes sur option ; A13 non faisable, documenté |
-| 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | à faire |
+| 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | fait (PR du paquet 17) ; I25, I34, I36, A34, A40 mesurés ; I25 et I41 non branchés dans le fonds (décision) ; D42 livré avec I44 |
 
 Décisions qui reviennent à Léon (livrées en option ou documentées en attendant) : rendre DeLong décisif dans le duel (C27, I5),
 changer `n_wf_folds` par défaut (A9), retirer du code « conservé » (C37, C38, C39 : `research/phase9.py` est gardé par une décision
@@ -366,3 +366,21 @@ Sur 400 snapshots récents : aucun doublon de date, aucun index non trié, aucun
 | A23 | déjà fait | poids d'unicité transmis à `deep.py` (perte pondérée) et testés |
 | A25 | vérifié | même graine sur tous les plis, voulu |
 
+## Paquet 17 : détail
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| I25 | fait, mesuré | `validation/model_set.py` : moyenne des P(hausse) des modèles de l'ensemble de confiance (MCS) contre le champion seul, `patrick audit mcs-ensemble`. 15 paires, 5 avec un MCS d'au moins 2 modèles : Brier médian −0,0042 (mieux dans 60 %), AUC médiane −0,0062 (mieux dans 40 %). Non concluant, non branché dans le fonds |
+| I32 | fait | `patrick reproduce RUN` rejoue un run sur son snapshot dans un dossier neuf et compare tables et empreintes (`tracking/reproduce.py`) |
+| I33 | fait | `simulate/portfolio.py`, `patrick simulate-portfolio` : portefeuille de plusieurs essais, poids HRP / ERC / égaux revus tous les 21 jours sur la covariance passée des actifs, coût des révisions, DSR compté sur toutes les familles réunies |
+| I34 | fait, mesuré | `relaunch_stats.alerts_backtest`, `patrick audit alerts` : 151 relances sur alerte gagnantes sur 352 duels tranchés (42,9 %, IC 38–48 %) contre 25,0 % pour les duels lancés sans alerte (722 sur 2 893). Les seconds comptent les runs neufs, qui affrontent souvent un champion déjà bon : l'écart n'est pas un effet causal pur |
+| I36 | fait, mesuré | `live_record.forward_test`, `patrick audit forward` : 2 699 champions jugés en réel après leur promotion, 1 737 avec au moins 20 jugements ; réussite médiane 0,515 contre 0,517 de hausses (base), Acc_dir holdout médiane 0,512 ; 52 037 jugements ; 1,1 % significativement sous le hasard |
+| I41 | fait (option) | `SimParams.meta_sizing` : taille des positions par la probabilité du méta-modèle (2Φ(z)−1, López de Prado). Pas encore dans l'interface du simulateur |
+| I43 | fait | `patrick/client.py` : client Python de l'API (runs, essais, prédictions, équité, analyse, hypothèses) |
+| I44 + D42 | fait | pré-enregistrement d'une hypothèse au lancement (métrique, comparateur, seuil, hors hachage), page `/hypotheses` avec le verdict sur le holdout |
+| I49 | fait | `patrick diff-runs A B` : configuration, variables, métriques et désaccords de prédiction entre deux runs |
+| I50 | fait | `patrick dossier` / `dossier-verify` : dossier de validation JSON d'un champion (promotion, holdout, DM, PBO, DSR, MCS, test réel, duels, lectures du holdout), empreinte SHA-256 |
+| A15 | fait | `patrick/constraints-windows-py312.txt` : versions de ce PC (celles de la suite complète), appliquées par l'installateur et la mise à jour de l'appli sous Windows et Python 3.12 seulement ; régénéré par `constraints-regen` |
+| A34 | mesuré | `research/target_sensitivity.py`, `patrick audit target-sensitivity`, bornes de classe paramétrables (`TargetSpec.class_quantiles`, défaut inchangé). 24 cibles x 2 horizons, modèle logistique fixe : aucun écart d'AUC au-delà de 0,01 (bande plate 0,20 : +0,0007 en moyenne, 0,30 : +0,0002, bornes 20/80 : −0,0001). Le modèle fixe est au hasard (AUC médiane 0,4995) : la mesure dit que l'étiquette ne change pas l'apprentissage, pas qu'un signal y résisterait |
+| A40 | mesuré | `validation/one_se_cost.py`, `patrick audit one-se` : choix sur les 4 premiers plis, jugé sur le 5e, sur 1 238 tableaux de balayage (1 118 choix). La règle 1-SE ne change le choix que 5 fois (0,45 %) ; écart moyen sur tous les choix −0,00008 d'AUC. Coût nul en pratique, gain non démontré |
+| A44 | fait | `core/numeric.NUMERICAL_ERRORS` : les filets des ajustements (EGARCH, HMM, ARIMA), du compte des réajustements de variance, des essais effectifs du DSR, de la garde « pire que la baseline » du duel, du contrôle de réajustement et du COT n'avalent plus qu'erreurs numériques, de base ou de réseau ; un défaut du code remonte |

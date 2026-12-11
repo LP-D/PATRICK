@@ -484,11 +484,15 @@ def _alpha_pair(run: dict, raw: pd.DataFrame) -> tuple[pd.Series, dict, float]:
 
 
 def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
-             store_root: str | None = None, segment: str | None = None) -> dict:
+             store_root: str | None = None, segment: str | None = None, keep_series: bool = False) -> dict:
     """`segment` (F06): `"holdout"`, `"test"` or `"live"` -- simulated alone,
     never pooled. `None` -> the holdout if the trial has one (the only
     honest out-of-sample segment), else test (flagged with
-    `segment_warning`), else live."""
+    `segment_warning`), else live.
+
+    `keep_series` (I33) : ajoute au résultat les séries quotidiennes brutes (`series` : rendements nets de la stratégie, exposition,
+    rendements de l'actif sur tout l'historique), qui ne sont pas du JSON ; pour le portefeuille multi-cibles
+    (`simulate/portfolio.py`), jamais pour une page."""
     if segment is not None and segment not in SEGMENTS:
         raise ValueError(f"unknown segment: {segment!r} (expected one of {SEGMENTS})")
     conn = trackdb.connect(db_path)
@@ -668,7 +672,11 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         if hedge is not None:
             hedge["median_abs_beta"] = float(cost_multiplier - 1.0)
             result["hedge"] = hedge
-        return _to_json_safe(result)
+        out = _to_json_safe(result)
+        if keep_series:
+            out["series"] = {"strategy": strategy_returns, "exposure": exposure,
+                             "asset_returns": underlying_full.pct_change().dropna()}
+        return out
     finally:
         conn.close()
 

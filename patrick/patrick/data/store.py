@@ -97,7 +97,7 @@ def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
         new = df[column]
         common = old.index.intersection(new.index)
         ratio = (new.loc[common].astype(float) / old.loc[common].astype(float)).replace([np.inf, -np.inf], np.nan).dropna()
-    except Exception:  # noqa: BLE001
+    except (OSError, ValueError, KeyError, TypeError):    # A44 : photo précédente illisible ou colonne absente / non numérique
         return None
     if ratio.empty or float((ratio - 1).abs().max()) <= READJUST_TOLERANCE:
         return None

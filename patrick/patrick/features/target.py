@@ -36,6 +36,7 @@ class TargetSpec:
     drop_stale: bool = False
     sign_first: bool = False
     barrier: bool = False          # I8 : étiquette à triple barrière (`apply_triple_barrier`), cible brute seulement
+    class_quantiles: tuple[float, float] = (0.25, 0.75)    # A34 : bornes faible / fort (ADR 0008) ; autre valeur pour la mesure de sensibilité seulement
 
 
 METHOD_1 = TargetSpec()
@@ -201,14 +202,15 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
         ret_tr = ret_fit.loc[ret_fit.index < safe_fit_cut_date]
     reg_tr = regime.reindex(ret_tr.index)
 
+    q_lo, q_hi = spec.class_quantiles
     thr = {}
     for reg in ["CALM", "NORMAL", "STRESS"]:
         sub = ret_tr[reg_tr == reg]
         thr[reg] = (
-            sub.quantile(0.25) if len(sub) >= 20 else ret_tr.quantile(0.25),
-            sub.quantile(0.75) if len(sub) >= 20 else ret_tr.quantile(0.75),
+            sub.quantile(q_lo) if len(sub) >= 20 else ret_tr.quantile(q_lo),
+            sub.quantile(q_hi) if len(sub) >= 20 else ret_tr.quantile(q_hi),
         )
-    thr["GLOBAL"] = (ret_tr.quantile(0.25), ret_tr.quantile(0.75))
+    thr["GLOBAL"] = (ret_tr.quantile(q_lo), ret_tr.quantile(q_hi))
 
     target = pd.Series(
         [classify_return(r, reg_r[i], thr, spec.sign_first) for i, r in ret.items()], index=ret.index, name=TARGET_COL

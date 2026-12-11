@@ -172,6 +172,31 @@ def run_cmd(
 
 
 
+@app.command(name="simulate-portfolio")
+def simulate_portfolio_cmd(
+    trial_ids: list[int] = typer.Argument(..., help="Essais à réunir (au moins deux)."),  # noqa: B008 -- déclaration typer d'une liste
+    allocation: str = typer.Option("hrp", help="hrp, erc ou equal."),
+    mode: str = typer.Option("direction", help="Règle de position de chaque poche (comme le simulateur)."),
+    segment: str | None = typer.Option(None, help="holdout, test ou live (défaut : celui du simulateur)."),
+    rebalance_every: int = typer.Option(21, help="Révision des poids, en jours ouvrés."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """I33 : portefeuille de plusieurs cibles, chaque poche étant la stratégie mono-actif d'un essai."""
+    from patrick.simulate import portfolio
+    from patrick.simulate.engine import SimParams
+
+    res = portfolio.simulate_portfolio(list(trial_ids), SimParams(position_mode=mode), allocation, segment=segment,
+                                       rebalance_every=rebalance_every)
+    if as_json or not res.get("ok"):
+        typer.echo(json.dumps({k: v for k, v in res.items() if k != "equity_curve"}, indent=1, default=str))
+        return
+    for label in ("portfolio", "equal_weight"):
+        p = res[label]
+        typer.echo(f"{label:13s} CAGR {p['cagr']:.2%}  Sharpe {p['sharpe']:.2f}  vol {p['annualized_vol']:.2%}  poids {p['mean_weights']}")
+    typer.echo(f"DSR {res['portfolio']['deflated_sharpe']} ({res['portfolio']['dsr_n_trials']} essais) ; "
+               f"diversification {res['diversification_ratio']}")
+
+
 @app.command(name="diff-runs")
 def diff_runs_cmd(
     run_a: str = typer.Argument(..., help="Premier run"),
@@ -627,6 +652,48 @@ def audit_global_model_cmd(
     for name, auc in out["mean_auc"].items():
         typer.echo(f"    {name:15s} AUC moyenne {auc:.4f}")
     typer.echo(f"    le modèle global bat le modèle par actif sur {out['share_global_beats_local'] * 100:.0f} % des actifs")
+
+
+@audit_app.command(name="one-se")
+def audit_one_se_cmd(runs_dir: str = typer.Option("runs", help="Dossier des runs (tableaux `*_leaderboard.csv`).")) -> None:
+    """A40 : coût de la règle 1-SE, choix fait sur les premiers plis du balayage et jugé sur le dernier, jamais vu."""
+    import glob
+
+    import pandas as pd
+
+    from patrick.validation.one_se_cost import held_out_picks, summarize
+
+    picks = []
+    for path in glob.glob(os.path.join(runs_dir, "*", "*_leaderboard.csv")):
+        picks.extend(held_out_picks(pd.read_csv(path)))
+    typer.echo(json.dumps(summarize(picks), indent=1, default=str))
+
+
+@audit_app.command(name="target-sensitivity")
+def audit_target_sensitivity_cmd(symbol: str, horizon: int = typer.Option(5)) -> None:
+    """A34 : sensibilité d'un modèle fixe à la bande plate (0,20 / 0,25 / 0,30) et aux bornes faible / fort (25/75 contre 20/80)."""
+    from patrick.data.sources.yfinance_source import clean_symbol
+    from patrick.research.target_sensitivity import sensitivity
+
+    raw = DataStore().load(f"raw_{symbol}")
+    res = sensitivity(raw[clean_symbol(symbol)].dropna(), horizon)
+    typer.echo(json.dumps(res, indent=1, default=str))
+
+
+@audit_app.command(name="alerts")
+def audit_alerts_cmd() -> None:
+    """Réussite des alertes actionnables depuis leur création (I34) : part des relances proposées qui ont gagné leur duel."""
+    from patrick.tracking import relaunch_stats
+
+    conn = trackdb.connect()
+    out = relaunch_stats.alerts_backtest(conn)
+    for part, label in (("advised", "relances sur alerte"), ("unadvised", "duels sans alerte")):
+        p = out[part]
+        if p["n"]:
+            typer.echo(f"{label} : {p['wins']}/{p['n']} victoires ({p['hit_rate'] * 100:.1f} %, IC 95 % {p['lo'] * 100:.0f}-{p['hi'] * 100:.0f} %)")
+    for row in out["by_key"]:
+        typer.echo(f"    {row['key']:22s} {row['wins']:4d}/{row['n']:<4d} {row['hit_rate'] * 100:5.1f} % "
+                   f"[{row['lo'] * 100:.0f}-{row['hi'] * 100:.0f}] depuis {str(row['since'])[:10]}")
 
 
 @audit_app.command(name="forward")

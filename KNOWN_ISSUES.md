@@ -557,6 +557,20 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - Alpha sectoriel (I42) : « secteur » dans le champ benchmark donne l'ETF SPDR du secteur d'une action américaine (secteur lu chez
   Yahoo, enregistré comme choix manuel) ; hors États-Unis, saisir l'indice sectoriel à la main.
 
+## Outils et reproductibilité — limites assumées (2026-12-11, paquet 17)
+
+- **Portefeuille multi-cibles (I33)** : chaque poche garde sa propre fenêtre (segment du simulateur) ; un jour où une place est
+  fermée, sa poche rapporte 0. Le risque d'une poche est celui de son actif (covariance des actifs sur 252 jours avant chaque révision),
+  pas celui de la stratégie. CLI seulement, pas de page.
+- **Bilan des alertes (I34)** : la référence « sans alerte » mêle relances manuelles et runs neufs ; l'écart de victoires mesure
+  l'utilité pratique des alertes, pas un effet causal.
+- **Verrou Windows (A15)** : les versions sont celles du PC de référence au 11/12/2026 (suite complète verte). L'extra `llm` n'y est pas
+  (il imposait pydantic 2.14, jamais testé). Un autre interpréteur que 3.12 installe sans verrou.
+- **Sensibilité de la cible (A34)** : mesurée avec un modèle simple sans pouvoir prédictif sur ces cibles ; elle montre que l'étiquette
+  ne déplace pas l'apprentissage, pas qu'un vrai signal y serait insensible.
+- **Règle 1-SE (A40)** : jugée sur le dernier pli du balayage, pas sur le holdout (seul le modèle exporté y a des prédictions).
+- **Méta-étiquetage (I41) et moyenne MCS (I25)** : disponibles dans le simulateur et en audit, pas dans le fonds (décision de Léon).
+
 ## Variables et sélection — limites assumées (2026-12-11, paquet 16)
 
 - **Surprises macro (I30)** : écart de chaque publication américaine (IPC, PCE, emploi, chômage, production, ventes, commandes) à la
