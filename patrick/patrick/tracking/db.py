@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import sqlite3
@@ -749,6 +750,14 @@ DM_SAMPLES = ("holdout", "last_wf_fold")
 DM_LOSSES = ("class4", "direction")
 
 
+def _finite(value) -> float | None:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def save_dm_result(conn: sqlite3.Connection, run_id: str, dm_result: dict,
                     kind: str = "class_specific", *, sample: str, loss: str = "class4") -> None:
     """Phase 6.4 (P6.4). Persists THIS run's Diebold-Mariano result (Phase
@@ -774,16 +783,19 @@ def save_dm_result(conn: sqlite3.Connection, run_id: str, dm_result: dict,
     if sample not in DM_SAMPLES:
         raise ValueError(f"unknown DM sample {sample!r} (expected one of {DM_SAMPLES})")
     n_obs = dm_result.get("n_obs")
+    gw = dm_result.get("gw") or {}              # I6 : Giacomini-White sur les mêmes pertes (migration 0068)
     with conn:
         conn.execute(
-            "INSERT INTO dm_result (run_id, kind, baseline, dm_stat, p_value, sample, n_obs, loss, p_value_better) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO dm_result (run_id, kind, baseline, dm_stat, p_value, sample, n_obs, loss, p_value_better, gw_stat, gw_p_value, "
+            "gw_slope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(run_id, kind) DO UPDATE SET baseline = excluded.baseline, "
             "dm_stat = excluded.dm_stat, p_value = excluded.p_value, sample = excluded.sample, "
-            "n_obs = excluded.n_obs, loss = excluded.loss, p_value_better = excluded.p_value_better, computed_at = datetime('now')",
+            "n_obs = excluded.n_obs, loss = excluded.loss, p_value_better = excluded.p_value_better, gw_stat = excluded.gw_stat, "
+            "gw_p_value = excluded.gw_p_value, gw_slope = excluded.gw_slope, computed_at = datetime('now')",
             (run_id, kind, dm_result["baseline"], dm_result.get("dm_stat"), dm_result["p_value"],
              sample, int(n_obs) if n_obs is not None else None, loss,
-             one_sided_better_p(dm_result["p_value"], dm_result.get("dm_stat"))),
+             one_sided_better_p(dm_result["p_value"], dm_result.get("dm_stat")),
+             _finite(gw.get("gw_stat")), _finite(gw.get("p_value")), _finite(gw.get("slope"))),
         )
 
 

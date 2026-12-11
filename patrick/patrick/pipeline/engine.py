@@ -131,6 +131,7 @@ from patrick.validation import direction as direction_lib
 from patrick.validation.baselines import compute_baselines
 from patrick.validation.diebold_mariano import diebold_mariano
 from patrick.validation.embargo import embargo_mask
+from patrick.validation.giacomini_white import giacomini_white
 from patrick.validation.metrics import align_proba, metrics
 from patrick.validation.placebo import placebo_verdict
 from patrick.validation.purge import purge_mask
@@ -1304,6 +1305,10 @@ def _dm_against_baselines(y_true, y_pred, baseline_predictions: dict | None,
             return None
         dm["baseline"] = name
         dm["loss"] = loss
+        # I6 : l'avantage dépend-il de l'état ? Giacomini-White sur les mêmes pertes (informatif, à côté du DM)
+        gw = giacomini_white(loss_model, _dm_losses(y_true, pred, loss), h=horizon)
+        # non testable : absent (pas de NaN dans le résumé du run, comme le DM)
+        dm["gw"] = None if is_nan(gw["p_value"]) else {**gw, "slope": None if is_nan(gw["slope"]) else gw["slope"]}
         return dm
 
     return {"class_specific": against(class_name), "common": against(_COMMON_BASELINE_KEY)}

@@ -337,6 +337,8 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   (`data/alignment.py`, corrélation de rang > 0,30) retarde une telle série. Le monde à signal passe donc par un niveau lent.
 - **Effectif** : 12 mondes, un tirage chacun ; le PBO à 6 blocs a un écart-type élevé (~0,3 sur un tirage). Les bornes des tests
   laissent la place au hasard (binomiale à 1 %, PBO moyen >= 0,40).
+  **Mis à jour le 2026-12-08 (A47)** : le test hebdomadaire tire 50 mondes nuls (écart-type du PBO moyen ~0,04), plus 16 mondes nuls
+  réalistes (GARCH-t, bootstrap par blocs) et 8 mondes à signal faible, en tranches parallèles.
 
 ---
 
@@ -392,6 +394,12 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   `fisher=False` -> `None` (même valeur fausse), les six gardes `np.nan if is_nan(x) else round(x, k)` (`round(nan, k)` vaut déjà nan),
   `d[0]` -> `d[1]` dans le test de différentiel constant, et `dtype=float` retiré d'un seul côté de la différence des pertes (l'autre
   côté force déjà le flottant).
+  **Mis à jour le 2026-12-08 (A16 des 200 idées)** : le diff de chaque survivant sort désormais dans le journal et l'artefact
+  `survivors-diff.txt` ; `tests/validation/test_mutation_survivors.py`, écrit d'après eux, porte l'ensemble à **1 103 / 1 151 (96 %)** :
+  fdr 130/131, pbo 146/147, purge 60/64, cpcv 257/265, embargo 13/14 (dsr et diebold_mariano inchangés). Les 15 survivants de ces cinq
+  modules sont équivalents : valeurs initiales toutes réécrites (`adjusted`), borne de tranche au-delà de la fin, `None` écrit dans un
+  masque booléen (devient False), `float("NAN")`, `side="left"` (la valeur par défaut), `popitem(last=None)`, une position retrouvée
+  par `searchsorted` au lieu du dictionnaire (même valeur), et `or` changé en `and` sur une matrice vide (même résultat).
 - **Licence** : tous droits réservés, dite explicitement dans `LICENSE` (décision du 2026-10-20) ; aucune licence libre. À rouvrir si le projet doit être partagé ou réutilisé.
 - **Dépendances** : le seul verrou est `.github/constraints-py311.txt` (suite lente de la CI, Linux, Python 3.11) ; pas de verrou pour
   Windows / Python 3.12+. Dependabot propose des mises à jour d'actions et de dépendances, jamais fusionnées sans lecture.
@@ -407,6 +415,22 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   un autre mode point-in-time, le run la retéléchargeait et dépassait le délai (26a242f, 16/10) ; (2) `test_desktop_share` et
   `test_settings_routes` sous Linux (3) : la suppression de la tâche de synchro suivait `os.name` (d220bee) ; (3) le test d'import
   paresseux de `phase9` (3) et `test_refonte_pages` (1) dépendaient du dossier courant de pytest (09d1eef). Point clos.
+
+## Validation statistique avancée — limites assumées (2026-12-08, paquet 9 des 200 idées)
+
+- **Giacomini-White (I6)** : informatif. L'instrument est la moyenne des 20 derniers écarts de perte déjà jugés (une ligne sur `h` à
+  l'horizon `h`) : sur un holdout de 250 lignes à h = 5, il reste ~50 lignes, et le test est alors prudent (2 % de rejets à h = 20
+  sous H0). Seuls les nouveaux runs l'ont ; il ne compte ni dans la famille BH ni dans le duel.
+- **Intervalles (I13) et placebo (I38) du holdout** : recalculés à chaque affichage de la page d'un run (1 000 tirages, 500
+  permutations : ~45 ms chacun sur un holdout de 250 lignes), sur le chemin principal du holdout seulement ; rien
+  pour un run CPCV. Des blocs de `max(h, 5)` séances gardent la dépendance courte, pas les régimes de plusieurs mois.
+- **MinBTL (I39)** : suppose des essais indépendants et des Sharpe normaux ; le compteur effectif (Li et Ji) n'existe que pour les runs
+  qui l'ont mesuré, sinon le compteur brut (plus sévère) s'applique.
+- **Mondes réalistes (I37)** : faute de vrais rendements dans le dépôt, le monde « bootstrap » tire ses blocs d'une série GARCH-t
+  simulée, pas du S&P 500 ; il ajoute des blocs de régime au monde GARCH, pas les faits stylisés absents du modèle (asymétrie,
+  effet de levier).
+- **Puissance sur signal faible (A46)** : mesurée chaque semaine, jamais exigée ; avec 8 mondes, la part détectée a un écart-type
+  d'environ 0,15.
 
 ## Dérive et live — limites assumées (2026-12-08, paquet 8 des 200 idées)
 

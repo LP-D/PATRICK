@@ -115,4 +115,5 @@ pytest_add_cli_args_test_selection = [
     "tests/validation/test_cpcv.py",
     "tests/validation/test_purge.py",
     "tests/validation/test_splitters_properties.py",
+    "tests/validation/test_mutation_survivors.py",          # A16 : écrit d'après les survivants du 2026-12-08
 ]
