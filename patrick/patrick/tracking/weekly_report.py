@@ -52,7 +52,8 @@ def build(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
         "live_week": week, "live_total": board["total"], "bias": board["bias"],
         "runs_done": _count(conn, "SELECT COUNT(*) FROM run WHERE status = 'done' AND finished_at >= ? AND finished_at < ?", span),
         "runs_failed": _count(conn, "SELECT COUNT(*) FROM run WHERE status = 'failed' AND finished_at >= ? AND finished_at < ? "
-                                    "AND COALESCE(error, '') NOT LIKE 'Stopped by user%'", span),
+                                    "AND COALESCE(error, '') NOT LIKE 'Stopped by user%' AND COALESCE(error, '') NOT LIKE 'Shadow challenger%'",
+                                    span),
         "duels": duels,
         "champions_replaced": _count(conn, "SELECT COUNT(*) FROM model_archive WHERE role = 'replaced_champion' AND decided_at >= ? AND decided_at < ?", span),
         "fund_replacements": _count(conn, "SELECT COUNT(*) FROM fund_replacement WHERE replaced_at >= ? AND replaced_at < ?", span),

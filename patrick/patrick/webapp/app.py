@@ -65,6 +65,7 @@ from patrick.tracking import (
     data_health,
     memo,
     method_tags,
+    no_signal,
     retrain_advisor,
 )
 from patrick.tracking import db as trackdb
@@ -2110,10 +2111,17 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
         drift = trackhistory.drift_badges(conn, all_symbols, horizons)
         # Un modèle au score impossible (fuite de données) n'affiche pas de signal : `validation/suspicion.py`.
         shown = trackdb.batch_best_metrics(conn, sorted({p["run_id"] for p in preds.values()}))
+        # D17 : de quoi dire pourquoi une case n'a pas de signal du jour (`tracking/no_signal.py`).
+        trained_pairs = no_signal.trained_pairs(conn, all_symbols, horizons)
+        frozen = no_signal.frozen_series(conn)
         n_alpha = len(_alpha_run_labels(conn)) if not alpha else len(all_symbols)
     finally:
         conn.close()
     step("Assemblage du tableau")
+    try:
+        stale = data_health.stale_targets()
+    except (OSError, ValueError):          # index des séries illisible : la raison « données arrêtées » manque, le tableau reste
+        stale = {}
 
     now = utc_now()
     today = now.date()
@@ -2144,8 +2152,16 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                                                   pred.get("ref_price"), h, last_values.get(sym), symbol=sym)
                     except ValueError:
                         market_closed = False
+                # D13 : l'ensemble conforme de direction ne contient pas une seule direction : la case dit « pas d'avis ».
+                conformal_set = pred.get("conformal") if pred and pred["split"] == "live" else None
                 cells[h] = {
+                    "symbol": sym,
                     "market": market,
+                    "extrapolation": pred.get("extrapolation") if pred else None,
+                    "conformal": conformal_set,
+                    "no_opinion": conformal_set in ("both", "none") and signal is not None,
+                    "no_signal": no_signal.reason(pred, trained=(sym, h) in trained_pairs, suspect=suspect, signal=signal,
+                                                  last_value=last_values.get(sym), stale=sym in stale, frozen=sym in frozen),
                     "horizon": h,
                     "direction": pred["direction"] if pred else None,
                     "signal": signal,

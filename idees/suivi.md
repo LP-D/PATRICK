@@ -26,7 +26,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 5 | Dette et outillage | C18, C24, C36, C37, C38, C39, C41, C42, C48 | fait (PR du paquet 5) ; C37-C39 à Léon |
 | 6 | Duel et sélection | I1, A35, I40, A7, A9, A10, A11, A24 | fait (PR du paquet 6) ; A9 à Léon ; I35 déplacé au paquet 8 |
 | 7 | Calibration et probabilités | I3, I4, I16, I17, I18, A26, A27, A38 | fait (PR du paquet 7) ; méthode de calibration par défaut à Léon |
-| 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | à faire |
+| 8 | Dérive et live | I22, I23, I24, I35, I48, A28, A29, D12, D13, D17, D28, D29, D30 | fait (PR du paquet 8) ; promotion automatique d'une ombre à Léon |
 | 9 | Validation statistique avancée | I6, I13, I37, I38, I39, A16, A46, A47, A50 | à faire |
 | 10 | Affichage d'un run | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D19, D48 | à faire |
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | à faire |
@@ -152,4 +152,38 @@ tout l'entraînement).
 | A26 | fait (informatif) | test de Spiegelhalter dans `calibration_drift` (`spiegelhalter_z`, `spiegelhalter_p`, `miscalibrated`), variance multipliée par l'horizon ; « dégradée » garde sa définition |
 | A27 | fait | ECE à bacs d'effectif égal (`ECE_up_q`) à côté de l'ECE habituelle |
 | A38 | mesuré | SMOTE ne change presque rien à la calibration (Brier +0,000 à +0,003 avec calibration) : pas de raison de le couper. C'est la calibration isotone elle-même qui dégrade le Brier sur peu de lignes (+0,005 à +0,007 à 135 lignes, +0,015 à +0,020 à 67) et fait exploser la log-loss (probabilités nulles). Changer la méthode par défaut des runs neufs (température) : à Léon |
+
+## Paquet 8 : détail
+
+Mesures (vraie base en lecture seule et simulations, `scratchpad` de la session) :
+
+- A29 : sur la vraie base, 98,4 % des 25 320 PSI mesurés dépassaient 0,25 et les 3 129 cellules mesurées étaient au niveau « dérive ».
+  Simulation (référence sur l'entraînement, fenêtre de 30 lignes, variables persistantes AR(1) de 0,9 à 0,995, aucune vraie dérive) :
+  73 à 100 % de fausses alertes au seuil commun 0,25, 6 à 8 % avec le seuil propre (quantile 95 % des PSI des fenêtres passées) et
+  les bacs lissés.
+- A28 : Page-Hinkley (tolérance 0,05, seuil 12) sur des appels indépendants sans dérive : 0 à 1,9 % de fausses alertes de 30 à 250
+  appels, réussite de 50 à 65 %. Une baisse de 15 points à mi-parcours (250 appels) est détectée 42 % (55 → 40 %) et 39 % (65 → 50 %)
+  des fois, délai médian 76 à 79 appels : le test ne voit que les ruptures franches, ce que son seuil assume.
+- I23 : ADWIN (baisse seulement) à fausses alertes égales détecte moins que Page-Hinkley : 2 à 17 % pour δ de 0,002 à 0,2 (fausses
+  alertes ≤ 3,5 %), 28 % à δ = 0,5 (≈ 4 %) contre 42 % : gardé informatif, à côté de Page-Hinkley.
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| A29 | fait | PSI à bacs lissés (pseudo-effectif 0,5 par bac) et seuil propre à chaque variable, quantile 95 % des PSI de ses fenêtres passées sans recouvrement, jamais sous 0,25 (`drift.psi_null_threshold`, `drift_psi_history.threshold`, migration 0067). La politique compte une variable « significative » au-delà de son seuil propre quand il existe ; les mesures antérieures gardent 0,25 |
+| A28 | mesuré | Page-Hinkley gardé tel quel (tolérance 0,05, seuil 12), fausses alertes et puissance chiffrées ci-dessus ; sa statistique est maintenant tracée par `page_hinkley_test(return_path=True)` (plus de seconde récurrence dans `/derive`) |
+| I23 | fait (informatif) | `drift.adwin_test` (δ 0,5, 10 appels par côté) : coupure et réussite avant / après, dans la politique (`concept_drift_adwin`) et sur le graphique de Page-Hinkley de `/derive` ; ne décide rien |
+| I22 | fait | rupture de la volatilité de la cible (Bai-Perron sur la moyenne hebdomadaire des \|rendements\| des 3 dernières années, `drift_policy.structural_break`), cherchée à chaque mesure du PSI et gardée dans `drift_break` ; une rupture postérieure à l'entraînement donne l'action « rupture de régime », entre « à ré-entraîner » et « à surveiller » |
+| I24 | fait (informatif) | `live/extrapolation.py` : distance de Mahalanobis (covariance de Ledoit-Wolf) du jour au centre des lignes d'entraînement, rendue en rang parmi elles ; au-delà de 0,99, le signal est une extrapolation (`prediction.live_extrapolation`) |
+| I48 | fait | `conformal.live_set` : ensemble conforme de direction du signal du jour à 80 %, calibré sur les 500 dernières P(hausse) hors échantillon du modèle (plis, holdout, réel jugé) ; `prediction.live_conformal` = up / down / both / none |
+| I35 | fait | challenger battu de moins de 0,01 (ou par la seule tolérance du Brier) gardé en ombre : meilleur essai, modèle et prédictions hors échantillon conservés, statut « shadow » (jamais pris pour le modèle de sa cellule), prédit chaque jour en `split='shadow'` après les champions (jamais au journal, dans les fonds ni sur /predictions). Bilan contre le champion sur les mêmes jours (réussite, Brier, McNemar exact sur les appels indépendants) dans l'historique des champions. Une seule ombre par cellule ; une ombre promue cesse d'en être une ; un challenger qui reproduit le champion (mêmes classes et mêmes P(hausse) sur le holdout) est élagué, pas gardé. Promotion automatique d'une ombre nettement meilleure : à Léon |
+| D12 | fait | icône ⚠ à côté du signal quand le jour est une extrapolation, détail dans la bulle |
+| D13 | fait | « Pas d'avis » à la place de la classe quand l'ensemble conforme garde les deux directions (ou aucune) ; la classe la plus probable reste dans la bulle |
+| D17 | fait | « Pourquoi pas de signal du jour ? » dans la bulle : pas de modèle, modèle sans prédiction, champion suspect, pas de prédiction réelle, données arrêtées, cours figés, prédiction en retard sur les données (`tracking/no_signal.py`) |
+| D28 | fait | `/derive` : réussite live glissante avec bande de Wilson à 95 % et taux de base « toujours hausse » sur la même fenêtre (`live_record.rolling_record`) |
+| D29 | fait | la statistique de Page-Hinkley tracée avec son seuil existait sur `/derive` ; la bulle d'une case de /predictions y mène directement (`/derive?target=…&horizon=…`), ADWIN ajouté au graphique |
+| D30 | fait | `/derive` : PSI par variable en barres triées avec les traits 0,10 et 0,25 et le seuil propre de chaque variable (losange), barre rouge au-delà |
+
+Correction faite en passant (paquet 7) : la statistique `sqlite_stat1` de `idx_pred_split`, plafonnée par l'`ANALYZE` échantillonné
+(1 001 lignes par échantillon sur 33 millions), faisait choisir cet index à une dizaine de requêtes « par essai » ; elle est ramenée à
+un ordre de grandeur réaliste après chaque analyse (`db.realistic_split_stat`).
 

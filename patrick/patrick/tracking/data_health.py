@@ -156,7 +156,8 @@ def failures(conn: sqlite3.Connection) -> list[dict]:
                     "status": status, "phase": phase, "error": (error or "")[:240], "at": (finished_at or "")[:16]})
         seen_runs.add(name)
     for run_id, target, error, finished_at in conn.execute(
-            "SELECT run_id, target, error, finished_at FROM run WHERE status = 'failed' ORDER BY finished_at"):
+            "SELECT run_id, target, error, finished_at FROM run WHERE status = 'failed' AND COALESCE(error, '') NOT LIKE 'Shadow challenger%' "
+            "ORDER BY finished_at"):
         if any(run_id.startswith(f"{n}_h") for n in seen_runs):
             continue                      # déjà compté via son job
         key, title, meaning, status = classify_error(error)

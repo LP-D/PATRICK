@@ -95,6 +95,22 @@ def _champion_setup(st, champion: dict, horizon: int):
     return best_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode
 
 
+
+def same_predictions(a: dict | None, b: dict | None) -> bool:
+    """I35 : deux évaluations du holdout aux mêmes classes et mêmes P(hausse) -- le challenger reproduit le champion (même configuration
+    relancée sur le même instantané). Une telle « ombre » n'apprendrait rien : elle est élaguée comme un challenger battu."""
+    if not a or not b:
+        return False
+    ya, yb = a.get("y_pred"), b.get("y_pred")
+    if ya is None or yb is None or len(ya) != len(yb) or not np.array_equal(np.asarray(ya), np.asarray(yb)):
+        return False
+    pa, pb = a.get("p_up"), b.get("p_up")
+    if pa is None or pb is None:
+        return pa is None and pb is None
+    pa, pb = np.asarray(pa, dtype=float), np.asarray(pb, dtype=float)
+    return pa.shape == pb.shape and bool(np.allclose(pa, pb, rtol=0.0, atol=1e-12, equal_nan=True))
+
+
 def _describe(side_run_id: str, trial_id: int, cfg: dict, evaluation: dict | None) -> dict:
     metrics = (evaluation or {}).get("metrics")
     return {"run_id": side_run_id, "trial_id": trial_id, "algo": cfg["algo"], "N": int(cfg["N"]),
@@ -331,6 +347,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     live = _champion_live(st.conn, champion, horizon)
     live_override = bool(live and live["failing"]) and not holdout_wins
     challenger_wins = holdout_wins or live_override
+    shadow_kept = False
     duel = {
         "rule": RULE_LIVE if live_override else verdict["rule"],
         "champion_live": live,
@@ -359,22 +376,31 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
         champions.promote(st.conn, target, horizon, champion["run_id"], champion["trial_id"],
                           reason="won_duel", holdout_f1_dir=champ_f1)
         champions.archive(st.conn, run_id, role="rejected_challenger", duel=duel)
-        champions.prune_run(st.conn, run_id)
+        if not live_override and champions.shadow_eligible(chal_score, champ_score) and not same_predictions(chal_eval, champ_eval):
+            # I35 : battu de peu, il reste en ombre et se juge sur l'avenir (`champions.keep_as_shadow`).
+            champions.keep_as_shadow(st.conn, target, horizon, run_id, trial_id, champion["run_id"], verdict["criterion"],
+                                     None if chal_score is None or champ_score is None else round(champ_score - chal_score, 4))
+            shadow_kept = True
+        else:
+            champions.prune_run(st.conn, run_id)
         loser = run_id
     return {"decision": duel["winner"] + "_wins", "challenger_f1_dir": chal_f1, "champion_f1_dir": champ_f1,
+            **({"shadow": run_id} if shadow_kept else {}),
             "criterion": verdict["criterion"], "reason": verdict["reason"], "challenger_score": chal_score, "champion_score": champ_score,
-            "challenger_panel": verdict["challenger"], "champion_panel": verdict["champion"], "pruned_run": loser,
+            "challenger_panel": verdict["challenger"], "champion_panel": verdict["champion"], "pruned_run": None if shadow_kept else loser,
             **({"live_override": True, "champion_live": live} if live_override else {})}
 
 
 def _restore_drift_reference(st, horizon: int) -> None:
     """A rejected challenger was pruned, but its export (before the duel) had replaced the drift reference of
     (symbol, horizon), shared by every run of the pair: put back what the champion in title had. A challenger
-    still there (crowned, or not judged) keeps its own, the latest run being the one the app uses."""
+    still there (crowned, or not judged) keeps its own, the latest run being the one the app uses. A challenger kept in shadow (I35)
+    is not the model of the cell either: the champion's reference is put back."""
     before = getattr(st, "drift_reference_before", {}).get(horizon)
     if before is None:
         return
-    if st.conn.execute("SELECT 1 FROM run WHERE run_id = ?", (st.run_ids[horizon],)).fetchone() is not None:
+    row = st.conn.execute("SELECT status, error FROM run WHERE run_id = ?", (st.run_ids[horizon],)).fetchone()
+    if row is not None and trackdb.status_label(row[0], row[1]) != "shadow":
         return
     trackdb.replace_drift_references(st.conn, st.config.objective.target_symbol, horizon, before)
 

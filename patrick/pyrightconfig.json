@@ -97,6 +97,8 @@
     "patrick/models/calibration.py",
     "patrick/models/linear.py",
     "patrick/models/multiclass_calibration.py",
+    "patrick/live/extrapolation.py",
+    "patrick/tracking/no_signal.py",
     "patrick/models/registry.py",
     "patrick/models/samplers.py",
     "patrick/pipeline/__init__.py",

@@ -6,7 +6,7 @@
     var PK = window.PK;
     if (!PK) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, int = PK.int, isNum = PK.isNum;
-    var DRIFT_KIND = { retrain: "neg", watch: "warn", ok: "ok", unmeasured: "neutral" };
+    var DRIFT_KIND = { retrain: "neg", rupture: "warn", watch: "warn", ok: "ok", unmeasured: "neutral" };
 
     function cardUrl(t, hz) { return "/modeles/fiche?target=" + encodeURIComponent(t) + "&horizon=" + hz; }
     function driftChip(a) { return a ? PK.chip(T("ad_a_" + a), DRIFT_KIND[a] || "neutral") : "—"; }
@@ -103,7 +103,7 @@
                 PK.kpi(T("ra_k_acc_test"), hd.test ? pct(hd.test.acc, 1) : "—", hd.test ? T("ra_k_acc_sub", { lo: pct(hd.test.acc_lo, 1), hi: pct(hd.test.acc_hi, 1), maj: pct(Math.max(hd.test.base_up, 1 - hd.test.base_up), 1), n: int(hd.test.n) }) : "", "neutral"),
                 PK.kpi(T("ra_k_acc_holdout"), hd.holdout ? pct(hd.holdout.acc, 1) : "—", hd.holdout ? T("ra_k_acc_sub", { lo: pct(hd.holdout.acc_lo, 1), hi: pct(hd.holdout.acc_hi, 1), maj: pct(Math.max(hd.holdout.base_up, 1 - hd.holdout.base_up), 1), n: int(hd.holdout.n) }) : "", "neutral"),
                 PK.kpi(T("am_k_live"), d.live.judged ? pct(d.live.hit, 0) : "—", T("am_k_live_sub", { j: d.live.judged, n: d.live.n }), "neutral"),
-                PK.kpi(T("nav_drift"), d.drift.action ? T("ad_a_" + d.drift.action) : "—", d.drift.reason || "", d.drift.action === "retrain" ? "error" : (d.drift.action === "watch" ? "warning" : "neutral"))]);
+                PK.kpi(T("nav_drift"), d.drift.action ? T("ad_a_" + d.drift.action) : "—", d.drift.reason || "", d.drift.action === "retrain" ? "error" : (d.drift.action === "watch" || d.drift.action === "rupture" ? "warning" : "neutral"))]);
             cardRoot.appendChild(grid);
             var links = h("p", { class: "row" }, [h("a", { class: "btn-secondary", href: "/runs/" + encodeURIComponent(c.run_id) + "/analyse", text: T("ra_open_analysis") }), h("a", { class: "btn-secondary", href: "/runs/" + encodeURIComponent(c.run_id) + "/analyse/export", download: "", text: T("ra_export_html") }),
                 h("a", { class: "btn-secondary", href: "/targets/" + encodeURIComponent(target), text: T("am_open_target") }), h("a", { class: "btn-secondary", href: "/derive", text: T("nav_drift") })]);

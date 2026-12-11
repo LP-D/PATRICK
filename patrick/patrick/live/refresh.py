@@ -132,6 +132,32 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
     return list(latest_per_pair.values())
 
 
+def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None) -> dict:
+    """I35 : signal du jour de chaque challenger en ombre (`split='shadow'`), après ceux des champions. Une erreur sur une ombre est
+    journalisée et n'arrête pas les autres. `{"n", "ok", "failed"}`."""
+    from patrick.tracking import champions
+
+    conn = trackdb.connect(db_path)
+    try:
+        # jamais le modèle en titre de sa cellule : sa ligne `shadow` du jour écraserait sa ligne `live` (même clé essai + jour)
+        shadows = [s for s in champions.list_shadows(conn)
+                   if (champions.current(conn, s["target"], s["horizon"]) or {}).get("run_id") != s["run_id"]]
+    finally:
+        conn.close()
+    if predict_live_fn is None:
+        from patrick.live import predict as predict_module
+        predict_live_fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache())
+    ok = failed = 0
+    for shadow in shadows:
+        try:
+            predict_live_fn(shadow["run_id"], db_path=db_path, split="shadow")
+            ok += 1
+        except Exception:
+            failed += 1
+            logger.exception("shadow prediction failed for %s h=%s (run %s)", shadow["target"], shadow["horizon"], shadow["run_id"])
+    return {"n": len(shadows), "ok": ok, "failed": failed}
+
+
 # --- Disque plein : le 15/11/2026, D: pleine, 2 984 prédictions tentées pour 2 985 échecs « [Errno 28] » sans alerte ------------------
 
 KEY_MIN_FREE_GB = "predict_min_free_gb"

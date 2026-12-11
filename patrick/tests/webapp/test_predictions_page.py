@@ -281,3 +281,29 @@ def test_a_model_worse_than_its_baseline_never_gets_the_significant_badge(tmp_pa
     assert 'status-warning">p=0.9850' in text and 'status-ok">p=' not in text
     detail = client.get("/runs/run1/detail").text
     assert "non significatif" in detail and "moins bon que la référence" in detail
+
+
+def test_a_cell_says_no_call_flags_extrapolation_and_explains_a_missing_signal(tmp_path, monkeypatch):
+    """Paquet 8 : D13 (ensemble conforme à deux directions → « Pas d'avis » à la place de la classe), D12 (icône d'extrapolation),
+    D17 (« pourquoi pas de signal ? » dans la bulle d'une case vide)."""
+    _seed_db(tmp_path, monkeypatch)
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    with conn:
+        conn.execute("UPDATE prediction SET live_extrapolation = 0.995, live_conformal = 'both' WHERE split = 'live'")
+    conn.close()
+    text = TestClient(app).get("/predictions").text
+    assert "Pas d&#39;avis" in text or "Pas d'avis" in text
+    assert 'class="pred-extra"' in text and "hors du domaine d" in text and "99.5" in text
+    assert "hausse et baisse" in text
+    assert "Aucun modèle entraîné pour cette cible à cet horizon." in text           # ^VIX aux autres horizons
+    assert "/derive?target=" not in text or "horizon=" in text
+
+
+def test_a_sharp_cell_keeps_its_class_and_shows_no_icon(tmp_path, monkeypatch):
+    _seed_db(tmp_path, monkeypatch)
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    with conn:
+        conn.execute("UPDATE prediction SET live_extrapolation = 0.40, live_conformal = 'up' WHERE split = 'live'")
+    conn.close()
+    text = TestClient(app).get("/predictions").text
+    assert "Hausse forte" in text and 'class="pred-extra"' not in text and "hausse seule" in text

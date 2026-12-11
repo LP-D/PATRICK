@@ -62,6 +62,12 @@
 .ra-hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .ra-hbar-track { height: 8px; border-radius: var(--radius-sm); background: var(--neutral-soft); overflow: hidden; }
 .ra-hbar-track i { display: block; height: 100%; border-radius: var(--radius-sm); }
+/* D30 : seuils du PSI dans la piste (0,10, 0,25, seuil propre de la variable). */
+.ra-hbar-track-marked { position: relative; overflow: visible; }
+.ra-hbar-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text-3); }
+.ra-hbar-mark-warn { background: var(--warn); }
+.ra-hbar-mark-alert { background: var(--neg); }
+.ra-hbar-mark-own { width: 8px; height: 8px; top: 0; bottom: auto; margin-left: -4px; background: var(--text); transform: rotate(45deg); }
 .ra-hbar-val { text-align: right; color: var(--text); }
 
 /* lecture guidée */

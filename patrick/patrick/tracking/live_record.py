@@ -41,6 +41,28 @@ def z_score(n: int, hits: int, horizon: int) -> float | None:
     return (hits - n / 2) / math.sqrt(n * max(1, int(horizon)) / 4)
 
 
+def rolling_record(hits, ups, window: int, z: float = 1.96) -> dict:
+    """D28 : réussite live glissante sur `window` appels indépendants (un tous les `horizon` jours), avec sa bande binomiale à 95 %
+    (Wilson : reste dans [0, 1] et tient sur peu d'appels) et le taux de base sur la même fenêtre : la part des hausses réalisées, soit
+    la réussite d'un modèle qui annoncerait toujours la hausse. Une réussite dont la bande reste sous le taux de base ne fait pas mieux
+    que « toujours hausse ». Listes alignées sur les appels, `None` tant que la fenêtre n'est pas pleine."""
+    h = [float(v) for v in hits]
+    u = [float(v) for v in ups]
+    n = len(h)
+    out: dict = {"window": int(window), "rate": [None] * n, "lo": [None] * n, "hi": [None] * n, "base": [None] * n}
+    if window < 1 or n < window or len(u) != n:
+        return out
+    for i in range(window - 1, n):
+        p = sum(h[i - window + 1:i + 1]) / window
+        centre = (p + z * z / (2 * window)) / (1 + z * z / window)
+        half = z * math.sqrt(p * (1 - p) / window + z * z / (4 * window * window)) / (1 + z * z / window)
+        out["rate"][i] = round(p, 4)
+        out["lo"][i] = round(max(0.0, centre - half), 4)
+        out["hi"][i] = round(min(1.0, centre + half), 4)
+        out["base"][i] = round(sum(u[i - window + 1:i + 1]) / window, 4)
+    return out
+
+
 def failing(n: int, hits: int, horizon: int) -> bool:
     """Assez de jugements réels, et une part de bonnes directions nettement sous une chance sur deux."""
     z = z_score(n, hits, horizon)

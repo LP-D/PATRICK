@@ -507,8 +507,10 @@ def record_drift_psi(conn: sqlite3.Connection, symbol: str, horizon: int, featur
 
 
 def record_drift_psi_batch(conn: sqlite3.Connection, symbol: str, horizon: int,
-                           feature_psi: dict[str, float]) -> None:
+                           feature_psi: dict[str, float], thresholds: dict[str, float | None] | None = None) -> None:
     """Append one on-demand PSI measurement for all selected features.
+
+    `thresholds` (A29, migration 0067) : seuil propre de chaque variable (`drift.psi_null_threshold`) ; absent = NULL.
 
     Rows in one measurement share an exact timestamp; the dashboard uses that
     timestamp to distinguish the latest feature batch from prior measurements.
@@ -528,14 +530,27 @@ def record_drift_psi_batch(conn: sqlite3.Connection, symbol: str, horizon: int,
                 computed_at = latest_at + datetime.timedelta(microseconds=1)
         timestamp = computed_at.strftime("%Y-%m-%d %H:%M:%S.%f")
         conn.executemany(
-            "INSERT INTO drift_psi_history (symbol, horizon, feature, computed_at, psi) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [(symbol, horizon, feature, timestamp, psi) for feature, psi in feature_psi.items()],
+            "INSERT INTO drift_psi_history (symbol, horizon, feature, computed_at, psi, threshold) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(symbol, horizon, feature, timestamp, psi, (thresholds or {}).get(feature)) for feature, psi in feature_psi.items()],
         )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
+
+
+def record_drift_break(conn: sqlite3.Connection, symbol: str, horizon: int, found: dict) -> None:
+    """I22 (migration 0067) : dernière recherche de rupture de la cellule (`drift_policy.structural_break`), remplace la précédente."""
+    with conn:
+        conn.execute(
+            "INSERT INTO drift_break (symbol, horizon, computed_at, trained_until, break_date, after_training, level_before, level_after, "
+            "n_breaks) VALUES (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?) ON CONFLICT(symbol, horizon) DO UPDATE SET "
+            "computed_at = excluded.computed_at, trained_until = excluded.trained_until, break_date = excluded.break_date, "
+            "after_training = excluded.after_training, level_before = excluded.level_before, level_after = excluded.level_after, "
+            "n_breaks = excluded.n_breaks",
+            (symbol, int(horizon), found.get("trained_until"), found.get("break_date"), int(bool(found.get("after_training"))),
+             found.get("level_before"), found.get("level_after"), int(found.get("n_breaks") or 0)))
 
 
 def list_drift_psi_history(conn: sqlite3.Connection, symbol: str, horizon: int,
@@ -1005,6 +1020,9 @@ def list_screening_decisions(conn: sqlite3.Connection, run_id: str) -> list[dict
 
 
 USER_STOPPED_ERROR = "Stopped by user."        # `run.error` d'un run arrêté à la main (`jobs.finish_user_stopped_job`)
+# I35 : `run.error` d'un challenger gardé en ombre. `run.status` ne connaît que queued/running/done/failed : comme un arrêt à la main,
+# l'ombre est « failed » + ce marqueur, ce qui la retire de toutes les sélections du « dernier run terminé » d'une cellule.
+SHADOW_ERROR = "Shadow challenger."
 
 
 def status_label(status: str | None, error: str | None) -> str | None:
@@ -1012,6 +1030,8 @@ def status_label(status: str | None, error: str | None) -> str | None:
     arrêt est « failed » + `USER_STOPPED_ERROR` : une migration sur la table `run` de plusieurs Go n'en vaut pas la peine), sinon le statut."""
     if status == "failed" and isinstance(error, str) and error.startswith(USER_STOPPED_ERROR):
         return "stopped"
+    if status == "failed" and isinstance(error, str) and error.startswith(SHADOW_ERROR):
+        return "shadow"
     return status
 
 
@@ -1238,7 +1258,7 @@ def add_predictions(conn: sqlite3.Connection, trial_id: int, fold_index: int, sp
 
 
 def list_pending_live_predictions(conn: sqlite3.Connection, trial_id: int,
-                                  recheck_since: str | None = None) -> list[dict]:
+                                  recheck_since: str | None = None, split: str = "live") -> list[dict]:
     """`split='live'` predictions whose outcome is not yet known (Phase 4.6)
     -- candidates for `update_prediction_outcome` once their horizon has
     elapsed. `thr_lo`/`thr_hi`: causal 4-class thresholds stored at signal
@@ -1249,57 +1269,60 @@ def list_pending_live_predictions(conn: sqlite3.Connection, trial_id: int,
     redone once the source has been corrected."""
     rows = conn.execute(
         "SELECT ts, live_thr_lo, live_thr_hi, y_pred, y_true, y_class FROM prediction "
-        "WHERE trial_id = ? AND split = 'live' AND (y_true IS NULL OR ts >= ?)",
-        (trial_id, recheck_since if recheck_since is not None else "￿"),
+        "WHERE trial_id = ? AND split = ? AND (y_true IS NULL OR ts >= ?)",
+        (trial_id, split, recheck_since if recheck_since is not None else "￿"),
     ).fetchall()
     return [{"ts": r[0], "thr_lo": r[1], "thr_hi": r[2], "y_pred": r[3], "y_true": r[4], "y_class": r[5]}
             for r in rows]
 
 
-def clear_prediction_outcome(conn: sqlite3.Connection, trial_id: int, ts: str) -> None:
-    """Puts a judged `split='live'` prediction back to « waiting for the outcome » (`y_true`/`y_class` NULL)."""
+def clear_prediction_outcome(conn: sqlite3.Connection, trial_id: int, ts: str, split: str = "live") -> None:
+    """Puts a judged `split='live'` (or `'shadow'`, I35) prediction back to « waiting for the outcome » (`y_true`/`y_class` NULL)."""
     with conn:
         conn.execute("UPDATE prediction SET y_true = NULL, y_class = NULL "
-                     "WHERE trial_id = ? AND ts = ? AND split = 'live'", (trial_id, ts))
+                     "WHERE trial_id = ? AND ts = ? AND split = ?", (trial_id, ts, split))
 
 
 def update_prediction_outcome(conn: sqlite3.Connection, trial_id: int, ts: str, y_true: float,
-                              y_class: int | None = None) -> None:
+                              y_class: int | None = None, split: str = "live") -> None:
     """`y_class` (migration 0028): realized 4-class index (0..3), `None`
-    when the signal-time thresholds are unknown."""
+    when the signal-time thresholds are unknown. `split` : `'shadow'` pour un challenger en ombre (I35), jamais au journal."""
     with conn:
         conn.execute(
-            "UPDATE prediction SET y_true = ?, y_class = ? WHERE trial_id = ? AND ts = ?",
-            (float(y_true), None if y_class is None else int(y_class), trial_id, ts),
+            "UPDATE prediction SET y_true = ?, y_class = ? WHERE trial_id = ? AND ts = ? AND split = ?",
+            (float(y_true), None if y_class is None else int(y_class), trial_id, ts, split),
         )
-    from patrick.tracking import journal
-    journal.safe(journal.record_outcome, conn, trial_id, str(ts), float(y_true))
+    if split == "live":
+        from patrick.tracking import journal
+        journal.safe(journal.record_outcome, conn, trial_id, str(ts), float(y_true))
 
 
-def live_prediction_timestamps(conn: sqlite3.Connection, trial_id: int) -> set[str]:
-    """Every `ts` already recorded as `split='live'` for this trial -- a
+def live_prediction_timestamps(conn: sqlite3.Connection, trial_id: int, split: str = "live") -> set[str]:
+    """Every `ts` already recorded as `split='live'` (or `'shadow'`) for this trial -- a
     second app launch on a closed-market day must not rewrite the signal of
     the same session."""
     return {r[0] for r in conn.execute(
-        "SELECT ts FROM prediction WHERE trial_id = ? AND split = 'live'", (trial_id,))}
+        "SELECT ts FROM prediction WHERE trial_id = ? AND split = ?", (trial_id, split))}
 
 
 def set_live_signal_context(conn: sqlite3.Connection, trial_id: int, ts: str,
                             thr_lo: float | None, thr_hi: float | None, backfill: bool,
-                            bar_final: bool | None = None, ref_price: float | None = None) -> None:
+                            bar_final: bool | None = None, ref_price: float | None = None, split: str = "live",
+                            extrapolation: float | None = None, conformal: str | None = None) -> None:
     """Stores, on an already-written live row, the causal 4-class thresholds
     of the signal day and whether it was reconstituted after the fact
     (`add_predictions` is `INSERT OR REPLACE` and does not carry these).
 
     `bar_final` (migration 0032): the day's bar was already the session's close when the signal was computed (True) or
     still a price in the making (False) -- what the predicted move starts from; `None` = unknown.
-    `ref_price` (migration 0034): that price, as the model saw it; `None` = unknown."""
+    `ref_price` (migration 0034): that price, as the model saw it; `None` = unknown.
+    `extrapolation` (I24) et `conformal` (I48), migration 0067 : voir `live/extrapolation.py` et `validation/conformal.py::live_set`."""
     with conn:
         conn.execute(
             "UPDATE prediction SET live_thr_lo = ?, live_thr_hi = ?, live_backfill = ?, live_bar_final = ?, "
-            "live_ref_price = ? WHERE trial_id = ? AND ts = ? AND split = 'live'",
+            "live_ref_price = ?, live_extrapolation = ?, live_conformal = ? WHERE trial_id = ? AND ts = ? AND split = ?",
             (thr_lo, thr_hi, 1 if backfill else 0, None if bar_final is None else int(bar_final), ref_price,
-             trial_id, ts),
+             extrapolation, conformal, trial_id, ts, split),
         )
 
 

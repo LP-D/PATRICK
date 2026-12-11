@@ -45,11 +45,13 @@ from patrick.features import alpha_target
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.features.target import classify_return, live_class_thresholds, spec_for
 from patrick.live import drift_measure
+from patrick.live import extrapolation as extrapolation_lib
 from patrick.models import calibration as calibration_lib
 from patrick.pipeline.engine import build_full_feature_pool
 from patrick.selection.universe_reduction import restrict_to_required_series
 from patrick.tracking import db as trackdb
 from patrick.tracking.export import scale_selected
+from patrick.validation import conformal
 from patrick.validation.metrics import align_proba
 
 logger = logging.getLogger(__name__)
@@ -99,6 +101,37 @@ def _finite_or_none(v) -> float | None:
     return float(v) if v is not None and np.isfinite(v) else None
 
 
+class _SkipDrift(Exception):
+    """Signal en ombre : pas de mesure de dérive (celle de la cellule appartient au champion)."""
+
+
+def _domain_score(full_pool: pd.DataFrame, feature_names: list[str], scaler, sel_idx: list[int], model_date):
+    """I24 : fonction de score d'extrapolation ajustée sur les lignes d'entraînement (jusqu'à la date du modèle), mises à l'échelle comme
+    à l'entrée du modèle ; None si impossible (jamais bloquant)."""
+    try:
+        train = full_pool[feature_names]
+        if model_date is not None:
+            train = train[train.index <= model_date]
+        values = train.to_numpy(dtype=float)
+        values = values[np.isfinite(values).all(axis=1)]
+        return extrapolation_lib.domain_score_fn(scale_selected(scaler, values, sel_idx))
+    except Exception:
+        logger.exception("extrapolation domain not fitted")
+        return None
+
+
+def _oos_direction_history(conn: sqlite3.Connection, trial_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """I48 : (dates, P(hausse), hausse réalisée) hors échantillon du modèle, par date : plis de test et holdout (classe 0..3), signaux
+    réels déjà jugés (issue binaire)."""
+    rows = conn.execute(
+        "SELECT ts, p_up, y_true, split FROM prediction WHERE trial_id = ? AND p_up IS NOT NULL AND y_true IS NOT NULL "
+        "AND split IN ('test', 'holdout', 'live') ORDER BY ts", (trial_id,)).fetchall()
+    ts = np.array([str(r[0]) for r in rows], dtype=object)
+    p = np.array([float(r[1]) for r in rows], dtype=float)
+    y = np.array([int(float(r[2]) >= 0.5) if r[3] == "live" else int(round(float(r[2])) >= 2) for r in rows], dtype=int)
+    return ts, p, y
+
+
 def _alpha_forward_returns(raw: pd.DataFrame, config: RunConfig, target_col: str, horizon: int) -> pd.Series | None:
     """Rendement excédentaire réalisé à `horizon` barres, par date de signal (NaN tant que l'horizon n'est pas
     écoulé) pour une cible alpha ; `None` pour une cible brute (le prix suffit)."""
@@ -136,7 +169,7 @@ def _update_live_outcomes(conn: sqlite3.Connection, trial_id: int, horizon: int,
                            raw: pd.DataFrame, target_col: str,
                            forward_returns: pd.Series | None = None,
                            verdicts: list[bool] | None = None,
-                           recheck_since: str | None = None) -> int:
+                           recheck_since: str | None = None, split: str = "live") -> int:
     """Juge les signaux dont l'horizon est écoulé ; renvoie le nombre de signaux NOUVELLEMENT jugés.
 
     `forward_returns` (cible alpha) : rendement excédentaire réalisé par date de signal ; sans lui, rendement
@@ -148,7 +181,7 @@ def _update_live_outcomes(conn: sqlite3.Connection, trial_id: int, horizon: int,
     `recheck_since` (date `YYYY-MM-DD`, optionnel) : les signaux déjà jugés depuis cette date sont recalculés sur les
     données fraîches et corrigés si le verdict diffère (cours corrigé par la source, dernière barre partielle, cours
     figé) ; un cours devenu inchangé les remet en attente. Ces corrections ne sont pas comptées dans le retour."""
-    pending = trackdb.list_pending_live_predictions(conn, trial_id, recheck_since)
+    pending = trackdb.list_pending_live_predictions(conn, trial_id, recheck_since, split=split)
     if not pending:
         return 0
     series = raw[target_col]
@@ -177,16 +210,16 @@ def _update_live_outcomes(conn: sqlite3.Connection, trial_id: int, horizon: int,
         outcome = _realised_outcome(ret, row)
         if outcome is None:
             if known:   # jugé à tort sur un cours figé : redevient en attente
-                trackdb.clear_prediction_outcome(conn, trial_id, row["ts"])
+                trackdb.clear_prediction_outcome(conn, trial_id, row["ts"], split=split)
                 n_corrected += 1
             continue
         y_true_binary, y_class = outcome
         if known:
             if row["y_true"] != y_true_binary or row.get("y_class") != y_class:
-                trackdb.update_prediction_outcome(conn, trial_id, row["ts"], y_true_binary, y_class)
+                trackdb.update_prediction_outcome(conn, trial_id, row["ts"], y_true_binary, y_class, split=split)
                 n_corrected += 1
             continue
-        trackdb.update_prediction_outcome(conn, trial_id, row["ts"], y_true_binary, y_class)
+        trackdb.update_prediction_outcome(conn, trial_id, row["ts"], y_true_binary, y_class, split=split)
         n_updated += 1
         if verdicts is not None and row.get("y_pred") is not None:
             verdicts.append((round(row["y_pred"]) >= 2) == bool(y_true_binary))
@@ -244,14 +277,22 @@ def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
 
 
 def predict_live(run_id: str, db_path: str | None = None, store: DataStore | None = None,
-                 raw_cache: dict | None = None, max_backfill: int = 30) -> dict:
+                 raw_cache: dict | None = None, max_backfill: int = 30, split: str = "live") -> dict:
     """Records today's signal and every bar since the model's training date
     that was never recorded (`live_backfill=1`: app not opened that day).
     Idempotent per bar. Reconstituted bars are simulated AS OF their own date
     (`_pool_as_of`): no information posterior to the bar is used. At most
     `max_backfill` most recent missing bars per call (cost: ~14 s each).
     `raw_cache` (optional dict) shares one download between runs built on the
-    same objective/universe."""
+    same objective/universe.
+
+    `split="shadow"` (I35) : signal d'un challenger en ombre, écrit et jugé comme un signal réel mais sous `split='shadow'` : jamais au
+    journal chaîné, jamais lu par les fonds ni par /predictions ; ni mesure de dérive ni dernier cours (ceux de la cellule).
+
+    Chaque signal porte aussi son score d'extrapolation (I24, `live/extrapolation.py`) et son ensemble conforme de direction (I48,
+    `validation/conformal.py::live_set`)."""
+    if split not in ("live", "shadow"):
+        raise ValueError(f"unknown live split {split!r} (live | shadow)")
     conn = trackdb.connect(db_path)
     try:
         run = trackdb.get_run(conn, run_id)
@@ -295,19 +336,27 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
 
         horizon = int(run["horizon"])
         try:
+            if split != "live":
+                raise _SkipDrift
             # Dérive des données mesurée sur le pool qu'on vient de construire, au plus une fois par semaine et par cellule (`live/drift_measure.py`) :
             # la mesure de nuit, qui reconstruit le pool, ne couvrait que 10 cellules sur 3 400 par nuit. Jamais bloquant pour la prédiction.
-            drift_measure.record_if_due(conn, run["target"], horizon, full_pool, feature_names)
+            drift_measure.record_if_due(conn, run["target"], horizon, full_pool, feature_names,
+                                        close=raw[target_col] if target_col in raw.columns else None,
+                                        trained_until=run.get("finished_at") or run.get("started_at"))
+        except _SkipDrift:
+            pass
         except Exception:               # mesure annexe : une erreur ne doit jamais empêcher le signal du jour
             logger.exception("drift measurement during the live prediction failed for %s", run_id)
         last_ts = full_pool.index[-1]
-        already = trackdb.live_prediction_timestamps(conn, best["trial_id"])
+        already = trackdb.live_prediction_timestamps(conn, best["trial_id"], split=split)
         model_date_raw = run.get("finished_at") or run.get("started_at")
         model_date = pd.Timestamp(model_date_raw).tz_localize(None).normalize() if model_date_raw else None
 
         # Classe de marché de la cible : sert à dire, à l'instant du signal, si la barre du jour est la clôture ou un cours en séance.
         asset_class = session_calendar.classify_asset_class(config.objective.target_symbol, config.objective.target_source)
         sel_idx = [feature_pool.index(n) for n in feature_names]
+        domain = _domain_score(full_pool, feature_names, scaler, sel_idx, model_date)
+        past_ts, past_p, past_y = _oos_direction_history(conn, best["trial_id"])
         classes = list(getattr(model, "classes_", []))
         series = raw[target_col]
         alpha_forward = _alpha_forward_returns(raw, config, target_col, horizon)   # None pour une cible brute
@@ -380,7 +429,15 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                 p_up_calibrated = True
             if proba4 is not None and np.shape(proba4) != (1, 4):
                 proba4 = None
-            trackdb.add_predictions(conn, best["trial_id"], fold_index=0, split="live",
+            extrapolation = None
+            if domain is not None:
+                try:
+                    extrapolation = _finite_or_none(domain(scale_selected(scaler, np.asarray(row_values, dtype=float), sel_idx)[0]))
+                except Exception:
+                    logger.exception("extrapolation score failed for %s at %s", run_id, t)
+            n_past = int(np.searchsorted(past_ts, str(t), side="left"))          # passé strict du signal
+            conformal_set = conformal.live_set(p_up, past_p[:n_past], past_y[:n_past])
+            trackdb.add_predictions(conn, best["trial_id"], fold_index=0, split=split,
                                      ts=[str(t)], y_true=[None], y_pred=[pred_class],
                                      y_proba=[confidence], p_up=[p_up], p_up_calibrated=p_up_calibrated or None,
                                      y_value=[y_value] if y_value is not None else None, proba4=proba4)
@@ -398,7 +455,8 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                                             bar_final=True if is_backfill else session_calendar.bar_is_final(
                                                 asset_class, pd.Timestamp(t).date(), utc_now(),
                                                 config.objective.target_symbol),
-                                            ref_price=_finite_or_none(series.get(t)))
+                                            ref_price=_finite_or_none(series.get(t)), split=split,
+                                            extrapolation=extrapolation, conformal=conformal_set)
             n_written += 1
             new_signal = new_signal or not is_backfill
 
@@ -406,11 +464,12 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         recheck_since = str((pd.Timestamp(last_ts) - pd.Timedelta(days=RECHECK_DAYS)).date())
         n_updated = _update_live_outcomes(conn, best["trial_id"], horizon, raw, target_col,
                                           forward_returns=alpha_forward, verdicts=verdicts,
-                                          recheck_since=recheck_since)
-        _record_last_value(conn, run["target"], series, asset_class, store, config.objective.target_symbol)
+                                          recheck_since=recheck_since, split=split)
+        if split == "live":
+            _record_last_value(conn, run["target"], series, asset_class, store, config.objective.target_symbol)
         row = conn.execute(
             "SELECT y_pred, y_proba, p_up FROM prediction "
-            "WHERE trial_id = ? AND ts = ? AND split = 'live'", (best["trial_id"], str(last_ts))).fetchone()
+            "WHERE trial_id = ? AND ts = ? AND split = ?", (best["trial_id"], str(last_ts), split)).fetchone()
         y_pred, y_proba, p_up_now = (int(row[0]), row[1], row[2]) if row else (None, None, None)
         return {"run_id": run_id, "trial_id": best["trial_id"], "ts": str(last_ts),
                 "y_pred": y_pred, "y_proba": y_proba, "p_up": p_up_now,

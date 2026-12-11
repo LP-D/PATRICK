@@ -173,11 +173,13 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         conn = trackdb.connect()
         try:
             by_horizon = champion_history.history(conn, symbol)
-            from patrick.tracking import retrain_diff
+            from patrick.tracking import champions, retrain_diff
             diffs = {h: retrain_diff.diff(conn, symbol, int(h)) for h in by_horizon}
+            shadows = {h: champions.shadow_record(conn, symbol, int(h)) for h in by_horizon}
         finally:
             conn.close()
         longest = max((r["days"] or 0 for reigns in by_horizon.values() for r in reigns), default=0)
         return templates.TemplateResponse(request, "_champion_history.html",
                                           {**i18n_context(request), "by_horizon": by_horizon, "longest": max(longest, 1), "diffs": diffs,
-                                           "noise": {h: champion_history.noise_summary(r) for h, r in by_horizon.items()}})
+                                           "noise": {h: champion_history.noise_summary(r) for h, r in by_horizon.items()},
+                                           "shadows": shadows})

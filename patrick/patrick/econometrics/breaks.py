@@ -44,9 +44,16 @@ def bai_perron(x: pd.Series, max_breaks: int = 5, min_frac: float = 0.15) -> dic
         best[0, j] = _segment_cost(cum, cum2, 0, j)
     for m in range(1, max_breaks + 1):
         for j in range((m + 1) * h, n + 1):
-            costs = [(best[m - 1, i] + _segment_cost(cum, cum2, i, j), i) for i in range(m * h, j - h + 1) if best[m - 1, i] < INF]
-            if costs:
-                best[m, j], arg[m, j] = min(costs)
+            # Vectorisé (I22, 2026-12-08 : appelé chaque semaine par cellule) ; même minimum, premier indice en cas d'égalité.
+            i = np.arange(m * h, j - h + 1)
+            prev = best[m - 1, i]
+            ok = prev < INF
+            if not ok.any():
+                continue
+            seg = cum2[j] - cum2[i] - (cum[j] - cum[i]) ** 2 / (j - i)
+            total = np.where(ok, prev + seg, INF)
+            k = int(np.argmin(total))
+            best[m, j], arg[m, j] = float(total[k]), int(i[k])
     bic = {}
     for m in range(max_breaks + 1):
         ssr = best[m, n]

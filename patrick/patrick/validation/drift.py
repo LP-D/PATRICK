@@ -67,6 +67,30 @@ MIN_HITS_FOR_CONCEPT_DRIFT = 30
 PAGE_HINKLEY_DELTA = 0.05
 PAGE_HINKLEY_LAMBDA = 12.0
 
+# A29 (200 idées, 2026-12-08) : le PSI se mesure sur les 30 dernières lignes, CONSÉCUTIVES, des variables du modèle. Mesuré sur la base
+# réelle le 08/12 : 98 % des 25 320 PSI enregistrés dépassaient 0,25 et les 3 129 cellules mesurées étaient toutes au niveau « dérive ».
+# Deux causes : 30 lignes dans 10 bacs (sous l'hypothèse nulle, PSI > 0,25 dans 69 % des cas pour des tirages indépendants : l'espérance
+# du PSI y vaut environ (bacs - 1) / n = 0,3) et surtout la persistance des variables (une moyenne mobile ou un niveau de Kalman passe
+# 30 jours dans un ou deux bacs : 97 à 100 % d'alertes sans aucun changement). Mesures neuves : lissage additif des bacs (`PSI_SMOOTHING`,
+# au lieu de remplacer un bac vide par 1e-4, qui ajoute ~0,7 par bac vide) et seuil PROPRE à chaque variable : le quantile
+# `PSI_NULL_QUANTILE` des PSI des fenêtres de même longueur de son propre historique (`psi_null_threshold`), jamais sous 0,25. Simulation
+# (variable AR(1), 300 tirages) : 6 à 8 % d'alertes sans changement au lieu de 73 à 100 %, un décalage de 1,5 écart-type reste vu à 100 %
+# (phi = 0), 64 % (phi = 0,9), 28 % (phi = 0,99) : sur 30 lignes d'une variable très persistante, un décalage ne se distingue pas de sa
+# promenade naturelle.
+PSI_SMOOTHING = 0.5
+PSI_NULL_QUANTILE = 0.95
+PSI_MIN_NULL_WINDOWS = 20
+
+# I23 (200 idées, 2026-12-08) : ADWIN (Bifet et Gavaldà 2007), fenêtre adaptative, sans paramètre de magnitude : une rupture est
+# déclarée quand la réussite des appels récents passe sous celle des anciens de plus que la borne de Hoeffding. Une seule direction (la
+# réussite qui baisse) et règle d'arrêt, comme Page-Hinkley. `ADWIN_DELTA` calibré par simulation (2026-12-08, réussite 55 %) pour un
+# budget de fausses alertes voisin de Page-Hinkley : 4,2 % sur 250 appels indépendants, 3,3 % sur 750 (Page-Hinkley : 1,3 et 5,7 %). La
+# borne de Hoeffding est lâche pour des 0/1 : delta n'y est plus une probabilité (0,05 donnait 0,3 % de fausses alertes et 8 % de
+# détection). Une baisse de 55 à 40 % à mi-parcours de 250 appels est vue dans 28 % des cas (délai médian 63 appels), contre 42 % pour
+# Page-Hinkley (76 appels) : ADWIN reste INFORMATIF, Page-Hinkley décide.
+ADWIN_DELTA = 0.5
+ADWIN_MIN_SIDE = 10
+
 
 def population_stability_index(expected: Sequence[float], actual: Sequence[float],
                                 bins: int = 10) -> float:
@@ -112,22 +136,43 @@ def decile_reference(expected: Sequence[float], bins: int = 10) -> dict:
     return {"edges": breakpoints.tolist(), "expected_pct": expected_pct.tolist()}
 
 
-def psi_from_reference(reference: dict, actual: Sequence[float]) -> float:
+def psi_from_reference(reference: dict, actual: Sequence[float], smoothing: float | None = None) -> float:
     """PSI of `actual` against a persisted `decile_reference(...)` result --
     the standard formula, `sum((actual_pct - expected_pct) * ln(actual_pct
     / expected_pct))` over the reference's own bins. Never touches the
-    original training sample: everything needed lives in `reference`."""
+    original training sample: everything needed lives in `reference`.
+
+    `smoothing` (A29) : pseudo-effectif ajouté à chaque bac de `actual` (lissage additif) ; None = ancienne convention (bac vide
+    remplacé par 1e-4), gardée pour relire les mesures enregistrées."""
     actual = np.asarray(actual, dtype=float)
+    actual = actual[np.isfinite(actual)] if smoothing is not None else actual
     edges = np.asarray(reference["edges"], dtype=float)
     expected_pct = np.asarray(reference["expected_pct"], dtype=float)
 
     actual_counts, _ = np.histogram(actual, bins=edges)
-    actual_pct = actual_counts / actual_counts.sum()
-
     eps = 1e-4  # avoids log(0)/division-by-zero on an empty bin, standard PSI convention
     expected_pct = np.where(expected_pct == 0, eps, expected_pct)
-    actual_pct = np.where(actual_pct == 0, eps, actual_pct)
+    if smoothing is not None:
+        actual_pct = (actual_counts + smoothing) / (actual_counts.sum() + smoothing * len(actual_counts))
+    else:
+        actual_pct = actual_counts / actual_counts.sum()
+        actual_pct = np.where(actual_pct == 0, eps, actual_pct)
     return float(np.sum((actual_pct - expected_pct) * np.log(actual_pct / expected_pct)))
+
+
+def psi_null_threshold(reference: dict, history: Sequence[float], window: int, smoothing: float = PSI_SMOOTHING,
+                       q: float = PSI_NULL_QUANTILE, min_windows: int = PSI_MIN_NULL_WINDOWS) -> float | None:
+    """A29 : seuil de PSI propre à une variable, le quantile `q` des PSI de ses fenêtres de `window` lignes consécutives SANS
+    recouvrement prises dans `history` (son passé), jamais sous `PSI_ALERT_THRESHOLD`. Tient compte à la fois du petit nombre de
+    lignes et de la persistance de la variable. None avec moins de `min_windows` fenêtres (historique trop court)."""
+    x = np.asarray(history, dtype=float)
+    x = x[np.isfinite(x)]
+    n_windows = len(x) // max(int(window), 1)
+    if n_windows < min_windows:
+        return None
+    start = len(x) - n_windows * window                 # fenêtres alignées sur la fin : les plus récentes d'abord gardées
+    psis = [psi_from_reference(reference, x[start + k * window:start + (k + 1) * window], smoothing=smoothing) for k in range(n_windows)]
+    return max(PSI_ALERT_THRESHOLD, float(np.quantile(psis, q)))
 
 
 def data_drift_status(psi: float, warn: float = PSI_WARN_THRESHOLD,
@@ -140,7 +185,7 @@ def data_drift_status(psi: float, warn: float = PSI_WARN_THRESHOLD,
 
 
 def page_hinkley_test(hits: Sequence[int], delta: float = PAGE_HINKLEY_DELTA,
-                       lambda_threshold: float = PAGE_HINKLEY_LAMBDA) -> dict:
+                       lambda_threshold: float = PAGE_HINKLEY_LAMBDA, return_path: bool = False) -> dict:
     """Standard incremental Page-Hinkley test for an increase in the mean
     of the ERROR series `1 - hit` (PH detects a rise in mean; a concept
     drift here means hit rate falling, i.e. errors rising). `hits` is the
@@ -149,7 +194,10 @@ def page_hinkley_test(hits: Sequence[int], delta: float = PAGE_HINKLEY_DELTA,
     A stopping rule: the alarm is the FIRST time the statistic crosses
     `lambda_threshold` (`detected_at`, 0-based index in `hits`) and stays
     raised -- it was read at the last point only, so an alarm could appear
-    then vanish from one day to the next as the running mean caught up."""
+    then vanish from one day to the next as the running mean caught up.
+
+    `return_path` (D29) : ajoute `path`, la statistique après chaque appel, et `threshold`, pour la tracer avec son seuil."""
+    path: list[float] = []
     mean_error = 0.0
     cumulative = 0.0
     min_cumulative = 0.0
@@ -163,15 +211,43 @@ def page_hinkley_test(hits: Sequence[int], delta: float = PAGE_HINKLEY_DELTA,
         cumulative += error - mean_error - delta
         min_cumulative = min(min_cumulative, cumulative)
         ph_value = cumulative - min_cumulative
+        if return_path:
+            path.append(float(ph_value))
         if detected_at is None and ph_value > lambda_threshold:
             detected_at = n - 1
-    return {
+    out = {
         "ph_value": float(ph_value),
         "drift_detected": detected_at is not None,
         "detected_at": detected_at,
         "n": n,
         "mean_error_rate": float(mean_error),
     }
+    if return_path:
+        out.update(path=path, threshold=float(lambda_threshold))
+    return out
+
+
+def adwin_test(hits: Sequence[int], delta: float = ADWIN_DELTA, min_side: int = ADWIN_MIN_SIDE) -> dict:
+    """I23 : ADWIN sur la série des réussites (1/0, la plus ancienne d'abord), en règle d'arrêt : à chaque appel, la fenêtre depuis le
+    début est coupée en deux à toutes les places laissant `min_side` appels de chaque côté ; une rupture est déclarée dès que la
+    réussite de la partie récente passe sous celle de l'ancienne de plus que eps = racine(ln(4 n / delta) / (2 m)), m = moyenne
+    harmonique des deux effectifs. `{"drift_detected", "detected_at", "cut", "rate_before", "rate_after", "n"}`."""
+    x = np.asarray(hits, dtype=float)
+    out: dict = {"drift_detected": False, "detected_at": None, "cut": None, "rate_before": None, "rate_after": None, "n": len(x)}
+    for t in range(2 * min_side - 1, len(x)):
+        n = t + 1
+        cs = np.cumsum(x[:n])
+        n0 = np.arange(min_side, n - min_side + 1)
+        m0 = cs[n0 - 1] / n0
+        m1 = (cs[-1] - cs[n0 - 1]) / (n - n0)
+        eps = np.sqrt(np.log(4 * n / delta) / (2 / (1 / n0 + 1 / (n - n0))))
+        gap = (m0 - m1) - eps
+        if (gap > 0).any():
+            k = int(np.argmax(gap))
+            out.update(drift_detected=True, detected_at=t, cut=int(n0[k]), rate_before=round(float(m0[k]), 4),
+                       rate_after=round(float(m1[k]), 4))
+            break
+    return out
 
 
 @dataclass(frozen=True)

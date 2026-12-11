@@ -130,6 +130,26 @@ def test_a_worse_challenger_is_archived_then_pruned_and_the_champion_becomes_exp
     assert _run_exists(setup.conn, "champ_run")
 
 
+def test_a_narrowly_beaten_challenger_is_kept_in_shadow(setup):
+    """I35 : battu de moins de `SHADOW_MAX_GAP`, le challenger reste en ombre (meilleur essai, modèle, prédictions hors échantillon)."""
+    setup.scores["ChalAlgo"] = 0.545
+    d = _duel(setup)
+    assert d["decision"] == "champion_wins" and d["shadow"] == "chal_run" and d["pruned_run"] is None
+    assert _run_exists(setup.conn, "chal_run")
+    status, error = setup.conn.execute("SELECT status, error FROM run WHERE run_id = 'chal_run'").fetchone()
+    assert trackdb.status_label(status, error) == "shadow"
+    (shadow,) = champions.list_shadows(setup.conn)
+    assert (shadow["run_id"], shadow["champion_run_id"], shadow["score_gap"]) == ("chal_run", "champ_run", pytest.approx(0.005))
+    assert champions.current(setup.conn, "^TEST", H)["run_id"] == "champ_run"
+    assert [(a["run_id"], a["role"]) for a in champions.list_archive(setup.conn)] == [("chal_run", "rejected_challenger")]
+
+
+def test_a_clearly_beaten_challenger_gets_no_shadow(setup):
+    setup.scores["ChalAlgo"] = 0.50
+    d = _duel(setup)
+    assert "shadow" not in d and d["pruned_run"] == "chal_run" and champions.list_shadows(setup.conn) == []
+
+
 def test_a_tie_keeps_the_champion(setup):
     setup.scores["ChalAlgo"] = 0.55
     assert _duel(setup)["decision"] == "champion_wins"

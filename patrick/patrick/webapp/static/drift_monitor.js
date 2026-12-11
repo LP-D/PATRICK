@@ -5,14 +5,14 @@
     var PK = window.PK, root = document.getElementById("ad-root");
     if (!PK || !root) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, int = PK.int, isNum = PK.isNum;
-    var ACTION_KIND = { retrain: "neg", watch: "warn", ok: "ok", unmeasured: "neutral" };
+    var ACTION_KIND = { retrain: "neg", rupture: "warn", watch: "warn", ok: "ok", unmeasured: "neutral" };
     var st = { items: [], q: "", action: "", sortKey: "action", sortDir: 1, page: 0, per: 40, thr: null, current: null };
-    var ORDER = { retrain: 0, watch: 1, unmeasured: 2, ok: 3 };
+    var ORDER = { retrain: 0, rupture: 1, watch: 2, unmeasured: 3, ok: 4 };
 
     function kpis(d) {
         var box = PK.clear(document.getElementById("ad-kpis"));
-        ["retrain", "watch", "ok", "unmeasured"].forEach(function (a) {
-            box.appendChild(PK.kpi(T("ad_a_" + a), int(d.counts[a] || 0), T("ad_a_" + a + "_sub"), a === "retrain" && d.counts[a] ? "error" : (a === "watch" && d.counts[a] ? "warning" : (a === "ok" ? "ok" : "neutral"))));
+        ["retrain", "rupture", "watch", "ok", "unmeasured"].forEach(function (a) {
+            box.appendChild(PK.kpi(T("ad_a_" + a), int(d.counts[a] || 0), T("ad_a_" + a + "_sub"), a === "retrain" && d.counts[a] ? "error" : ((a === "watch" || a === "rupture") && d.counts[a] ? "warning" : (a === "ok" ? "ok" : "neutral"))));
         });
     }
     var COLS = [
@@ -31,7 +31,7 @@
         var s = h("input", { type: "search", placeholder: T("ag_filter_q"), "aria-label": T("ag_filter_q"), value: st.q });
         s.addEventListener("input", function () { st.q = s.value; st.page = 0; table(); });
         box.appendChild(s);
-        box.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(["retrain", "watch", "ok", "unmeasured"].map(function (a) { return { value: a, label: T("ad_a_" + a) }; })), st.action, function (v) { st.action = v; st.page = 0; table(); }, T("ad_c_action")));
+        box.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(["retrain", "rupture", "watch", "ok", "unmeasured"].map(function (a) { return { value: a, label: T("ad_a_" + a) }; })), st.action, function (v) { st.action = v; st.page = 0; table(); }, T("ad_c_action")));
     }
     function table() {
         var host = document.getElementById("ad-table"), q = st.q.trim().toLowerCase();
@@ -103,11 +103,17 @@
             host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_psi_h") }), P.node, PK.legend([{ color: "var(--neg)", label: T("ad_psi_max"), line: true }, { color: "var(--brand)", label: T("ad_psi_mean"), line: true }]), PK.note(T("ad_psi_hint"))]));
         } else host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_psi_h") }), PK.empty(T("ad_psi_none"))]));
         if (d.latest.features.length) {
-            var items = d.latest.features.slice(0, 25), mx = Math.max.apply(null, items.map(function (f) { return f.psi; }).concat([0.3]));
+            // D30 : barres triées (PSI décroissant), traits à 0,10 et 0,25, losange au seuil propre de la variable (A29) quand il est connu.
+            var items = d.latest.features.slice(0, 25), mx = Math.max.apply(null, items.map(function (f) { return Math.max(f.psi, f.threshold || 0); }).concat([0.3]));
+            var warnAt = d.params.psi_warn || 0.1;
+            function mark(v, cls, title) { return h("b", { class: "ra-hbar-mark " + cls, title: title, style: { left: (Math.min(v, mx) / mx * 100).toFixed(1) + "%" } }); }
             host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_feat_h", { d: (d.latest.at || "").slice(0, 10), n: d.latest.n }) }), h("div", { class: "ra-hbars" }, items.map(function (f) {
-                var col = f.level === "alert" || f.level === "drift" || f.psi > d.params.psi_alert ? "var(--neg)" : (f.psi > 0.1 ? "var(--warn)" : "var(--pos)");
-                return h("div", { class: "ra-hbar" }, [h("span", { class: "ra-hbar-label", title: f.feature, text: f.feature }), h("span", { class: "ra-hbar-track" }, [h("i", { style: { width: (f.psi / mx * 100).toFixed(1) + "%", background: col } })]), h("span", { class: "ra-hbar-val pk-mono", text: num(f.psi, 3) })]);
-            }))]));
+                var hasOwn = isNum(f.threshold);
+                var col = (hasOwn ? f.over_own : (f.level === "alert" || f.level === "drift" || f.psi > d.params.psi_alert)) ? "var(--neg)" : (f.psi > warnAt ? "var(--warn)" : "var(--pos)");
+                var track = [h("i", { style: { width: (f.psi / mx * 100).toFixed(1) + "%", background: col } }), mark(warnAt, "ra-hbar-mark-warn", "0,10"), mark(d.params.psi_alert, "ra-hbar-mark-alert", "0,25")];
+                if (hasOwn) track.push(mark(f.threshold, "ra-hbar-mark-own", T("ad_feat_own", { t: num(f.threshold, 3) })));
+                return h("div", { class: "ra-hbar" }, [h("span", { class: "ra-hbar-label", title: f.feature, text: f.feature }), h("span", { class: "ra-hbar-track ra-hbar-track-marked" }, track), h("span", { class: "ra-hbar-val pk-mono", text: num(f.psi, 3) + (hasOwn ? " / " + num(f.threshold, 2) : "") })]);
+            })), PK.note(T("ad_feat_hint"))]));
         }
 
         // appels live
@@ -121,13 +127,19 @@
             PK.hline(Q, d.params.lambda, { color: "var(--neg)", label: T("ad_ph_thr", { l: d.params.lambda }) });
             PK.line(Q, X, lv.ph, { color: "var(--brand)", width: 1.8, area: true });
             if (lv.detected_at !== null) PK.vline(Q, lv.detected_at + 1, { color: "var(--neg)", dash: "", label: T("ad_ph_alarm") });
-            host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_ph_h") }), Q.node, PK.note(T("ad_ph_hint"))]));
+            if (lv.adwin_detected_at !== null && lv.adwin_detected_at !== undefined) PK.vline(Q, lv.adwin_detected_at + 1, { color: "var(--warn)", label: T("ad_adwin", { d: d.params.adwin_delta }) });
+            host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_ph_h") }), Q.node, PK.note(T("ad_ph_hint")), PK.note(T("ad_adwin_hint"))]));
             var rv = lv.rolling.filter(function (v) { return v !== null; });
             if (rv.length) {
                 var R = PK.plot({ w: 780, h: 180, x: { type: "linear", domain: [0.5, X.length + 0.5], fmt: int, label: T("ad_live_x") }, y: { domain: [0, 1], fmt: function (v) { return pct(v, 0); }, zero: false }, title: T("ad_roll_title", { w: lv.window }) });
                 PK.hline(R, 0.5, { color: "var(--text-3)" });
+                // D28 : bande binomiale à 95 % (Wilson) et taux de base « toujours hausse » sur la même fenêtre.
+                if (lv.rolling_lo && lv.rolling_lo.length) PK.band(R, X, lv.rolling_lo, lv.rolling_hi, { color: "var(--pos)", opacity: 0.16 });
+                if (lv.base_rate && lv.base_rate.length) PK.line(R, X, lv.base_rate, { color: "var(--warn)", width: 1.4, dash: "4 3" });
                 PK.line(R, X, lv.rolling, { color: "var(--pos)", width: 1.8 });
-                host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_roll_title", { w: lv.window }) }), R.node]));
+                host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("ad_roll_title", { w: lv.window }) }), R.node,
+                    PK.legend([{ color: "var(--pos)", label: T("ad_roll_rate"), line: true }, { color: "var(--pos)", label: T("ad_roll_band") }, { color: "var(--warn)", label: T("ad_roll_base"), line: true }]),
+                    PK.note(T("ad_roll_hint"))]));
             }
         }
         host.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
@@ -137,5 +149,7 @@
         st.items = d.items; st.thr = d.thresholds;
         kpis(d); filters(); table();
         root.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
+        var qs = new URLSearchParams(window.location.search), qt = qs.get("target"), qh = parseInt(qs.get("horizon"), 10);
+        if (qt && isFinite(qh)) openDetail(qt, qh);
     }).catch(function (e) { PK.clear(document.getElementById("ad-table")).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("ra_error") + " " + e.message })); });
 })();

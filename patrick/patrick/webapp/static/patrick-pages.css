@@ -1125,6 +1125,8 @@ a.visually-hidden[href="#main"]:focus {
 .pred:focus-visible, .q-mark:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pred .status-badge { white-space: nowrap; }
 .pred-arrows { letter-spacing: -1px; font-size: 10px; }
+/* D12 : signal calculé sur un jour hors du domaine d'entraînement (extrapolation). */
+.pred-extra { margin-left: 3px; font-size: 11px; color: var(--warn); cursor: help; }
 .pred-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: var(--space-sm, 8px) 0; }
 .refresh-line { margin: 4px 0; }
 .q-mark {

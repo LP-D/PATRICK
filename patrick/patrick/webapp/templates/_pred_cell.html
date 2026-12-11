@@ -15,10 +15,15 @@
 <span class="hint">{{ _t('suspect_banner_body', reason=c.suspect) }}</span>
 {% elif not (s or c.drift or c.live_hit_rate is not none or c.tally) %}
 <span class="pop-line">{{ status_badge(_t('pb_none'), 'disabled') }}</span>
+{% if c.no_signal %}<span class="hint">{{ _t('why_' ~ c.no_signal) }}</span>{% endif %}
 {% else %}
 <dl class="pop-grid">
+{% if c.no_signal %}<dt>{{ _t('pb_why') }}</dt><dd><span class="hint">{{ _t('why_' ~ c.no_signal) }}</span></dd>{% endif %}
 {% if s %}
-<dt>{{ _t('pb_direction') }}</dt><dd>{{ _t.tx(s[0]) }}{% if c.confidence is not none %} · {{ _t('pb_confidence') }} {{ '%.2f' | format(c.confidence) }}<br><span class="hint">{{ _t('pb_conf_help') }}</span>{% endif %}</dd>
+<dt>{{ _t('pb_direction') }}</dt><dd>{% if c.no_opinion %}{{ status_badge(_t('pb_no_opinion'), 'neutral') }} · {% endif %}{{ _t.tx(s[0]) }}{% if c.confidence is not none %} · {{ _t('pb_confidence') }} {{ '%.2f' | format(c.confidence) }}<br><span class="hint">{{ _t('pb_conf_help') }}</span>{% endif %}</dd>
+{# D13 : directions plausibles à 80 % (`conformal.live_set`) ; D12 : jour hors du domaine d'entraînement (`live/extrapolation.py`). #}
+{% if c.conformal %}<dt>{{ _t('pb_conformal') }}</dt><dd>{{ _t('pb_conformal_' ~ c.conformal) }}<br><span class="hint">{{ _t('pb_conformal_help') }}</span></dd>{% endif %}
+{% if c.extrapolation is not none and c.extrapolation > 0.99 %}<dt>{{ _t('pb_extrapolation') }}</dt><dd>{{ status_badge(_t('pb_extrapolation_on'), 'warning') }}<br><span class="hint">{{ _t('pb_extrapolation_help', p='%.1f' | format(100 * c.extrapolation)) }}</span></dd>{% endif %}
 {% if c.reliability %}<dt>{{ _t('pb_reliability') }}</dt><dd class="{{ 'pos' if c.reliability.skill > 0 else 'neg' }}">{{ '%+.1f' | format(100 * c.reliability.skill) }} %<br><span class="hint">{{ _t('pb_reliability_good' if c.reliability.skill > 0 else 'pb_reliability_bad', n=c.reliability.n) }}</span></dd>{% endif %}
 {# Date seule : l'heure `00:00:00` d'un signal de clôture n'apporte rien. #}
 {% set ts = c.ts | string %}
@@ -64,9 +69,11 @@
 {% if not d or d.action == 'unmeasured' and not d.concept_drift %}{{ status_badge(_t('pb_unmeasured'), 'disabled') }}
 {% else %}
 {# C30 : « stable » ne vaut « pas de dérive » que si la dérive de concept est testable ; sinon badge neutre. #}
-{% set drift_state = {'retrain': 'error', 'watch': 'warning', 'ok': 'ok' if d.concept_testable else 'neutral', 'unmeasured': 'disabled'}[d.action] %}
+{% set drift_state = {'retrain': 'error', 'rupture': 'warning', 'watch': 'warning', 'ok': 'ok' if d.concept_testable else 'neutral', 'unmeasured': 'disabled'}[d.action] %}
 {{ status_badge(d.action_label ~ ((' · ' ~ d.n_significant ~ '/' ~ d.n_features) if d.data_level in ('watch', 'drift') else '') ~ (' · ' ~ _t('pb_stale') if d.stale else ''), drift_state) }}<br>
 <span class="hint">{{ _t.tx(d.reason) }}{% if d.psi is not none %} {{ _t('pb_psi', p='%.2f' | format(d.psi), w=d.worst_feature, d=d.measured_at) }}{% endif %}</span>
+{# D29 : le détail de la dérive (Page-Hinkley tracé avec son seuil, PSI par variable, réussite glissante) sur /derive. #}
+{% if c.symbol %}<br><a href="/derive?target={{ c.symbol | urlencode }}&amp;horizon={{ c.horizon }}#detail">{{ _t('pb_drift_detail') }}</a>{% endif %}
 {% endif %}
 </dd>
 </dl>
@@ -127,7 +134,9 @@
 {# `data-rel-*` : `predictions_pop.js` ajoute au popover le diagramme de fiabilité de P(hausse) de ce modèle (`/api/predictions/reliability`). #}
 <span class="pop-trigger pred{% if not s %} pred-none{% endif %}" tabindex="0"{% if pop_url %} data-pop-url="{{ pop_url }}"{% endif %}{% if symbol and s %} data-rel-target="{{ symbol }}" data-rel-horizon="{{ c.horizon }}"{% endif %}>
 {% if c.suspect %}<span class="status-badge status-error">{{ _t('suspect_tag') }}</span>
-{% elif s %}<span class="status-badge status-{{ s[2] }}"><span class="pred-arrows" aria-hidden="true">{{ s[1] }}</span> {{ _t.tx(s[0]) }}</span>{% else %}<span class="na">—</span>{% endif %}
+{% elif s and c.no_opinion %}<span class="status-badge status-neutral" title="{{ _t('pb_no_opinion_title', m=_t.tx(s[0])) }}">{{ _t('pb_no_opinion') }}</span>
+{% elif s %}<span class="status-badge status-{{ s[2] }}"><span class="pred-arrows" aria-hidden="true">{{ s[1] }}</span> {{ _t.tx(s[0]) }}</span>{% else %}<span class="na"{% if c.no_signal %} title="{{ _t('why_' ~ c.no_signal) }}"{% endif %}>—</span>{% endif %}
+{% if s and not c.suspect and c.extrapolation is not none and c.extrapolation > 0.99 %}<span class="pred-extra" role="img" aria-label="{{ _t('pb_extrapolation_title') }}" title="{{ _t('pb_extrapolation_title') }}">⚠</span>{% endif %}
 {% if not pop_url %}<span class="pop-content">{{ pred_pop_body(c, name, alpha, warn_thr, _t) }}</span>{% endif %}
 </span>
 {% endmacro %}
