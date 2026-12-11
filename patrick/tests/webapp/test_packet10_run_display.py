@@ -101,7 +101,8 @@ def test_compute_cost_and_jaccard_matrix_are_stored_and_read_back(conn):
     assert (pb["cpu_s"], pb["peak_rss_mb"], pb["cores"]) == (250.0, 812.5, 2.5)
     stab = feature_selection_stability({1: ["a"], 2: ["a", "b"]})
     trackdb.save_feature_stability(conn, "r1", stab["mean_jaccard"], 2, stab["selection_freq"], stab["pairwise_matrix"])
-    assert trackdb.get_feature_stability(conn, "r1")["pairwise"] == {"folds": [1, 2], "matrix": [[1.0, 0.5], [0.5, 1.0]]}
+    assert trackdb.get_feature_stability(conn, "r1")["pairwise"] == {"folds": [1, 2], "matrix": [[1.0, 0.5], [0.5, 1.0]],
+                                                                     "mean_rank_spearman": 1.0, "consecutive_rank_spearman": [1.0]}   # I45
     trackdb.save_feature_stability(conn, "r1", stab["mean_jaccard"], 2, stab["selection_freq"])
     assert trackdb.get_feature_stability(conn, "r1")["pairwise"] is None
 
