@@ -57,6 +57,7 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     RunSummary,
     describe_pass,
     find_predictable_candidates,
+    promote_shadows,
     recent_pass,
     refresh_metric_panel,
     refresh_pooled_signal,
@@ -231,6 +232,10 @@ def main(argv: list[str] | None = None) -> int:
             shadows = run_shadow_predictions(args.db_path)
             if shadows["n"]:
                 logger.info("Challengers en ombre : %d signal(aux), %d échec(s)", shadows["ok"], shadows["failed"])
+                # Décision du 2026-12-11 (ADR 0038) : une ombre nettement meilleure en réel prend le titre.
+                for p in promote_shadows(args.db_path):
+                    print(f"Ombre promue : {p['target']} h={p['horizon']} ({p['hit_shadow']:.0%} contre {p['hit_champion']:.0%} sur "
+                          f"{p['n_independent']} appels indépendants, McNemar p = {p['p_value']})")
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code

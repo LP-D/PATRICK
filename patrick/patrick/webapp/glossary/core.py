@@ -28,6 +28,9 @@ TERM_LABEL_KEYS: dict[str, str] = {
     "calibration_method": "field_calibration_method",
     "stacking": "field_stacking",
     "stacking_n_models": "field_stacking_n_models",
+    "enable_cross_sectional_features": "field_enable_cross_sectional_features",
+    "enable_macro_surprise_features": "field_enable_macro_surprise_features",
+    "enable_cot_features": "field_enable_cot_features",
     "regime_detection_enabled": "field_regime_detection_enabled",
     "regime_threshold_mode": "field_regime_threshold_mode",
     "tuning_enabled": "field_enabled",
@@ -462,6 +465,24 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "out-of-sample probabilities (never on rows they were fitted on). The base models are deliberately light on rigour "
                "(randomly drawn hyperparameters, features and rows, no Optuna): a mix of good and bad ones is what gives stacking "
                "something to learn."),
+    },
+    "enable_cross_sectional_features": {
+        "fr": ("Rang de la cible parmi les actifs de sa classe dans l'univers : momentum à 21, 63 et 252 séances, momentum 12-1 et "
+               "volatilité à 63 séances. Sur option : pas encore mesuré sur la base, il allonge le calcul des variables."),
+        "en": ("The target's rank among the assets of its class in the universe: 21, 63 and 252-session momentum, 12-1 momentum and "
+               "63-session volatility. Optional: not yet measured on the database, it lengthens feature building."),
+    },
+    "enable_macro_surprise_features": {
+        "fr": ("Surprises macro américaines : écart entre la valeur publiée et ce que la tendance laissait attendre, datées au jour de "
+               "publication. Sur option, non mesuré."),
+        "en": ("US macro surprises: the gap between the released value and what the trend implied, dated on the release day. "
+               "Optional, not measured."),
+    },
+    "enable_cot_features": {
+        "fr": ("Positionnement des spéculateurs sur les contrats à terme (rapport COT de la CFTC), daté au jour de sa publication. "
+               "Sur option, non mesuré ; sans effet pour une cible sans contrat suivi."),
+        "en": ("Speculators' positioning in futures (CFTC COT report), dated on its release day. Optional, not measured; no effect "
+               "for a target without a tracked contract."),
     },
     "stacking_n_models": {
         "fr": ("Nombre de modèles de base de l'empilement. Plus il est grand, plus le panel est varié et plus le run est long : "

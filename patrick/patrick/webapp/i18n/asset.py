@@ -108,6 +108,7 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "ch_untested": _s("écart non testé", "gap not tested"),
     "ch_blocks": _s("≈ {n} blocs indépendants", "≈ {n} independent blocks"),
     "ch_live_override": _s("champion sous le hasard en réel", "champion below chance live"),
+    "ch_shadow_live": _s("son ombre, nettement meilleure en réel (McNemar p = {p})", "its shadow, clearly better live (McNemar p = {p})"),
     "ch_noise_summary": _s("{k} remplacement(s) sur {n} testés au DeLong se sont joués dans le bruit (p ≥ 0,05).",
                            "{k} of {n} replacements tested with DeLong were within noise (p ≥ 0.05)."),
     "as_news_h": _s("Actualités", "News"),

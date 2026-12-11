@@ -37,9 +37,10 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | fait (PR du paquet 16) ; nouvelles variables et méthodes sur option ; A13 non faisable, documenté |
 | 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | fait (PR du paquet 17) ; I25, I34, I36, A34, A40 mesurés ; I25 et I41 non branchés dans le fonds (décision) ; D42 livré avec I44 |
 
-Décisions qui reviennent à Léon (livrées en option ou documentées en attendant) : rendre DeLong décisif dans le duel (C27, I5),
-changer `n_wf_folds` par défaut (A9), retirer du code « conservé » (C37, C38, C39 : `research/phase9.py` est gardé par une décision
-du 2026-08-11), exposer l'appli au réseau local (D37).
+Décisions laissées en suspens : tranchées le 2026-12-11, Léon les ayant déléguées (ADR 0038, branche `feat/decisions-200-idees`).
+Faits : DeLong décisif (C27), promotion automatique d'une ombre (I35), température préremplie (A38), I29/I30/I31 dans le formulaire,
+`patrick simulate --meta-sizing` (I41). Refusés, avec leur raison : 6 plis (A9), retrait du code conservé (C37-C39), réseau local (D37),
+SHAP par pli (D10). A4 validé tel quel ; I25 et I26 non branchés ; A41 : phrase à poser par Léon sur les deux PC.
 
 ## Paquet 1 : détail
 
@@ -85,7 +86,7 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 
 | Code | Verdict | Ce qui change |
 |---|---|---|
-| C27 → D41 | fait (affichage) ; DeLong décisif reste à Léon | frise des champions : critère, écart, DeLong p et blocs indépendants de chaque remplacement, badge « dans le bruit » (p ≥ 0,05) et bilan par horizon. Aucun des 400 derniers duels en base n'a de DeLong (enregistré depuis la PR 126, l'appli installée est à la PR 121) : « écart non testé » s'affiche |
+| C27 → D41 | fait ; DeLong décisif depuis l'ADR 0038 (unilatéral 5 %, victoire dans le bruit → ombre) | frise des champions : critère, écart, DeLong p et blocs indépendants de chaque remplacement, badge « dans le bruit » (p ≥ 0,05) et bilan par horizon. Aucun des 400 derniers duels en base n'a de DeLong (enregistré depuis la PR 126, l'appli installée est à la PR 121) : « écart non testé » s'affiche |
 | C30 | fait | dérive : « données stables · concept non testable » (badge neutre) tant que les 30 appels indépendants manquent, avec les années de live encore nécessaires |
 | C33 | fait | avis d'ensemble de /reel : « k/n non calibrée(s) ». Mesuré : 866 champions configurés avec calibration n'ont aucune P(hausse) live calibrée (exports sans calibrateur : valeur exacte, réseau, classes absentes, export d'avant le 18/10) |
 | C34 | fait | balises de méthode sur la page d'un run (`tracking/method_tags.py`) : règles plus anciennes qu'un run neuf (1-SE, critère F1, méthode v1, classes par bornes, jours figés, Kalman d'origine) |
@@ -102,9 +103,9 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | C18 | fait (runs neufs) | `output.dir_in_hash` : faux pour un run neuf, `config_hash` ne dépend plus du dossier de sortie ; un run enregistré garde son hachage et ses études Optuna. La base Optuna reste dans le dossier du run |
 | C24 | confirmé, mesuré, signalé | TTE.PA : passé rééchelonné de −1,2 à −2,0 % entre les photos du 20/09 et du 07/12 (AAPL −0,08 %, MSFT −0,2 %). Les photos restent immuables (un run rejoue la sienne) ; le live d'un champion lit la dernière photo, donc ses variables de NIVEAU (Kalman de chaque colonne de prix, régimes par niveau de la méthode 1) s'écartent de l'entraînement. Chaque nouvelle photo note désormais `readjusted_vs_previous` (min, max, n). Rendre ces variables invariantes d'échelle est une décision de modélisation (paquet 16) |
 | C36 | clos | les causes de la CI rouge du 8 au 16/10 sont toutes retrouvées dans les journaux (KNOWN_ISSUES) |
-| C37 | à Léon | `trial.category` : retrait par reconstruction de la table `trial` (la plus grosse après `prediction`) ; sans gain fonctionnel, je ne l'ai pas fait sans accord |
-| C38 | à Léon | `exclude_symbol`, `list_drift_psi_history`, `list_phase9_snapshots` restent dans « plomberie future volontaire » (KNOWN_ISSUES) |
-| C39 | à Léon | `research/phase9.py` gardé par la décision du 2026-08-11 |
+| C37 | refusé (ADR 0038) | `trial.category` : retrait par reconstruction de la table `trial` (la plus grosse après `prediction`) ; sans gain fonctionnel, je ne l'ai pas fait sans accord |
+| C38 | refusé (ADR 0038) | `exclude_symbol`, `list_drift_psi_history`, `list_phase9_snapshots` restent dans « plomberie future volontaire » (KNOWN_ISSUES) |
+| C39 | refusé (ADR 0038) | `research/phase9.py` gardé par la décision du 2026-08-11 |
 | C41 | fait | docstring de `build_target` : base des régimes selon la méthode (niveau / volatilité), bande plate, `sign_first` |
 | C42 | fait | `tests/repo/test_literal_start_dates.py` : cliquet sur les dates de début littérales des tests qui passent par l'ingestion (29 fichiers figés, aucun nouveau) |
 | C48 | fait | `.github/workflows/extras-windows.yml` : installe `deep` et `rl` sous Windows (hebdomadaire, à chaque changement de `pyproject.toml`), importe torch / gymnasium / SB3 et lance leurs tests ; lien gardé par `test_dependency_floors.py` |
@@ -117,7 +118,7 @@ runs neufs utilise `kalman_mm`) : régénéré par `golden-regen.yml`.
 | A35 | fait (informatif) | à chaque duel, la configuration du challenger est rejouée avec la logistique sur le même holdout (lecture « diagnostic ») ; `duel_outcome.linear_score` / `beats_linear` (migration 0065), duel archivé, journal du worker, frise des champions (« ne bat pas la référence logistique »). La règle de décision ne change pas |
 | I40 | fait (informatif) | `validation/effective_trials.py` : nombre effectif d'essais d'après la corrélation des prédictions de test des essais du scan (base + archive Parquet). Li et Ji retenu pour le DSR ; ONC (variante hiérarchique) donné pour information : sur 20 runs archivés de 10 essais, ONC sautait de 10 à 1 grappe quand Li et Ji donnait 4 à 7. Simulateur : `deflated_sharpe_effective` à côté du DSR habituel ; page d'un run : « ≈ e paris distincts ». Un run à présélection n'a de prédictions que pour ses finalistes : pas de mesure, le compteur brut reste |
 | A7 | fait | Sidak à k effectif (Li et Ji sur les P(hausse) holdout des meilleurs essais des runs de la cible), mesuré seulement pour les cibles que BH pourrait retenir ; `sidak="raw"` redonne l'ancien. Base réelle : k effectif < k pour 9 des 38 cibles mesurées, 23 cibles retenues dans les deux cas ; 0,6 s puis 0,1 s (mémorisé) |
-| A9 | à Léon | 6 plis au lieu de 5 : le PBO walk-forward passerait de 4 à 6 blocs (seuil de fiabilité 6), pour ~20 % de calcul en plus par run |
+| A9 | refusé (ADR 0038) | 6 plis au lieu de 5 : le PBO walk-forward passerait de 4 à 6 blocs (seuil de fiabilité 6), pour ~20 % de calcul en plus par run. Gardé à 5 : le PBO fiable est celui du CPCV |
 | A10 | fait | PBO sur le critère de sélection du dernier run (`selection_metric` : AUC_dir pour un run neuf, IC pour la valeur exacte, F1_dir avant le critère) ; le résultat dit la mesure employée |
 | A11 | fait (runs neufs) | `validation.metric_digits` : 4 décimales pour un run enregistré (hors hachage), aucun arrondi pour un run neuf (scan, Optuna, holdout, CPCV, références) ; balise de méthode « mesures arrondies ». Golden régénéré |
 | A24 | mesuré, documenté | `validation/duel_noise.py` : à talent égal, le challenger gagne 48 à 51 % des duels (125 à 500 lignes indépendantes) ; `BRIER_TOLERANCE` n'en annule que 0,1 à 0,4 % (6 à 9 % à tolérance nulle) ; DeLong décisif à 5 % unilatéral : 4 à 5 %. Éclaire la décision C27 |
@@ -151,7 +152,7 @@ tout l'entraînement).
 | I18 | fait | `validation/conformal.py::class_sets` : ensembles conformes Mondrian sur les 4 classes, un seuil par classe ; couverture 80 % classe par classe, classes rares comprises (test par simulation). Se lit sur `p_cls0..3` |
 | A26 | fait (informatif) | test de Spiegelhalter dans `calibration_drift` (`spiegelhalter_z`, `spiegelhalter_p`, `miscalibrated`), variance multipliée par l'horizon ; « dégradée » garde sa définition |
 | A27 | fait | ECE à bacs d'effectif égal (`ECE_up_q`) à côté de l'ECE habituelle |
-| A38 | mesuré | SMOTE ne change presque rien à la calibration (Brier +0,000 à +0,003 avec calibration) : pas de raison de le couper. C'est la calibration isotone elle-même qui dégrade le Brier sur peu de lignes (+0,005 à +0,007 à 135 lignes, +0,015 à +0,020 à 67) et fait exploser la log-loss (probabilités nulles). Changer la méthode par défaut des runs neufs (température) : à Léon |
+| A38 | mesuré | SMOTE ne change presque rien à la calibration (Brier +0,000 à +0,003 avec calibration) : pas de raison de le couper. C'est la calibration isotone elle-même qui dégrade le Brier sur peu de lignes (+0,005 à +0,007 à 135 lignes, +0,015 à +0,020 à 67) et fait exploser la log-loss (probabilités nulles). Méthode préremplie au lancement et dans la relance « calibrer » : température (ADR 0038) |
 
 ## Paquet 8 : détail
 
@@ -175,7 +176,7 @@ Mesures (vraie base en lecture seule et simulations, `scratchpad` de la session)
 | I22 | fait | rupture de la volatilité de la cible (Bai-Perron sur la moyenne hebdomadaire des \|rendements\| des 3 dernières années, `drift_policy.structural_break`), cherchée à chaque mesure du PSI et gardée dans `drift_break` ; une rupture postérieure à l'entraînement donne l'action « rupture de régime », entre « à ré-entraîner » et « à surveiller » |
 | I24 | fait (informatif) | `live/extrapolation.py` : distance de Mahalanobis (covariance de Ledoit-Wolf) du jour au centre des lignes d'entraînement, rendue en rang parmi elles ; au-delà de 0,99, le signal est une extrapolation (`prediction.live_extrapolation`) |
 | I48 | fait | `conformal.live_set` : ensemble conforme de direction du signal du jour à 80 %, calibré sur les 500 dernières P(hausse) hors échantillon du modèle (plis, holdout, réel jugé) ; `prediction.live_conformal` = up / down / both / none |
-| I35 | fait | challenger battu de moins de 0,01 (ou par la seule tolérance du Brier) gardé en ombre : meilleur essai, modèle et prédictions hors échantillon conservés, statut « shadow » (jamais pris pour le modèle de sa cellule), prédit chaque jour en `split='shadow'` après les champions (jamais au journal, dans les fonds ni sur /predictions). Bilan contre le champion sur les mêmes jours (réussite, Brier, McNemar exact sur les appels indépendants) dans l'historique des champions. Une seule ombre par cellule ; une ombre promue cesse d'en être une ; un challenger qui reproduit le champion (mêmes classes et mêmes P(hausse) sur le holdout) est élagué, pas gardé. Promotion automatique d'une ombre nettement meilleure : à Léon |
+| I35 | fait | challenger battu de moins de 0,01 (ou par la seule tolérance du Brier) gardé en ombre : meilleur essai, modèle et prédictions hors échantillon conservés, statut « shadow » (jamais pris pour le modèle de sa cellule), prédit chaque jour en `split='shadow'` après les champions (jamais au journal, dans les fonds ni sur /predictions). Bilan contre le champion sur les mêmes jours (réussite, Brier, McNemar exact sur les appels indépendants) dans l'historique des champions. Une seule ombre par cellule ; une ombre promue cesse d'en être une ; un challenger qui reproduit le champion (mêmes classes et mêmes P(hausse) sur le holdout) est élagué, pas gardé. Promotion automatique d'une ombre nettement meilleure en réel (`shadow_ahead` + Brier pas pire) : faite (ADR 0038, `champions.promote_ahead_shadows`, après les signaux de la nuit) |
 | D12 | fait | icône ⚠ à côté du signal quand le jour est une extrapolation, détail dans la bulle |
 | D13 | fait | « Pas d'avis » à la place de la classe quand l'ensemble conforme garde les deux directions (ou aucune) ; la classe la plus probable reste dans la bulle |
 | D17 | fait | « Pourquoi pas de signal du jour ? » dans la bulle : pas de modèle, modèle sans prédiction, champion suspect, pas de prédiction réelle, données arrêtées, cours figés, prédiction en retard sur les données (`tracking/no_signal.py`) |
@@ -236,7 +237,7 @@ Mesures sur la vraie base (lecture seule, 2026-12-08) :
 | D7 | fait | entonnoir des essais : présélectionnés → finalistes (ou essais de la grille) → essais d'Optuna → retenu, et compteur d'essais brut contre effectif |
 | D8 | fait | frise des lectures du holdout de la cible (évaluation finale, diagnostic, duels, simulateur) avec le tableau des lectures, la ligne du run en gras (`stats.holdout_access_log`) |
 | D9 | fait | carte de chaleur des Jaccard pli × pli des variables retenues (migration 0070 : `run_feature_stability.pairwise_json`, runs neufs) |
-| D10 | reporté | aucune valeur SHAP par pli n'est gardée : la sélection ne garde que l'ordre des variables (`shap_order`) et les modèles des plis ne sont pas exportés. Un beeswarm demanderait de stocker les SHAP de chaque pli pendant le run (disque et chemin du golden) : à décider avant de l'écrire |
+| D10 | refusé (ADR 0038) | aucune valeur SHAP par pli n'est gardée : la sélection ne garde que l'ordre des variables (`shap_order`) et les modèles des plis ne sont pas exportés. Un beeswarm demanderait de stocker les SHAP de chaque pli pendant le run (disque et chemin du golden) : à décider avant de l'écrire |
 | D11 | fait | page de comparaison : clés de configuration qui diffèrent (YAML d'une ligne par run), et pour deux runs le diff unifié des YAML complets (`tracking/config_diff.py`) |
 | D19 | fait | fiche d'un actif : carte de régimes de chaque champion (calme / normal / stress du HMM filtré), bonne direction avec intervalle de Wilson, effectif et écart au taux de base, chargée à l'ouverture |
 | D48 | fait | coût de calcul d'un run : temps CPU de l'invocation, cœurs occupés en moyenne et mémoire de pointe du processus (migration 0069, `core/compute_cost.py`), sous les durées des étapes ; « non mesuré » pour les runs antérieurs |
@@ -282,7 +283,7 @@ bloc, gardées une heure) ; intervalle de l'ETA disponible pour 143 signatures d
 | D33 | fait | page Macro : structure par terme du VIX (9 j, 30 j, 3 mois ; contango / backwardation) et courbe des taux américains de 1 mois à 30 ans, aujourd'hui, il y a un mois et un an, écarts 10 ans - 2 ans et 10 ans - 3 mois (`webapp/macro_curves.py`, lac local seulement) |
 | D34 | fait | page « Audit de fuite » (`/audit-fuite`, menu Données) : séries retardées ou retirées par la garde d'alignement, par mécanisme, avec la corrélation de rang ; vue par cible (`tracking/leak_audit.py`, sur `data_quality_issue`) |
 | D35 | fait | Portefeuille : carte des corrélations conditionnelles DCC entre 8 cibles (au choix, 10 au plus), une date par semaine sur 3 ans, curseur de date (`webapp/dcc_map.py`, `dcc.correlation_path`) |
-| D37 | fait en partie | lecture de /predictions sur téléphone (colonne des actifs figée, cases resserrées sous 640 px). L'accès depuis le réseau local n'est PAS ouvert : `PATRICK_EXTRA_HOSTS` existe déjà, mais écouter hors de la machine est une décision à prendre |
+| D37 | fait en partie | lecture de /predictions sur téléphone (colonne des actifs figée, cases resserrées sous 640 px). L'accès depuis le réseau local n'est PAS ouvert : `PATRICK_EXTRA_HOSTS` existe déjà, mais l'appli reste sur 127.0.0.1 : pas d'authentification (ADR 0038) |
 | D40 | fait | fiche d'un actif : pastille de fraîcheur (date de la dernière barre, retard en jours ouvrés ; avertissement au-delà de la fenêtre de publication, erreur au-delà de 4 fois) |
 | D42 | reporté au paquet 17 | la page des hypothèses dépend du pré-enregistrement (I44), prévu au paquet 17 |
 | D43 | fait | export des prédictions d'un essai en Parquet (types conservés) à côté du CSV, essai au choix (`?trial=`) ; liens sur la page d'un run et dans l'analyse. Seul l'essai retenu garde ses prédictions |
@@ -304,7 +305,7 @@ remplacés depuis plus de 30 jours, 51,4 M prédictions `test`, 1,4 M `holdout`,
 | A1 | fait | études Optuna en parallèle (`PATRICK_TUNING_JOBS`, défaut 1 = code d'origine) : chaque processus enregistre ses essais par sa propre connexion (comptage F03 inchangé, interruption comprise), schéma d'`optuna.db` créé dans le parent, essais réglés réévalués dans le parent dans l'ordre ; artefacts identiques au séquentiel sur le profil tiny à deux études |
 | A2 | à mesurer | chronométrer `PATRICK_SCAN_JOBS` demande une machine au repos (la mesure de 1538 s était faussée par un autre run) : commande dans NEXT_STEPS |
 | A3 | fait | les plis préparés (`_FoldContext.prepare`) sont gardés dans un cache borné en octets (`pipeline/mem_cache.py`, 15 % de la mémoire libre entre 256 Mo et 2 Go, `PATRICK_RUN_CACHE_MB`) ; une demande sans références réutilise la préparation complète |
-| A4 | fait | pools paramétriques : défaut 2 processus quand le réglage n'a jamais été touché et qu'il reste au moins 4 Gio libres (sinon 1) ; un réglage explicite ou `PATRICK_PARAMETRIC_JOBS` prime. Mesuré le 2026-11 : -48 % sur l'étape, résultats identiques. **À valider par Léon** |
+| A4 | fait | pools paramétriques : défaut 2 processus quand le réglage n'a jamais été touché et qu'il reste au moins 4 Gio libres (sinon 1) ; un réglage explicite ou `PATRICK_PARAMETRIC_JOBS` prime. Mesuré le 2026-11 : -48 % sur l'étape, résultats identiques. Validé tel quel (ADR 0038) |
 | A5 | à mesurer | jobs = 3 ou 4 pour les pools paramétriques, threads BLAS fixés : même condition qu'A2 |
 | A18 | fait | progression d'un run poussée en Server-Sent Events (`/api/runs/{id}/status/stream`, `webapp/run_stream.py`) : le job n'est relu que si `PRAGMA data_version` a bougé (ou toutes les 5 s pour le temps écoulé), l'état n'est envoyé que s'il change ; sans `EventSource` ou si le flux tombe, la page revient à l'interrogation toutes les 1,5 s |
 | A19 | mesuré, écarté | regrouper les écritures d'un pli en une transaction gagne 35 à 60 ms par pli de 54 candidats, quand un pli dure des dizaines de secondes (< 0,5 %) ; on garde la validation au fil de l'eau (rien de perdu à l'interruption, verrou d'écriture court pour l'interface) |
@@ -354,7 +355,7 @@ Sur 400 snapshots récents : aucun doublon de date, aucun index non trié, aucun
 |---|---|---|
 | I19 | fait (option) | `selection/mda_cluster.py` : importance par permutation de grappes de variables corrélées (méthode de sélection `mda_cluster`) |
 | I20 | fait (option) | `selection/knockoff_select.py` : knockoffs gaussiens, seuil au taux de fausses découvertes visé (méthode `knockoff`) |
-| I29 | fait (option) | `features/cross_section.py` : rangs de momentum (21, 63, 252, 12-1) et de volatilité 63 j de la cible parmi les actifs de sa classe (`features.enable_cross_sectional_features`) |
+| I29 | fait (option) | `features/cross_section.py` : rangs de momentum (21, 63, 252, 12-1) et de volatilité 63 j de la cible parmi les actifs de sa classe (`features.enable_cross_sectional_features`) ; case du formulaire de lancement, décochée (ADR 0038) |
 | I30 | fait (option) | `features/macro_surprise.py` : surprise de chaque publication américaine contre la moyenne de ses 12 variations précédentes, en écarts-types (`features.enable_macro_surprise_features`) |
 | I31 | fait (option) | `data/sources/cftc_source.py` + `features/cot.py` : positionnement net des non-commerciaux, écart à 3 ans, variation sur 4 semaines, à sa date de publication (`features.enable_cot_features`) |
 | I45 | fait | stabilité de l'ORDRE des variables entre plis (Spearman moyen et entre plis consécutifs), affichée sur la page d'un run |
@@ -375,7 +376,7 @@ Sur 400 snapshots récents : aucun doublon de date, aucun index non trié, aucun
 | I33 | fait | `simulate/portfolio.py`, `patrick simulate-portfolio` : portefeuille de plusieurs essais, poids HRP / ERC / égaux revus tous les 21 jours sur la covariance passée des actifs, coût des révisions, DSR compté sur toutes les familles réunies |
 | I34 | fait, mesuré | `relaunch_stats.alerts_backtest`, `patrick audit alerts` : 151 relances sur alerte gagnantes sur 352 duels tranchés (42,9 %, IC 38–48 %) contre 25,0 % pour les duels lancés sans alerte (722 sur 2 893). Les seconds comptent les runs neufs, qui affrontent souvent un champion déjà bon : l'écart n'est pas un effet causal pur |
 | I36 | fait, mesuré | `live_record.forward_test`, `patrick audit forward` : 2 699 champions jugés en réel après leur promotion, 1 737 avec au moins 20 jugements ; réussite médiane 0,515 contre 0,517 de hausses (base), Acc_dir holdout médiane 0,512 ; 52 037 jugements ; 1,1 % significativement sous le hasard |
-| I41 | fait (option) | `SimParams.meta_sizing` : taille des positions par la probabilité du méta-modèle (2Φ(z)−1, López de Prado). Pas encore dans l'interface du simulateur |
+| I41 | fait (option) | `SimParams.meta_sizing` : taille des positions par la probabilité du méta-modèle (2Φ(z)−1, López de Prado). `patrick simulate <essai> --meta-sizing` et `simulate-portfolio --meta-sizing` ; pas dans les fonds tant que ce n'est pas mesuré (ADR 0038) |
 | I43 | fait | `patrick/client.py` : client Python de l'API (runs, essais, prédictions, équité, analyse, hypothèses) |
 | I44 + D42 | fait | pré-enregistrement d'une hypothèse au lancement (métrique, comparateur, seuil, hors hachage), page `/hypotheses` avec le verdict sur le holdout |
 | I49 | fait | `patrick diff-runs A B` : configuration, variables, métriques et désaccords de prédiction entre deux runs |

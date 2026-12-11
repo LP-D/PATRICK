@@ -72,6 +72,16 @@ def test_a_duel_without_delong_is_reported_as_untested():
     assert detail["noise"] is None and detail["delong_p"] is None and abs(detail["gap"] - 0.005) < 1e-9
 
 
+def test_a_title_lost_to_a_shadow_better_in_live_use_says_so():
+    """ADR 0038 : promotion d'une ombre (`champions.promote_ahead_shadows`) : pas d'écart de holdout ni de DeLong, le McNemar du réel."""
+    from patrick.tracking import champions
+
+    detail = champion_history.duel_detail({"rule": champions.RULE_SHADOW_LIVE, "criterion": "live_mcnemar",
+                                           "shadow_record": {"p_value": 0.0021, "verdict": "shadow_ahead"}}, 5)
+    assert detail["shadow_live_p"] == 0.0021 and detail["gap"] is None and detail["noise"] is None
+    assert champion_history.duel_detail({"criterion": "AUC_dir+Brier_up"}, 5)["shadow_live_p"] is None
+
+
 def test_each_reign_says_whether_its_model_beat_the_linear_baseline_when_it_took_the_title(conn):
     """A35 : `duel_outcome.beats_linear` (migration 0065) du duel où le run a pris le titre ; None sans mesure."""
     _run(conn, "r1", algo="LightGBM")

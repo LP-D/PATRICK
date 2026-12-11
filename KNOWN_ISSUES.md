@@ -594,3 +594,24 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   enregistrées et le simulateur les lit encore. La pondération par unicité atteignait déjà les réseaux (A23, vérifié).
 - **Graine** : même graine sur tous les plis d'un run (A25), voulu : deux plis ne diffèrent que par leurs données.
 
+
+## Décisions des 200 idées — limites assumées (2026-12-11, ADR 0038)
+
+- **DeLong décisif, seulement là où il se calcule.** Sous 15 blocs indépendants (`forecast_tests.MIN_BLOCKS`), sans P(hausse) ou sans
+  dates de holdout, le duel garde sa règle d'avant. Les horizons longs (au-delà de 21 jours environ, sur 15 mois de holdout) changent donc encore de
+  champion sur un écart non testé. C'est voulu : les bloquer figerait leurs champions, car une ombre y attendrait des années ses
+  30 appels indépendants.
+- **Moins de changements de champion.** Un écart d'AUC réel mais petit ne passe plus au holdout. Il passe par l'ombre, donc avec des
+  mois de retard. Prix accepté : à talent égal, 4 à 5 % de remplacements dans le bruit au lieu de 48 à 51 % (A24).
+- **Promotion d'une ombre jugée sur la bonne direction.** Le McNemar porte sur la direction prédite, pas sur le gain d'une stratégie.
+  Le Brier protège les probabilités, pas les tailles de position des fonds. Une ombre d'avant la migration 0071 promue laisse sa
+  cellule sans référence de dérive jusqu'au run suivant.
+- **Promotion des ombres faite par la tâche de nuit seulement** (`scripts/daily_predict.py`). La passe live de l'appli ouverte ne
+  prédit pas les ombres et ne les promeut pas (inchangé depuis I35).
+- **Calibration : l'isotone reste le défaut du schéma.** Seuls le formulaire et la relance « calibrer » préremplissent la
+  température. Un fichier YAML qui coche `calibration` sans méthode reste en isotone. Changer le défaut du schéma changerait
+  l'identité de toute configuration non calibrée.
+- **I29, I30, I31, I41 non mesurés.** Ils se cochent ou se demandent en ligne de commande. Aucun n'est activé d'office ni branché
+  dans les fonds.
+- **PBO walk-forward toujours « non fiable » à 5 plis** (4 blocs). Le PBO à lire est celui du CPCV.
+- **Appli locale seulement** : pas d'accès depuis le téléphone par le réseau local, faute d'authentification.

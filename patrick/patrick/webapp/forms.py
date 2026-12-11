@@ -79,7 +79,8 @@ def default_config_dict(family: str = "ml") -> dict:
         cfg["sampler"] = {"candidates": ["none"]}
         cfg["selection"].update({"n_features_grid": [8, 12], "screening_mode": "total_window", "screening_finalists_per_group": 1})
         cfg["models"] = {"algos": list(D.DEFAULT_DL_ALGOS), "deep": dict(D.DEFAULT_DEEP),
-                         "calibration": D.DEFAULT_FORM_CALIBRATION, "stacking": D.DEFAULT_STACKING_ENABLED}
+                         "calibration": D.DEFAULT_FORM_CALIBRATION, "calibration_method": D.DEFAULT_FORM_CALIBRATION_METHOD,
+                         "stacking": D.DEFAULT_STACKING_ENABLED}
         cfg["tuning"].update({"enabled": True, "top_k": 1, "n_trials": 15, "cv_splits": 3})
     return cfg
 
@@ -166,6 +167,7 @@ def _default_ml_config_dict() -> dict:
         "models": {
             "algos": list(D.DEFAULT_ML_ALGOS),
             "calibration": D.DEFAULT_FORM_CALIBRATION,
+            "calibration_method": D.DEFAULT_FORM_CALIBRATION_METHOD,
             "stacking": D.DEFAULT_STACKING_ENABLED,
         },
         "tuning": {
@@ -681,10 +683,10 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         screening_finalists = 1
     if cv_splits < 2:
         errors.append("« Folds CV » doit être un entier >= 2.")
-    calibration_method = form.get("calibration_method", "isotonic") or "isotonic"
+    calibration_method = form.get("calibration_method") or D.DEFAULT_FORM_CALIBRATION_METHOD
     if calibration_method not in D.CALIBRATION_METHODS:
         errors.append("« Méthode de calibration » : choix invalide.")
-        calibration_method = "isotonic"
+        calibration_method = D.DEFAULT_FORM_CALIBRATION_METHOD
     stacking_lo, stacking_hi = D.STACKING_N_MODELS_BOUNDS
     if not stacking_lo <= stacking_n_models <= stacking_hi:
         if _checked(form, "stacking"):
@@ -745,6 +747,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "interact_top_pairs": interact_top_pairs,
             "interact_final_n": interact_final_n,
             "pool_prefilter": pool_prefilter,
+            **{flag: _checked(form, flag) for flag in D.OPTIONAL_FEATURE_FLAGS},     # I29, I30, I31 : décochées par défaut
             "enable_equity_context_features": D.DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES,
             "enable_crypto_context_features": D.DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES,
             "enable_cross_market_features": D.DEFAULT_ENABLE_CROSS_MARKET_FEATURES,
@@ -863,6 +866,7 @@ def to_view(cfg: dict) -> dict:
         "interact_top_pairs": feat.get("interact_top_pairs", 20),
         "interact_final_n": feat.get("interact_final_n", 30),
         "pool_prefilter": feat.get("pool_prefilter", D.DEFAULT_POOL_PREFILTER),
+        **{flag: bool(feat.get(flag, False)) for flag in D.OPTIONAL_FEATURE_FLAGS},
         # Phase 3 (feature/hyperparams-lookbacks): flattened to comma-joined
         # strings for the form's text inputs, same convention as
         # `n_features_grid` above -- `tl.get(field)` falls back to the
@@ -906,7 +910,9 @@ def to_view(cfg: dict) -> dict:
         "algos": mod.get("algos", []),
         **{f"dl_{key}": (mod.get("deep") or {}).get(key, default) for key, default in D.DEFAULT_DEEP.items()},
         "calibration": bool(mod.get("calibration", False)),
-        "calibration_method": mod.get("calibration_method", "isotonic"),
+        # un run non calibré n'a pas choisi de méthode (la valeur enregistrée est celle du schéma) : le formulaire propose celle du jour
+        "calibration_method": (mod.get("calibration_method") or "isotonic") if mod.get("calibration")
+        else D.DEFAULT_FORM_CALIBRATION_METHOD,
         "value_distribution": mod.get("value_distribution", "residuals"),
         "stacking": bool(mod.get("stacking", False)),
         "stacking_n_models": mod.get("stacking_n_models", D.DEFAULT_STACKING_N_MODELS),

@@ -371,6 +371,7 @@ FORM_OPTIONS = {
     "vol_model_labels": forms.VOL_MODEL_LABELS,
     "selection_methods": ["shap", "rfe", "lasso", "mda_cluster", "knockoff"],
     "calibration_methods": D.CALIBRATION_METHODS,
+    "optional_feature_flags": D.OPTIONAL_FEATURE_FLAGS,
     "target_groups": forms.TARGET_GROUPS,
     # Phase 1 (feature/hyperparams-ui): drives the "Bornes Optuna" section --
     # one [low, high] input pair per (algo, hyperparameter), pre-filled from
