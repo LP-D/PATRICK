@@ -132,6 +132,8 @@ class SimParams:
     vol_target_annual: float = 0.10  # I9 : volatilité annuelle visée par le mode vol_target
     vol_window: int = 20             # I9 : séances de la volatilité réalisée
     asset_class: str | None = None  # if provided, prefills spread+commission (see ASSET_CLASS_FRICTION_BPS)
+    # I11 : demi-spread estimé chaque jour par Corwin-Schultz (plus hauts / plus bas), jamais sous `spread_bps` (`simulate/liquidity.py`)
+    liquidity_spread: bool = False
     kelly_fraction: float | None = None  # C29 : ancien nom de `leverage_scale`, accepté à la construction puis effacé
 
     def __post_init__(self) -> None:
@@ -152,6 +154,21 @@ class SimParams:
 
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "kelly_fraction"}
+
+
+def _liquidity_spread(run: dict, params: SimParams, index: pd.DatetimeIndex) -> pd.Series | None:
+    """I11 : demi-spread du jour (Corwin-Schultz) de l'actif simulé ; None (spread fixe) pour une cible alpha ou sans plus hauts / bas."""
+    if is_alpha_label(run["target"]):
+        return None
+    from patrick.data.sources.yfinance_source import download_ohlc
+    from patrick.simulate import liquidity
+
+    try:
+        config = json.loads(run.get("config_json") or "{}")
+        ohlc = download_ohlc(run["target"], (config.get("universe") or {}).get("start_date") or "2000-01-01")
+    except Exception:  # noqa: BLE001 -- fournisseur : sans plus hauts / bas, le spread fixe s'applique
+        return None
+    return liquidity.daily_spread_bps(ohlc, index, params.spread_bps)
 
 
 def _directional_score(y_pred: np.ndarray, y_proba: np.ndarray, p_up: np.ndarray | None = None) -> np.ndarray:
@@ -532,7 +549,9 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         exposure = _build_exposure(pred_df["ts"], target_pos, daily_index, run["horizon"], params)
 
         turnover = exposure.diff().abs().fillna(exposure.abs())
-        trading_cost = turnover * (params.spread_bps + params.commission_bps) * cost_multiplier / 10000.0
+        spread = _liquidity_spread(run, params, daily_index) if params.liquidity_spread else None
+        spread_bps = spread if spread is not None else params.spread_bps
+        trading_cost = turnover * (spread_bps + params.commission_bps) * cost_multiplier / 10000.0
         short_carry = params.carry_bps_per_year if params.short_carry_bps_per_year is None else params.short_carry_bps_per_year
         carry_cost = (exposure.clip(lower=0.0) * params.carry_bps_per_year
                       + (-exposure).clip(lower=0.0) * short_carry) / 10000.0 / simmetrics.TRADING_DAYS_PER_YEAR
@@ -557,6 +576,10 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
 
         break_even_bps = solve_break_even_cost_bps(gross_returns, turnover)
         strat_summary["break_even_cost_bps"] = break_even_bps
+        if params.liquidity_spread:
+            strat_summary["liquidity_spread_bps"] = (
+                {"median": float(spread.median()), "p95": float(spread.quantile(0.95)), "max": float(spread.max())}
+                if spread is not None else None)
 
         n_configs = count_simulations_for_target(conn, run["target"])   # simulations seules, affichées à part
         # F03 : la stratégie a été choisie parmi TOUTES les configurations évaluées (scan, chaque essai Optuna, simulations

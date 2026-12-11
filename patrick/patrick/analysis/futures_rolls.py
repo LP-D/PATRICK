@@ -60,5 +60,44 @@ def suspected_rolls(symbol: str, close: pd.Series, k: float = 5.0, window: int =
 def summary(symbol: str, close: pd.Series, **kw) -> dict:
     rows = suspected_rolls(symbol, close, **kw)
     n = len(close.dropna())
+    adjusted = back_adjusted(symbol, close, **kw) if len(rows) else None
+    raw = close.dropna().astype(float)
+    drift = (float(np.log(adjusted.iloc[0] / raw.iloc[0])) if adjusted is not None and raw.iloc[0] > 0 and adjusted.iloc[0] > 0
+             else 0.0)
     return {"symbol": symbol, "n_days": n, "n_suspect": len(rows), "share": (len(rows) / n) if n else None,
+            "cumulative_roll_log": drift,                 # I12 : écart (log) entre le premier cours ajusté et le premier cours brut
             "largest": rows.reindex(rows["z"].abs().sort_values(ascending=False).index).head(5).to_dict("records") if len(rows) else []}
+
+
+def back_adjusted(symbol: str, close: pd.Series, method: str = "ratio", **kw) -> pd.Series:
+    """Série continue AJUSTÉE (I12 des 200 idées, 2026-12-11) : chaque saut d'échéance repéré par `suspected_rolls` est retiré de tout
+    l'historique ANTÉRIEUR (ajustement arrière, la dernière valeur reste le cours réel).
+
+    - `ratio` (défaut) : les cours d'avant sont multipliés par exp(-saut) ; rendements relatifs conservés, cours toujours positifs.
+    - `difference` : on retranche l'écart en points ; écarts en points conservés (cours négatifs possibles, comme le pétrole en 2020).
+
+    Le rendement du jour de roll devient la médiane des rendements des `lookback` séances d'avant (≈ 0). [S] : sans les contrats échus,
+    les dates de roll restent ESTIMÉES (seuil robuste près d'une échéance probable) ; un vrai mouvement près d'une échéance est retiré à
+    tort, un roll discret est manqué. Diagnostic et étude : l'entraînement garde la série de Yahoo (décision du 25/11)."""
+    if method not in ("ratio", "difference"):
+        raise ValueError("method : 'ratio' ou 'difference'")
+    raw = close.dropna().astype(float)
+    rolls = suspected_rolls(symbol, raw, **kw)
+    out = raw.copy()
+    if rolls.empty:
+        return out
+    lookback = int(kw.get("lookback", 60))
+    log_r = np.log(raw.where(raw > 0)).diff()
+    for date in sorted(rolls["date"], reverse=True):         # du plus récent au plus ancien : chaque correction s'applique à l'avant
+        pos = raw.index.get_loc(date)
+        if not isinstance(pos, int) or pos == 0:
+            continue
+        normal = float(np.nanmedian(log_r.iloc[max(1, pos - lookback):pos])) if pos > 1 else 0.0
+        before, after = out.iloc[pos - 1], out.iloc[pos]
+        if method == "ratio":
+            factor = after / (before * np.exp(normal))
+            out.iloc[:pos] = out.iloc[:pos] * factor
+        else:
+            gap = after - before * np.exp(normal)
+            out.iloc[:pos] = out.iloc[:pos] + gap
+    return out

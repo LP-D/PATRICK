@@ -130,3 +130,61 @@ def test_value_class_proba_follows_the_same_rules():
             counts = np.bincount([classify_return(0.015 + e, "R", {"R": (lo, hi)}, sign_first) for e in residuals],
                                  minlength=4) + PSEUDO_COUNT
             assert np.allclose(p, counts / counts.sum())
+
+
+def test_hmm_regimes_are_filtered_and_follow_the_volatility_states():
+    """I21 (200 idées, 2026-12-11) : régimes = état le plus probable d'un HMM à 3 états, filtré (causal), ajusté sur l'entraînement."""
+    import numpy as np
+    import pandas as pd
+
+    from patrick.features import target as target_module
+
+    rng = np.random.default_rng(4)
+    idx = pd.bdate_range("2010-01-01", periods=1500)
+    vol = np.where((np.arange(1500) // 250) % 3 == 2, 0.04, np.where((np.arange(1500) // 250) % 3 == 1, 0.012, 0.004))
+    s = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, vol))), index=idx)
+    spec = target_module.TargetSpec(regime_basis="hmm")
+    reg = target_module.regime_series(s, 1000, spec)
+    assert set(reg.unique()) <= {"CALM", "NORMAL", "STRESS"} and not reg.isna().any()
+    calm, stress = (vol == 0.004), (vol == 0.04)
+    assert (reg[stress] == "STRESS").mean() > 0.7 and (reg[calm] != "STRESS").mean() > 0.9
+    assert (reg[calm] == "CALM").mean() > (reg[stress] == "CALM").mean() + 0.3
+    future = s.copy()
+    future.iloc[1100:] = future.iloc[1100:] * np.exp(rng.normal(0, 0.05, 400).cumsum())
+    assert target_module.regime_series(future, 1000, spec).iloc[:1100].equals(reg.iloc[:1100])   # rien après la date
+
+
+def test_regime_method_hmm_only_for_runs_that_ask_for_it():
+    from patrick.config.schema import RunConfig
+    from patrick.features import target as target_module
+
+    cfg = RunConfig.model_validate({"objective": {"target_symbol": "^GSPC"}, "validation": {"method_version": 2}})
+    assert target_module.spec_for(cfg).regime_basis == "volatility"
+    cfg.validation.regime_method = "hmm"
+    assert target_module.spec_for(cfg).regime_basis == "hmm"
+
+
+def test_triple_barrier_labels_map_to_the_four_classes_behind_a_flag():
+    """I8 (200 idées, 2026-12-11) : haute -> 3, basse -> 0, échéance -> 2 ou 1 selon le signe ; sans le drapeau, rien ne change."""
+    import numpy as np
+    import pandas as pd
+
+    from patrick.config.schema import RunConfig
+    from patrick.features import target as target_module
+
+    rng = np.random.default_rng(2)
+    idx = pd.bdate_range("2012-01-01", periods=900)
+    s = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, 900))), index=idx)
+    plain = target_module.replace(target_module.METHOD_2, sign_first=True)
+    barrier = target_module.replace(plain, barrier=True)
+    y0, _, _ = target_module.build_target(s, 10, 600, spec=plain)
+    y1, _, _ = target_module.build_target(s, 10, 600, spec=barrier)
+    hits = y1.attrs["barrier"]
+    assert set(hits.dropna().unique()) == {"upper", "lower", "vertical"}
+    assert (y1[hits == "upper"] == 3).all() and (y1[hits == "lower"] == 0).all()
+    assert set(y1[hits == "vertical"].unique()) <= {1, 2}
+    assert (y1 != y0).any() and "barrier" not in y0.attrs
+    cfg = RunConfig.model_validate({"objective": {"target_symbol": "^GSPC"}, "validation": {"method_version": 2}})
+    assert not target_module.spec_for(cfg).barrier
+    cfg.validation.label_method = "triple_barrier"
+    assert target_module.spec_for(cfg).barrier

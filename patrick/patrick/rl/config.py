@@ -45,6 +45,8 @@ class RLSettings(BaseModel):
     max_leverage: float = _f("max_leverage")               # |position| maximale (1 = capital investi une fois)
     cost_bps: float = _f("cost_bps")                       # frais, en points de base du notionnel échangé
     slippage_bps: float = _f("slippage_bps")               # glissement, idem
+    # I11 : glissement de chaque jour = demi-spread de Corwin-Schultz (plus hauts / plus bas), jamais sous `slippage_bps`
+    liquidity_spread: bool = False
     reward: Literal["excess", "log", "pnl", "dsr"] = _R["reward"]
     risk_aversion: float = _f("risk_aversion")             # pénalité λ · (rendement de la période)² (récompenses « excess », « pnl » et « log »)
     dsr_eta: float = _f("dsr_eta")                         # vitesse d'oubli du ratio de Sharpe différentiel

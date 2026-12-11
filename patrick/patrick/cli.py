@@ -445,8 +445,11 @@ def audit_speed_cmd(
 def audit_futures_rolls_cmd(
     symbol: list[str] = typer.Option(None, "--symbol", help="Contrat continu (répétable ; défaut : tous les =F de l'univers)"),  # noqa: B008
     k: float = typer.Option(5.0, "--k", help="Seuil en écarts robustes"),
+    export: str = typer.Option(None, "--export", help="Dossier où écrire la série ajustée de chaque contrat (CSV, I12)"),
+    method: str = typer.Option("ratio", "--method", help="Ajustement arrière : ratio ou difference"),
 ) -> None:
-    """Jours de changement d'échéance probables des contrats à terme continus (CO26) : sauts au-delà de k écarts près d'une échéance."""
+    """Jours de changement d'échéance probables des contrats à terme continus (CO26) : sauts au-delà de k écarts près d'une échéance.
+    Avec `--export`, la série continue ajustée (sauts retirés de l'historique antérieur) est écrite à côté de la brute (I12)."""
     from patrick.analysis import futures_rolls
     from patrick.wealth import prices as wealth_prices
     from patrick.webapp import forms
@@ -463,6 +466,68 @@ def audit_futures_rolls_cmd(
         typer.echo(f"{sym} : {out['n_suspect']} jour(s) suspect(s) sur {out['n_days']} ({share})")
         for row in out["largest"][:3]:
             typer.echo(f"    {str(row['date'])[:10]} : {row['return'] * 100:+.2f} % ({row['z']:+.1f} écarts), échéance {str(row['nearest_expiry'])[:10]}")
+        if export:
+            import os
+
+            import pandas as pd
+
+            os.makedirs(export, exist_ok=True)
+            adjusted = futures_rolls.back_adjusted(sym, close, method=method, k=k)
+            path = os.path.join(export, f"{sym.replace('=', '_')}_ajuste.csv")
+            pd.DataFrame({"brut": close.dropna().astype(float), "ajuste": adjusted}).to_csv(path, index_label="date")
+            typer.echo(f"    série ajustée ({method}) : {path} (écart cumulé {out['cumulative_roll_log'] * 100:+.1f} % en log)")
+
+
+@audit_app.command(name="vol-forecast")
+def audit_vol_forecast_cmd(
+    symbol: list[str] = typer.Option(["^GSPC"], "--symbol", help="Actif (répétable)"),  # noqa: B008
+    horizon: int = typer.Option(20, "--horizon", help="Séances de la volatilité future"),
+) -> None:
+    """Prévision du niveau de volatilité (I26) : QLIKE hors échantillon de la persistance, de HAR-RV et de LightGBM (cache local)."""
+    from patrick.analysis import vol_forecast
+    from patrick.wealth import prices as wealth_prices
+
+    provider = wealth_prices.make_provider(allow_network=False)
+    for sym in symbol:
+        close = provider(sym)
+        if close is None:
+            typer.echo(f"{sym} : pas de cours en cache")
+            continue
+        out = vol_forecast.evaluate(close, horizon=horizon)
+        if not out["ok"]:
+            typer.echo(f"{sym} : {out['message']}")
+            continue
+        typer.echo(f"{sym}, h = {horizon} ({out['start']} -> {out['end']}, {out['n']} dates)")
+        for name, m in out["models"].items():
+            skill = f", {m['skill_vs_har'] * 100:+.1f} % contre HAR" if m.get("skill_vs_har") is not None else ""
+            typer.echo(f"    {name:12s} QLIKE {m['qlike']:.4f}  RMSE {m['rmse_annualized'] * 100:.2f} pts/an{skill}")
+
+
+@audit_app.command(name="global-model")
+def audit_global_model_cmd(
+    group: str = typer.Option("Actions France (CAC 40)", "--group", help="Groupe de cibles (`config/universe_extension.py`)"),
+    horizon: int = typer.Option(20, "--horizon", help="Horizon de la direction, en séances"),
+    first_year: int = typer.Option(2012, "--first-year", help="Première année testée"),
+) -> None:
+    """Modèle global d'un groupe d'actifs contre un modèle par actif (I28) : AUC de direction hors échantillon (cache local)."""
+    from patrick.config import universe_extension as UX
+    from patrick.research import global_model
+    from patrick.wealth import prices as wealth_prices
+
+    rows = UX.EXTENDED_TARGET_GROUPS.get(group)
+    if not rows:
+        typer.echo(f"groupe inconnu : {group} ({', '.join(UX.EXTENDED_TARGET_GROUPS)})")
+        raise typer.Exit(1)
+    provider = wealth_prices.make_provider(allow_network=False)
+    closes = {sym: c for sym, _label, _first in rows if (c := provider(sym)) is not None}
+    out = global_model.evaluate(closes, horizon=horizon, first_year=first_year)
+    if not out["ok"]:
+        typer.echo(out["message"])
+        return
+    typer.echo(f"{group}, h = {horizon} : {out['n_assets']} actifs")
+    for name, auc in out["mean_auc"].items():
+        typer.echo(f"    {name:15s} AUC moyenne {auc:.4f}")
+    typer.echo(f"    le modèle global bat le modèle par actif sur {out['share_global_beats_local'] * 100:.0f} % des actifs")
 
 
 @audit_app.command(name="cb-decisions")

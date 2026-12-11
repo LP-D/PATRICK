@@ -96,6 +96,11 @@ def run_rl(config: RLRunConfig, store: DataStore | None = None, db_path: str | N
     raw = _align_raw(raw, run_cfg, resumed=False)
     target_col = clean_symbol(config.objective.target_symbol)
     data = rl_data.build_rl_data(raw, config, target_col)
+    if config.rl.liquidity_spread:
+        data.spread_bps = rl_data.liquidity_spread_rows(config.objective.target_symbol, config.universe.start_date, data.dates,
+                                                        float(config.rl.slippage_bps))
+        progress("[RL-DATA] glissement : demi-spread de Corwin-Schultz du jour" if data.spread_bps is not None
+                 else "[RL-DATA] glissement fixe : pas de plus hauts / plus bas pour estimer le spread")
     n_trials = count_prior_rl_runs(db_path, config.objective.target_symbol, exclude_job=job_id) + 1
 
     out_dir = config.output.dir

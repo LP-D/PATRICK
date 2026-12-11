@@ -189,15 +189,12 @@ def kalman_filtered_level(series: pd.Series, fit_end_idx: int | None = None) -> 
     return pd.Series(state_means.ravel(), index=series.index, name="kalman_filtered")
 
 
-def hmm_filtered_stress_prob(series: pd.Series, n_states: int = 2, seed: int = 42,
-                              fit_end_idx: int | None = None) -> pd.Series:
-    """Filtered (causal) probability of being in the highest-variance state of
-    an n_states-regime Gaussian HMM. Computes the forward algorithm by hand
-    (in log-space) rather than using hmmlearn's `predict_proba`/`decode`,
-    which smooth using the future (forward-backward / Viterbi) — non-causal
-    here. The model (means/variances/transitions) is estimated on
-    `x[:fit_end_idx]` only (the fold's train), then applied forward over the
-    whole series with no re-estimation."""
+def hmm_filtered_states(series: pd.Series, n_states: int = 2, seed: int = 42, fit_end_idx: int | None = None) -> pd.DataFrame | None:
+    """Filtered (causal) probability of each state of an n_states-regime Gaussian HMM, columns ordered by increasing variance (the last
+    one is the stress state). Forward algorithm by hand (log-space) rather than hmmlearn's `predict_proba`/`decode`, which smooth using
+    the future (forward-backward / Viterbi) -- non-causal here. The model (means/variances/transitions) is estimated on `x[:fit_end_idx]`
+    only (the fold's train), then applied forward over the whole series with no re-estimation. None when the series is too short or
+    the fit fails."""
     from hmmlearn.hmm import GaussianHMM
     from scipy.special import logsumexp
     from scipy.stats import norm
@@ -205,7 +202,7 @@ def hmm_filtered_stress_prob(series: pd.Series, n_states: int = 2, seed: int = 4
     ret = safe_pct_change(series).dropna()
     x = ret.values.reshape(-1, 1)
     if len(x) < 100:
-        return pd.Series(np.nan, index=series.index, name="hmm_filtered_stress_prob")
+        return None
 
     cutoff = _fit_cutoff_date(series, fit_end_idx)
     if cutoff is not None:
@@ -223,7 +220,7 @@ def hmm_filtered_stress_prob(series: pd.Series, n_states: int = 2, seed: int = 4
         # (near-constant, etc.) can make the HMM fit fail for reasons other than
         # inf values — must not crash the whole run.
         print(f"  [WARN] HMM: {str(e)[:100]}")
-        return pd.Series(np.nan, index=series.index, name="hmm_filtered_stress_prob")
+        return None
 
     n = len(x)
     means = model.means_.ravel()
@@ -239,9 +236,17 @@ def hmm_filtered_stress_prob(series: pd.Series, n_states: int = 2, seed: int = 4
                                 + norm.logpdf(x[t, 0], means[k], np.sqrt(vars_[k])))
     log_norm = logsumexp(log_alpha, axis=1, keepdims=True)
     filtered = np.exp(log_alpha - log_norm)
-    stress_state = int(np.argmax(vars_))
+    order = np.argsort(vars_, kind="stable")
+    return pd.DataFrame(filtered[:, order], index=ret.index, columns=list(range(n_states)))
 
-    out = pd.Series(filtered[:, stress_state], index=ret.index, name="hmm_filtered_stress_prob")
+
+def hmm_filtered_stress_prob(series: pd.Series, n_states: int = 2, seed: int = 42,
+                              fit_end_idx: int | None = None) -> pd.Series:
+    """Filtered (causal) probability of being in the highest-variance state (`hmm_filtered_states`)."""
+    states = hmm_filtered_states(series, n_states, seed, fit_end_idx)
+    if states is None:
+        return pd.Series(np.nan, index=series.index, name="hmm_filtered_stress_prob")
+    out = states.iloc[:, -1].rename("hmm_filtered_stress_prob")
     return out.reindex(series.index)
 
 

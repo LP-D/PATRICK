@@ -70,6 +70,8 @@ def get_classifier(algo: str, seed: int = 42, **overrides):
     if algo in DL_ALGOS:
         from patrick.models.deep import build_deep_classifier
         return build_deep_classifier(algo, seed=seed, **{**_DEEP_ACTIVE, **(deep or {}), **overrides})
+    if algo == linear_module.ORDINAL_ALGO:
+        return linear_module.build_ordinal(seed=seed, **overrides)
     if algo in LINEAR_ALGOS:
         return linear_module.build_linear(seed=seed, **overrides)
     if algo == "XGBoost":

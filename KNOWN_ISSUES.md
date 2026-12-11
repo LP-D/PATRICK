@@ -269,7 +269,8 @@ Parcours complet du dépôt (références cherchées dans le code, les tests, le
 - **Deep learning, coût** : un réseau coûte nettement plus qu'un arbre sur processeur seul ; les profils de `/dl` le tiennent compte,
   pas la recherche exhaustive (grille de variables × réseaux × Optuna).
 - **Reinforcement learning** : une cible cotée à la fois (pas de portefeuille), positions au rendement de clôture à clôture (pas
-  d'exécution intra-journalière), coûts proportionnels (frais + glissement en points de base, pas de spread dépendant de la liquidité).
+  d'exécution intra-journalière), coûts proportionnels (frais + glissement en points de base) ; depuis le 2026-12-11 (I11), sur option
+  `rl.liquidity_spread`, le glissement de chaque jour est le demi-spread de Corwin-Schultz (jamais sous le glissement saisi).
   Les variables sont causales (fenêtres glissantes) : EGARCH, HMM et interactions sont exclus faute de réajustement pli par pli. Le Sharpe
   déflaté compte les runs RL déjà lancés sur la cible comme autant d'essais, pas ceux qui ont été supprimés de la file. Un indice non
   investissable (`^VIX`) donne un rendement théorique.
@@ -373,7 +374,9 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   seuils de classes et régimes de `run_target` ajustés sur le seul groupe 0 (effet d'échelle, pas de choix de variables).
 - **Contrats à terme continus Yahoo** (`GC=F`, `CL=F`...) : sauts de roll non corrigés. Un avis est consigné avec le run
   (`contrat_continu_non_ajuste`, page « Santé des données »), la série est conservée. Correction : règle de roll explicite, source de
-  contrats individuels absente (`docs/modelisation/chantiers-lointains.md` §3).
+  contrats individuels absente (`docs/modelisation/chantiers-lointains.md` §3). Depuis le 2026-12-11 (I12), `analysis/futures_rolls.py::
+  back_adjusted` construit la série ajustée (ratio ou écart) à partir des rolls REPÉRÉS (`patrick audit futures-rolls --export`) ;
+  l'entraînement garde la série de Yahoo (dates de roll estimées, décision du 25/11 inchangée).
 - **DM** : bilatéral à surveiller et peu puissant (section « Validité statistique mesurée », plus haut) ; un test sur score continu
   (Brier, log-loss) serait plus puissant.
 - **Règle « une erreur-type »** (`selection.one_se_rule`) : **activée par défaut depuis le 2026-10-20** (ADR 0006), sur toute la chaîne
@@ -527,3 +530,25 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 - Copies en conflit du dossier partagé (A43) : seules celles des fichiers communs (manifeste, base, index) sont retirées ; leur contenu
   revient par la republication du PC qui les a écrites. Celles des fichiers propres à un PC sont lues comme les autres par leur contenu.
 - Cache disque FRED (A31) : relu tel quel un jour, secours hors ligne jusqu'à 7 jours ; au-delà, une série sans réseau reste exclue.
+
+## Nouvelles cibles et modèles — limites assumées (2026-12-11, paquet 15)
+
+- Toutes les nouveautés sont sur option, hors du hachage tant qu'elles valent leur défaut : logit ordinal (I2, proposé, jamais coché),
+  triple barrière (I8, `validation.label_method`), régimes par HMM filtré (I21, `validation.regime_method`), quantiles conditionnels
+  (I27, `models.value_distribution`), spread de Corwin-Schultz (I11, `SimParams.liquidity_spread`, `rl.liquidity_spread`).
+- Triple barrière (I8) : ramenée aux 4 classes (haute = 3, basse = 0, échéance = 2 ou 1 selon le signe). Le suivi live juge au signe du
+  rendement à l'horizon : une ligne « baisse forte » (barrière basse touchée) dont le cours finit au-dessus compte comme une erreur de
+  direction en live. La purge reste celle de l'horizon (la sortie réelle `t1` n'est jamais après). Cible alpha : étiquette d'horizon.
+- HMM (I21) : estimé sur l'entraînement du pli puis filtré (causal) ; en CPCV (entraînement non préfixe) et quand l'ajustement échoue,
+  les terciles de volatilité restent. Sur données synthétiques, il sépare bien le stress, moins bien le calme du normal.
+- Quantiles conditionnels (I27) : LightGBM seulement (19 forêts par ajustement : environ 19 fois le temps d'un modèle de valeur) ;
+  `Cov80` reste calculée sur les erreurs du modèle ponctuel (loi commune), l'intervalle affiché est celui des quantiles.
+- Spread de Corwin-Schultz (I11) : estimateur biaisé vers le bas sur les titres très liquides, d'où le plancher au spread saisi ; une
+  cible alpha garde le spread fixe ; il faut les plus hauts / plus bas de Yahoo (téléchargés à la simulation).
+- Prévision de volatilité (I26) : module de mesure (`patrick audit vol-forecast`), pas de cible dans le pipeline. Sur 10 actifs, HAR-RV
+  bat la persistance ; LightGBM perd contre HAR sur chaque actif (QLIKE −46 % à 5 séances, −64 % à 20). Brancher HAR sur le
+  dimensionnement à volatilité inverse du fonds reste une décision.
+- Modèle global par groupe (I28) : mesuré (`patrick audit global-model`), non branché : AUC moyenne 0,496 contre 0,494 (CAC 40), 0,498
+  contre 0,512 (méga-capitalisations US), 0,476 contre 0,486 (indices mondiaux), à 20 séances, variables simples.
+- Alpha sectoriel (I42) : « secteur » dans le champ benchmark donne l'ETF SPDR du secteur d'une action américaine (secteur lu chez
+  Yahoo, enregistré comme choix manuel) ; hors États-Unis, saisir l'indice sectoriel à la main.

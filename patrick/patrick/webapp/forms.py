@@ -145,6 +145,8 @@ def _default_ml_config_dict() -> dict:
             "regime_detection_enabled": D.DEFAULT_REGIME_DETECTION_ENABLED,
             "regime_threshold_mode": D.DEFAULT_REGIME_THRESHOLD_MODE,
             "regime_threshold_values": list(D.DEFAULT_REGIME_THRESHOLD_VALUES),
+            "regime_method": "terciles",
+            "label_method": "horizon",
         },
         "selection": {
             "method": D.DEFAULT_SELECTION_METHOD,
@@ -763,6 +765,8 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "regime_detection_enabled": _checked(form, "regime_detection_enabled"),
             "regime_threshold_mode": form.get("regime_threshold_mode", D.DEFAULT_REGIME_THRESHOLD_MODE),
             "regime_threshold_values": [regime_threshold_lo, regime_threshold_hi],
+            "regime_method": "hmm" if form.get("regime_method") == "hmm" else "terciles",          # I21
+            "label_method": "triple_barrier" if form.get("label_method") == "triple_barrier" else "horizon",   # I8
         },
         "selection": {
             "method": form.get("selection_method", D.DEFAULT_SELECTION_METHOD),
@@ -780,6 +784,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             **({"deep": deep} if deep is not None else {}),
             "calibration": _checked(form, "calibration"),
             "calibration_method": calibration_method,
+            **({"value_distribution": "quantile"} if task == "value" and form.get("value_distribution") == "quantile" else {}),   # I27
             "stacking": _checked(form, "stacking"),
             "stacking_n_models": stacking_n_models,
         },
@@ -864,6 +869,8 @@ def to_view(cfg: dict) -> dict:
         "holdout_months": val.get("holdout_months", D.DEFAULT_HOLDOUT_MONTHS),
         "regime_detection_enabled": bool(val.get("regime_detection_enabled", False)),
         "regime_threshold_mode": val.get("regime_threshold_mode", D.DEFAULT_REGIME_THRESHOLD_MODE),
+        "regime_method": val.get("regime_method", "terciles"),
+        "label_method": val.get("label_method", "horizon"),
         "regime_threshold_values": tuple(
             val.get("regime_threshold_values", D.DEFAULT_REGIME_THRESHOLD_VALUES)),
         "selection_method": sel.get("method", D.DEFAULT_SELECTION_METHOD),
@@ -878,6 +885,7 @@ def to_view(cfg: dict) -> dict:
         **{f"dl_{key}": (mod.get("deep") or {}).get(key, default) for key, default in D.DEFAULT_DEEP.items()},
         "calibration": bool(mod.get("calibration", False)),
         "calibration_method": mod.get("calibration_method", "isotonic"),
+        "value_distribution": mod.get("value_distribution", "residuals"),
         "stacking": bool(mod.get("stacking", False)),
         "stacking_n_models": mod.get("stacking_n_models", D.DEFAULT_STACKING_N_MODELS),
         "tuning_enabled": bool(tun.get("enabled", True)),

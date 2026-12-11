@@ -35,6 +35,7 @@ class TargetSpec:
     keep_flat: bool = False
     drop_stale: bool = False
     sign_first: bool = False
+    barrier: bool = False          # I8 : étiquette à triple barrière (`apply_triple_barrier`), cible brute seulement
 
 
 METHOD_1 = TargetSpec()
@@ -54,7 +55,9 @@ def spec_for(config) -> TargetSpec:
     drop_stale = bool(getattr(config.validation, "drop_stale_returns", False))
     if untradable_kind(obj.target_symbol, obj.target_source) == "volatility":
         return TargetSpec(METHOD_2.flat_vol_mult, "level", True, drop_stale, sign_first)
-    return replace(METHOD_2, drop_stale=drop_stale, sign_first=sign_first)
+    basis = "hmm" if getattr(validation, "regime_method", "terciles") == "hmm" else METHOD_2.regime_basis    # I21
+    barrier = getattr(validation, "label_method", "horizon") == "triple_barrier" and obj.target_kind == "raw"    # I8
+    return replace(METHOD_2, regime_basis=basis, drop_stale=drop_stale, sign_first=sign_first, barrier=barrier)
 
 
 def trailing_volatility(s: pd.Series) -> pd.Series:
@@ -73,10 +76,54 @@ def non_flat_mask(target: pd.Series) -> np.ndarray:
     return ~flat.reindex(target.index).fillna(False).to_numpy(dtype=bool)
 
 
+def apply_triple_barrier(target: pd.Series, s: pd.Series, horizon: int) -> pd.Series:
+    """I8 (200 idées, 2026-12-11) : classes à triple barrière (`features/triple_barrier.py`), ramenées aux 4 classes habituelles pour que
+    tout l'aval les lise sans changement : barrière haute touchée la première = hausse forte (3), basse = baisse forte (0), échéance
+    atteinte sans toucher = hausse faible (2) ou baisse faible (1) selon le signe du rendement à l'horizon. Barrières à ± une volatilité
+    de l'horizon (volatilité journalière connue en t × racine de h). Les dates sans volatilité connue gardent leur classe d'horizon.
+    Ce que l'aval lit différemment : une ligne « baisse forte » dont le cours remonte avant l'échéance (et l'inverse) ; le suivi live,
+    qui juge au signe du rendement à l'horizon, la compte comme une erreur de direction (KNOWN_ISSUES, paquet 15)."""
+    from patrick.features.triple_barrier import daily_volatility, triple_barrier_labels
+
+    vol = daily_volatility(s) * np.sqrt(horizon)
+    labels = triple_barrier_labels(s.where(s > 0).dropna(), horizon, vol=vol)
+    barrier = labels["barrier"].reindex(target.index)
+    path_ret = labels["ret"].reindex(target.index)
+    out = target.copy()
+    out[barrier == "upper"] = 3
+    out[barrier == "lower"] = 0
+    vertical = barrier == "vertical"
+    out[vertical] = np.where(path_ret[vertical] >= 0, 2, 1)
+    out.attrs = dict(target.attrs)
+    out.attrs["barrier"] = barrier
+    return out
+
+
+HMM_REGIMES = ("CALM", "NORMAL", "STRESS")
+
+
+def hmm_regimes(s: pd.Series, split_idx: int) -> pd.Series | None:
+    """I21 (200 idées, 2026-12-11) : régime de chaque date = l'état le plus probable d'un modèle de Markov caché gaussien à 3 états
+    (variance croissante : CALM, NORMAL, STRESS), probabilités FILTRÉES (rien après la date), modèle ajusté sur `s[:split_idx]`.
+    Les dates d'avant la première estimation prennent les terciles de volatilité ; None si l'ajustement échoue (terciles partout)."""
+    from patrick.features.vol_models import hmm_filtered_states
+
+    states = hmm_filtered_states(s, n_states=3, fit_end_idx=split_idx)
+    if states is None:
+        return None
+    labels = pd.Series(np.array(HMM_REGIMES, dtype=object)[states.to_numpy().argmax(axis=1)], index=states.index)
+    fallback = regime_series(s, split_idx, replace(METHOD_2, regime_basis="volatility"))
+    return labels.reindex(s.index).fillna(fallback)
+
+
 def regime_series(s: pd.Series, split_idx: int, spec: TargetSpec = METHOD_1, fit_dates: pd.Index | None = None) -> pd.Series:
     """CALM / NORMAL / STRESS de chaque date ; seuils (terciles) ajustés sur `s[:split_idx]` seulement, ou sur les seules dates
     `fit_dates` quand l'entraînement n'est pas un préfixe (CPCV : complément de groupes de test dispersés)."""
-    basis = trailing_volatility(s) if spec.regime_basis == "volatility" else s
+    if spec.regime_basis == "hmm" and fit_dates is None:
+        hmm = hmm_regimes(s, split_idx)
+        if hmm is not None:
+            return hmm
+    basis = trailing_volatility(s) if spec.regime_basis in ("volatility", "hmm") else s
     basis_tr = basis.loc[basis.index.isin(fit_dates)] if fit_dates is not None else basis.iloc[:split_idx]
     calm_thr = basis_tr.quantile(0.33)
     stress_thr = basis_tr.quantile(0.67)
@@ -130,6 +177,7 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
     l'historique à sa première cotation) ; une série qui commencerait plus tard ne reçoit plus de rendements nuls inventés."""
     s = series.ffill()
     regime = regime_series(s, split_idx, spec, fit_dates)
+    custom_ret = ret is not None
 
     ret = (s.shift(-horizon) / s) - 1 if ret is None else ret.reindex(s.index)
     if spec.flat_vol_mult is None:
@@ -165,6 +213,8 @@ def build_target(series: pd.Series, horizon: int, split_idx: int,
     target = pd.Series(
         [classify_return(r, reg_r[i], thr, spec.sign_first) for i, r in ret.items()], index=ret.index, name=TARGET_COL
     )
+    if spec.barrier and not custom_ret:
+        target = apply_triple_barrier(target, s, horizon)
     if spec.keep_flat:
         target.attrs["flat"] = flat_all.reindex(target.index).fillna(False)
     # Objectif « valeur exacte » (`models/value.py`) : le rendement à l'horizon lui-même, et les bornes de classe (q25, q75) de chaque

@@ -494,3 +494,30 @@ def test_a_simulation_reports_the_probabilistic_sharpe_and_its_hac_interval(tmp_
     assert 0.0 <= st["psr"] <= 1.0 and st["sharpe_ci_low"] < st["sharpe"] < st["sharpe_ci_high"]
     r = np.random.default_rng(5).normal(0.001, 0.01, 200)
     assert robustness.psr(r) == probabilistic_sharpe_ratio(r)
+
+
+def test_liquidity_spread_charges_the_estimated_spread_of_each_day(tmp_path, monkeypatch):
+    """I11 (200 idées, 2026-12-11) : le demi-spread de Corwin-Schultz (plus hauts / plus bas) remplace le spread fixe, sans jamais
+    descendre sous lui ; une séance très large coûte plus qu'une séance étroite."""
+    from patrick.data.sources import yfinance_source
+    from patrick.simulate import liquidity
+
+    db_path, store_root, trial_id, _ = _setup_run_with_predictions(tmp_path, seed=55, n=800, horizon=5, good_signal=True)
+    idx = pd.bdate_range("2020-01-01", periods=800)
+    rng = np.random.default_rng(3)
+    mid = 100 + np.cumsum(rng.normal(0, 1, len(idx)))
+    width = np.where(np.arange(len(idx)) > 400, 0.04, 0.004)               # range 10 fois plus large sur la seconde moitié
+    ohlc = pd.DataFrame({"Open": mid, "High": mid * (1 + width), "Low": mid * (1 - width), "Close": mid}, index=idx)
+    monkeypatch.setattr(yfinance_source, "download_ohlc", lambda symbol, start=None: ohlc)
+
+    est = liquidity.daily_spread_bps(ohlc, idx, floor_bps=1.0)
+    assert est is not None and est.iloc[600] > 3 * est.iloc[300] and (est >= 1.0).all()
+    assert liquidity.daily_spread_bps(ohlc[["Close"]], idx, 1.0) is None
+
+    fixed = sim.simulate(trial_id, sim.SimParams(spread_bps=1.0, commission_bps=1.0), db_path=db_path, store_root=store_root)
+    liquid = sim.simulate(trial_id, sim.SimParams(spread_bps=1.0, commission_bps=1.0, liquidity_spread=True),
+                          db_path=db_path, store_root=store_root)
+    assert fixed["ok"] and liquid["ok"]
+    assert liquid["equity_curve"][-1]["v"] < fixed["equity_curve"][-1]["v"]
+    info = liquid["strategy"]["liquidity_spread_bps"]
+    assert info["max"] > info["median"] >= 1.0 and "liquidity_spread_bps" not in fixed["strategy"]

@@ -1296,6 +1296,8 @@
     function sync() {
         var value = task.value === "value";
         field.hidden = !value;
+        var dist = document.getElementById("value-distribution-field");     // I27
+        if (dist) dist.hidden = !value;
         var stack = document.querySelector('input[name="stacking"]');
         if (stack) { if (value) stack.checked = false; stack.disabled = value; }
     }

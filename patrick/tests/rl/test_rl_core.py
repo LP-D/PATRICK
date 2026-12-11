@@ -342,3 +342,16 @@ def test_the_gymnasium_env_terminates_on_ruin_and_truncates_only_at_the_time_lim
         if terminated or truncated:
             break
     assert steps[-1] == (True, False, True) and len(steps) == 5          # fin de partie : la valeur future est nulle, pas estimée
+
+
+def test_the_cost_of_each_row_follows_the_estimated_spread_of_the_day():
+    """I11 (200 idées, 2026-12-11) : avec un coût par ligne (frais + demi-spread du jour), entrer un jour large coûte plus."""
+    rng = np.random.default_rng(0)
+    s = RLSettings(**{**RL_LEGACY_SETTINGS, "cost_bps": 10.0, "slippage_bps": 0.0, "reward": "pnl"})
+    rows = np.full(60, 10.0)
+    rows[5] = 110.0
+    core = TradingCore(rng.normal(size=(60, 3)), np.zeros(60), s, reward_scale=100.0, fee_bps_rows=rows, fee_mult=2.0)
+    core.reset(4)
+    _, calm, _, _ = core.step(1.0)
+    _, wide, _, _ = core.step(-1.0)
+    assert calm == pytest.approx(10.0 / 1e4 * 2.0) and wide == pytest.approx(2.0 * 110.0 / 1e4 * 2.0)

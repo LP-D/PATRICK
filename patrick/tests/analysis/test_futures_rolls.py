@@ -31,3 +31,18 @@ def test_energy_contracts_roll_near_month_end():
 def test_a_short_series_gives_an_empty_answer():
     assert futures_rolls.suspected_rolls("ES=F", _series([]).iloc[:30]).empty
     assert futures_rolls.summary("ES=F", _series(["2024-03-15"]))["n_suspect"] >= 1
+
+
+def test_the_back_adjusted_series_removes_the_roll_jump_and_keeps_the_last_price():
+    """I12 (200 idées, 2026-12-11) : ajustement arrière des sauts repérés, par ratio ou par écart."""
+    close = _series(["2024-03-15"], size=0.08)
+    for method in ("ratio", "difference"):
+        adj = futures_rolls.back_adjusted("ES=F", close, method=method)
+        assert adj.iloc[-1] == close.iloc[-1] and adj.index.equals(close.index)
+        jump = np.log(adj).diff().loc["2024-03-15"]
+        assert abs(jump) < 0.02 and np.log(close).diff().loc["2024-03-15"] > 0.07
+        later = adj.loc["2024-03-18":]
+        assert np.allclose(later, close.loc["2024-03-18":])                    # après le roll : rien ne change
+    assert futures_rolls.summary("ES=F", close)["cumulative_roll_log"] > 0.05   # saut haussier retiré : l historique remonte
+    untouched = _series([])
+    assert futures_rolls.back_adjusted("ES=F", untouched).equals(untouched.astype(float))

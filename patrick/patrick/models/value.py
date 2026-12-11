@@ -92,6 +92,10 @@ def get_regressor(algo: str, seed: int = 42, **overrides):
         c = float(overrides.get("C", 1.0))
         return ElasticNet(alpha=1.0 / max(c, 1e-12) / 100.0, l1_ratio=float(overrides.get("l1_ratio", 0.5)), max_iter=5000,
                           random_state=seed)
+    if algo == "OrdinalLogit":
+        # I2 : en « valeur exacte » il n'y a plus de classes à ordonner : régression ridge (même C).
+        from sklearn.linear_model import Ridge
+        return Ridge(alpha=1.0 / max(float(overrides.get("C", 1.0)), 1e-12), random_state=seed)
     raise ValueError(f"Algorithme sans version « valeur exacte » : '{algo}'")
 
 
@@ -102,6 +106,47 @@ def _fit(model, X, r, sample_weight):
         except TypeError:
             pass
     return model.fit(X, r)
+
+
+# I27 (200 idées, 2026-12-11) : quantiles conditionnels au lieu d'une loi d'erreurs commune à toutes les lignes. 19 quantiles de 5 % à
+# 95 % ; la fonction de répartition d'une ligne est interpolée entre eux, bornée à 2,5 % / 97,5 % au-delà des extrêmes.
+QUANTILE_TAUS = tuple(round(0.05 * k, 2) for k in range(1, 20))
+QUANTILE_ALGOS = ("LightGBM",)
+MIN_QUANTILE_ROWS = 200
+
+
+def get_quantile_regressor(algo: str, tau: float, seed: int = 42, **overrides):
+    """Régresseur du quantile `tau` (LightGBM, perte « pinball »), mêmes hyperparamètres que le régresseur du même nom."""
+    if algo not in QUANTILE_ALGOS:
+        raise ValueError(f"pas de régression quantile pour '{algo}' ({QUANTILE_ALGOS})")
+    model = get_regressor(algo, seed=seed, **overrides)
+    model.set_params(objective="quantile", alpha=float(tau))
+    return model
+
+
+def quantile_class_proba(quantiles: np.ndarray, lo, hi, sign_first: bool = False) -> np.ndarray:
+    """Probabilités (n, 4) des classes d'après les quantiles conditionnels de chaque ligne (mêmes règles que `class_proba`)."""
+    q = np.asarray(quantiles, dtype=float)
+    n = len(q)
+    taus = np.asarray(QUANTILE_TAUS)
+    lo = np.broadcast_to(np.asarray(lo, dtype=float), (n,))
+    hi = np.broadcast_to(np.asarray(hi, dtype=float), (n,))
+    left, right = taus[0] / 2, 1 - taus[0] / 2
+
+    def cdf(x: np.ndarray) -> np.ndarray:
+        return np.array([np.interp(x[i], q[i], taus, left=left, right=right) for i in range(n)])
+
+    f_lo, f_0, f_hi = cdf(lo), cdf(np.zeros(n)), cdf(hi)
+    if sign_first:
+        down_strong = np.minimum(f_lo, f_0)
+        up_weak = np.maximum(f_hi - f_0, 0)
+        probs = np.stack([down_strong, f_0 - down_strong, up_weak, 1 - f_0 - up_weak], axis=1)
+    else:
+        top_0 = np.maximum(f_0, f_lo)
+        top = np.maximum(f_hi, top_0)
+        probs = np.stack([f_lo, np.maximum(f_0 - f_lo, 0), np.maximum(f_hi - top_0, 0), 1 - top], axis=1)
+    probs = np.clip(probs, 0.0, None) + 1e-3
+    return probs / probs.sum(axis=1, keepdims=True)
 
 
 def class_proba(r_hat: np.ndarray, residuals: np.ndarray, lo, hi, sign_first: bool = False) -> np.ndarray:
@@ -140,11 +185,13 @@ class ValueModel(BaseEstimator):
 
     is_value_model = True
 
-    def __init__(self, algo: str = "LightGBM", seed: int = 42, params: dict | None = None, sign_first: bool = False):
+    def __init__(self, algo: str = "LightGBM", seed: int = 42, params: dict | None = None, sign_first: bool = False,
+                 distribution: str = "residuals"):
         self.algo = algo
         self.seed = seed
         self.params = params
         self.sign_first = sign_first
+        self.distribution = distribution
 
     # Les réseaux à fenêtre lisent des lignes consécutives : le suivi live et le pipeline le savent par ces deux attributs.
     @property
@@ -177,6 +224,10 @@ class ValueModel(BaseEstimator):
         residuals = residuals[np.isfinite(residuals)]
         self.residuals_ = residuals[-MAX_RESIDUALS:].astype(np.float64)
         self.classes_ = CLASSES
+        self.quantile_models_ = None
+        if getattr(self, "distribution", "residuals") == "quantile" and self.algo in QUANTILE_ALGOS and len(X) >= MIN_QUANTILE_ROWS:
+            self.quantile_models_ = [_fit(get_quantile_regressor(self.algo, tau, seed=self.seed, **params), X, r, sample_weight)
+                                     for tau in QUANTILE_TAUS]
         q = np.nanquantile(r, [0.25, 0.75]) if len(r) else np.array([0.0, 0.0])
         self.bounds_ = (float(min(q[0], 0.0)), float(max(q[1], 0.0)))   # bornes de repli quand l'appelant n'en donne pas
         self.n_features_in_ = X.shape[1]
@@ -187,8 +238,18 @@ class ValueModel(BaseEstimator):
             return np.asarray(self.model_.predict(X, context=context), dtype=float).ravel()
         return np.asarray(self.model_.predict(X), dtype=float).ravel()
 
+    def predict_quantiles(self, X) -> np.ndarray | None:
+        """(n, len(QUANTILE_TAUS)) quantiles conditionnels du rendement (triés : jamais croisés), None hors mode « quantile »."""
+        models = getattr(self, "quantile_models_", None)
+        if not models:
+            return None
+        return np.sort(np.column_stack([np.asarray(m.predict(X), dtype=float).ravel() for m in models]), axis=1)
+
     def predict_proba(self, X, bounds=None, context: str = "train") -> np.ndarray:
         lo, hi = bounds if bounds is not None else self.bounds_
+        quantiles = self.predict_quantiles(X)
+        if quantiles is not None:
+            return quantile_class_proba(quantiles, lo, hi, getattr(self, "sign_first", False))
         return class_proba(self.predict_value(X, context=context), self.residuals_, lo, hi, getattr(self, "sign_first", False))
 
     def predict(self, X, bounds=None, context: str = "train") -> np.ndarray:
@@ -198,6 +259,12 @@ class ValueModel(BaseEstimator):
         """`(prévision, borne basse, borne haute)` de l'intervalle de prévision à `coverage` (quantiles des erreurs hors échantillon)."""
         r_hat = self.predict_value(X, context=context)
         a = (1 - coverage) / 2
+        quantiles = self.predict_quantiles(X)
+        if quantiles is not None:                    # I27 : bornes propres à chaque ligne
+            taus = np.asarray(QUANTILE_TAUS)
+            low = np.array([np.interp(a, taus, row) for row in quantiles])
+            high = np.array([np.interp(1 - a, taus, row) for row in quantiles])
+            return r_hat, low, high
         lo, hi = np.quantile(self.residuals_, [a, 1 - a]) if len(self.residuals_) else (0.0, 0.0)
         return r_hat, r_hat + lo, r_hat + hi
 
