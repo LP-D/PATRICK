@@ -32,7 +32,7 @@ enregistrés se rejouent à l'identique, champ hors hachage quand il garde l'anc
 | 11 | Affichage simulateur et fonds | D14, D15, D16, D31, D32, D36, D39, D49 | fait (PR du paquet 11) |
 | 12 | Affichage global et navigation | D18, D21, D22, D23, D24, D25, D26, D27, D33, D34, D35, D37, D40, D42, D43, D44, D45, D46, D50 | fait (PR du paquet 12) ; D25 déjà fait, D42 passe au paquet 17 avec I44, D37 sans ouverture au réseau local (décision) |
 | 13 | Performance | A1, A2, A3, A4, A5, A18, A19, A20, A30, A36, A37, A48, A49 | fait (PR du paquet 13) ; A36 déjà fait, A19 mesuré et écarté, A2/A5 à chronométrer machine au repos, A20 après le paquet 17 |
-| 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | à faire |
+| 14 | Données et robustesse | A17, A31, A32, A33, A39, A41, A42, A43, A45 | fait (PR du paquet 14) ; A33 déjà fait ; chiffrement du patrimoine partagé sur option (phrase à poser sur les deux PC) |
 | 15 | Nouvelles cibles et modèles | I2, I8, I11, I12, I21, I26, I27, I28, I42 | à faire |
 | 16 | Variables et sélection | I19, I20, I29, I30, I31, I45, I46, A13, A14, A21, A22, A23, A25 | à faire |
 | 17 | Outils et reproductibilité | I25, I32, I33, I34, I36, I41, I43, I44, I49, I50, A15, A40, A44, A34 | à faire |
@@ -314,3 +314,22 @@ remplacés depuis plus de 30 jours, 51,4 M prédictions `test`, 1,4 M `holdout`,
 | A37 | fait (option) | élagueur Optuna au choix (`tuning.pruner` : `median`, défaut inchangé, ou `hyperband`) ; le hachage d'un run reste le même avec le défaut. Gain non mesuré [S] |
 | A48 | fait | imports paresseux (`core/lazy.py`) : yfinance, scipy et ses sous-modules, les modèles profonds et les modules lourds des pages Économétrie et Exploration ne se chargent qu'au premier usage ; test qui l'impose (`tests/repo/test_startup_imports.py`) |
 | A49 | fait | rétention : `patrick storage archive-predictions --archived-runs` met toutes les prédictions d'un run archivé (sauf `live`) dans son Parquet puis les retire de la base ; `--superseded-older-than N` ne garde que le meilleur essai des runs remplacés depuis plus de N jours ; champions et ombres jamais touchés, `--dry-run` et `--restore` comme avant |
+
+## Paquet 14 : détail
+
+Constats sur les vrais snapshots (lecture seule, 2026-12-11) : ^GSPC a une ligne au cours recopié le 4 juillet, à Thanksgiving, au
+MLK Day et au Labor Day (jours où une autre place de l'univers cote) ; ^FCHI et MC.PA le 1er mai, le lundi de Pâques et le 26 décembre.
+Les cours ajustés de Yahoo sont négatifs pour AF.PA (257 séances, 2004-2005) et 000660.KS (778 séances, 2000-2002), deux cibles de runs.
+Sur 400 snapshots récents : aucun doublon de date, aucun index non trié, aucune valeur infinie.
+
+| Code | Verdict | Ce qui change |
+|---|---|---|
+| A17 | fait | délais des tests web lents rapportés à la vitesse mesurée de la machine (étalon au premier appel, au plus ×4) au lieu de 240 s fixes |
+| A31 | fait | copie disque des séries FRED de l'Exploration et de la page Macro : relue un jour, secours hors ligne jusqu'à 7 jours |
+| A32 | fait | version d'ingestion 1 (runs neufs) : une série cotée, cible comprise, commence après son dernier cours négatif ou nul (hors contrats à terme), signalé `prix_non_positif` ; contrôle explicite plutôt que pandera (pas de dépendance de plus, les autres contrôles du schéma - dates triées, sans doublon, finies - ne trouvent rien sur les vraies données) |
+| A33 | déjà fait | le seuil de la garde d'alignement est statistique, `max(0,10 ; 5 / racine(n))`, depuis l'ADR 0007 |
+| A39 | fait | version d'ingestion 1 : seules les séances de la cible restent (cible Yahoo) ; la valeur d'une variable un jour férié de la cible passe à sa séance suivante. Hors du hachage tant que la version vaut 0, marquée dans la version du cache des snapshots |
+| A41 | fait (option) | la copie hors site est bien chiffrée (AES-256-GCM, testée) ; mais le patrimoine partagé entre PC partait en clair sur le Drive (`wealth-<pc>.db.gz`) : chiffré avec `PATRICK_SYNC_PASSPHRASE`, la copie en clair est retirée du dossier. **À poser par Léon sur les deux PC** |
+| A42 | fait | test : une base aux schémas 1, 25 et 50 est sauvegardée, restaurée, puis migrée jusqu'à la dernière version avec ses lignes, et passe les contrôles d'une sauvegarde |
+| A43 | fait | copies en conflit des fichiers communs du partage (« manifest (1).json », « manifest-PC2.json », « conflicted copy ») retirées et signalées ; leur contenu revient par la republication de leur PC (test) |
+| A45 | fait | la mise à jour lit le `requires-python` de la nouvelle version avant tout changement (entraînement compris) et se reporte avec un message si le Python du PC ne convient pas |

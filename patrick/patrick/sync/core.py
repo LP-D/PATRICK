@@ -1238,6 +1238,42 @@ def _push_too_soon(state: dict, hours: float) -> str | None:
             f"réglage « {KEY_MIN_PUSH_HOURS} » ; `patrick sync auto --min-push-hours 0` publie tout de suite)")
 
 
+# A43 (200 idées, 2026-12-11) : deux PC qui publient au même moment écrivent les mêmes noms (`manifest.json`, `db/patrick.db`...) ; le
+# service du dossier en garde un et renomme l'autre : « manifest (1).json » (Google Drive), « manifest-PC2.json » (OneDrive),
+# « manifest (conflicted copy ...).json » (Dropbox). Le lecteur ne lit que `manifest.json` : la copie renommée restait là, ignorée, et
+# pesait des gigaoctets. Son contenu n'est pas perdu : il est encore dans la base du PC qui l'a écrite, et ce PC, voyant que le
+# partage a changé sans lui, fusionne le manifeste en place puis republie l'union. Les copies sont donc retirées (corbeille du
+# service, 30 jours chez Google Drive) et signalées.
+_RESEARCH_SHARED = (MANIFEST, sync_tree.DB_REL, sync_tree.MODELS_INDEX_REL, sync_tree.STORE_INDEX_REL, sync_tree.STORE_SERIES_REL)
+
+
+def research_conflict_copies(folder: str | Path) -> list[Path]:
+    """Copies en conflit des fichiers communs du partage (voir plus haut), jamais les fichiers propres à un PC (`funds-<pc>`,
+    `wealth-<pc>`) : un nom de PC peut contenir un tiret, et ces fichiers sont de toute façon lus par leur contenu (`pc`)."""
+    out = []
+    for rel in _RESEARCH_SHARED:
+        path = Path(folder) / rel
+        if not path.parent.is_dir():
+            continue
+        pattern = re.compile(rf"{re.escape(path.stem)}(?: \(\d+\)|-[^\\/]+| \((?:conflicted copy|copie en conflit)[^)]*\)){re.escape(path.suffix)}",
+                             re.IGNORECASE)
+        out += sorted(c for c in path.parent.glob(f"{path.stem}*{path.suffix}") if c.name != path.name and pattern.fullmatch(c.name))
+    return out
+
+
+def _drop_research_conflicts(folder: str, out: dict) -> None:
+    removed = []
+    for copy in research_conflict_copies(folder):
+        try:
+            copy.unlink()
+            removed.append(copy.relative_to(folder).as_posix())
+        except OSError as exc:
+            out["skipped"].append(f"copie en conflit {copy.name} non supprimée : {exc}")
+    if removed:
+        out["actions"].append(f"copies en conflit du dossier partagé retirées : {', '.join(removed)} (leur contenu reste sur le PC "
+                              "qui les a écrites, qui le republie après avoir fusionné le partage)")
+
+
 def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None = None, db_path: str | None = None,
          store_root: str | None = None, models_dir: str | None = None, models_roots: list[str] | None = None,
          backup_dir: str | None = None, min_push_hours: float | None = None) -> dict:
@@ -1259,6 +1295,8 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
     if problem:                  # sauvegardes, modèles et magasin vivent sur le disque de données : rien à faire sans lui
         out["skipped"].append(f"synchronisation reportée : {problem}")
         return out
+    if os.path.isdir(folder):
+        _drop_research_conflicts(folder, out)
     state, stamp = load_state(), remote_stamp(folder)
 
     if only in (None, "pull") and stamp is not None and stamp["sha"] != state.get("remote_sha"):

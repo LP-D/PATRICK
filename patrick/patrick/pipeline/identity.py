@@ -131,8 +131,8 @@ def _config_hash(config: RunConfig) -> str:
     dq_exclude = set()
     if config.data_quality.window_years is None:
         dq_exclude.add("window_years")
-    if not config.data_quality.target_days_only:            # A39 : idem pour les séances de la cible seules
-        dq_exclude.add("target_days_only")
+    if not config.data_quality.ingest_version:              # A39/A32 : idem pour la version de l'ingestion
+        dq_exclude.add("ingest_version")
     if dq_exclude:
         exclude["data_quality"] = dq_exclude
     # C18 : un run neuf (`output.dir_in_hash` faux) a un hachage indépendant de son dossier de sortie ; l'indicateur lui-même n'y entre

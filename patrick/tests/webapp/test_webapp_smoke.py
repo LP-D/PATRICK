@@ -15,6 +15,7 @@ tous les tests partageraient la vraie base `~/.patrick/patrick.db`.
 from __future__ import annotations
 
 import subprocess
+import sys
 import time
 from unittest import mock
 
@@ -165,6 +166,42 @@ def _to_formdata(d: dict) -> FormData:
 SATURATED_CPU_PERCENT = 90.0
 
 
+# A17 (200 idées, 2026-12-11) : le délai des tests lents n'est plus un nombre fixe de secondes mais un budget rapporté à la vitesse
+# MESURÉE de la machine : un étalon (calcul numpy + boucle Python, toujours le même) est chronométré au premier appel ; 0,17 s sur le PC
+# de référence (8 cœurs, 2026-12-11). Un poste deux fois plus lent a deux fois plus de temps, au plus `MAX_SLOWDOWN` fois : au-delà,
+# la machine est jugée saturée (règle du `xfail` ci-dessous), jamais le délai allongé sans mesure.
+REFERENCE_CALIBRATION_S = 0.17
+MAX_SLOWDOWN = 4.0
+_slowdown_cache: list[float] = []
+
+
+def _calibration_seconds() -> float:
+    import numpy as np
+
+    t = time.perf_counter()
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=(300, 300))
+    for _ in range(20):
+        a = np.tanh(a @ a.T / 300)
+    s = 0
+    for i in range(1_500_000):
+        s += i % 7
+    return time.perf_counter() - t
+
+
+def machine_slowdown() -> float:
+    """Lenteur de cette machine par rapport à la référence (au moins 1, au plus `MAX_SLOWDOWN`), mesurée une fois (meilleur de 3)."""
+    if not _slowdown_cache:
+        best = min(_calibration_seconds() for _ in range(3))
+        _slowdown_cache.append(min(MAX_SLOWDOWN, max(1.0, best / REFERENCE_CALIBRATION_S)))
+    return _slowdown_cache[0]
+
+
+def run_budget_s(reference_s: float) -> float:
+    """`reference_s` secondes sur le PC de référence, rapportées à la vitesse mesurée de cette machine."""
+    return reference_s * machine_slowdown()
+
+
 def _wait_for_status(client, run_id, *, not_in: set[str], deadline_s: float) -> dict:
     """Attend que le run quitte les statuts `not_in`. Délai dépassé sur une machine saturée (occupation moyenne des processeurs
     >= `SATURATED_CPU_PERCENT` pendant l'attente, mesurée) : `xfail` avec la mesure, au lieu d'un échec qui accuserait le code.
@@ -184,7 +221,8 @@ def _wait_for_status(client, run_id, *, not_in: set[str], deadline_s: float) -> 
     if busy >= SATURATED_CPU_PERCENT:
         pytest.xfail(f"machine saturée ({busy:.0f} % des processeurs occupés pendant {deadline_s:.0f} s) : délai non imputable au code, "
                      f"statut encore {status['status']!r}")
-    raise AssertionError(f"délai dépassé ({busy:.0f} % des processeurs occupés), statut encore {status['status']!r}: {status}")
+    raise AssertionError(f"délai dépassé ({deadline_s:.0f} s, machine {machine_slowdown():.1f} fois plus lente que la référence ; "
+                         f"{busy:.0f} % des processeurs occupés), statut encore {status['status']!r}: {status}")
 
 
 def test_run_via_web_form_end_to_end(tmp_path):
@@ -199,7 +237,7 @@ def test_run_via_web_form_end_to_end(tmp_path):
     assert run["status"] == "queued", run
     run_id = run["run_id"]
 
-    status = _wait_for_status(client, run_id, not_in={"queued", "running"}, deadline_s=240)
+    status = _wait_for_status(client, run_id, not_in={"queued", "running"}, deadline_s=run_budget_s(240))
     assert status["status"] == "done", status
 
     results = client.get(f"/runs/{run_id}/results").json()
@@ -233,14 +271,14 @@ def test_second_run_queues_then_auto_starts(tmp_path):
     assert run_b["status"] == "queued"
 
     # run_a doit être réclamé par le worker (unique) avant run_b : file FIFO.
-    a_status = _wait_for_status(client, run_a["run_id"], not_in={"queued"}, deadline_s=90)
+    a_status = _wait_for_status(client, run_a["run_id"], not_in={"queued"}, deadline_s=run_budget_s(90))
     assert a_status["status"] == "running", a_status
 
     state = client.get("/api/run-state").json()
     assert state["active_run"]["id"] == run_a["run_id"]
     assert [q["id"] for q in state["queue"]] == [run_b["run_id"]]
 
-    b_status = _wait_for_status(client, run_b["run_id"], not_in={"queued"}, deadline_s=180)
+    b_status = _wait_for_status(client, run_b["run_id"], not_in={"queued"}, deadline_s=run_budget_s(180))
     assert b_status["status"] in ("running", "done"), b_status
 
 
@@ -300,7 +338,7 @@ def test_relaunch_reuses_config_with_fresh_name(tmp_path):
     client = TestClient(app)
     resp = client.post("/runs", data=_form_data(tmp_path))
     run_id = resp.json()["runs"][0]["run_id"]
-    _wait_for_status(client, run_id, not_in={"queued", "running"}, deadline_s=240)
+    _wait_for_status(client, run_id, not_in={"queued", "running"}, deadline_s=run_budget_s(240))
 
     relaunch_resp = client.post(f"/runs/{run_id}/relaunch", follow_redirects=False)
     assert relaunch_resp.status_code == 303, relaunch_resp.text
@@ -410,3 +448,14 @@ def test_a_timeout_is_blamed_on_the_machine_only_when_it_was_measured_saturated(
     expected = XFailed if outcome == "xfail" else AssertionError
     with pytest.raises(expected, match="processeurs occupés"):
         _wait_for_status(_StuckClient(), "r1", not_in={"running"}, deadline_s=0.05)
+
+
+def test_the_slow_test_budget_follows_the_measured_speed_of_the_machine(monkeypatch):
+    saved = list(_slowdown_cache)
+    try:
+        for measured, expected in ((0.10, 1.0), (0.34, 2.0), (5.0, MAX_SLOWDOWN)):
+            _slowdown_cache.clear()
+            monkeypatch.setattr(sys.modules[__name__], "_calibration_seconds", lambda m=measured: m)
+            assert machine_slowdown() == pytest.approx(expected) and run_budget_s(240) == pytest.approx(240 * expected)
+    finally:
+        _slowdown_cache[:] = saved

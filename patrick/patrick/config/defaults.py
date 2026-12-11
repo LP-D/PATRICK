@@ -164,6 +164,9 @@ DEFAULT_QUALITY_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
 # DBC, Brent, Euro Stoxx 50, ^MOVE, ^VIX9D, EUR/USD à 84,9 %) et toute série avec un trou de 2008 (USD/JPY, platine, palladium).
 # Avant son début, une série est absente (0 à l'entrée des modèles, `features/sanitize.py`) : aucune ligne n'est retirée.
 DEFAULT_QUALITY_WINDOW_YEARS = 10
+# Version de l'ingestion (200 idées, 2026-12-11) : 0 = tout run d'avant ; 1 = séances de la cible seules (A39) et historique d'une série
+# cotée coupé après son dernier cours négatif ou nul (A32). Mise par `run_pipeline` sur tout run neuf.
+CURRENT_INGEST_VERSION = 1
 
 # Phase 6.1 (P6.1) -- CPCV: minimal (N, k=2) pair that makes PBO satisfiable
 # (guard C5, MIN_BLOCKS=6) without superfluous combinatorial computation --

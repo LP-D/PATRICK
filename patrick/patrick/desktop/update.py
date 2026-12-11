@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -201,6 +203,33 @@ BACKUP_TIMEOUT_S = 900
 BACKUP_BYTES_PER_S = 15_000_000
 
 
+def requires_python(pyproject_text: str) -> str | None:
+    """`requires-python` d'un pyproject (texte), None s'il n'y en a pas."""
+    m = re.search(r'^requires-python\s*=\s*"([^"]+)"', pyproject_text, re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def python_mismatch(spec: str | None, version: tuple[int, int, int] | None = None) -> str | None:
+    """A45 (200 idées, 2026-12-11) : message si l'interpréteur de ce PC ne satisfait pas `spec` (None s'il le satisfait, ou si on ne sait
+    pas lire la contrainte : on ne bloque jamais une mise à jour sur un doute)."""
+    if not spec:
+        return None
+    try:
+        from packaging.specifiers import InvalidSpecifier, SpecifierSet
+    except ImportError:
+        return None
+    try:
+        allowed = SpecifierSet(spec)
+    except InvalidSpecifier:
+        return None
+    major, minor, micro = version or tuple(sys.version_info[:3])
+    current = f"{major}.{minor}.{micro}"
+    if allowed.contains(current, prereleases=True):
+        return None
+    return (f"la nouvelle version demande Python {spec}, ce PC a Python {current} : installer un Python plus récent "
+            "(python.org) puis relancer PATRICK")
+
+
 def _schema_changes(git: _Git, local: str, remote: str) -> bool:
     """La mise à jour apporte-t-elle une migration de la base ? En cas de doute (git en échec), oui."""
     proc = git("diff", "--name-only", local, remote, "--", MIGRATIONS_PATH)
@@ -247,6 +276,10 @@ def apply(*, repo: Path | None = None, progress: Progress | None = None,
         return {"status": "uptodate", "message": info["message"]}
     if info["state"] != "available":
         return {"status": "skipped", "message": info["message"]}
+    # A45 : contrôlé AVANT tout changement, entraînement compris (avant : l'installation des composants échouait, puis retour en arrière).
+    mismatch = python_mismatch(requires_python(_Git(repo).out("show", f"{info['remote']}:patrick/pyproject.toml")))
+    if mismatch:
+        return {"status": "skipped", "message": f"Mise à jour reportée : {mismatch}."}
     interrupted = False
     if worker_running():
         if not stop_worker:
