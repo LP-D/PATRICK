@@ -13,7 +13,7 @@ import pandas as pd
 
 from patrick.config.defaults import DESCRIPTIVE_HORIZONS
 from patrick.config.target_label import is_alpha_label
-from patrick.core.numeric import is_nan
+from patrick.core.numeric import NUMERICAL_ERRORS, is_nan
 from patrick.tracking import db as trackdb
 from patrick.validation.diebold_mariano import one_sided_better_p
 from patrick.validation.fdr import benjamini_hochberg
@@ -117,8 +117,10 @@ def run_effective_trials(conn: sqlite3.Connection, run_id: str) -> dict | None:
     try:
         frame = run_scan_predictions(conn, run_id)
         out = effective_trials(frame) if frame is not None else None
-    except Exception as exc:  # noqa: BLE001 -- mesure d'appoint : jamais l'échec d'une page ou d'une simulation
-        logger.debug("essais effectifs de %s : %s", run_id, exc)
+    except (sqlite3.Error, *NUMERICAL_ERRORS) as exc:
+        # A44 : base illisible ou matrice des essais dégénérée -> pas de mesure, dit au journal (le DSR retombe alors sur le compte
+        # brut des essais). Un défaut du code remonte au lieu de changer en silence le nombre d'essais du DSR.
+        logger.warning("essais effectifs de %s : %s", run_id, exc)
         return None
     status = conn.execute("SELECT status FROM run WHERE run_id = ?", (run_id,)).fetchone()
     if status is not None and status[0] == "done":

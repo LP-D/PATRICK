@@ -1,0 +1,30 @@
+{% extends "base_v2.html" %}
+{% block title %}PATRICK — {{ t('hyp_title') }}{% endblock %}
+
+{% block content %}
+<h1 class="page-title">{{ t('hyp_title') }}</h1>
+<p class="page-subtitle">{{ t('hyp_subtitle') }}</p>
+<p class="hint">{{ t('hyp_counts') }} : {{ counts.confirmed }} {{ t('hyp_v_confirmed') }}, {{ counts.refuted }} {{ t('hyp_v_refuted') }}, {{ counts.pending }} {{ t('hyp_v_pending') }}</p>
+{% if rows %}
+<table class="data-table">
+    <thead><tr>
+        <th>{{ t('hyp_col_registered') }}</th><th>{{ t('hyp_col_run') }}</th><th>{{ t('hyp_col_hypothesis') }}</th>
+        <th>{{ t('hyp_col_criterion') }}</th><th>{{ t('hyp_col_value') }}</th><th>{{ t('hyp_col_verdict') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td>{{ (r.registered_at or r.started_at or '')[:10] }}</td>
+        <td><a href="/runs/{{ r.run_id }}">{{ r.target }} h{{ r.horizon }}</a></td>
+        <td>{{ r.hypothesis }}</td>
+        <td>{{ r.metric }} {{ '≥' if r.comparator == '>=' else '≤' }} {{ r.threshold | num(3) }}</td>
+        <td>{% if r.holdout_value is not none %}{{ r.holdout_value | num(4) }}{% else %}—{% endif %}</td>
+        <td class="verdict-{{ r.verdict }}">{{ t('hyp_v_' ~ r.verdict) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>{{ t('hyp_empty') }}</p>
+{% endif %}
+{% endblock %}

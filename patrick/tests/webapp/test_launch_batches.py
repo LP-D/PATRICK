@@ -253,6 +253,7 @@ class _Scrape(HTMLParser):
     def __init__(self):
         super().__init__()
         self.in_form, self.pairs, self.select, self.multiple, self.options = False, [], None, False, []
+        self.textarea, self.text = None, []
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -269,10 +270,19 @@ class _Scrape(HTMLParser):
             self.select, self.multiple, self.options = a.get("name"), "multiple" in a, []
         elif tag == "option" and self.select:
             self.options.append((a.get("value"), "selected" in a))
+        elif tag == "textarea" and a.get("name") and "disabled" not in a:      # I44 : hypothèse pré-enregistrée
+            self.textarea, self.text = a["name"], []
+
+    def handle_data(self, data):
+        if self.textarea:
+            self.text.append(data)
 
     def handle_endtag(self, tag):
         if tag == "form":
             self.in_form = False
+        elif tag == "textarea" and self.textarea:
+            self.pairs.append((self.textarea, "".join(self.text)))
+            self.textarea = None
         elif tag == "select" and self.select:
             chosen = [v for v, picked in self.options if picked] or ([] if self.multiple or not self.options else [self.options[0][0]])
             self.pairs.extend((self.select, v) for v in chosen)

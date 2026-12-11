@@ -88,7 +88,7 @@ def cot_report(code: str, session=requests) -> pd.DataFrame | None:
         if not df.empty:
             disk.save_dataframe(key, df, max_age_days=DISK_KEEP_DAYS)
             return df
-    except Exception:
+    except (requests.RequestException, ValueError, KeyError):    # réseau, JSON ou colonnes inattendues : on reprend la copie disque
         logger.warning("CFTC COT %s : téléchargement impossible", code, exc_info=True)
     old = disk.load_dataframe(key, max_age_days=DISK_KEEP_DAYS)
     return old if old is not None and not old.empty else None

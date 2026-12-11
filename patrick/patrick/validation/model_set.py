@@ -83,3 +83,53 @@ def evaluate(conn: sqlite3.Connection, target: str, horizon: int, *, split: str 
     out["spa"] = {"benchmark": "pile ou face (P = 0,5)", "p_consistent": float(pv["consistent"]), "p_lower": float(pv["lower"]),
                   "p_upper": float(pv["upper"]), "best": best, "best_loss": float(losses[best].mean()), "benchmark_loss": 0.25}
     return out
+
+
+def candidate_p_up(conn: sqlite3.Connection, target: str, horizon: int, run_ids: list[str], split: str = "holdout") -> pd.DataFrame:
+    """P(hausse) de l'essai retenu de chaque run de `run_ids`, dates communes (colonnes = runs), plus la colonne `_up` (hausse réalisée)."""
+    series, up = {}, None
+    for run_id in run_ids:
+        rows = conn.execute(
+            "SELECT p.ts, p.y_true, p.p_up FROM prediction p JOIN trial t ON t.trial_id = p.trial_id AND t.is_best = 1 "
+            "WHERE t.run_id = ? AND p.split = ? AND p.p_up IS NOT NULL AND p.y_true IS NOT NULL", (run_id, split)).fetchall()
+        if not rows:
+            continue
+        frame = pd.DataFrame(rows, columns=["ts", "y", "p"])
+        frame["ts"] = frame["ts"].astype(str).str[:10]
+        frame = frame.drop_duplicates("ts", keep="last").set_index("ts")
+        series[run_id] = frame["p"].astype(float)
+        up = (frame["y"].astype(float) >= 2).astype(float) if up is None else up.combine_first((frame["y"].astype(float) >= 2).astype(float))
+    if not series or up is None:
+        return pd.DataFrame()
+    out = pd.DataFrame(series).dropna()
+    out["_up"] = up.reindex(out.index)
+    return out.dropna().sort_index()
+
+
+def ensemble_comparison(conn: sqlite3.Connection, target: str, horizon: int, *, split: str = "holdout", size: float = 0.10,
+                        reps: int = 500, seed: int = 0) -> dict:
+    """I25 (200 idées, 2026-12-11) : la moyenne des P(hausse) des modèles du MCS contre le champion seul, sur les dates communes.
+
+    Lecture diagnostique, comme `evaluate` : le MCS est calculé sur le même échantillon que la comparaison (le gain de la moyenne y est
+    donc flatté, comme l'avance du champion). Renvoie Brier et AUC de direction des deux, ou `reason`."""
+    from sklearn.metrics import roc_auc_score
+
+    res = evaluate(conn, target, horizon, split=split, size=size, reps=reps, seed=seed)
+    out = {"target": target, "horizon": int(horizon), "n_members": 0, "reason": res.get("reason")}
+    mcs, champion = res.get("mcs"), res.get("champion_run")
+    if not mcs or not champion:
+        out["reason"] = out["reason"] or "pas de champion ou pas de MCS"
+        return out
+    members = list(mcs["included"])
+    out["n_members"] = len(members)
+    frame = candidate_p_up(conn, target, horizon, sorted({*members, champion}), split)
+    if frame.empty or champion not in frame or len(frame) < MIN_OBS or frame["_up"].nunique() < 2:
+        out["reason"] = "dates communes insuffisantes"
+        return out
+    up = frame["_up"].to_numpy()
+    avg = frame[[m for m in members if m in frame]].mean(axis=1).to_numpy()
+    champ = frame[champion].to_numpy()
+    out.update({"n_obs": len(frame), "champion_in": champion in members,
+                "brier_champion": float(np.mean((champ - up) ** 2)), "brier_ensemble": float(np.mean((avg - up) ** 2)),
+                "auc_champion": float(roc_auc_score(up, champ)), "auc_ensemble": float(roc_auc_score(up, avg))})
+    return out

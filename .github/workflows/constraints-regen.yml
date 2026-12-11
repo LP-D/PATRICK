@@ -38,6 +38,10 @@ jobs:
           # Même commande que l'en-tête du fichier (garder les deux en phase).
           uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --extra dev --extra web \
             patrick/pyproject.toml -o .github/constraints-py311.txt $args
+          # A15 : verrou de l'appli (Windows, Python 3.12). Les versions déjà figées sont gardées tant qu'elles restent compatibles :
+          # seuls les paquets de `upgrade` (ou un nouveau composant) bougent. Même commande que l'en-tête du fichier.
+          uv pip compile --python-version 3.12 --python-platform x86_64-pc-windows-msvc --extra web --extra deep --extra rl \
+            --extra imports --extra backup patrick/pyproject.toml -o patrick/constraints-windows-py312.txt $args
           git diff --stat
 
       - name: Commit to the branch
@@ -47,5 +51,5 @@ jobs:
           if git diff --quiet; then echo "Rien à changer : le fichier figé est déjà à jour."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(deps): régénère constraints-py311.txt (upgrade: ${UPGRADE:-aucun})"
+          git commit -am "chore(deps): régénère les versions figées (upgrade: ${UPGRADE:-aucun})"
           git push

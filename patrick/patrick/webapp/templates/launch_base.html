@@ -556,6 +556,25 @@
             </div>
         </details>
 
+        {# I44 : hypothese pre-enregistree, verdict au holdout sur /hypotheses #}
+        <details class="launch-hypothesis">
+            <summary>{{ t('prereg_title') }}</summary>
+            <p class="hint">{{ t('prereg_hint') }}</p>
+            <label>{{ t('prereg_hypothesis') }}
+                <textarea name="prereg_hypothesis" rows="2" maxlength="2000">{{ view.prereg_hypothesis }}</textarea>
+            </label>
+            <label>{{ t('prereg_criterion') }}
+                <select name="prereg_metric">
+                    {% for m in ['AUC_dir', 'Brier_up', 'F1_dir'] %}<option value="{{ m }}" {% if view.prereg_metric == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
+                </select>
+                <select name="prereg_comparator">
+                    <option value=">=" {% if view.prereg_comparator != '<=' %}selected{% endif %}>≥</option>
+                    <option value="<=" {% if view.prereg_comparator == '<=' %}selected{% endif %}>≤</option>
+                </select>
+                <input type="number" name="prereg_threshold" step="0.001" value="{{ view.prereg_threshold }}">
+            </label>
+        </details>
+
         {# Barre de lancement COLLANTE en bas de la colonne. Avant, le bouton
            vivait au fond d'un panneau à défilement interne de 613px pour
            3042px de contenu : il n'apparaissait dans aucun viewport, et

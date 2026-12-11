@@ -189,9 +189,25 @@ def check(repo: Path | None = None, *, fetch: bool = True) -> dict:
             "news": news, "local": local, "remote": remote, "branch": branch}
 
 
+# A15 (200 idées, 2026-12-11) : versions figées des composants pour Windows et Python 3.12, celles avec lesquelles la suite complète passe
+# (régénérées par le workflow `constraints-regen`). Appliquées seulement là où elles ont été résolues : un autre interpréteur ou un autre
+# système installe comme avant, sans verrou.
+WINDOWS_LOCK = "constraints-windows-py312.txt"
+WINDOWS_LOCK_PYTHON = (3, 12)
+
+
+def pip_install_args(project_dir: Path, version: tuple[int, ...] | None = None, platform: str | None = None) -> list[str]:
+    """Arguments de `pip install` du projet : `-c` le verrou Windows quand il existe et vaut pour cet interpréteur."""
+    args = ["-m", "pip", "install", "-q", "-e", ".[web]"]
+    version = tuple(version or sys.version_info[:2])
+    platform = platform or sys.platform
+    if platform == "win32" and version[:2] == WINDOWS_LOCK_PYTHON and (project_dir / WINDOWS_LOCK).exists():
+        args += ["-c", WINDOWS_LOCK]
+    return args
+
+
 def _pip_install(project_dir: Path) -> tuple[int, str]:
-    proc = runtime.run_hidden([runtime.console_python(), "-m", "pip", "install", "-q", "-e", ".[web]"],
-                              cwd=project_dir, timeout=1200)
+    proc = runtime.run_hidden([runtime.console_python(), *pip_install_args(project_dir)], cwd=project_dir, timeout=1200)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 

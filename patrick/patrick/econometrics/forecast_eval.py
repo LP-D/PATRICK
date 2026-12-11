@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.core.numeric import NUMERICAL_ERRORS
 from patrick.econometrics import variance_models as V
 from patrick.exploration.studies import clean
 from patrick.validation.diebold_mariano import diebold_mariano
@@ -93,7 +94,7 @@ def variance_forecasts(x: pd.Series, model: str, dist: str, *, mean: str = "cons
             if res.convergence_flag != 0:
                 info["n_not_converged"] += 1
             prev = res
-        except Exception:
+        except NUMERICAL_ERRORS:          # A44 : seul un échec numérique compte comme réajustement raté ; un défaut du code remonte
             info["n_failed_refits"] += 1
             if prev is None:
                 raise

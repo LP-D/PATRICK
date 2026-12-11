@@ -118,7 +118,12 @@ if ($SkipDependencies) {
     Write-Host '   (-SkipDependencies : composants non installés)' -ForegroundColor Yellow
 } else {
     Invoke-Checked 'pip (mise à jour)' $venvPy @('-m', 'pip', 'install', '--upgrade', 'pip', '-q')
-    Invoke-Checked 'installation des composants' $venvPy @('-m', 'pip', 'install', '-e', '.[web]') $project
+    # A15 : versions figées pour Windows et Python 3.12 (celles de la suite de tests), si l'environnement est en 3.12.
+    $pipArgs = @('-m', 'pip', 'install', '-e', '.[web]')
+    $venvVersion = (& $venvPy -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
+    $lock = Join-Path $project 'constraints-windows-py312.txt'
+    if ($venvVersion -eq '3.12' -and (Test-Path $lock)) { $pipArgs += @('-c', 'constraints-windows-py312.txt') }
+    Invoke-Checked 'installation des composants' $venvPy $pipArgs $project
 }
 Write-Ok 'Environnement prêt.'
 

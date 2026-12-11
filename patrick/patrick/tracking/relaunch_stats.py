@@ -176,3 +176,46 @@ def live_failure(conn: sqlite3.Connection, run_id: str) -> dict | None:
     found = _MISSING.search(row[1] or "")
     missing = re.findall(r"'([^']+)'", found.group(1)) if found else []
     return {"reason": row[0], "n": int(row[2]), "since": row[3], "missing": missing}
+
+
+# -- bilan des alertes actionnables (I34) ---------------------------------------------------------------------------------
+
+
+def _wilson(wins: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n <= 0:
+        return (0.0, 1.0)
+    p = wins / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5 / (1 + z * z / n)
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def alerts_backtest(conn: sqlite3.Connection) -> dict:
+    """I34 (200 idées, 2026-12-11) : réussite des alertes actionnables (ADR 0034) depuis leur création. Une alerte (« run suspect »,
+    « champion d'avant une correction »...) propose une relance ; elle a « vu juste » si la relance a gagné son duel contre le champion.
+    Par clé de suggestion : duels tranchés, victoires, taux et intervalle de Wilson à 95 %, première alerte ; à comparer au taux des duels
+    lancés SANS alerte (relances manuelles, runs neufs), la référence. Lecture seule."""
+    out: dict = {"by_key": [], "advised": {"n": 0, "wins": 0}, "unadvised": {"n": 0, "wins": 0}}
+    marks = ",".join("?" for _ in DECIDED)
+    try:
+        rows = conn.execute(
+            "SELECT l.suggestion_key, COUNT(*), SUM(d.decision = 'challenger_wins'), MIN(l.created_at) FROM relaunch_log l "
+            f"JOIN duel_outcome d ON d.job_id = l.job_id WHERE d.decision IN ({marks}) GROUP BY l.suggestion_key ORDER BY COUNT(*) DESC",
+            DECIDED).fetchall()
+        base = conn.execute(
+            f"SELECT COUNT(*), SUM(decision = 'challenger_wins') FROM duel_outcome WHERE decision IN ({marks}) "
+            "AND (job_id IS NULL OR job_id NOT IN (SELECT job_id FROM relaunch_log))", DECIDED).fetchone()
+    except sqlite3.Error:
+        return out
+    for key, n, wins, first in rows:
+        wins = int(wins or 0)
+        lo, hi = _wilson(wins, int(n))
+        out["by_key"].append({"key": key, "n": int(n), "wins": wins, "hit_rate": wins / n, "lo": lo, "hi": hi, "since": first})
+        out["advised"]["n"] += int(n)
+        out["advised"]["wins"] += wins
+    out["unadvised"] = {"n": int(base[0] or 0), "wins": int(base[1] or 0)}
+    for part in ("advised", "unadvised"):
+        n, wins = out[part]["n"], out[part]["wins"]
+        out[part]["hit_rate"] = wins / n if n else None
+        out[part]["lo"], out[part]["hi"] = _wilson(wins, n)
+    return out

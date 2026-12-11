@@ -9,6 +9,7 @@ matching the rest of the French-language product surface (form labels,
 error messages shown directly in the web UI)."""
 from __future__ import annotations
 
+import datetime
 import re
 from pathlib import Path
 
@@ -798,6 +799,21 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         },
         "output": {"dir": out_dir, "seed": seed},
     }
+    hypothesis = str(form.get("prereg_hypothesis") or "").strip()
+    if hypothesis:                                                           # I44 : seulement si une hypothèse est écrite
+        try:
+            threshold = float(str(form.get("prereg_threshold") or "0.52").replace(",", "."))
+        except ValueError:
+            errors.append("Seuil de l'hypothèse : nombre attendu.")
+            threshold = 0.52
+        metric = form.get("prereg_metric")
+        config_dict["preregistration"] = {
+            "hypothesis": hypothesis[:2000],
+            "metric": metric if metric in ("AUC_dir", "Brier_up", "F1_dir") else "AUC_dir",
+            "comparator": "<=" if form.get("prereg_comparator") == "<=" else ">=",
+            "threshold": threshold,
+            "registered_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+        }
     return config_dict, errors
 
 
@@ -810,8 +826,14 @@ def to_view(cfg: dict) -> dict:
     sel, sam = cfg.get("selection", {}), cfg.get("sampler", {})
     mod, tun = cfg.get("models", {}), cfg.get("tuning", {})
     out = cfg.get("output", {})
+    pre = cfg.get("preregistration") or {}
     return {
         "name": cfg.get("name", ""),
+        # I44 : une hypothèse se réécrit à chaque lancement (rien n'est repris d'un run précédent) ; seul le critère est prérempli
+        "prereg_hypothesis": "",
+        "prereg_metric": pre.get("metric", "AUC_dir"),
+        "prereg_comparator": pre.get("comparator", ">="),
+        "prereg_threshold": pre.get("threshold", 0.52),
         "target_symbol": obj.get("target_symbol", ""),
         "target_kind": obj.get("target_kind", "raw"),
         "task": obj.get("task", "direction"),
