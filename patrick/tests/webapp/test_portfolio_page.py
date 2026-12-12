@@ -148,5 +148,4 @@ def test_portfolio_leaves_out_signals_of_a_model_with_an_impossible_score(tmp_pa
         db.add_fold_metrics(conn, trial_id, 1, "test", {"F1_dir": f1})
     conn.close()
     html = TestClient(app, base_url="http://127.0.0.1:8000").get("/portfolio").text
-    assert "écarté(s) de l&#39;agrégation" in html
-    assert "1 signal(s) écarté(s)" in html
+    assert "1 signal écarté de l&#39;agrégation" in html

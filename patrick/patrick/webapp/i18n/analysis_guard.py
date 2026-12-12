@@ -118,6 +118,6 @@ GUARD_STRINGS: dict[str, dict[str, str]] = {
     "ag_h_c_pairs": _s("{n} couple(s) lu(s) plus d'une fois", "{n} pair(s) read more than once"),
     "ag_h_since": _s("Registre tenu depuis le {d} ; avant, une lecture est déduite de chaque run terminé qui a un holdout.", "Registry kept since {d}; before that, one read is inferred from each finished run that has a holdout."),
     "ag_h_empty": _s("Aucune lecture n'est encore enregistrée : les lectures affichées sont déduites des runs terminés et des duels de champions.", "No read is recorded yet: the reads shown are inferred from finished runs and champion duels."),
-    "ag_h_warn": _s("{n} couple(s) cible × horizon ont leur holdout lu plus d'une fois : leur résultat holdout n'est plus un test vierge.", "{n} target × horizon pair(s) have had their holdout read more than once: their holdout result is no longer a clean test."),
+    "ag_h_warn": _s("{n} couple(s) cible × horizon (a son|ont leur) holdout lu plus d'une fois : (son|leur) résultat holdout n'est plus un test vierge.", "{n} target × horizon pair(s) (has|have) had (its|their) holdout read more than once: (its|their) holdout result is no longer a clean test."),
     "ag_h_nolog": _s("Aucune lecture enregistrée.", "No recorded read."),
 }

@@ -185,7 +185,7 @@
     '<a href="/runs/' ~ r.run_id ~ '/detail">' ~ (r.name or r.run_id) ~ '</a>',
     r.horizon | hlabel,
     ('CPCV' if r.scheme == 'cpcv' else 'walk-forward'),
-    status_badge(r.status, state),
+    status_badge(r.status | run_status, state),
     rel_time(r.started_at),
     r.n_trials if r.n_trials is not none else '<span class="na">—</span>'] + (panel_cells(r.value_panel, VALUE_PANEL_KEYS) if detail.kind == 'value' else panel_cells(r.panel)) + [
     mcc_gap(r.panel, r.benchmark_mcc),
@@ -252,7 +252,7 @@
     '<a href="/runs/' ~ r.run_id ~ '/detail">' ~ (r.name or r.run_id) ~ '</a>' ~ (' ' ~ status_badge(t('suspect_tag'), 'error') if r.suspect else ''),
     (('<span title="' ~ r.benchmark ~ '">' ~ (r.benchmark | iname_h) ~ '</span>') if r.benchmark else '—'),
     r.horizon | hlabel,
-    status_badge(r.status, state),
+    status_badge(r.status | run_status, state),
     rel_time(r.started_at)] + panel_cells(r.panel) + [
     r.holdout_panel.AUC_dir | pmfmt('AUC_dir'),
     r.holdout_panel.Brier_up | pmfmt('Brier_up'),

@@ -83,7 +83,7 @@
         <select name="status" onchange="this.form.submit()">
             <option value="">— {{ t('rl_filter_all_m') }} —</option>
             {% for s in ["done", "running", "queued", "failed", "stopped", "shadow"] %}
-            <option value="{{ s }}" {% if s == filter_status %}selected{% endif %}>{{ s }}</option>
+            <option value="{{ s }}" {% if s == filter_status %}selected{% endif %}>{{ s | run_status }}</option>
             {% endfor %}
         </select>
     </label>
@@ -214,7 +214,7 @@
             <td>{{ r.algo or '—' }}</td>
             <td class="pk-mono">{{ t('rlh_engine_n', n=r.engine) if r.engine else '—' }}</td>
             {# Un run terminé montre son verdict (`rl.reading`) ; les autres, leur état (en file, en cours, échoué...). #}
-            <td>{% if r.status == 'done' and r.verdict %}<span title="{{ t('rlp_rd_' ~ r.verdict ~ '_tip') }}">{{ status_badge(t('rlp_rd_' ~ r.verdict), r.verdict_state) }}</span>{% else %}{{ status_badge(shown_status, state) }}{% endif %}</td>
+            <td>{% if r.status == 'done' and r.verdict %}<span title="{{ t('rlp_rd_' ~ r.verdict ~ '_tip') }}">{{ status_badge(t('rlp_rd_' ~ r.verdict), r.verdict_state) }}</span>{% else %}{{ status_badge(shown_status | run_status, state) }}{% endif %}</td>
             <td class="num pk-mono">{{ '%.2f' | format(r.sharpe) if r.sharpe is not none else '—' }}</td>
             <td class="num pk-mono">{{ '%.2f' | format(r.sharpe_buy_hold) if r.sharpe_buy_hold is not none else '—' }}</td>
             <td class="num pk-mono">{% if has_gap %}<span class="{{ 'pos' if r.sharpe >= r.sharpe_buy_hold else 'neg' }}">{{ '%+.2f' | format(r.sharpe - r.sharpe_buy_hold) }}</span>{% else %}—{% endif %}</td>
@@ -224,7 +224,7 @@
             <td class="num pk-mono">{{ '%.1f %%' | format(r.dsr * 100) if r.dsr is not none else '—' }}</td>
             <td class="hc-date">{{ (r.started_at or '—')[:16] }}</td>
             <td class="hc-actions">{% if r.status == 'done' %}
-                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('analyses', 14) }}</a>
+                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('bar-chart', 14) }}</a>
             {% endif %}{% if not locked %}
                 <form method="post" action="/runs/{{ r.run_id }}/delete" class="inline-form"
                       data-confirm="{{ t('rlh_del_confirm_done') if r.status == 'done' else t('rlh_del_confirm_error') }}" data-confirm-label="{{ t('pat_delete') }}" data-confirm-danger>
@@ -242,18 +242,18 @@
         <thead><tr>
             <th class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
             <th>{{ t('dq_col_run') }}</th>
-            <th>{{ t('kind_col') }}</th>
-            <th>{{ t('dq_col_target') }}</th>
-            <th>{{ t('dq_col_horizon') }}</th>
-            <th>{{ t('dq_col_status') }}</th>
+            <th class="hc-kind">{{ t('kind_col') }}</th>
+            <th class="hc-target">{{ t('dq_col_target') }}</th>
+            <th class="hc-horizon">{{ t('dq_col_horizon') }}</th>
+            <th class="hc-state">{{ t('dq_col_status') }}</th>
             {# Onglet « Valeur exacte » : le panneau des régresseurs (IC, R² hors échantillon, bon signe, couverture ; ADR 0032). #}
             {% set hist_pk = VALUE_PANEL_KEYS if filter_kind == 'value' else PANEL_KEYS %}
             {{ panel_th(m_labels, 'headline', hist_pk) }}
-            <th class="num" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
-            <th class="num">DM p</th>
-            <th class="num" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
-            <th class="num" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
-            <th>{{ t('hist_started') }}</th>
+            <th class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
+            <th class="num hc-dm">DM p</th>
+            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
+            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
+            <th class="hc-date">{{ t('hist_started') }}</th>
             <th class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
         <tbody>
@@ -264,18 +264,18 @@
         <tr class="history-row" data-run-id="{{ r.run_id }}" tabindex="0">
             <td class="hc-check">{% if not locked %}<input type="checkbox" class="compare-run-checkbox" form="compare-runs-form" name="run_ids" value="{{ r.run_id }}" aria-label="{{ t('rn_select_aria', r=r.run_id) }}">{% endif %}</td>
             <td class="hc-name" title="{{ r.run_id }}">{{ (r.name or r.run_id) | safe }}{% if r.partial %} <span class="tag tag-partial" title="{{ t('hist_partial_tip') }}">{{ t('hist_partial_tag') }}</span>{% endif %}{% if r.suspect %} <span class="tag tag-suspect" title="{{ t('suspect_banner_body', reason=r.suspect) }}">{{ t('suspect_tag') }}</span>{% endif %}</td>
-            <td><span class="kind-badge kind-{{ r.kind }}">{{ t('kind_alpha') if r.kind == 'alpha' else t('kind_value') if r.kind == 'value' else t('kind_directional') }}</span></td>
-            <td title="{{ r.target }}">{{ r.target | iclass }}{{ r.target | iname }}</td>
-            <td>{{ r.horizon | hlabel }}</td>
-            <td>{{ status_badge(shown_status, state) }}</td>
+            <td class="hc-kind"><span class="kind-badge kind-{{ r.kind }}">{{ t('kind_alpha') if r.kind == 'alpha' else t('kind_value') if r.kind == 'value' else t('kind_directional') }}</span></td>
+            <td class="hc-target" title="{{ r.target }}">{{ r.target | iclass }}{{ r.target | iname }}</td>
+            <td class="hc-horizon">{{ r.horizon | hlabel }}</td>
+            <td class="hc-state">{{ status_badge(shown_status | run_status, state) }}</td>
             {{ panel_td(r.value_panel if filter_kind == 'value' else r.panel, 'headline', hist_pk) }}
-            <td class="num pk-mono">{{ mcc_gap(r.panel, r.benchmark_mcc) }}</td>
-            <td class="num pk-mono">{{ '%.3f' | format(r.dm_p_value) if r.dm_p_value is not none else '—' }}</td>
-            <td class="num">{{ up_down(r.class_balance.test if r.class_balance else none, 'true') }}</td>
-            <td class="num">{{ up_down(r.class_balance.test if r.class_balance else none, 'pred') }}</td>
+            <td class="num pk-mono hc-gap">{{ mcc_gap(r.panel, r.benchmark_mcc) }}</td>
+            <td class="num pk-mono hc-dm">{{ '%.3f' | format(r.dm_p_value) if r.dm_p_value is not none else '—' }}</td>
+            <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'true') }}</td>
+            <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'pred') }}</td>
             <td class="hc-date">{{ (r.started_at or '—')[:16] }}</td>
             <td class="hc-actions">{% if r.status == 'done' %}
-                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('analyses', 14) }}</a>
+                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('bar-chart', 14) }}</a>
             {% endif %}{% if not locked %}
                 <button type="button" class="icon-btn" data-rename="{{ r.run_id }}" data-name="{{ (r.name or r.run_id) | safe }}" aria-label="{{ t('rn_rename_btn') }} {{ r.run_id }}" title="{{ t('rn_rename_btn') }}">{{ icon('pencil', 14) }}</button>
                 <form method="post" action="/runs/{{ r.run_id }}/delete" class="inline-form"
@@ -306,7 +306,7 @@
 {# filter_* sont déjà échappés par la route (`runs_explorer`) : `| safe`, sinon double échappement. #}
 <p class="table-footer">{{ t('hist_shown_of', shown=n_shown, n=n_listed) }}
     {%- if filter_target %} · {{ t('rn_f_target') }} = {{ filter_target | safe }}{% endif %}
-    {%- if filter_status %} · {{ t('rn_f_status') }} = {{ filter_status | safe }}{% endif %}
+    {%- if filter_status %} · {{ t('rn_f_status') }} = {{ filter_status | safe | run_status }}{% endif %}
     {%- if filter_scheme %} · {{ t('rn_f_scheme') }} = {{ filter_scheme | safe }}{% endif %}
     · {{ t('rn_note1') }}
     · {{ t('rn_note2') }}</p>

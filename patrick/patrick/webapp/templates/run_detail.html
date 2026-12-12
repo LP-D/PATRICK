@@ -21,7 +21,7 @@
 <p class="page-subtitle">
     <a href="/targets/{{ run.target }}" title="{{ run.target }}">{{ run.target | iname }}</a> · {{ t('rd_horizon') }} {{ t('h_horizon_unit', h=run.horizon) }} ·
     {{ status_badge('CPCV' if detail.is_cpcv else 'walk-forward', 'neutral') }}
-    {{ status_badge(run.status, state) }} ·
+    {{ status_badge(run.status | run_status, state) }} ·
     {{ t('rd_started_on') }} {{ run.started_at or '—' }}{% if run.finished_at %}, {{ t('rd_finished_on') }} {{ run.finished_at }}{% endif %}
 </p>
 {# C34 : un run aux règles d'une autre époque le dit (`tracking/method_tags.py`) ; une reprise les garde, une relance non. #}

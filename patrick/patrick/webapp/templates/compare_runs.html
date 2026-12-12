@@ -27,7 +27,7 @@
         <tr><th>{{ t('mt_title') }}</th>{% for run in runs %}<td>{% if run.method_tags %}{% for k in run.method_tags %}<span class="kind-badge">{{ t('mt_' ~ k) }}</span> {% endfor %}{% else %}{{ t('mt_current') }}{% endif %}</td>{% endfor %}</tr>
         <tr><th>{{ t('cmp_base_rate') }}</th>{% for run in runs %}{% set cb = run.class_balance or {} %}<td class="pk-mono">{{ ('%.0f %%' | format(cb.test.true_up * 100)) if cb.test else '—' }} · {{ ('%.0f %%' | format(cb.holdout.true_up * 100)) if cb.holdout else '—' }}</td>{% endfor %}</tr>
         <tr><th>{{ t('cmp_validation') }}</th>{% for run in runs %}<td>{{ 'CPCV' if run.scheme == 'cpcv' else 'Walk-forward' }}</td>{% endfor %}</tr>
-        <tr><th>{{ t('col_status') }}</th>{% for run in runs %}<td>{{ run.status_label or run.status }}</td>{% endfor %}</tr>
+        <tr><th>{{ t('col_status') }}</th>{% for run in runs %}<td>{{ (run.status_label or run.status) | run_status }}</td>{% endfor %}</tr>
         <tr><th>{{ t('rp_duration') }}</th>{% for run in runs %}<td>{{ '%.0f s' | format(run.duration_s) if run.duration_s is not none else t('cmp_running') }}</td>{% endfor %}</tr>
         <tr><th>{{ t('col_trials') }}</th>{% for run in runs %}<td>{{ run.n_trials if run.n_trials is not none else '—' }}</td>{% endfor %}</tr>
         {# Panneau de métriques (ADR 0023), test puis holdout ; la meilleure valeur de chaque ligne est marquée (min pour le Brier). #}

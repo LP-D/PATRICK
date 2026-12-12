@@ -132,11 +132,11 @@
 {% endmacro %}
 
 {# En-têtes et cellules du panneau dans un tableau écrit à la main (`<table>`), quand `data_table` ne convient pas. `p` : `{métrique: valeur}`. #}
-{% macro panel_th(labels, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<th class="num {{ cls }}" title="{{ labels.get('metric_' ~ key, key) }}">{{ labels.get('pm_' ~ key, key) }}</th>{% endfor %}{% endmacro %}
+{% macro panel_th(labels, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<th class="num {{ cls }}{% if cls %} hc-m{{ loop.index }}{% endif %}" title="{{ labels.get('metric_' ~ key, key) }}">{{ labels.get('pm_' ~ key, key) }}</th>{% endfor %}{% endmacro %}
 {# Écart du modèle à la persistance (« le prochain mouvement répète le dernier ») en MCC, mêmes folds de test : la référence de
    l'Historique et de la fiche cible depuis que le F1 n'y figure plus (ADR 0023). #}
 {% macro mcc_gap(p, bench) %}{% set mcc = p.get('MCC_4cls') if p else none %}{% if mcc is not none and bench is not none %}<span class="{{ 'pos' if mcc >= bench else 'neg' }}">{{ '%+.3f' | format(mcc - bench) }}</span>{% else %}—{% endif %}{% endmacro %}
-{% macro panel_td(p, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<td class="num pk-mono {{ cls }}">{{ (p.get(key) if p else none) | pmfmt(key) }}</td>{% endfor %}{% endmacro %}
+{% macro panel_td(p, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<td class="num pk-mono {{ cls }}{% if cls %} hc-m{{ loop.index }}{% endif %}">{{ (p.get(key) if p else none) | pmfmt(key) }}</td>{% endfor %}{% endmacro %}
 
 {% macro sparkline(values, width=120, height=28, color='var(--accent)') %}
 {% if values and values|length > 1 %}

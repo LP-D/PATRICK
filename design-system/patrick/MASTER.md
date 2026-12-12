@@ -42,7 +42,7 @@ Définis sur `:root` (sombre) et `:root[data-theme="light"]` (+ `@media (prefers
 | `--brand` | `#FF9F0A` (10,2 / 9,2) | `#A93A0B` (5,7 / 6,4) | identité, actif, bouton principal, focus ; texte posé dessus `--on-brand` (noir / blanc) |
 | `--pos` | `#30D158` | `#146C2E` | gain, significatif, OK |
 | `--neg` | `#FF453A` | `#C80014` | perte, erreur, drawdown |
-| `--warn` | `#FFD60A` | `#7F5300` | à vérifier, biais signalé (jaune : distinct de l'orange d'identité) |
+| `--warn` | `#FFD60A` | `#7F5300` | à vérifier, biais signalé (jaune : distinct de l'orange d'identité) ; **jamais une baisse** : une baisse prédite ou constatée est rouge (`--neg`) |
 | `--info` | `#409CFF` | `#005BBF` | « en cours », bannière d'information |
 | `--chart-bg` / `--chart-grid` | `#0A0A0B` / blanc 7 % | `#FFFFFF` / noir 7 % | fonds et grilles de graphiques |
 | `--ra-c1…8` | bleu `#3987E5` … rouge `#E66767` | bleu `#2A78D6` … rouge `#E34948` | séries catégorielles des graphiques (voir *Graphiques*) |
@@ -64,12 +64,15 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 - **UI :** Inter (variable, vendorisée, OFL), **13 px** de base, interligne 1,5, `cv11/ss01/ss03` + `tnum`.
 - **Chiffres et code :** JetBrains Mono (variable, vendorisée, OFL), `tabular-nums`, poids 500 pour les grands chiffres (KPI, cours, comptes).
 - Titre de page 22/650 (−0,022 em) ; titre de panneau 15/600 ; sous-titre de panneau (`h3`) 13/600 ; libellé KPI 12/500 `--text-2` ; valeur KPI 22 mono ; en-tête de tableau 11/600 capitales (+0,05 em).
+- **Plancher de 11 px** (`--fs-xs`) pour tout texte, repères et axes compris.
+- **Capitales** : en-têtes de tableau, catégories de la barre latérale et du menu en blocs, groupes de la palette de commandes. Partout ailleurs (surtitres, légendes, libellés de bandeau, groupes de champs), casse de phrase ; aucun texte n'est saisi en capitales dans les traductions, sauf les catégories de navigation.
+- **Écart sous le titre de page** : 4 px avant un sous-titre visible, sinon `--space-md` (16 px) avant le premier bloc, y compris quand `help.js` replie le sous-titre derrière le « ? ».
 - Lecture longue (cours de Connaissances) : 15 px, ligne ≤ 80 caractères.
 - Aucune requête externe (pas de CDN de polices).
 
 ## Shell
 
-- **Barre latérale** 232 px (rail 56 px replié), lignes de 26 px façon liste source macOS : marque (pastille orange pleine), **arborescence** du registre de navigation, pied (langue + repli). < 1024 px : tiroir, **hors de l'ordre de tabulation quand il est fermé** (`visibility: hidden`).
+- **Barre latérale** 240 px (`--sidebar-width` ; rail 56 px replié), lignes de 26 px façon liste source macOS : marque (pastille orange pleine), **arborescence** du registre de navigation, pied (langue + repli). < 1024 px : tiroir, **hors de l'ordre de tabulation quand il est fermé** (`visibility: hidden`).
 - **Barre du haut** collante, 48 px, opaque : fil de localisation, menu en blocs (« Parcourir »), **ligne de commande** (déclencheur de la palette en monospace, icône orange, Ctrl K / ⌘K / `/`), raccourcis, cloche, thème. ≤ 640 px (WCAG 1.4.10, 320 px sans défilement) : Vocabulaire, Réglages, Santé, Diagnostics, la cloche et le thème passent dans le menu « Plus d'actions » (`.topbar-more-btn` « … » → `.topbar-more`, libellé visible de chaque ligne = son `aria-label`) ; épingle, loupe et puce machine restent dans la barre, le fil ne garde que la page courante. Au-delà, `.topbar-more` est en `display: contents` : barre et ordre de tabulation inchangés. Barre pleine (1024-1200 px, puce machine allongée) : le fil passe en dernier — les libellés de la loupe et de la puce se replient d'abord (une ligne, jamais sous leur premier mot ; libellé de la loupe masqué sous 1080 px rail ouvert), puis la catégorie et les parents du fil (jusqu'à « C… »), la page courante en dernier ; jamais de texte sous les boutons.
 - **Bandeau des variations** au-dessus : bande noire (`--bg`), symboles en `--text-2`, variations colorées par le sens.
 - **Menu en blocs** : carte de la catégorie courante (aplat `--surface-2`, filet orange en haut), une colonne par catégorie ; comportement inchangé (clic, clavier, Échap, survol différé à la souris).
@@ -80,15 +83,16 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 
 | Composant | Classes | Notes |
 |---|---|---|
-| KPI | `.metric-grid > .metric` (`.metric-label`, `.metric-value.status-*`, `.metric-reliability`) | tableau d'affichage joint : `gap: 1px` sur fond `--line`, cadre et rayon communs ; aucune animation. Même dessin pour `.headline-metrics` (AUC / F1) |
+| KPI | `.metric-grid > .metric` (`.metric-label`, `.metric-value.status-*`, `.metric-reliability`) | tableau d'affichage joint : filets de 1 px entre les cases, cadre et rayon communs ; aucune animation. 7–8 cases : 4 colonnes au plus, 9–10 cases : 5 ; une rangée incomplète garde le fond du panneau, sans pavé gris. Même dessin pour `.headline-metrics` (AUC / F1) |
 | Panneau | `.card` (`h2`, `.card-head`), `.dash-panel` (`.dash-panel-title`) | aplat `--surface`, filet `--line`, rayon `--radius-card` ; le titre forme un **en-tête séparé par un filet** (marges négatives) ; seul un panneau cliquable réagit au survol (bordure) |
-| Tableau | `.table-scroll > .data-table` (`th.num`/`td.num`, `tr.best`) | lignes `--row-h`, en-têtes 11 px capitales sur filet fort, chiffres mono à droite, en-tête collant ; tri ▲ ▼ |
-| Badge | `.status-badge.status-{ok,error,warning,pending,neutral,disabled}` | 20 px, pastille ; `pending` = bleu `--info` |
+| Tableau | `.table-scroll > .data-table` (`th.num`/`td.num`, `tr.best`) | lignes `--row-h`, en-têtes 11 px capitales sur filet fort, chiffres mono à droite, en-tête collant ; tri ▲ ▼. Une largeur de colonne se pose par **classe** (`.hc-*` de l'Historique), jamais par rang (`nth-child`) : ajouter une colonne décalait toutes les autres. Place réduite : les colonnes secondaires se retirent (`@container runs`), les en-têtes passent sur deux lignes |
+| Badge | `.status-badge.status-{ok,error,warning,pending,neutral,disabled}` | 20 px, pastille ; `pending` = bleu `--info`. L'état d'un run s'écrit avec le filtre `run_status` (« terminé », « en file »…), jamais la valeur brute de la base |
+| Type, classe, algorithme | `.kind-badge`, `.ac-badge`, `.algo-tag` | une catégorie n'est ni bonne ni mauvaise : fond neutre, aucune couleur de sens ; le type porte un point `--ra-c*` ; une cible synthétique (`X__val`, `X__alpha_Y`) prend la classe de son actif |
 | Bannière | `.banner.banner-{error,warning,info}` | filet gauche 3 px, rayon `--radius-lg` |
-| Boutons | `button.primary` / `.btn` (aplat orange, texte `--on-brand`) et `.btn-secondary` (`--surface-3` + filet) ; `.btn-ghost`, `.icon-btn`, `.btn-danger` (contour rouge) | `--control-h`, rayon `--radius`, 44 px en pointeur grossier. Un seul bouton principal par page ; `.btn-arrow` sur l'action principale |
+| Boutons | `button.primary` / `.btn` (aplat orange, texte `--on-brand`) et `.btn-secondary` (`--surface-3` + filet) ; `.btn-ghost`, `.icon-btn`, `.btn-danger` (contour rouge) | `--control-h`, rayon `--radius`, 44 px en pointeur grossier. Un seul bouton principal par page ; `.btn-arrow` sur l'action principale. L'attribut `hidden` doit masquer : un composant qui pose son propre `display` rejoint la règle `:is(button, .btn, …)[hidden]` |
 | Champs | `.run-form`, `.form`, `.filter-bar`, `:where(.card, .filter-bar, .dash-panel)` | `--control-h`, fond `--surface-2`, bordure `--line-strong` ; focus = bordure orange + anneau plein de 2 px |
 | Focus clavier | `:focus-visible` | anneau `--focus` de **3 px**, décalé de 2 px (−3 px à l'intérieur des lignes et onglets), partout |
-| Info-bulles | `.info-icon`, `.help-q`, `.tip[data-tip]`, `.help-pop`, `.glossary-popover` | couches flottantes : rayon `--radius-lg`, ombre `--shadow-lg` |
+| Info-bulles | `.info-icon`, `.help-q`, `.tip[data-tip]`, `.help-pop`, `.glossary-popover` | couches flottantes : rayon `--radius-lg`, ombre `--shadow-lg`. Un seul « ? » par titre de page : les définitions du glossaire suivent l'aide dans la même bulle (`PatrickGlossary.definitions`) |
 | Pastilles de filtre | `.kind-tabs > .kind-tab` (+ `.kind-count`), `.vocab-chip`, `.kb-chip` | pilule de 28 px, la pastille active est pleine (orange) |
 | Segments | `.segmented` / `.preview-range-buttons > .range-btn`, `.ra-seg` | contrôle segmenté façon macOS : cadre `--radius-lg`, segments `--radius`, actif teinté orange avec filet |
 | Onglets | `.exp-tabs [role=tab]`, `.run-tabs a` | soulignés (filet orange de 2 px), même dessin |
@@ -167,6 +171,7 @@ Une page relève d'**une seule** catégorie (6 : `pilotage`, `modeles`, `classes
 ## Textes et traductions
 
 - **Aucun texte visible en dur** : gabarits `t('clé')` (FR + EN dans `webapp/i18n*.py`) ; scripts `window.I18N` (clés à lister dans `i18n.js_strings` ou dans le `*_JS_KEYS` du module) ; macros importées sans contexte (`_components.html`) `ui_t('clé')` (langue de la requête, posée par `LangMiddleware`).
+- **Accords** : `mot(s)`, `mot(aux)` ou `(singulier|pluriel)` dans une chaîne s'accordent avec le dernier nombre passé avant eux (`webapp/i18n/plural.py`, `static/plural.js`, même règle ; français : pluriel à partir de 2, anglais : dès que ≠ 1). Toute chaîne accordée reçoit un nombre **avant** le mot, et un script qui remplit un texte passe par `PatrickPlural` (deux tests le vérifient). Restent avec « (s) » quelques messages composés par le domaine (`validation/`, `tracking/`, `fund/`…), écrits pour la ligne de commande.
 - **Messages produits par le domaine** (`validation/`, `tracking/`, `fund/`… : français pour la ligne de commande) : traduits à l'affichage par `webapp/i18n/server.py` — `{{ message | tx }}` ou `t.tx(message)` dans un gabarit, gestionnaire d'erreurs HTTP et listes d'erreurs de formulaire déjà branchés. Un message sans règle reste en français (jamais perdu) : ajouter la règle + un cas dans `tests/webapp/test_i18n_server.py`.
 - **Vocabulaire commun** (un terme = une traduction) : *Hausse forte / faible, Baisse forte / faible* (jamais « Forte baisse »), *Drawdown max*, *Tuning Optuna*, *Derniers runs*, *Stacking*, *Fonds / Fund*, *Ticket d'ordres / Order ticket*. Nombres, dates et devises suivent la langue de la page (`Intl`, pas de `fr-FR` en dur).
 
@@ -230,3 +235,5 @@ Garde-fous : un geste au clavier n'anime rien (`<html data-input="keyboard">`) ;
 **Amendement du 2026-11-07 — 6ᵉ catégorie `connaissances` (demandée par Léon).** Section d'apprentissage : parcours en trois niveaux, cours rendus depuis `docs/cours/` (Markdown, formules en MathML), dictionnaire de 750 notions (lexique des bulles « ? » inclus). Classes CSS dédiées `kb-*` dans `static/knowledge.css` ; les composants existants (`card`, `data-table`, `table-scroll`, `queue-action`, `primary`) sont réutilisés. Voir `docs/adr/0018-section-connaissances.md`.
 
 **Amendement du 2026-11-09 — v4 « Terminal ».** Refonte visuelle de toute l'application (jetons, coque, composants, CSS des pages, palette des graphiques) ; noms de classes et balisage inchangés. Voir `docs/adr/0019-design-v4-terminal.md`.
+
+**Amendement du 2026-12-12 — passe de finition.** Audit des 35 pages, identité v4 inchangée : largeurs de l'Historique par classe, écart sous les titres, grille des KPI sans case grise, baisses en rouge, badges de catégorie neutres, capitales limitées aux tableaux et aux menus, plancher de 11 px, accords automatiques, états de run traduits, un seul « ? » par titre, `hidden` respecté. Garde-fous : `tests/webapp/test_ui_unslop.py`, `tests/webapp/test_i18n_plural.py`, `tests/js/plural.test.js`.

@@ -19,8 +19,8 @@
 {% for s in advice.suggestions %}
 <article class="adv-item{% if loop.first %} adv-top{% endif %}{% if not s.available %} adv-unavailable{% endif %}">
     <header class="adv-head">
-        {% if loop.first and s.available %}<span class="kind-badge kind-alpha">{{ t('adv_best') }}</span>{% endif %}
-        {% if not s.available %}<span class="kind-badge kind-directional">{{ t('adv_unavailable') }}</span>{% endif %}
+        {% if loop.first and s.available %}<span class="status-badge status-ok">{{ t('adv_best') }}</span>{% endif %}
+        {% if not s.available %}<span class="status-badge status-neutral">{{ t('adv_unavailable') }}</span>{% endif %}
         <h3>{{ t('adv_' ~ s.key ~ '_title') }}</h3>
         <span class="adv-score" title="{{ t('adv_score_help') }}">{{ t('adv_score') }} <b class="pk-mono">{{ '%.0f' | format(s.score) }}</b></span>
         {% if s.patch %}<span class="adv-cost adv-cost-{{ s.cost }}">{{ t('adv_cost_' ~ s.cost) }}{% if s.cost_factor %} · {{ '%.1f' | format(s.cost_factor) }}×{% endif %}{% if s.est_minutes %} · ≈ {{ '%.0f' | format(s.est_minutes) }} min{% endif %}</span>{% endif %}

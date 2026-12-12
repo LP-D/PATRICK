@@ -28,8 +28,8 @@
             {% endfor %}
         </div>
         {% endif %}
-        <p class="earn-row"><button type="button" class="btn earn-run" data-url="/fragments/earn-study?study={{ st.id }}&amp;scope={{ scope | urlencode }}{% if batch %}&amp;batch={{ batch }}{% endif %}">{{ t('earn_card_compute') }}</button>
-            <button type="button" class="btn earn-force" hidden>{{ t('earn_card_recompute') }}</button></p>
+        <p class="earn-row"><button type="button" class="btn-secondary earn-run" data-url="/fragments/earn-study?study={{ st.id }}&amp;scope={{ scope | urlencode }}{% if batch %}&amp;batch={{ batch }}{% endif %}">{{ t('earn_card_compute') }}</button>
+            <button type="button" class="btn-secondary earn-force" hidden>{{ t('earn_card_recompute') }}</button></p>
         <div class="earn-result" aria-live="polite"></div>
     </article>
     {% endfor %}

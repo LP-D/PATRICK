@@ -37,11 +37,11 @@
 <p class="pred-legend" data-keep>
     {% if kind == 'alpha' %}
     {{ status_badge('▲▲ ' ~ t.tx('Surperformance forte'), 'ok') }} {{ status_badge('▲ ' ~ t.tx('Surperformance faible'), 'ok') }}
-    {{ status_badge('▼ ' ~ t.tx('Sous-performance faible'), 'warning') }} {{ status_badge('▼▼ ' ~ t.tx('Sous-performance forte'), 'warning') }}
+    {{ status_badge('▼ ' ~ t.tx('Sous-performance faible'), 'error') }} {{ status_badge('▼▼ ' ~ t.tx('Sous-performance forte'), 'error') }}
     {{ q(t('pred_help_alpha') ~ ' ' ~ legend_rules) }}
     {% else %}
     {{ status_badge('▲▲ ' ~ t('cb_c3'), 'ok') }} {{ status_badge('▲ ' ~ t('cb_c2'), 'ok') }}
-    {{ status_badge('▼ ' ~ t('cb_c1'), 'warning') }} {{ status_badge('▼▼ ' ~ t('cb_c0'), 'warning') }}
+    {{ status_badge('▼ ' ~ t('cb_c1'), 'error') }} {{ status_badge('▼▼ ' ~ t('cb_c0'), 'error') }}
     {{ q(t('pred_help_dir') ~ ' ' ~ legend_rules) }}
     {% endif %}
 </p>

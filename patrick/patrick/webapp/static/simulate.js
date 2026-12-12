@@ -10,7 +10,7 @@
     var I18N = window.I18N || {};
     function tr(key, fallback, params) {
         var s = I18N[key] || fallback || key;
-        return params ? s.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
+        return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
     }
     var flash = document.getElementById("fund-flash");
     function say(text, kind) {

@@ -25,7 +25,7 @@
 /* ---- dictionnaire ---- */
 .kb-filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .kb-filter-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.kb-filter-label { font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
+.kb-filter-label { font-size: var(--fs-sm); color: var(--text-3); }
 .kb-select-label select { min-width: 0; max-width: 100%; }
 .kb-select-label { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--text-2); }
 .kb-chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 12px; border-radius: var(--radius-pill); font: inherit; font-size: var(--fs-sm); cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line-strong); }
@@ -48,7 +48,7 @@
 .kb-term:hover .kb-link, .kb-link:focus-visible { opacity: 1; }
 .kb-formula { margin: 8px 0; padding: 8px 14px; overflow-x: auto; border-radius: var(--radius-lg); background: var(--surface-2); }
 .kb-term-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 8px; }
-.kb-foot-label { font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
+.kb-foot-label { font-size: var(--fs-xs); color: var(--text-3); }
 .kb-ref { display: inline-block; padding: 1px 9px; border-radius: var(--radius-pill); font-size: var(--fs-xs); text-decoration: none; color: var(--text-2); border: 1px solid var(--line); background: var(--surface); }
 .kb-ref:hover { background: var(--surface-2); color: var(--text); }
 .kb-course-link { margin-left: auto; font-size: var(--fs-sm); color: var(--brand); text-decoration: none; }
@@ -57,7 +57,7 @@
 /* ---- lecture d'un cours ---- */
 .kb-reader { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 28px; align-items: start; }
 .kb-toc { position: sticky; top: calc(var(--stick-top) + 16px); max-height: calc(100vh - 100px); overflow: auto; padding: 4px 10px 12px 0; border-right: 1px solid var(--line); }
-.kb-toc-title { margin: 0 0 4px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .07em; color: var(--text-3); }
+.kb-toc-title { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 .kb-toc-list { margin: 8px 0 0; padding: 0; list-style: none; }
 .kb-toc-item a { display: block; padding: 3px 8px; border-left: 2px solid transparent; font-size: var(--fs-sm); line-height: 1.35; color: var(--text-2); text-decoration: none; }
 .kb-toc-item a:hover { color: var(--text); background: var(--surface-2); }

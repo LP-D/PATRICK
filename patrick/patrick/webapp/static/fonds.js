@@ -432,7 +432,7 @@
         return out;
     }
     function fill(template, values) {
-        return template.replace(/\{(\w+)\}/g, function (m, key) { return values[key] === undefined ? m : values[key]; });
+        return window.PatrickPlural(template, values).replace(/\{(\w+)\}/g, function (m, key) { return values[key] === undefined ? m : values[key]; });
     }
     async function autoAct(btn, act) {
         var box = btn.closest(".fund-auto");

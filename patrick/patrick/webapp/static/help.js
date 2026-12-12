@@ -8,6 +8,7 @@
    Trois règles gardent les « ? » utiles :
    - une phrase courte (`INLINE_MAX`) reste affichée : pas de « ? » pour si peu, le lecteur est un initié ;
    - un seul « ? » par zone : le texte hors de tout cadre rejoint le titre de la page, deux textes identiques n'en font qu'un ;
+     si le titre porte déjà un appel de glossaire, ses définitions suivent l'aide dans la même bulle ;
    - une donnée n'est jamais de l'aide : le contenu d'une cellule de tableau, d'un résumé ou d'une bulle de survol
      (`.pop-content`, recopié dans `.pred-pop` par predictions_pop.js) n'est pas replié. */
 (function () {
@@ -126,6 +127,11 @@
         if (!entry) {
             button = makeButton(anchor ? contextName(anchor) : "");
             entry = { button: button, items: [] };
+            var note = anchor && anchor.matches(PAGE_TITLE) && window.PatrickGlossary ? anchor.querySelector(".info-icon") : null;
+            if (note) {
+                entry.terms = note.getAttribute("data-term");
+                note.remove();
+            }
             if (anchor && anchor === link) {
                 link.parentNode.insertBefore(button, link.nextSibling);
             } else if (anchor && anchor === label) {
@@ -206,6 +212,7 @@
             Array.prototype.forEach.call(el.childNodes, function (n) { para.appendChild(n.cloneNode(true)); });
             p.appendChild(para);
         });
+        if (button._help.terms) window.PatrickGlossary.definitions(button._help.terms).forEach(function (para) { p.appendChild(para); });
         p.classList.remove("hidden");
         opener = button;
         openedAt = Date.now();

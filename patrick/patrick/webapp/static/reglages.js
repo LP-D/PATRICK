@@ -3,7 +3,7 @@
     "use strict";
     var I18N = window.I18N || {};
     function tr(key, vars) {
-        var text = I18N[key] || key;
+        var text = window.PatrickPlural(I18N[key] || key, vars);
         Object.keys(vars || {}).forEach(function (k) { text = text.replace("{" + k + "}", vars[k]); });
         return text;
     }

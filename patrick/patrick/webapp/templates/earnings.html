@@ -58,7 +58,7 @@
 <h2>{{ t('earn_snapshot_title') }}</h2>
 {{ glossary_terms(['earn_snapshot'], t) }}
 <p class="hint">{{ t('earn_snapshot_hint') }}</p>
-<p><button type="button" class="btn" id="earn-snapshot">{{ t('earn_snapshot_btn') }}</button> <span id="earn-snapshot-status" role="status" aria-live="polite" data-keep></span></p>
+<p><button type="button" class="btn-secondary" id="earn-snapshot">{{ t('earn_snapshot_btn') }}</button> <span id="earn-snapshot-status" role="status" aria-live="polite" data-keep></span></p>
 </section>
 
 <section class="card" id="earn-config-card">
@@ -81,8 +81,8 @@
     <label>{{ t('earn_cfg_wins') }}<input type="number" name="winsorize" value="{{ cfg.winsorize }}" min="0" max="0.24" step="0.01"></label>
     <label>{{ t('earn_cfg_minev') }}<input type="number" name="min_events" value="{{ cfg.min_events }}" min="3" max="60"></label>
     <label>{{ t('earn_cfg_big') }}<input type="number" name="big_move_sigma" value="{{ cfg.big_move_sigma }}" min="1" max="8" step="0.5"></label>
-    <p class="earn-row"><button type="submit" class="btn">{{ t('earn_cfg_save') }}</button>
-        <button type="button" class="btn" id="earn-recompute" hidden>{{ t('earn_recompute') }}</button>
+    <p class="earn-row"><button type="submit" class="btn-secondary">{{ t('earn_cfg_save') }}</button>
+        <button type="button" class="btn-secondary" id="earn-recompute" hidden>{{ t('earn_recompute') }}</button>
         <span id="earn-config-status" role="status" aria-live="polite" data-keep></span></p>
 </form>
 </section>
@@ -98,7 +98,7 @@
         {% for s in sectors %}<option value="sector:{{ s }}"{% if scope == 'sector:' ~ s %} selected{% endif %}>{{ t('earn_scope_sector', s=s) }}</option>{% endfor %}
     </select>
     <input type="text" id="earn-scope-symbol" placeholder="{{ t('earn_scope_symbol_ph') }}" pattern="[A-Za-z0-9.^=\-_]{1,20}" aria-label="{{ t('earn_scope_symbol') }}">
-    <button type="button" class="btn" id="earn-compute-all">{{ t('earn_compute_all') }}</button>
+    <button type="button" class="btn-secondary" id="earn-compute-all">{{ t('earn_compute_all') }}</button>
     <span id="earn-compute-status" role="status" aria-live="polite" data-keep></span></p>
 <div id="earn-library">{{ lazy_block('/fragments/earn-library?scope=' ~ (scope | urlencode) ~ ('&batch=' ~ batch.batch_id if batch else ''), 6, t('sb_loading'), t('lazy_retry')) }}</div>
 </section>
@@ -107,7 +107,7 @@
 <h2>{{ t('earn_ledger_title') }}
     {{ help_icon('earn_fdr', t('gl_t_earn_fdr'), t('glossary_open_aria', term=t('gl_t_earn_fdr'))) }}
 </h2>
-<p><button type="button" class="btn" id="earn-ledger-run" data-url="/fragments/earn-ledger?scope={{ scope | urlencode }}{% if batch %}&amp;batch={{ batch.batch_id }}{% endif %}">{{ t('earn_ledger_btn') }}</button></p>
+<p><button type="button" class="btn-secondary" id="earn-ledger-run" data-url="/fragments/earn-ledger?scope={{ scope | urlencode }}{% if batch %}&amp;batch={{ batch.batch_id }}{% endif %}">{{ t('earn_ledger_btn') }}</button></p>
 <div id="earn-ledger" aria-live="polite"></div>
 </section>
 

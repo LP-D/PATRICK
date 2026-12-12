@@ -13,7 +13,7 @@
     function saveKnown() { try { if (known) sessionStorage.setItem(SESSION_KEY, JSON.stringify(known)); else sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* sans stockage : base reprise à chaque page */ } }
 
     function T(key, params) {
-        var text = I18N[key] || key;
+        var text = window.PatrickPlural(I18N[key] || key, params);
         Object.keys(params || {}).forEach(function (k) { text = text.split("{" + k + "}").join(String(params[k])); });
         return text;
     }

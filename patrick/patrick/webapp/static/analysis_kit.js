@@ -14,7 +14,7 @@
         var text = I18N[key];
         if (text === undefined) text = key;
         if (!params) return text;
-        return text.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined && params[k] !== null ? params[k] : m; });
+        return window.PatrickPlural(text, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined && params[k] !== null ? params[k] : m; });
     }
 
     // ------------------------------------------------------------------ formats

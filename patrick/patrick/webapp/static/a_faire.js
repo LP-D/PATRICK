@@ -7,7 +7,7 @@
     var status = document.getElementById("td-status");
 
     function fmt(text, vars) {
-        return String(text).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
+        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
     }
     function withLang(url) {
         var lang = new URLSearchParams(window.location.search).get("lang");

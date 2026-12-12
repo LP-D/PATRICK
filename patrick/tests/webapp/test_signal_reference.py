@@ -113,7 +113,7 @@ def test_page_says_which_value_the_predicted_move_starts_from(tmp_path, monkeypa
     assert "Volatilité US" in html and ("Ouvert" in html or "Fermé" in html)       # ^VIX : le marché et son état
     assert expected in html
     # 2024-06-01 est un samedi : 5 séances plus tard = vendredi 2024-06-07
-    assert "Mouvement prédit : de cette valeur à la clôture du ≈ 2024-06-07 (5 séance(s) plus tard)." in html
+    assert "Mouvement prédit : de cette valeur à la clôture du ≈ 2024-06-07 (5 séances plus tard)." in html
     assert ("Le signal sera jugé par rapport à la clôture." in html) is (bar_final is False)
     assert "Confiance : probabilité que le modèle donne à ce mouvement" in html     # ce qu'est l'indice de confiance
     assert ("Cours de départ non enregistré." in html) is (bar_final is not None)    # connue sans cours : on le dit

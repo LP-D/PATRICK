@@ -630,7 +630,7 @@
             {% for r in recent_runs %}
             <li>
                 <a href="/runs/{{ r.run_id }}">{{ r.name or r.run_id }}</a>
-                <span class="recent-runs-meta" title="{{ r.target }}">{{ r.target | iname }}/{{ r.horizon }}{{ t('day_suffix') }} · {{ r.status }}</span>
+                <span class="recent-runs-meta" title="{{ r.target }}">{{ r.target | iname }}/{{ r.horizon }}{{ t('day_suffix') }} · {{ r.status | run_status }}</span>
                 <span class="recent-runs-value" title="{{ t('pm_AUC_dir') }} · {{ t('pm_Brier_up') }}">{% if r.panel and r.panel.AUC_dir is not none %}{{ r.panel.AUC_dir | pmfmt('AUC_dir') }} · {{ r.panel.Brier_up | pmfmt('Brier_up') }}{% else %}<span class="na">—</span>{% endif %}</span>
                 {# « meilleur de 0 essai(s) » sur un run en cours était une
                    contrepartie de fiabilité qui affirmait une fausseté : il n'y

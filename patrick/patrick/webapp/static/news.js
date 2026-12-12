@@ -5,7 +5,7 @@
     var timer = null;
 
     function fmt(template, values) {
-        return (template || "").replace(/\{(\w+)\}/g, function (_, k) { return values[k] !== undefined ? values[k] : ""; });
+        return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values[k] !== undefined ? values[k] : ""; });
     }
 
     function status(text) {

@@ -165,7 +165,7 @@
     // ------------------------------------------------------------------ utilitaires d'environnement
     function lang() { return (root.document && root.document.documentElement.lang) || "fr"; }
     function tr(key, fallback) { var I = root.I18N || {}; return I[key] || fallback || key; }
-    function fmtStr(text, params) { return text.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }); }
+    function fmtStr(text, params) { return (root.PatrickPlural ? root.PatrickPlural(text, params) : text).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }); }
     var cssCache = null;
     function token(name) {
         if (!cssCache) cssCache = getComputedStyle(root.document.documentElement);

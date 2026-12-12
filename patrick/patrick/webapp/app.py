@@ -318,7 +318,14 @@ def _horizon_label(h) -> str:
         return f"{h}{day}"
 
 
+def run_status_label(status) -> str:
+    """État d'un run dans la langue de la requête (« done » -> « terminé ») ; un état inconnu s'affiche tel quel."""
+    key = f"run_st_{status}"
+    return i18n.ui_t(key) if key in i18n.STRINGS else str(status or "—")
+
+
 templates.env.filters["hlabel"] = _horizon_label
+templates.env.filters["run_status"] = run_status_label          # « done » en base, « terminé » à l'écran (langue de la requête)
 
 
 @pass_context
@@ -2126,19 +2133,20 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
     return {"groups": groups, "horizons": horizons, "kind": kind, "n_alpha": n_alpha}
 
 
-# (direction, amplitude) -> (libelle, fleches, etat du badge) : les 4 mouvements du modele.
+# (direction, amplitude) -> (libelle, fleches, etat du badge) : les 4 mouvements du modele. Une baisse est rouge (`error` = `--neg`) :
+# le jaune (`warning`) reste a l'alerte.
 _PREDICTION_SIGNALS = {
     ("UP", "FORT"): ("Hausse forte", "▲▲", "ok"),
     ("UP", "FAIBLE"): ("Hausse faible", "▲", "ok"),
-    ("DOWN", "FAIBLE"): ("Baisse faible", "▼", "warning"),
-    ("DOWN", "FORT"): ("Baisse forte", "▼▼", "warning"),
+    ("DOWN", "FAIBLE"): ("Baisse faible", "▼", "error"),
+    ("DOWN", "FORT"): ("Baisse forte", "▼▼", "error"),
 }
 # Idem pour un modèle alpha : il prédit l'écart de rendement face au benchmark, pas le sens du prix.
 _PREDICTION_SIGNALS_ALPHA = {
     ("UP", "FORT"): ("Surperformance forte", "▲▲", "ok"),
     ("UP", "FAIBLE"): ("Surperformance faible", "▲", "ok"),
-    ("DOWN", "FAIBLE"): ("Sous-performance faible", "▼", "warning"),
-    ("DOWN", "FORT"): ("Sous-performance forte", "▼▼", "warning"),
+    ("DOWN", "FAIBLE"): ("Sous-performance faible", "▼", "error"),
+    ("DOWN", "FORT"): ("Sous-performance forte", "▼▼", "error"),
 }
 _LIVE_CLASS_ORDER = (3, 2, 1, 0)  # indices de classe : 3 hausse forte ... 0 baisse forte
 _LIVE_CLASS_LABELS = {3: "Hausse forte", 2: "Hausse faible", 1: "Baisse faible", 0: "Baisse forte"}

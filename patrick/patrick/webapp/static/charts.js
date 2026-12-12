@@ -8,7 +8,7 @@
     var NS = "http://www.w3.org/2000/svg";
 
     function tr(key, fallback) { return I18N[key] || fallback || key; }
-    function fmtStr(text, params) { return text.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }); }
+    function fmtStr(text, params) { return window.PatrickPlural(text, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }); }
 
     // ------------------------------------------------------------------ formats
     function num(v, d) {
