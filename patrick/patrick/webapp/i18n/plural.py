@@ -34,7 +34,7 @@ def _inflect(word: str, ending: str, plural: bool) -> str:
     if ending == "aux":                                   # signal(aux) -> signal / signaux
         return word[:-2] + "aux" if plural and word.endswith("al") else word
     if ending == "ies":                                   # entry(ies), categor(ies) -> entry / entries, category / categories
-        stem = word[:-1] if word.endswith("y") else word
+        stem = word.removesuffix("y")
         return stem + ("ies" if plural else "y")
     return word + ending if plural else word
 

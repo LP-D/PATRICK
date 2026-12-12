@@ -20,7 +20,6 @@ from patrick.webapp.i18n.analysis import (
 )
 from patrick.webapp.i18n.asset import ASSET_STRINGS
 from patrick.webapp.i18n.charts import CHART_JS_KEYS, CHART_STRINGS
-from patrick.webapp.i18n.plural import agree
 from patrick.webapp.i18n.earnings import EARN_JS_KEYS, EARN_STRINGS
 from patrick.webapp.i18n.fund import FUND_JS_KEYS, FUND_STRINGS
 from patrick.webapp.i18n.health import HEALTH_STRINGS
@@ -29,6 +28,7 @@ from patrick.webapp.i18n.live import LIVE_STRINGS
 from patrick.webapp.i18n.models import MODELS_JS_KEYS, MODELS_STRINGS, PAGE_JS_KEYS
 from patrick.webapp.i18n.pages import PAGES_JS_KEYS, PAGES_STRINGS
 from patrick.webapp.i18n.placements import PLACEMENTS_STRINGS
+from patrick.webapp.i18n.plural import agree
 from patrick.webapp.i18n.settings import SETTINGS_JS_KEYS, SETTINGS_STRINGS
 from patrick.webapp.i18n.strategies import STRATEGIES_STRINGS
 from patrick.webapp.i18n.text import TEXT_JS_KEYS, TEXT_STRINGS
