@@ -766,8 +766,8 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 /* Sans phrase visible sous le titre (aucune, ou repliée derrière le « ? » par help.js), le premier panneau garde l'écart d'un bloc :
    4 px ne conviennent qu'à un titre suivi de son sous-titre. Dans `.page-header`, c'est l'en-tête qui porte la marge. */
 .page-title:where(:not(:has(+ :is(.page-subtitle, .hint):not(.help-folded)))) { margin-bottom: var(--space-md); }
-.page-header .page-title { margin-bottom: 4px; }
-.page-header:has(.page-subtitle.help-folded) { margin-bottom: 12px; }   /* sous-titre replié : 4 + 12 = 16 px, comme les autres pages */
+.page-header .page-title { margin-bottom: var(--space-xs); }
+.page-header:has(.page-subtitle.help-folded) { margin-bottom: var(--space-12); }   /* sous-titre replié : 4 + 12 = 16 px, comme les autres pages */
 .page-subtitle {
   max-width: 88ch;
   margin: 0 0 var(--space-md);

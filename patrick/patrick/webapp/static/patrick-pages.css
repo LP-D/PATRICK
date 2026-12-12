@@ -1038,6 +1038,10 @@ a.visually-hidden[href="#main"]:focus {
 .history-table .hc-actions { width: 76px; text-align: right; }
 .history-table .hc-date { width: 132px; color: var(--text-2); }
 .history-table .hc-name { font-weight: 500; }
+/* Le nom se coupe, jamais son repère : « suspect » signale une fuite de données et doit rester lisible. */
+.hc-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.hc-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hc-name-line > .tag { flex: none; }
 /* Tableau ML et DL : largeurs par classe de colonne, jamais par rang (une colonne ajoutée décalait toutes les suivantes). Le run et la
    cible se partagent la place restante. */
 .history-table-cls .hc-actions { width: 108px; text-overflow: clip; }

@@ -42,6 +42,12 @@ def test_history_column_widths_follow_classes_not_ranks():
         assert f".hc-{name}" in CSS, name
 
 
+def test_the_suspect_tag_is_never_cut_with_the_name_of_the_run():
+    template = (STATIC.parent / "templates" / "runs.html").read_text(encoding="utf-8")
+    assert '<span class="hc-name-text">{{ (r.name or r.run_id) | safe }}</span>' in template
+    assert ".hc-name-line > .tag { flex: none; }" in CSS
+
+
 def test_no_text_rule_goes_below_eleven_pixels():
     assert re.findall(r"font-size: ?(?:[1-9]|10)(?:\.\d+)?px", CSS) == []
 
