@@ -94,4 +94,4 @@ def test_synthesis_says_how_many_runs_are_outside_the_family(tmp_path, monkeypat
     _dm(conn, "b756", 0.001)
     conn.close()
     html = TestClient(app).get("/").text
-    assert "1 run(s) à 504/756 j hors famille" in html
+    assert "1 run à 504/756 j hors famille" in html
