@@ -1,0 +1,158 @@
+# Envoi des runs au fil de l'eau
+
+Date : 2026-12-12. Statut : **à valider par Léon**, rien n'est codé. Suite de l'étude du même jour sur les sauvegardes. Complète l'ADR 0020 (partage en clair) et `docs/ops/partage-entre-pc.md`.
+
+## 1. Intention
+
+Demande de Léon : ne plus tout réenregistrer chaque jour, noter ce qui a changé et l'enregistrer au fur et à mesure, pour laisser la nuit aux prédictions.
+
+Ce que ce chantier doit donner :
+
+- un run terminé est en sécurité sur le Drive **dans l'heure**, même pendant un entraînement ou une longue passe de prédictions ;
+- l'autre PC le reçoit sans qu'il faille fermer PATRICK ;
+- le travail de nuit lié au partage devient négligeable.
+
+Hors du chantier : la sauvegarde complète de la nuit sur D: (elle reste, voir §7) ; la réduction de l'historique des cours déjà enregistré (chantier suivant, voir §8) ; le partage des fonds et du patrimoine (déjà au fil de l'eau).
+
+À ne surtout pas produire : un run présent deux fois, un champion attribué au mauvais modèle, un compteur d'essais faussé (il sert au Sharpe déflaté), ou un entraînement ralenti ou bloqué par le partage.
+
+## 2. État mesuré le 12/12/2026 (PC `DESKTOP-AV3KKV0`)
+
+| Mesure | Valeur |
+|---|---|
+| Dernière publication de la recherche par ce PC | 15/11 |
+| Runs terminés ici et absents du partage | 2 341 (2 255 réussis, 86 en échec) |
+| Runs de l'autre PC absents d'ici | 568 |
+| Écrit par la dernière publication de l'autre PC | 10,8 Go, dont 8 Go de base |
+| Rythme récent | 6 à 240 runs par jour, une centaine en moyenne |
+| Fichiers de cours cités par les 2 341 runs | 862, dont 835 encore présents : 2,0 Go |
+
+Pourquoi rien ne part : la publication refuse de tourner pendant un entraînement, et refuse aussi tant que le partage contient des données non fusionnées. Or la fusion exige que PATRICK soit fermé. Avec des entraînements presque continus, ces conditions ne sont presque jamais réunies ensemble.
+
+## 3. Approches
+
+| | Principe | Pour | Contre |
+|---|---|---|---|
+| **A. Un petit fichier par lot de runs** (retenue) | Chaque heure, les runs finis depuis le dernier envoi partent dans un petit fichier propre à ce PC | Reprend la fusion existante et le principe de `funds-<pc>` ; quelques Mo ; jamais deux PC sur le même fichier | Beaucoup de petits fichiers avec le temps |
+| B. Sauvegarde des pages modifiées de la base | Ne copier que les blocs du fichier SQLite qui ont changé | Aucun changement de logique | 63 % des pages changent en 4 jours, presque toutes du cache : gain presque nul tant que les caches sont dans la base |
+| C. Alléger la publication actuelle | Garder l'envoi complet, sans les cours inutiles | Le plus court à écrire | Réécrit toujours 8 Go, et reste bloqué par les mêmes conditions |
+
+Léon a retenu A le 12/12 (« Oui » à « je prépare le plan de l'envoi par run »).
+
+## 4. Le paquet
+
+Dans le dossier partagé, un sous-dossier par PC, où lui seul écrit :
+
+```
+runs/DESKTOP-AV3KKV0/000001.db.gz     une petite base SQLite, schéma complet, qui ne contient que ces runs
+runs/DESKTOP-AV3KKV0/000001.json      écrit en dernier : empreinte, taille, version de schéma, liste des runs,
+                                      modèles et fichiers de cours joints, repères des registres
+models/<empreinte>/…                  inchangé : seuls les modèles manquants sont copiés
+store/snapshot=…/raw_X__….parquet     inchangé : seulement les fichiers cités par ces runs
+```
+
+Contenu d'un paquet :
+
+- **Runs** `done` ou `failed` jamais publiés, avec tout ce qui en dépend (essais, plis, prédictions, métriques, `job`, `snapshot`, `data_quality_issue`, `model_archive`…). Liste des tables : celle de `sync/merge.py`, seule source, pour qu'une table ajoutée ne soit pas oubliée d'un côté.
+- **Registres** qui ne font que s'allonger (`trial_registry`, `holdout_access`, `prediction_journal`) : les lignes au-delà du repère noté dans le paquet précédent. Pour le journal, seulement celles de ce PC (`imported_from IS NULL`).
+- **Champions** promus ou changés depuis le paquet précédent, **même si leur run est parti plus tôt**. 551 champions sur 5 224 ont été promus plus de deux heures après la fin de leur run ; la règle actuelle (un champion ne voyage qu'avec son run) en perdrait beaucoup avec des envois rapprochés.
+- **Jamais** : caches (`vol_model_cache`, `shap_selection_cache`), fonds, patrimoine, état d'exécution. Le contrôle « nom d'utilisateur du PC » s'applique comme aujourd'hui.
+
+« Jamais publié » = run local, moins ceux de la photo complète du partage, moins ceux déjà listés dans un paquet de n'importe quel PC. Un run reçu de l'autre PC n'est donc pas renvoyé.
+
+Taille d'un lot : 50 runs au plus ; le reste part dans les lots suivants du même passage.
+
+## 5. Envoi et réception
+
+**Envoi.** Par la tâche horaire `PATRICK-Sync`, qui existe déjà. Lecture seule sur la base : il tourne pendant un entraînement. Aucun ajout dans le worker.
+
+**Réception**, à chaque passage de `sync auto`, pour chaque paquet d'un autre PC pas encore vu, dans l'ordre :
+
+1. contrôler taille et empreinte ; un fichier pas encore recopié par le Drive est réessayé une heure plus tard ;
+2. amener le paquet à la version de schéma locale. S'il est **plus récent** que le code d'ici : le laisser, le dire, le reprendre après la mise à jour ;
+3. contrôler les liens internes **du paquet** (clés étrangères), pas de toute la base ;
+4. fusionner par `merge_databases`, en une transaction : tout passe ou rien n'est écrit ;
+5. appliquer les champions : le plus récent gagne, comme aujourd'hui. Le modèle est retrouvé par le run et son essai marqué `is_best` ;
+6. copier les modèles manquants.
+
+Le point 5 est sûr : sur la base réelle, aucun run n'a deux essais `is_best` et tous les champions en sont un. Le numéro d'ordre de l'essai ne conviendrait pas, car l'arrivée d'un champion de l'ombre supprime des essais. La promotion d'un run `failed` par `SHADOW_ERROR` doit aussi le repasser en `done`, comme `champions.promote`.
+
+Les **fichiers de cours** reçus ne sont rangés dans le magasin local qu'au lancement de PATRICK. L'index du magasin (`_index.json`) est relu puis réécrit en entier sans verrou : y toucher pendant une passe de prédictions pourrait effacer une entrée. Ils sont insérés **avant** les versions locales, jamais en dernier : « dernière version » se lit en fin de liste, et la fusion actuelle peut y mettre une version plus ancienne de l'autre PC. Ce défaut est à corriger au passage.
+
+Pas de sauvegarde complète avant chaque paquet : la transaction suffit, et la sauvegarde de la nuit reste.
+
+### Mesures de faisabilité
+
+Envoi, sur la base réelle pendant que la sauvegarde tournait :
+
+| Lot | Fichier | Compressé | Préparation |
+|---|---|---|---|
+| 1 run | 1,7 Mo | 0,3 Mo | 1 s |
+| 20 runs | 22,6 Mo | 5,7 Mo | 2 s |
+| 200 runs | 222,5 Mo | 55,5 Mo | 38 s |
+
+Réception, sur une copie de la base : avec `merge_databases` telle qu'elle est aujourd'hui, pendant qu'un autre programme y écrivait 20 fois par seconde :
+
+| Lot | Attente la plus longue imposée à l'autre programme | Durée totale |
+|---|---|---|
+| 1 run | 0,3 s | 90 s |
+| 19 runs | 2,8 s | 122 s |
+| 180 runs | 13,3 s | 126 s |
+
+- Presque toute la durée vient du dernier contrôle, qui relit les liens internes de **toute** la base (91 à 111 s mesuré seul), sans bloquer personne. Le point 3 ci-dessus le limite au paquet.
+- PATRICK attend jusqu'à 30 s avant d'abandonner une écriture : à 50 runs au plus par lot, la marge est large, même PATRICK ouvert.
+- Les prédictions des 200 runs fusionnés sont identiques à celles des runs d'origine (nombre de lignes et totaux).
+- Non mesuré : les registres et le rattrapage complet, la copie depuis le Drive, et l'effet sur un vrai entraînement en cours.
+
+## 6. Mise en route
+
+1. Mettre les deux PC à jour **avant** d'activer : un ancien code ignore le dossier `runs/`, il ne recevrait donc rien.
+2. Faire une dernière fusion classique (568 runs à recevoir ici), PATRICK fermé.
+3. Premier envoi d'ici : 2 341 runs, soit 47 lots, environ 650 Mo, plus 2 Go de cours et les modèles manquants.
+4. La réception de ce rattrapage sur l'autre PC se fait lot par lot, sans étape particulière.
+
+Réglage `sync_packets` par PC, coupé par défaut, activé par `patrick sync setup --packets`. Retour en arrière : le couper, le partage complet reprend.
+
+## 7. Ce qui change pour le reste
+
+- La **publication complète** passe de toutes les 24 h à tous les 30 jours une fois les paquets actifs. Elle sert de point de départ à un nouveau PC. Elle ne copie plus que les cours cités par un run : 2 713 versions sur 102 624.
+- La **sauvegarde de nuit** sur D: ne change pas. Elle prend 6 à 9 minutes et couvre ce que les paquets ne portent pas (caches, fonds, patrimoine, prédictions en direct).
+- Les **prédictions en direct** d'un run déjà envoyé restent sur le PC qui les a faites, comme aujourd'hui. Le journal, lui, voyage.
+- Un run **supprimé** sur un PC reste sur l'autre, comme aujourd'hui ; il ne revient plus sur le PC qui l'a supprimé.
+- Réglages > Partage affiche : dernier envoi, runs en attente, derniers lots reçus, motif d'un report.
+
+## 8. Ce que ce chantier ne règle pas
+
+**La place sur D:.** L'historique des cours grossit d'environ 1,9 Go par jour en moyenne (0,6 à 3 Go selon le jour). Avec deux sauvegardes au lieu de trois, il reste environ 6 jours avant que la sauvegarde soit de nouveau refusée.
+
+- **Déjà automatique** : le cache de variables (171 Go pour 150 autorisés) est ramené à son plafond à la fin de chaque entraînement (`system/worker.py`). Le prochain devrait rendre environ 21 Go, soit une dizaine de jours de plus, une seule fois.
+- **Chantier suivant, à concevoir à part** : ne garder que les versions de cours citées par un run, plus quelques repères pour `explain`, `history_repair` et `data_explorer`. 97 % des 207 Go ne sont cités par aucun run. Cela supprime des données sur les deux PC et le Drive : il faudra ton accord sur la règle exacte.
+
+## 9. Découpage
+
+| Étape | Contenu | Utilisable seule ? |
+|---|---|---|
+| 1. Envoi | `sync/packets.py` (choix des runs, construction, publication), réglage, ligne dans `sync status` | Oui : les runs d'ici sont en sécurité sur le Drive |
+| 2. Réception | Fusion des paquets, champions, modèles, cours au lancement | Oui : les deux PC s'échangent leurs runs |
+| 3. Allègement | Publication complète mensuelle et limitée aux cours cités, affichage dans Réglages, ADR et documentation | Termine le chantier |
+
+Chaque étape est une PR.
+
+Contrôles à écrire, au-delà des cas simples :
+
+- aller-retour entre deux bases dont les numéros d'essai se chevauchent : mêmes prédictions, mêmes métriques, run par run ;
+- rejouer un paquet, ou recevoir un run déjà présent par la photo complète : rien ne change, compteur d'essais compris ;
+- champion promu après l'envoi de son run, champion de l'ombre, promotions croisées sur les deux PC ;
+- fichier tronqué, paquet d'un schéma plus récent, coupure au milieu d'une fusion ;
+- envoi et réception pendant qu'un autre processus écrit dans la base ;
+- une table ajoutée au schéma sans être classée (voyage ou ne voyage pas) fait échouer un test ;
+- essai final sur une copie de la vraie base, avant d'activer.
+
+## 10. Choix faits sans te demander
+
+À corriger si l'un d'eux ne te convient pas :
+
+- envoi toutes les heures, et non à la fin de chaque run : cela évite de toucher au programme d'entraînement ;
+- les runs en échec partent aussi, car leurs essais comptent dans le Sharpe déflaté ;
+- photo complète tous les 30 jours ;
+- rien n'est supprimé sur le Drive.
