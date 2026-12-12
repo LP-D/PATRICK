@@ -73,7 +73,7 @@ def test_page_says_what_the_latest_refresh_judged_and_how_many_were_right(tmp_pa
     db.connect(str(tmp_path / "p.db")).close()
     live_refresh._state.update(running=False, total=5, done=5, failed=0, judged=4, judged_right=3,
                                finished_at="2026-10-13T08:00:00+00:00")
-    assert "4 signal(aux) arrivé(s) à échéance, 3 dans le bon sens (75 %)" in TestClient(app).get("/predictions").text
+    assert "4 signaux arrivés à échéance, 3 dans le bon sens (75 %)" in TestClient(app).get("/predictions").text
 
     live_refresh._state.update(judged=0, judged_right=0)
     assert "Dernière évaluation : aucun signal" in TestClient(app).get("/predictions").text   # l'apostrophe est échappée en HTML

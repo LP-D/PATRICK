@@ -17,7 +17,7 @@
     }
 
     function fill(template, values) {
-        return template.replace(/\{(\w+)\}/g, function (m, key) { return key in values ? String(values[key]) : m; });
+        return window.PatrickPlural(template, values).replace(/\{(\w+)\}/g, function (m, key) { return key in values ? String(values[key]) : m; });
     }
 
     function sign(x) { return (x >= 0 ? "+" : "") + x.toFixed(2); }

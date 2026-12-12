@@ -36,7 +36,7 @@ RL_STRINGS: dict[str, dict[str, str]] = {
     "rlp_sec_validation": _s("Validation walk-forward", "Walk-forward validation"),
     "rlp_sec_compute": _s("Calcul", "Compute"),
     "rlp_sec_output": _s("Sortie", "Output"),
-    "rlp_f_target": _s("Cible(s)", "Target(s)"),
+    "rlp_f_target": _s("Cibles", "Targets"),
     "rlp_f_start_date": _s("Début de l'historique", "History start"),
     "rlp_f_families": _s("Familles de variables", "Feature families"),
     "rlp_f_output_dir": _s("Dossier de sortie", "Output folder"),

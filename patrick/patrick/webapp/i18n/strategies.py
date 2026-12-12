@@ -36,7 +36,7 @@ _TEMPLATES = {
                     "Each period, holds the N best performers (and shorts the M worst if requested), optional absolute filter."),
     "dual_momentum": ("Double momentum", "Dual momentum", "Relatif + absolu, sinon liquidités.", "Relative + absolute, else cash.",
                       "Garde le ou les meilleurs instruments sur la période, seulement si leur performance dépasse un seuil ; liquidités sinon (Antonacci).",
-                      "Holds the best instrument(s) over the lookback, only if their return beats a hurdle; cash otherwise (Antonacci)."),
+                      "Holds the best instruments over the lookback, only if their return beats a hurdle; cash otherwise (Antonacci)."),
     "low_vol": ("Faible volatilité", "Low volatility", "Les N plus calmes.", "The N calmest.",
                 "Chaque mois, garde les N instruments les moins volatils (anomalie de faible volatilité).",
                 "Each month, holds the N least volatile instruments (low-volatility anomaly)."),

@@ -221,7 +221,7 @@
   --press-scale: 0.97;                             /* bouton à l'appui */
   --pop-scale: 0.95;                               /* popover, menu, boîte : taille de départ */
   --stretch: 1.12;                                 /* étirement de ce qui se déplace, au milieu du trajet */
-  --sidebar-width: 232px;
+  --sidebar-width: 240px;
   --sidebar-collapsed: 56px;
   --topbar-h: 48px;
   /* Bandeau des variations (collant, tout en haut) : sa hauteur ne compte que s'il est affiché ; tout ce qui se colle sous la barre du
@@ -763,6 +763,11 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   letter-spacing: -0.022em;
   color: var(--text);
 }
+/* Sans phrase visible sous le titre (aucune, ou repliée derrière le « ? » par help.js), le premier panneau garde l'écart d'un bloc :
+   4 px ne conviennent qu'à un titre suivi de son sous-titre. Dans `.page-header`, c'est l'en-tête qui porte la marge. */
+.page-title:where(:not(:has(+ :is(.page-subtitle, .hint):not(.help-folded)))) { margin-bottom: var(--space-md); }
+.page-header .page-title { margin-bottom: var(--space-xs); }
+.page-header:has(.page-subtitle.help-folded) { margin-bottom: var(--space-12); }   /* sous-titre replié : 4 + 12 = 16 px, comme les autres pages */
 .page-subtitle {
   max-width: 88ch;
   margin: 0 0 var(--space-md);
@@ -778,10 +783,8 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--brand);
 }
 
@@ -799,8 +802,9 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 
 /* ============ KPI grid ============ */
 
-/* Tableau d'affichage façon terminal : les KPI sont des cases jointes par un filet de 1 px (la grille montre le fond),
-   pas des cartes séparées ; aucune entrée animée, un terminal affiche tout de suite. */
+/* Tableau d'affichage façon terminal : les KPI sont des cases jointes par un filet de 1 px (porté par chaque case),
+   pas des cartes séparées ; aucune entrée animée, un terminal affiche tout de suite. La grille a le fond des cases : une dernière
+   rangée incomplète reste une surface vide, jamais un pavé gris. */
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
@@ -809,8 +813,12 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--line);
+  background: var(--surface);
 }
+.metric-grid > .metric { box-shadow: 1px 1px 0 var(--line); }
+/* 7 ou 8 KPI : quatre colonnes au plus ; 9 ou 10 : cinq. Deux rangées presque pleines au lieu de 6 + 1 ou 6 + 3. */
+.metric-grid:is(:has(> :nth-child(7):last-child), :has(> :nth-child(8):last-child)) { grid-template-columns: repeat(auto-fit, minmax(max(168px, (100% - 8px) / 4), 1fr)); }
+.metric-grid:is(:has(> :nth-child(9):last-child), :has(> :nth-child(10):last-child)) { grid-template-columns: repeat(auto-fit, minmax(max(168px, (100% - 8px) / 5), 1fr)); }
 
 .metric {
   position: relative;
@@ -1084,6 +1092,9 @@ button.primary:disabled, .btn:disabled {
   transition: transform 300ms var(--ease-out);
 }
 .btn-arrow:hover::after { transform: translateX(3px); }
+/* `hidden` l'emporte sur le `display` de ces composants (sans cela, « Recalculer » s'affichait avant tout calcul, et « Épinglés » sans épingle).
+   Pas de règle générale : `.nav-tree`, la cloche et les bulles restent affichés pour leur repli ou leur fondu de sortie. */
+:is(button, .btn, .btn-secondary, .btn-ghost, .sidebar-nav-group, .machine-chip, .machine-eta, .queue-frise, .exp-check)[hidden] { display: none; }
 .btn-ghost {
   display: inline-flex; align-items: center; gap: 6px;
   height: var(--control-h); padding: 0 10px;
@@ -1148,7 +1159,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   background: linear-gradient(color-mix(in srgb, var(--brand) 30%, transparent), color-mix(in srgb, var(--brand) 30%, transparent)), var(--surface);
 }
 .run-form select[multiple] option:disabled { color: var(--text-3); }
-.run-form optgroup { color: var(--text-3); font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.04em; }
+.run-form optgroup { color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; }
 .run-form optgroup option { color: var(--text); font-size: var(--fs-base); font-weight: 400; letter-spacing: 0; }
 
 /* Controls outside .run-form (portfolio pairs, runs filters, ...): same look,
@@ -1207,11 +1218,9 @@ fieldset {
 }
 legend {
   padding: 0 8px 0 0;
-  font-size: var(--fs-xs);
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
 }
 .subgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 var(--space-md); }
 .subfieldset { margin: 8px 0 16px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -1346,7 +1355,7 @@ legend {
   cursor: pointer;
   transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out), background 120ms var(--ease-out);
 }
-.info-icon::before, .help-q::before { content: "?"; font-size: 10px; font-weight: 700; }
+.info-icon::before, .help-q::before { content: "?"; font-size: var(--fs-xs); font-weight: 600; }
 .info-icon:hover, .info-icon:focus-visible, .help-q:hover, .help-q:focus-visible, .help-q[aria-expanded="true"] { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
 .info-icon::after, .help-q::after { content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; transform: translate(-50%, -50%); }
 

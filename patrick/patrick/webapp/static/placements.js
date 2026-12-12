@@ -323,7 +323,7 @@
     try { T = JSON.parse(doc.getElementById("pl-i18n").textContent || "{}"); } catch (e) { T = {}; }
     var lang = doc.documentElement.lang || "fr";
     function t(key, params) {
-        var s = T[key] || key;
+        var s = window.PatrickPlural(T[key] || key, params);
         if (params) Object.keys(params).forEach(function (k) { s = s.split("{" + k + "}").join(params[k]); });
         return s;
     }

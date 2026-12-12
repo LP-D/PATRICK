@@ -474,7 +474,7 @@ def test_history_can_list_best_or_worst_models_first(tmp_path, monkeypatch):
     client = TestClient(app)
     best = client.get("/runs?family=ml&ordre=best").text
     assert best.index("rank_good") < best.index("rank_mid") < best.index("rank_bad")
-    assert "rank_nohold" not in best and "1 run(s) sans cette mesure" in best
+    assert "rank_nohold" not in best and "1 run sans cette mesure" in best
     worst = client.get("/runs?family=ml&ordre=worst").text
     assert worst.index("rank_bad") < worst.index("rank_mid") < worst.index("rank_good")
     # la mesure « test » classe aussi le run sans contrôle final
@@ -507,7 +507,7 @@ def test_the_pbo_reading_names_the_trials_and_runs_it_left_out(tmp_path, monkeyp
         "reliability": {"ok": True, "ci_low": 0.2, "ci_high": 0.42, "n_combinations": 70}})
     page = TestClient(app).get("/runs/run1/detail")
     assert page.status_code == 200
-    assert "exclus : 4 essai(s) incomplet(s)" in page.text and "1 run(s) d" in page.text
+    assert "exclus : 4 essais incomplets" in page.text and "1 run d" in page.text
 
 
 def test_run_page_tags_older_method_rules_and_links_its_statistics_to_the_glossary(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@
     function tr(key, fallback) { return I18N[key] || fallback || key; }
 
     function fmtStr(str, params) {
-        return str.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; });
+        return window.PatrickPlural(str, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; });
     }
 
     var targetSelect = document.getElementById("target_symbols");

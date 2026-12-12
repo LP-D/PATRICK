@@ -18,7 +18,7 @@ NOTIFY_STRINGS: dict[str, dict[str, str]] = {
     "nt_open": _s("Ouvrir", "Open"),
     "nt_close": _s("Fermer", "Close"),
     # Poste de lancement : versions et différences des profils enregistrés (app.js)
-    "profile_diff_count": _s("réglage(s) diffèrent :", "setting(s) differ:"),
+    "profile_diff_count": _s("{n} réglage(s) (diffère|diffèrent) :", "{n} setting(s) (differs|differ):"),
     "profile_diff_more": _s(" …", " …"),
     "profile_diff_none": _s("Aucun réglage modifié.", "No setting changed."),
     "nt_test": _s("Notifications activées : vous serez prévenu à la fin de chaque run.", "Notifications on: you will be told when each run ends."),

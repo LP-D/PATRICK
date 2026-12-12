@@ -7,7 +7,7 @@
     var STORE = "patrick-earn-enabled";
 
     function fmt(template, values) {
-        return (template || "").replace(/\{(\w+)\}/g, function (_, k) { return values && values[k] !== undefined ? values[k] : ""; });
+        return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values && values[k] !== undefined ? values[k] : ""; });
     }
     function $(id) { return document.getElementById(id); }
     function say(id, text) { var el = $(id); if (el) el.textContent = text || ""; }

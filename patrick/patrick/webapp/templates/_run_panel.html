@@ -26,7 +26,7 @@
     <div><dt title="{{ m_labels.get('metric_' ~ key, key) }}">{{ m_labels.get('pm_' ~ key, key) }} · {{ t('rp_holdout_short') }}</dt><dd class="pk-mono">{{ v | pmfmt(key) }}</dd></div>
     {% endfor %}
     {% endif %}
-    <div><dt>{{ t('dq_col_status') }}</dt><dd>{{ r.status_label or r.status }}</dd></div>
+    <div><dt>{{ t('dq_col_status') }}</dt><dd>{{ (r.status_label or r.status) | run_status }}</dd></div>
     <div><dt>{{ t('rp_scheme') }}</dt><dd>{{ 'CPCV' if r.scheme == 'cpcv' else 'walk-forward' }}</dd></div>
     <div><dt>{{ t('rp_persistence') }}</dt><dd class="pk-mono">{{ '%.3f' | format(r.benchmark_mcc) if r.benchmark_mcc is not none else '—' }}</dd></div>
     <div><dt>{{ t('rp_gap_mcc') }}</dt><dd class="pk-mono {{ ('pos' if mcc >= r.benchmark_mcc else 'neg') if has_gap else '' }}">{{ '%+.3f' | format(mcc - r.benchmark_mcc) if has_gap else '—' }}</dd></div>

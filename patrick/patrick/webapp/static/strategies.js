@@ -145,7 +145,7 @@
     };
 
     function t(key, params) {
-        var s = I18N[key] || key;
+        var s = window.PatrickPlural(I18N[key] || key, params);
         if (params) Object.keys(params).forEach(function (k) { s = s.split("{" + k + "}").join(params[k]); });
         return s;
     }

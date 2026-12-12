@@ -48,7 +48,7 @@
         apply();
     }
 
-    // Un repère par horizon : ▲▲ ▲ ▼ ▼▼ ; vert pour une hausse, orange pour une baisse ; le survol dit l'horizon et le mouvement.
+    // Un repère par horizon : ▲▲ ▲ ▼ ▼▼ ; vert pour une hausse, rouge pour une baisse ; le survol dit l'horizon et le mouvement.
     function fillSignals(root) {
         var host = root.querySelector("[data-class-key]");
         if (!host) return;

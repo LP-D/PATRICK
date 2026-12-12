@@ -28,6 +28,7 @@ from patrick.webapp.i18n.live import LIVE_STRINGS
 from patrick.webapp.i18n.models import MODELS_JS_KEYS, MODELS_STRINGS, PAGE_JS_KEYS
 from patrick.webapp.i18n.pages import PAGES_JS_KEYS, PAGES_STRINGS
 from patrick.webapp.i18n.placements import PLACEMENTS_STRINGS
+from patrick.webapp.i18n.plural import agree
 from patrick.webapp.i18n.settings import SETTINGS_JS_KEYS, SETTINGS_STRINGS
 from patrick.webapp.i18n.strategies import STRATEGIES_STRINGS
 from patrick.webapp.i18n.text import TEXT_JS_KEYS, TEXT_STRINGS
@@ -41,6 +42,15 @@ DEFAULT_LANG = "fr"
 
 STRINGS: dict[str, dict[str, str]] = {
     "banner_fix_errors": {"fr": "Corrige avant de lancer :", "en": "Fix before launching:"},
+
+    # État d'un run (`tracking/db.py::status_label`), filtre Jinja `run_status`.
+    "run_st_done": {"fr": "terminé", "en": "done"},
+    "run_st_running": {"fr": "en cours", "en": "running"},
+    "run_st_queued": {"fr": "en file", "en": "queued"},
+    "run_st_failed": {"fr": "échec", "en": "failed"},
+    "run_st_error": {"fr": "erreur", "en": "error"},
+    "run_st_stopped": {"fr": "arrêté", "en": "stopped"},
+    "run_st_shadow": {"fr": "en ombre", "en": "shadow"},
 
     "section_settings": {"fr": "Configuration du run", "en": "Run configuration"},
 
@@ -83,7 +93,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "confirm_line_scheme": {"fr": "Schéma {s}.", "en": "Scheme {s}."},
     "confirm_line_combos": {"fr": "{n} combinaisons à évaluer par cible.", "en": "{n} scan combinations per target."},
     "confirm_line_staged": {
-        "fr": "Dépistage par étapes : les {n} candidats de chaque horizon sont entraînés une fois et notés sur toute la période hors-échantillon ; seuls les {f} meilleur(s) passent au walk-forward complet.",
+        "fr": "Dépistage par étapes : les {n} candidats de chaque horizon sont entraînés une fois et notés sur toute la période hors-échantillon ; seuls les {f} meilleurs passent au walk-forward complet.",
         "en": "Staged screening: the {n} candidates of each horizon are fitted once and scored on the whole out-of-sample period; only the best {f} go through the full walk-forward.",
     },
     "confirm_line_exhaustive": {
@@ -91,8 +101,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Exhaustive exploration: every candidate is evaluated on all folds.",
     },
     "confirm_line_topk": {
-        "fr": "Optuna affinera les {k} meilleure(s) configuration(s) de chaque horizon.",
-        "en": "Optuna will tune the best {k} configuration(s) of each horizon.",
+        "fr": "Optuna affinera les {k} meilleures configurations de chaque horizon.",
+        "en": "Optuna will tune the best {k} configurations of each horizon.",
     },
     "confirm_line_combos_unknown": {"fr": "Nombre de combinaisons non calculable depuis ce formulaire.",
                                     "en": "Combination count not computable from this form."},
@@ -212,7 +222,7 @@ STRINGS: dict[str, dict[str, str]] = {
     },
 
     "section_objective": {"fr": "Objectif — que prédire ?", "en": "Objective — what to predict?"},
-    "field_target": {"fr": "Cible(s)", "en": "Target(s)"},
+    "field_target": {"fr": "Cibles", "en": "Targets"},
     "field_target_kind": {"fr": "Type de cible", "en": "Target type"},
     "field_task": {"fr": "Objectif du modèle", "en": "Model objective"},
     "task_direction": {"fr": "Direction (hausse ou baisse, 4 classes)", "en": "Direction (up or down, 4 classes)"},
@@ -543,7 +553,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_launch": {"fr": "Lancer", "en": "Launch"},
     # Design system v3 shell (base_v2.html / static/shell.js).
     "skip_to_content": {"fr": "Aller au contenu", "en": "Skip to content"},
-    "brand_tagline": {"fr": "Station de recherche quantitative", "en": "Quant research station"},
+    "brand_tagline": {"fr": "Recherche quantitative", "en": "Quant research"},
     "sidebar_toggle": {"fr": "Réduire / déplier la navigation", "en": "Collapse / expand navigation"},
     "nav_open": {"fr": "Ouvrir la navigation", "en": "Open navigation"},
     "topbar_more": {"fr": "Plus d'actions", "en": "More actions"},
@@ -669,7 +679,7 @@ STRINGS: dict[str, dict[str, str]] = {
 
     # Local-scope lines: each dense surface answers ITS OWN question,
     # without repeating the global verdict the banner already carries.
-    "scope_runs": {"fr": "RUNS COMPARÉS AUX BASELINES", "en": "RUNS COMPARED TO BASELINES"},
+    "scope_runs": {"fr": "Runs comparés aux baselines", "en": "Runs compared to baselines"},
     "scope_runs_rel": {"fr": "runs affichés ayant produit un résultat Diebold-Mariano",
                        "en": "listed runs that produced a Diebold-Mariano result"},
 
@@ -708,7 +718,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "rl_filter_all_f": {"fr": "toutes", "en": "all"},
     "rl_filter_all_m": {"fr": "tous", "en": "all"},
     "rl_filter_submit": {"fr": "Filtrer", "en": "Filter"},
-    "rl_footer_count": {"fr": "run(s)", "en": "run(s)"},
+    "rl_footer_count": {"fr": "runs", "en": "runs"},
     "rl_footer_target": {"fr": "cibles uniques", "en": "unique targets"},
     "rl_footer_status": {"fr": "statuts", "en": "statuses"},
     "rl_footer_scheme": {"fr": "schémas", "en": "schemes"},
@@ -880,7 +890,7 @@ def translator(lang: str):
         if entry is None:
             return key
         text = entry.get(lang) or entry.get(DEFAULT_LANG) or key
-        return text.format(**kwargs) if kwargs else text
+        return agree(text, kwargs, lang if lang in entry else DEFAULT_LANG).format(**kwargs) if kwargs else text
     # `t.tx(texte)` : traduit un message produit côté serveur (webapp/i18n/server.py) ; utilisable dans les macros, qui ne voient pas le contexte.
     t.lang = lang
     t.tx = lambda text: i18n_server.translate(text, lang)

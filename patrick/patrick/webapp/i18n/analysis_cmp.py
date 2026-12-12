@@ -37,7 +37,7 @@ CMP_ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ac_dm_reason_unknown": _s("Non testable", "Not testable"),
     "ac_diff_none": _s("Les configurations sont identiques.", "The configurations are identical."),
     "ac_diff_key": _s("Réglage", "Setting"),
-    "ac_diff_count": _s("{n} réglage(s) diffèrent.", "{n} setting(s) differ."),
+    "ac_diff_count": _s("{n} réglage(s) (diffère|diffèrent).", "{n} setting(s) (differs|differ)."),
     "ac_compare": _s("Comparer en détail", "Compare in detail"),
     "ac_compare_selected": _s("Comparer la sélection ({n})", "Compare selection ({n})"),
     "ac_pick_hint": _s("Cocher 2 à 4 runs ML ou DL pour les comparer en détail.", "Tick 2 to 4 ML or DL runs to compare them in detail."),

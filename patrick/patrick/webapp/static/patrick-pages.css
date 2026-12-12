@@ -524,7 +524,7 @@ nav.breadcrumb a:not(:last-child)::after { content: "/"; margin-left: 6px; color
   font-size: var(--fs-base);
   color: var(--text-2);
 }
-.scope-line b { font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.scope-line b { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 .scope-value { font-family: var(--mono); font-weight: 600; color: var(--text); }
 .scope-rel { color: var(--text-3); }
 
@@ -565,9 +565,7 @@ nav.breadcrumb a:not(:last-child)::after { content: "/"; margin-left: 6px; color
   margin-right: 4px;
   font-family: var(--sans);
   font-size: var(--fs-xs);
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--text-3);
 }
 
@@ -587,7 +585,7 @@ nav.breadcrumb a:not(:last-child)::after { content: "/"; margin-left: 6px; color
   font-size: var(--fs-sm);
   font-weight: 550;
 }
-.section-index-label { padding: 0 8px; color: var(--text-3); font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+.section-index-label { padding: 0 8px; color: var(--text-3); font-size: var(--fs-sm); font-weight: 500; }
 .section-index { counter-reset: sec; }
 .section-index a {
   position: relative;
@@ -713,8 +711,8 @@ body:not([data-sim-loaded]) #sim-trades-table { display: none; }
   border-radius: 50%;
   background: var(--surface-3);
   color: var(--text-2);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }
 .metric-help::after {
   content: attr(title);
@@ -756,7 +754,7 @@ table .metric-value { font-size: var(--fs-base); font-weight: 500; letter-spacin
   background: var(--surface);
 }
 .account-card[data-kind="fictive"] { background: repeating-linear-gradient(135deg, var(--surface), var(--surface) 10px, var(--surface-2) 10px, var(--surface-2) 11px); }
-.account-card .account-type { font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.account-card .account-type { font-size: var(--fs-sm); font-weight: 500; color: var(--text-3); }
 .account-card .account-name { margin: 2px 0 10px; font-size: var(--fs-md); font-weight: 600; }
 .account-card .account-value { font-family: var(--mono); font-size: var(--fs-xl); font-weight: 500; font-variant-numeric: tabular-nums; }
 .drop-zone {
@@ -1030,24 +1028,37 @@ a.visually-hidden[href="#main"]:focus {
 .filter-more-grid { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
 .filter-more-grid input { max-width: 9.5rem; }
 
-.history-table-wrap { overflow-x: hidden; }
-.history-table { table-layout: fixed; }
-.history-table th, .history-table td { padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Les colonnes cèdent selon la largeur du tableau (requête de conteneur), pas celle de la fenêtre : le volet d'un run ouvert la réduit aussi. */
+.history-table-wrap { container: runs / inline-size; }
+.history-table { table-layout: fixed; min-width: 600px; }
+.history-table th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* en-têtes sur deux lignes plutôt que tronqués */
+.history-table th, .history-table td { padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; }
+.history-table td { white-space: nowrap; }
 .history-table .hc-check { width: 34px; }
 .history-table .hc-actions { width: 76px; text-align: right; }
-.history-table .hc-date { width: 118px; color: var(--text-2); }
+.history-table .hc-date { width: 132px; color: var(--text-2); }
 .history-table .hc-name { font-weight: 500; }
-.history-table-cls th:nth-child(3) { width: 96px; }
-.history-table-cls th:nth-child(4) { width: 76px; }
-.history-table-cls th:nth-child(5) { width: 100px; }
-.history-table-cls th:nth-child(6), .history-table-cls th:nth-child(7), .history-table-cls th:nth-child(8) { width: 74px; }
+/* Le nom se coupe, jamais son repère : « suspect » signale une fuite de données et doit rester lisible. */
+.hc-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.hc-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hc-name-line > .tag { flex: none; }
+/* Tableau ML et DL : largeurs par classe de colonne, jamais par rang (une colonne ajoutée décalait toutes les suivantes). Le run et la
+   cible se partagent la place restante. */
+.history-table-cls .hc-actions { width: 108px; text-overflow: clip; }
+.history-table-cls .hc-kind { width: 112px; }
+.history-table-cls .hc-horizon { width: 76px; }
+.history-table-cls .hc-state { width: 100px; }
+.history-table-cls :is(.hc-m1, .hc-m2, .hc-m3, .hc-m4) { width: 64px; }
+.history-table-cls .hc-gap { width: 66px; }
+.history-table-cls .hc-dm { width: 58px; }
+.history-table-cls .hc-balance { width: 76px; }
+.history-table-cls .kind-badge { padding: 0; background: none; }
 /* tableau RL (ADR 0022) : 1 case, 2 nom, 3 cible, 4 algorithme, 5 moteur, 6 lecture (l'état tant que le run n'est pas terminé),
    7 Sharpe, 8 Sharpe B&H, 9 écart, 10 vs B&H / an, 11 part de l'agent, 12 frais / an, 13 DSR, 14 date, 15 actions. On masque d'abord ce
    qui se déduit d'ailleurs (DSR, date, algorithme, Sharpe B&H : l'écart le porte), jamais la lecture ni l'écart annuel. */
 .history-table-rl th:nth-child(3) { width: 84px; }
 .history-table-rl th:nth-child(4) { width: 54px; }
 .history-table-rl th:nth-child(5) { width: 70px; }
-.history-table-rl th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* en-têtes sur deux lignes plutôt que tronqués */
 .history-table-rl th:nth-child(6) { width: 170px; }
 .history-table-rl th:nth-child(n+7):nth-child(-n+9) { width: 66px; }
 .history-table-rl th:nth-child(10) { width: 78px; }
@@ -1063,8 +1074,10 @@ a.visually-hidden[href="#main"]:focus {
 .history-table .inline-form { display: inline; }
 .history-table .icon-btn { width: 28px; height: 28px; }
 .history-table .icon-btn.danger:hover { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 55%, var(--line)); }
-.has-run-panel .history-table-cls th:nth-child(8), .has-run-panel .history-table-cls td:nth-child(8),
-.has-run-panel .history-table-cls th:nth-child(9), .has-run-panel .history-table-cls td:nth-child(9),
+/* Masquer d'abord ce que le volet du run redonne (répartition haut / bas, date), puis les mesures secondaires ; jamais la cible, l'horizon ni l'AUC. */
+@container runs (max-width: 1320px) { .history-table-cls :is(.hc-balance, .hc-date) { display: none; } }
+@container runs (max-width: 1060px) { .history-table-cls :is(.hc-m2, .hc-m4, .hc-dm) { display: none; } }
+@container runs (max-width: 860px) { .history-table-cls :is(.hc-kind, .hc-gap) { display: none; } }
 .has-run-panel .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8), :nth-child(12), :nth-child(13), :nth-child(14)) { display: none; }
 
 .history-dialog { border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); color: var(--text); padding: 20px; width: min(420px, 92vw); box-shadow: var(--shadow-xl); }
@@ -1108,12 +1121,9 @@ a.visually-hidden[href="#main"]:focus {
   .history-table-rl :is(th, td):nth-child(14) { display: none; }     /* date de lancement : lue dans le panneau du run */
 }
 @media (max-width: 1180px) {
-  .history-table-cls th:nth-child(9), .history-table-cls td:nth-child(9) { display: none; }
-  .history-table-cls th:nth-child(3) { width: 78px; }
   .history-table-rl :is(th, td):is(:nth-child(13), :nth-child(14)) { display: none; }
 }
 @media (max-width: 960px) {
-  .history-table-cls th:nth-child(8), .history-table-cls td:nth-child(8) { display: none; }
   .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(8)) { display: none; }
 }
 
@@ -1131,7 +1141,7 @@ a.visually-hidden[href="#main"]:focus {
 .pred { display: inline-block; cursor: help; border-radius: var(--radius-sm); }
 .pred:focus-visible, .q-mark:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pred .status-badge { white-space: nowrap; }
-.pred-arrows { letter-spacing: -1px; font-size: 10px; }
+.pred-arrows { letter-spacing: -1px; font-size: var(--fs-xs); }
 /* D12 : signal calculé sur un jour hors du domaine d'entraînement (extrapolation). */
 .pred-extra { margin-left: 3px; font-size: 11px; color: var(--warn); cursor: help; }
 .pred-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: var(--space-sm, 8px) 0; }
@@ -1140,7 +1150,7 @@ a.visually-hidden[href="#main"]:focus {
   display: inline-flex; align-items: center; justify-content: center;
   width: 14px; height: 14px; margin-left: 4px; border-radius: 50%;
   border: 1px solid var(--line-strong); color: var(--text-3);
-  font-size: 10px; font-weight: 600; line-height: 1; cursor: help; vertical-align: middle;
+  font-size: var(--fs-xs); font-weight: 600; line-height: 1; cursor: help; vertical-align: middle;
 }
 .q-mark:hover { color: var(--brand); border-color: var(--brand); }
 .pop-content { display: none; }
@@ -1303,10 +1313,14 @@ select option.target-short { color: var(--text-3); opacity: .55; font-style: ita
 .kind-tab.active { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .kind-count { padding: 0 7px; border-radius: var(--radius-pill); background: color-mix(in srgb, currentColor 14%, transparent); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .kind-hint { margin: 0 0 12px; max-width: 80ch; }
-.kind-badge { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); font-size: var(--fs-sm); font-weight: 600; letter-spacing: .02em; }
-.kind-badge.kind-directional { background: var(--brand-soft); color: var(--brand); }
-.kind-badge.kind-alpha { background: var(--pos-soft); color: var(--pos); }
-.kind-badge.kind-value { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+/* Type de modèle : étiquette neutre et point de couleur catégorielle (`--ra-c*`). Le vert, le rouge, le jaune et l'orange de marque
+   gardent leur sens (gain, perte, alerte, élément actif). */
+.kind-badge { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--neutral-soft); color: var(--text-2);
+    font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.kind-badge:is(.kind-directional, .kind-alpha, .kind-value)::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--kind); }
+.kind-badge.kind-directional { --kind: var(--ra-c1); }
+.kind-badge.kind-alpha { --kind: var(--ra-c7); }
+.kind-badge.kind-value { --kind: var(--ra-c3); }
 .tag-partial { background: var(--warn-soft, var(--surface-2)); color: var(--warn, var(--text-2)); }
 
 /* ---- /predictions : vue « Par horizon » (avantage live par classe et horizon) ------------------------------------- */
@@ -1646,8 +1660,8 @@ body:not(.has-stats-bar-open) .main-content { padding-bottom: 56px; }
 .table-tools .table-tools-count { margin-left: auto; }
 .table-tools .table-tools-csv { width: auto; padding: 0 10px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; }
 .data-table th[aria-sort] { color: var(--text); }
-.data-table th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
-.data-table th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
+.data-table th[aria-sort="ascending"]::after { content: " \25B2"; }
+.data-table th[aria-sort="descending"]::after { content: " \25BC"; }
 .data-table th:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 
 /* Onglets d'un run (`_run_tabs.html`) : détail, analyse, comparateur. */
@@ -1737,7 +1751,7 @@ body:not(.has-stats-bar-open) .main-content { padding-bottom: 56px; }
 .cls-signals { white-space: nowrap; }
 .cls-sig { display: inline-block; min-width: 1.6em; padding: 0 3px; margin-right: 2px; border-radius: var(--radius-sm); font-size: var(--fs-sm); text-align: center; cursor: help; }
 .cls-sig-ok { color: var(--pos); background: var(--pos-soft); }
-.cls-sig-warning { color: var(--warn); background: var(--warn-soft); }
+.cls-sig-error { color: var(--neg); background: var(--neg-soft); }
 .as-context { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 6px; }
 
 /* ---- Événements de résultats (/resultats) ---------------------------------------------------------------------------- */
@@ -1770,7 +1784,7 @@ body:not(.has-stats-bar-open) .main-content { padding-bottom: 56px; }
 .p-sig { color: var(--pos); font-weight: 600; }
 .p-ns { color: var(--text-2); }
 .earn-chart { width: 100%; max-width: 680px; height: auto; display: block; margin: 6px 0; }
-.earn-tick { font-size: 10px; fill: var(--text-3); font-family: var(--sans); }
+.earn-tick { font-size: var(--fs-xs); fill: var(--text-3); font-family: var(--sans); }
 .earn-legend-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--fs-base); color: var(--text-2); }
 .earn-legend i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 .earn-spark { width: 90px; height: 22px; vertical-align: middle; }
@@ -2128,7 +2142,7 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 .st-error { color: var(--neg); font-size: var(--fs-sm); margin: 6px 0; }
 .st-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 10px 14px; }
 .st-family { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.st-family-h { margin: 6px 0 0; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.st-family-h { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 .st-tpl { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .st-tpl:hover { border-color: color-mix(in srgb, var(--brand) 55%, var(--line)); }
 .st-tpl:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
@@ -2163,7 +2177,7 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 .st-checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 4px 16px; font-size: var(--fs-sm); }
 .st-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
 .st-kpi { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
-.st-kpi-l { font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.st-kpi-l { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .st-kpi-v { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
 .st-kpi .hint { margin: 0; font-size: var(--fs-xs); }
 .st-kpi-pos .st-kpi-v { color: var(--pos); }
@@ -2241,7 +2255,7 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 .pl-sc-chosen circle { fill: var(--brand); }
 .pl-sc-current circle { fill: var(--warn); }
 .pl-sc-pf circle { fill: var(--info); opacity: .85; }
-.pl-sc-pf text { fill: var(--text-2); font-size: 10.5px; font-weight: 500; }
+.pl-sc-pf text { fill: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
 
 /* Ventilations proposées : une barre empilée à 100 % par allocation, couleurs stables par support. */
 .pl-proposals td { vertical-align: middle; }
@@ -2435,7 +2449,7 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 
 /* VI14 (26/11) : carte des marchés par région */
 .wm-regions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.wm-region h3 { font-size: 12px; color: var(--text-2); margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.wm-region h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); margin: 0 0 6px; }
 .wm-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .wm-tile { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 6px; text-decoration: none; color: var(--text);
            border: 1px solid var(--line); }
@@ -2447,20 +2461,16 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 /* VI21 (26/11) : une couleur fixe par famille de modèle, sur toutes les pages */
 .algo-tag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .algo-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--algo, var(--text-3)); flex: none; }
-.algo-tag[data-algo="xgboost"] { --algo: #ff9f0a; } .algo-tag[data-algo="lightgbm"] { --algo: #30d158; }
-.algo-tag[data-algo="catboost"] { --algo: #ffd60a; } .algo-tag[data-algo="forest"] { --algo: #64d2ff; }
-.algo-tag[data-algo="linear"] { --algo: #8e8e93; } .algo-tag[data-algo="mlp"] { --algo: #0a84ff; }
-.algo-tag[data-algo="rnn"] { --algo: #bf5af2; } .algo-tag[data-algo="cnn"] { --algo: #ff375f; }
-.algo-tag[data-algo="transformer"] { --algo: #5e5ce6; } .algo-tag[data-algo="stack"] { --algo: #ac8e68; }
-.algo-tag[data-algo="rl"] { --algo: #66d4cf; }
-/* VI22 (26/11) : badge de classe d'actifs devant un nom */
-.ac-badge { display: inline-block; min-width: 26px; padding: 0 4px; margin-right: 4px; border-radius: 3px; font: 600 9px/15px var(--mono, monospace);
-            text-align: center; letter-spacing: 0.03em; color: var(--text-2); border: 1px solid var(--line-strong); vertical-align: 1px; }
-.ac-badge[data-ac="fx"] { color: var(--info); border-color: var(--info); }
-.ac-badge[data-ac="crypto"] { color: var(--warn); border-color: var(--warn); }
-.ac-badge[data-ac="futures"] { color: var(--brand); border-color: var(--brand); }
-.ac-badge[data-ac="volatility_index"] { color: var(--neg); border-color: var(--neg); }
-.ac-badge[data-ac="index"] { color: var(--pos); border-color: var(--pos); }
+.algo-tag[data-algo="xgboost"] { --algo: var(--ra-c2); } .algo-tag[data-algo="lightgbm"] { --algo: var(--ra-c6); }
+.algo-tag[data-algo="catboost"] { --algo: var(--ra-c4); } .algo-tag[data-algo="forest"] { --algo: var(--ra-c3); }
+.algo-tag[data-algo="linear"] { --algo: var(--text-3); } .algo-tag[data-algo="mlp"] { --algo: var(--ra-c1); }
+.algo-tag[data-algo="rnn"] { --algo: var(--ra-c7); } .algo-tag[data-algo="cnn"] { --algo: var(--ra-c8); }
+.algo-tag[data-algo="transformer"] { --algo: var(--ra-c5); } .algo-tag[data-algo="stack"] { --algo: var(--text); }
+.algo-tag[data-algo="rl"] { --algo: color-mix(in srgb, var(--ra-c1) 50%, var(--ra-c3)); }
+/* VI22 (26/11) : badge de classe d'actifs devant un nom. Les lettres disent la classe ; aucune teinte, car vert, rouge, jaune et bleu
+   portent déjà un sens (gain, perte, alerte, en cours). Largeur fixe : les noms s'alignent d'une ligne à l'autre. */
+.ac-badge { display: inline-block; min-width: 32px; padding: 0 4px; margin-right: 4px; border-radius: var(--radius-sm); font: 500 var(--fs-xs)/16px var(--mono);
+            text-align: center; color: var(--text-2); border: 1px solid var(--line-strong); }
 
 /* VI26 (26/11) : synthèse personnalisable */
 .home-layout-bar { display: flex; justify-content: flex-end; gap: 6px; margin: 4px 0 6px; }
@@ -2538,13 +2548,13 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .vs-gap-col { position: relative; flex: 1 0 1.4rem; min-width: 1.4rem; }
 .vs-gap-bar { position: absolute; left: 15%; right: 15%; height: var(--h); bottom: 50%; transform-origin: bottom; transform: scaleY(var(--dir)); }
 .vs-gap-bar.pos { background: var(--pos); } .vs-gap-bar.neg { background: var(--neg); }
-.vs-gap-lbl { position: absolute; bottom: -1.2rem; left: 0; right: 0; text-align: center; font-size: .65rem; color: var(--text-3); }
+.vs-gap-lbl { position: absolute; bottom: -1.2rem; left: 0; right: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-3); }
 
 /* D31 (2026-12-08) : cours et signaux du champion */
 .ps-chart { width: 100%; height: auto; display: block; }
 .ps-price { fill: none; stroke: var(--brand); stroke-width: 1.4; }
 .ps-grid { stroke: var(--line); stroke-dasharray: 3 3; }
-.ps-tick { font-size: 9px; fill: var(--text-3); }
+.ps-tick { font-size: var(--fs-xs); fill: var(--text-3); }
 .ps-hold { stroke-width: .8; opacity: .45; }
 .ps-hit polygon { fill: var(--pos); } .ps-hit .ps-hold { stroke: var(--pos); }
 .ps-miss polygon { fill: var(--neg); } .ps-miss .ps-hold { stroke: var(--neg); }
@@ -2559,7 +2569,7 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .sh-bar-low { fill: var(--brand); }
 .sh-h0 { stroke: var(--warn); stroke-dasharray: 4 3; stroke-width: 1.5; }
 .sh-axis { stroke: var(--line); }
-.sh-tick { fill: var(--text-3); font-size: 10px; }
+.sh-tick { fill: var(--text-3); font-size: var(--fs-xs); }
 .sh-method p { max-width: 80ch; }
 .home-actions-more { margin-top: var(--space-sm); }
 
@@ -2579,7 +2589,7 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .mc-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-md); }
 .mc-svg { width: 100%; max-width: 480px; height: auto; display: block; }
 .mc-grid { stroke: var(--line); stroke-dasharray: 2 3; }
-.mc-tick { fill: var(--text-3); font-size: 10px; }
+.mc-tick { fill: var(--text-3); font-size: var(--fs-xs); }
 .mc-line { fill: none; stroke-width: 2; }
 .mc-line.mc-now { stroke: var(--brand); }
 .mc-line.mc-month { stroke: var(--ra-c3); stroke-dasharray: 5 3; }

@@ -33,9 +33,12 @@ def test_every_page_loads_the_help_script_and_the_pending_guard(path):
     assert html.index("/static/glossary.js") < html.index("/static/help.js")
 
 
-def test_the_help_script_never_touches_the_glossary_buttons():
+def test_the_help_script_only_merges_the_glossary_button_of_the_page_title():
+    """Les appels du glossaire restent à glossary.js ; seul celui du titre de la page rejoint le « ? » de l'aide (un « ? » par zone)."""
     assert 'closest(".help-q")' in JS
-    assert "info-icon" not in JS
+    assert JS.count("info-icon") == 1
+    assert 'anchor.matches(PAGE_TITLE) && window.PatrickGlossary ? anchor.querySelector(".info-icon")' in JS
+    assert "window.PatrickGlossary = { definitions: definitions };" in GLOSSARY_JS
 
 
 def test_dynamic_status_messages_are_protected():

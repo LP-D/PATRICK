@@ -34,6 +34,7 @@ def asset_class_key(symbol: str | None) -> str | None:
     from patrick.data.session_calendar import classify_asset_class
     if not symbol:
         return None
+    symbol = str(symbol).split("__")[0]            # cible synthétique (`EURUSD=X__val`, `AAPL__alpha_SPY`) : la classe de son actif
     if str(symbol).startswith("^") and symbol not in ("^VIX", "^VXN", "^VVIX", "^MOVE"):
         return "index"
     cls = classify_asset_class(str(symbol))

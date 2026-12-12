@@ -156,7 +156,7 @@ def test_the_history_shows_a_stopped_run_with_its_scores_and_the_partial_tag(cli
     conn.close()
     page = client.get("/runs?family=ml").text
     row = re.search(r'<tr class="history-row" data-run-id="r_stop".*?</tr>', page, re.DOTALL).group(0)
-    assert "stopped" in row and "failed" not in row
+    assert "arrêté" in row and "échec" not in row and "failed" not in row
     assert ">0.062<" in row and "tag-partial" in row                  # MCC moyen des plis du meilleur essai déjà évalué (panneau)
     only_stopped = client.get("/runs?family=ml&status=stopped").text
     only_failed = client.get("/runs?family=ml&status=failed&vides=1").text
@@ -168,7 +168,7 @@ def test_the_side_panel_of_a_stopped_run_warns_and_lists_its_provisional_folds(c
     _run(conn, "r_stop", "arrete_vix", status="failed", error=db.USER_STOPPED_ERROR, trials=[("RandomForest", [0.6, 0.64])])
     conn.close()
     text = client.get("/runs/r_stop/panel").text
-    assert "Run interrompu" in text and "stopped" in text and "data-table" in text
+    assert "Run interrompu" in text and "arrêté" in text and "data-table" in text
     assert client.get("/runs/inconnu/panel").status_code == 404
 
 
@@ -178,7 +178,7 @@ def test_stopped_runs_can_be_compared_and_deleted(client):
     _run(conn, "r_s2", "deux", status="failed", error=db.USER_STOPPED_ERROR, trials=[("RandomForest", [0.7])])
     conn.close()
     compare = client.get("/compare-runs?run_ids=r_s1&run_ids=r_s2")
-    assert compare.status_code == 200 and "stopped" in compare.text and ">0.070<" in compare.text
+    assert compare.status_code == 200 and "arrêté" in compare.text and ">0.070<" in compare.text
     assert client.post("/runs/r_s1/delete").status_code == 200
     assert client.get("/runs/r_s1/panel").status_code == 404
 
@@ -294,7 +294,7 @@ def test_everything_renders_in_english(client):
     _run(conn, "r_void", status="failed", error="orphaned")
     conn.close()
     page = client.get("/runs?family=ml&lang=en").text
-    assert "partial" in page and "EMPTY RUNS" in page and "run(s) shown out of" in page
+    assert "partial" in page and "Empty runs" in page and re.search(r"\d+ runs? shown out of", page)
 
 
 # ------------------------------------------------------------------------------------------------------ runs RL
@@ -348,7 +348,7 @@ def test_a_stopped_rl_run_is_labelled_stopped_and_counted_as_empty(client):
     assert stopped not in _rows(client.get("/runs?family=rl").text)
     shown = client.get("/runs?family=rl&vides=1").text
     row = re.search(rf'<tr class="history-row" data-run-id="{stopped}".*?</tr>', shown, re.DOTALL).group(0)
-    assert "stopped" in row
+    assert "arrêté" in row
     assert stopped in _rows(client.get("/runs?family=rl&status=stopped&vides=1").text)
 
 

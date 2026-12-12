@@ -42,6 +42,20 @@
         return String(term || "").split(" ").filter(function (key) { return key && GLOSSARY[key]; });
     }
 
+    // Un paragraphe par terme : « Libellé définition ». Sert aussi à help.js, qui joint ces définitions au « ? » du titre de la page.
+    function definitions(term) {
+        return knownTerms(term).map(function (key) {
+            var para = document.createElement("p");
+            var name = document.createElement("strong");
+            para.className = "glossary-multi";
+            name.textContent = termLabel(key);
+            para.appendChild(name);
+            para.appendChild(document.createTextNode(" " + GLOSSARY[key]));
+            return para;
+        });
+    }
+    window.PatrickGlossary = { definitions: definitions };
+
     function showTerm(term, label) {
         var terms = knownTerms(term);
         if (!terms.length) return;
@@ -54,16 +68,7 @@
             return;
         }
         titleEl.textContent = label || terms.map(termLabel).join(" · ");
-        bodyEl.replaceChildren();
-        terms.forEach(function (key) {
-            var para = document.createElement("p");
-            var name = document.createElement("strong");
-            para.className = "glossary-multi";
-            name.textContent = termLabel(key);
-            para.appendChild(name);
-            para.appendChild(document.createTextNode(" " + GLOSSARY[key]));
-            bodyEl.appendChild(para);
-        });
+        bodyEl.replaceChildren.apply(bodyEl, definitions(term));
         if (more) more.href = "/connaissances/dictionnaire";
     }
 
@@ -173,7 +178,7 @@
         });
         resultsEl.hidden = false;
         searchStatus.textContent = matches.length
-            ? (I18N.glossary_search_count || "{count} results").replace("{count}", matches.length)
+            ? window.PatrickPlural(I18N.glossary_search_count || "{count} results", { count: matches.length }).replace("{count}", matches.length)
             : (I18N.glossary_search_empty || "No matching terms");
     }
 

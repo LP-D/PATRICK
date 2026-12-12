@@ -74,8 +74,8 @@ def test_the_panel_totals_the_pnl_removed_by_replacements_and_folds_the_retired_
 
     panel = client.get(f"/api/fund/strategies/{sid}/panel").text
 
-    assert "P&amp;L affiché sans les modèles remplacés" in panel and "1 remplacement(s)" in panel
-    assert "1 active(s), 1 retirée(s)" in panel and 'class="fund-auto-retired"' in panel and "Règles retirées (1)" in panel
+    assert "P&amp;L affiché sans les modèles remplacés" in panel and "1 remplacement" in panel and "remplacement(s)" not in panel
+    assert "1 active, 1 retirée" in panel and 'class="fund-auto-retired"' in panel and "Règles retirées (1)" in panel
 
 
 def test_a_rule_removed_for_an_unusable_series_reads_as_removed_in_the_journal(client, tmp_path, monkeypatch):

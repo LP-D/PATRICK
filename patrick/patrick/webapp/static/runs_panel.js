@@ -105,7 +105,7 @@
         function update() {
             var checked = boxes.filter(function (box) { return box.checked; }).length;
             if (button) button.disabled = checked < 2 || checked > 4;
-            if (hint) hint.textContent = checked ? (I18N.compare_runs_selection || "Selected: {count}.").replace("{count}", checked) : idle;
+            if (hint) hint.textContent = checked ? window.PatrickPlural(I18N.compare_runs_selection || "Selected: {count}.", { count: checked }).replace("{count}", checked) : idle;
             boxes.forEach(function (box) { box.disabled = !box.checked && checked >= 4; });
         }
         boxes.forEach(function (box) { box.addEventListener("change", update); });

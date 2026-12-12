@@ -83,13 +83,13 @@
 /* hub /analyses */
 .ra-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
 .ra-filters input[type="search"] { min-width: 220px; min-height: var(--control-h); padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text); font: inherit; }
-.ra-kind { display: inline-block; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--neutral-soft); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.ra-kind { display: inline-block; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--neutral-soft); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
 .ra-kind-ml { background: var(--brand-soft); color: var(--brand); }
 .ra-kind-dl { background: color-mix(in srgb, var(--ra-c4) 18%, transparent); color: var(--ra-c4); }
 .ra-kind-rl { background: var(--pos-soft); color: var(--pos); }
 .ra-sortable th { cursor: pointer; user-select: none; }
-.ra-sortable th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
-.ra-sortable th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+.ra-sortable th[aria-sort="ascending"]::after { content: " ▲"; }
+.ra-sortable th[aria-sort="descending"]::after { content: " ▼"; }
 .ra-cell-link { font-weight: 600; }
 #ah-compare.disabled { opacity: 0.5; pointer-events: none; }
 .ra-box { display: grid; grid-template-columns: minmax(110px, 18%) 1fr; gap: 10px; align-items: center; font-size: var(--fs-sm); margin-bottom: 6px; }

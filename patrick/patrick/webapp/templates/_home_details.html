@@ -84,7 +84,7 @@
 {% for r in overview.recent_runs %}
 {% set _ = recent_rows.append([
     '<a href="/runs/' ~ r.run_id ~ '">' ~ (r.name or r.run_id) ~ '</a>', (r.target | iname_h), r.horizon | hlabel,
-    status_badge(r.status, "ok" if r.status == "done" else ("error" if r.status == "failed" else "pending"))] + panel_cells(r.panel) + [r.started_at,
+    status_badge(r.status | run_status, "ok" if r.status == "done" else ("error" if r.status == "failed" else "pending"))] + panel_cells(r.panel) + [r.started_at,
 ]) %}
 {% endfor %}
 {{ data_table([t('dq_col_run'), t('dq_col_target'), t('dq_col_horizon'), t('dq_col_status')] + panel_heads(m_labels) + [t('hist_started')], recent_rows, t('home_no_runs'), num_cols=[4, 5, 6, 7],

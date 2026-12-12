@@ -90,7 +90,7 @@ def test_the_home_page_lists_what_needs_an_action_with_a_link_each(tmp_path, mon
     # D50 (200 idées) : triées par urgence -- l'erreur (suspect) d'abord, puis les avertissements, le plus large en tête
     assert [i["key"] for i in items] == ["suspect", "failures", "fx_legacy"] and items[-1]["n"] == 1
     page = htmllib.unescape(TestClient(app).get("/").text)
-    assert "À faire" in page and "champion(s) entraîné(s) avant une correction d'alignement" in page
+    assert "À faire" in page and "1 champion entraîné avant une correction d'alignement" in page
     assert 'href="/a-faire/fx_legacy"' in page
 
 

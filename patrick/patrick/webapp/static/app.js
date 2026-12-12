@@ -2,7 +2,7 @@
     const I18N = window.I18N || {};
     function tr(key, fallback) { return I18N[key] || fallback || key; }
     function fmtStr(str, params) {
-        return str.replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? params[k] : m));
+        return window.PatrickPlural(str, params).replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? params[k] : m));
     }
 
     const PHASE_LABELS = {
@@ -78,7 +78,7 @@
     }
     function describeDiff(names) {
         const shown = names.slice(0, 8).join(", ") + (names.length > 8 ? tr("profile_diff_more", " …") : "");
-        return names.length + " " + tr("profile_diff_count", "setting(s) differ:") + " " + shown;
+        return fmtStr(tr("profile_diff_count", "{n} setting(s) differ:"), { n: names.length }) + " " + shown;
     }
 
     function readProfiles() {
@@ -1315,7 +1315,7 @@
     var note = document.getElementById("target-greyed-note");
     if (!select || !input) return;
     function fmt(text, vars) {
-        return String(text).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
+        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
     }
     function refresh() {
         var years = parseFloat(input.value);
