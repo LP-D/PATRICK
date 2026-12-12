@@ -57,8 +57,9 @@ _FILENAME_TEMPLATE = "patrick_backup_{stamp}.db"
 _FILENAME_RE = re.compile(r"^patrick_backup_(\d{8}_\d{6})\.db$")
 
 DEFAULT_RETENTION_DAYS = 30
-# Nombre de sauvegardes complètes conservées (la base réelle pèse des dizaines de Go : trois copies, pas trente).
-DEFAULT_KEEP_COUNT = 3
+# Nombre de sauvegardes complètes conservées (la base réelle pèse des dizaines de Go). Deux depuis le 12/12/2026, trois avant : trois
+# copies de 17 Go ne laissaient que 12 Go libres sur D:, et `_require_free_space` refusait la suivante (la place est exigée AVANT la purge).
+DEFAULT_KEEP_COUNT = 2
 # Avant une mise à jour du code, le lanceur ne refait pas de copie si une complète date de moins que cela.
 RECENT_BACKUP_HOURS = 24
 # Un fichier incomplet, une copie `.part` ou une annexe orpheline plus jeunes que cela peuvent être une sauvegarde en cours.
@@ -271,7 +272,7 @@ def backup_database(
     sauvegardes (motif `patrick_backup_<horodatage>.db`) dont l'horodatage
     dépasse `retention_days` jours (0 désactive la purge, défaut :
     `DEFAULT_RETENTION_DAYS` = 30) -- voir `_purge_old_backups` -- puis ne garde que les `keep` sauvegardes
-    complètes les plus récentes (0 désactive le plafond, défaut : `DEFAULT_KEEP_COUNT` = 3) -- voir
+    complètes les plus récentes (0 désactive le plafond, défaut : `DEFAULT_KEEP_COUNT` = 2) -- voir
     `_purge_excess_backups`. La copie s'écrit sous `<nom>.part` et ne prend son vrai nom qu'une fois terminée :
     un fichier `patrick_backup_*.db` est donc toujours complet (sauf anciens fichiers d'avant ce correctif).
 

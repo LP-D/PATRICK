@@ -50,7 +50,7 @@ depuis un autre site : une route ajoutée demain est couverte sans y penser).
 `app\Installer.bat` (ou `irm …/app/Installer.ps1 | iex`, voir le README) : installe Git et Python via winget si
 besoin, clone le dépôt dans `%USERPROFILE%\PATRICK-stable`, crée `patrick\.venv`, installe les composants,
 crée les raccourcis et la sauvegarde quotidienne (`PATRICK-SauvegardeBase`, 23h30), puis ouvre PATRICK.
-Chaque sauvegarde est une copie complète de la base (des dizaines de Go) : on ne garde que les **3 plus récentes copies complètes**
+Chaque sauvegarde est une copie complète de la base (des dizaines de Go) : on ne garde que les **2 plus récentes copies complètes**
 (`--keep`, `0` désactive le plafond) en plus de la rétention de 30 jours ; une copie interrompue (`.part`, ou fichier plus court que son
 en-tête ne l'annonce) ne compte pas et est supprimée au bout d'une heure.
 Relançable sans risque. Les données (`~/.patrick`) ne sont jamais touchées.
