@@ -62,8 +62,8 @@ def _age(path: Path, seconds: float) -> None:
     os.utime(path, (ts, ts))
 
 
-def test_default_cap_is_three():
-    assert backup.DEFAULT_KEEP_COUNT == 3
+def test_default_cap_is_two():
+    assert backup.DEFAULT_KEEP_COUNT == 2
 
 
 def test_only_the_newest_complete_copies_are_kept(tmp_path, source):
