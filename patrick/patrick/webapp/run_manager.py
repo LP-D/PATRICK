@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.config.targets import refuse_non_target
+from patrick.desktop import update as app_update
 from patrick.tracking import db as trackdb
 from patrick.tracking import eta
 from patrick.tracking import jobs as jobs_db
@@ -572,7 +573,10 @@ def ensure_worker_running() -> None:
 
     La place est réservée d'un seul geste (`jobs.reserve_worker`) avant de lancer le processus, qui met plusieurs secondes à importer ses
     bibliothèques : deux appels simultanés n'en lancent qu'un. Si un second partait quand même (tâche planifiée, commande à la main), le
-    verrou tenu par le worker en place (`worker.worker_lock_path`) l'arrête aussitôt."""
+    verrou tenu par le worker en place (`worker.worker_lock_path`) l'arrête aussitôt. Rien non plus pendant qu'une mise à jour s'installe
+    entre deux runs : l'assistant relance la file avec le nouveau code."""
+    if app_update.handover_running():
+        return
     conn = _connect()
     try:
         if not jobs_db.reserve_worker(conn):

@@ -484,6 +484,7 @@ def _relaunch(*, do_sync: bool, do_update: bool, server_pid: int | None, stop_wo
         steps.append(f"Erreur : {exc}")
         log(f"relance : erreur inattendue : {exc}")
         code = 1
+    update.end_handover()
     if _stop_requested_since(started):
         log("relance : « Arrêter PATRICK » demandé entre-temps, rien n'est rouvert")
         state("done", "PATRICK est arrêté.")

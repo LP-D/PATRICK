@@ -5,6 +5,8 @@ est laissée au serveur (`webapp/auto_update.py`)."""
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -13,6 +15,10 @@ from patrick.system import queue_hold
 from patrick.system import worker as worker_module
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
+from patrick.webapp import run_manager
+
+
+_SPAWN_AFTER_WORKER = update.spawn_after_worker           # la vraie : `loop` la remplace
 
 
 class Watch:
@@ -113,3 +119,34 @@ def test_an_assistant_that_cannot_start_leaves_the_queue_running(loop, monkeypat
     monkeypatch.setattr(update, "spawn_after_worker", refuse)
     loop.work()
     assert loop.ran == ["a", "b"]
+
+
+# ---------------------------------------------------------------- d'ici à la relance, personne ne reprend la file avec l'ancien code
+
+@pytest.fixture
+def assistant(tmp_path, monkeypatch):
+    """L'assistant de relance lancé par un worker : un vrai processus, qui attend."""
+    monkeypatch.setenv("PATRICK_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(runtime, "spawn_detached", lambda *a, **k: proc)
+    _SPAWN_AFTER_WORKER(1234)
+    yield proc
+    proc.kill()
+    proc.wait()
+
+
+def test_no_worker_starts_while_the_assistant_installs_the_update(loop, assistant, monkeypatch):
+    """Constaté le 13/12 : le serveur encore ouvert relançait un worker dès la fin du premier, sur l'ancienne version."""
+    started = []
+    monkeypatch.setattr(run_manager, "_spawn_worker", started.append)
+    run_manager.ensure_worker_running()
+    assert started == [] and update.handover_running() is True
+    update.end_handover()
+    run_manager.ensure_worker_running()
+    assert len(started) == 1
+
+
+def test_an_assistant_that_died_holds_nothing(loop, assistant):
+    assistant.kill()
+    assistant.wait()
+    assert update.handover_running() is False

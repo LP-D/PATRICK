@@ -43,6 +43,7 @@ BRANCH = "main"            # branche locale qui doit être extraite
 RELEASE_REF = "stable"     # branche distante suivie : le dernier commit dont la CI est verte
 STATE_NAME = "update_state.json"
 PENDING_NAME = "update_pending.json"
+HANDOVER_NAME = "update_handover.json"     # l'assistant de relance a pris la suite d'un worker : la file attend le nouveau code
 LOCK_NAME = "update.lock"
 LOCK_WAIT_S = 30 * 60      # attente d'une mise à jour déjà en cours (composants à réinstaller : quelques minutes)
 AUTO_ENV = "PATRICK_AUTO_UPDATE"      # « 0 » : jamais de redémarrage automatique (tests) ; « 1 » : aussi sur une installation isolée
@@ -102,9 +103,40 @@ def clear_pending() -> None:
 
 
 def spawn_after_worker(worker_pid: int) -> None:
-    """Lancé par le worker qui s'arrête pour une mise à jour demandée : l'assistant attend sa fin, met à jour, relance le serveur."""
-    runtime.spawn_detached([runtime.console_python(), "-m", "patrick.desktop", "relaunch", "--update", "--wait-pid", str(worker_pid)],
-                           cwd=runtime.project_dir(), log=runtime.log_dir() / "relaunch.log")
+    """Lancé par le worker qui s'arrête pour une mise à jour : l'assistant attend sa fin, met à jour, relance le serveur. D'ici là, aucun
+    worker ne doit repartir (`handover_running`) : le serveur encore ouvert en relançait un, avec l'ancien code, dès la fin du premier ;
+    s'il avait le temps de prendre le run suivant, la mise à jour était refusée."""
+    import psutil
+
+    proc = runtime.spawn_detached([runtime.console_python(), "-m", "patrick.desktop", "relaunch", "--update", "--wait-pid", str(worker_pid)],
+                                  cwd=runtime.project_dir(), log=runtime.log_dir() / "relaunch.log")
+    try:
+        _handover_path().write_text(json.dumps({"pid": proc.pid, "created": psutil.Process(proc.pid).create_time()}), encoding="utf-8")
+    except (psutil.Error, OSError):
+        pass
+
+
+def _handover_path() -> Path:
+    return runtime.data_dir() / HANDOVER_NAME
+
+
+def handover_running() -> bool:
+    """L'assistant de relance d'un worker est-il au travail ? Faux dès qu'il a fini ou s'il est mort : la file n'attend jamais pour rien."""
+    import psutil
+
+    try:
+        data = json.loads(_handover_path().read_text(encoding="utf-8"))
+        return abs(psutil.Process(int(data["pid"])).create_time() - float(data["created"])) < 1.0
+    except (OSError, ValueError, KeyError, TypeError, psutil.Error):
+        return False
+
+
+def end_handover() -> None:
+    """Le nouveau code est en place (ou ne viendra pas) : un worker peut repartir."""
+    try:
+        _handover_path().unlink()
+    except OSError:
+        pass
 
 
 def _now() -> str:

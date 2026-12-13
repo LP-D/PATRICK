@@ -446,6 +446,16 @@ def test_between_two_runs_with_patrick_closed_only_the_queue_restarts(env, tmp_p
     assert env.events == ["stop_server", "update", "resume_queue"] and _relaunch_state()["state"] == "done"
 
 
+def test_the_queue_is_handed_back_before_the_server_restarts(env, tmp_path, monkeypatch):
+    """Le serveur relancé reprend la file dès son démarrage : l'assistant ne doit plus la retenir."""
+    configure(tmp_path, folder=False)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    monkeypatch.setattr(update, "end_handover", lambda: env.events.append("end_handover"))
+    env.server_up = True
+    assert launcher.relaunch(do_update=True) == 0
+    assert env.events == ["stop_server", "update", "end_handover", "start_server"]
+
+
 def test_a_window_closed_during_the_relaunch_stays_closed(env, tmp_path, monkeypatch):
     configure(tmp_path)
     monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
