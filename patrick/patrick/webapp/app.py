@@ -83,6 +83,7 @@ from patrick.webapp import (
     amplitude,
     asset_stats,
     asset_view,
+    auto_update,
     cached_views,
     forms,
     forms_rl,
@@ -418,6 +419,8 @@ def _on_startup() -> None:
         pass
     # Mesure d'usage anonyme (version, système) : inerte sans AMPLITUDE_API_KEY, envoyée en arrière-plan.
     amplitude.track_app_started("web")
+    # Nouvelle version validée : redémarrage automatique quand personne ne se sert de PATRICK (préférence « mettre à jour automatiquement »).
+    auto_update.start()
     # Les trois rafraîchissements d'arrière-plan (cours des « plus fortes variations », signaux live, état du marché)
     # occupent le processeur pendant des dizaines de secondes : lancés tout de suite, ils ralentiraient précisément les
     # premières pages. Ils démarrent après un court délai (PATRICK_BACKGROUND_DELAY_S, 20 s par défaut, 0 = aussitôt).

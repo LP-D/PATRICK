@@ -238,7 +238,7 @@ def test_stop_keeps_the_heartbeat_of_another_live_worker(tmp_path, monkeypatch):
     conn = db.connect()
     _running_job(conn, "active", worker_pid=4321)
     jobs.enqueue_job(conn, '{"name":"next"}')
-    jobs.write_heartbeat(conn, pid=9999)
+    jobs.write_heartbeat(conn, pid=os.getpid())          # un vrai processus : c'est son existence qui compte
     conn.close()
     monkeypatch.setattr(run_manager, "_terminate_worker", lambda pid: None)
     spawned = []

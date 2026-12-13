@@ -114,14 +114,16 @@ SETTINGS_STRINGS: dict[str, dict[str, str]] = {
     "app_update_title": _s("Mises à jour", "Updates"),
     "app_update_version": _s("Version installée : {commit} ({date}, branche {branch})",
                              "Installed version: {commit} ({date}, branch {branch})"),
-    "app_update_auto": _s("Chercher une mise à jour à chaque démarrage", "Look for an update at every startup"),
+    "app_update_auto": _s("Mettre à jour automatiquement", "Update automatically"),
     "app_update_check": _s("Rechercher maintenant", "Check now"),
     "app_update_apply": _s("Mettre à jour maintenant", "Update now"),
     "app_update_uptodate": _s("PATRICK est à jour.", "PATRICK is up to date."),
     "app_update_available": _s("{n} nouveauté(s) disponible(s) :", "{n} update(s) available:"),
     "app_update_hint": _s(
-        "Une sauvegarde de la base est faite avant chaque mise à jour. Un entraînement en cours la reporte.",
-        "The database is backed up before every update. A running training postpones it."),
+        "Au démarrage, à la fermeture, entre deux runs, et quand PATRICK reste ouvert sans être utilisé. Un run en cours finit d'abord ; un "
+        "run en pause reste en pause. La base est sauvegardée avant une mise à jour qui la modifie.",
+        "At startup, on close, between two runs, and when PATRICK stays open unused. A run in progress finishes first; a paused run stays "
+        "paused. The database is backed up before an update that changes it."),
     "app_update_checking": _s("Recherche en cours…", "Checking…"),
 
     # --- fenêtre et démarrage

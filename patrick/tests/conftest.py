@@ -23,6 +23,7 @@ for _var, _sub in (("PATRICK_DB_PATH", "db/patrick.db"), ("PATRICK_SETTINGS_PATH
     os.environ[_var] = str(_SESSION_ROOT / _sub)
 (_SESSION_ROOT / "db").mkdir(parents=True, exist_ok=True)
 os.environ["PATRICK_NO_AUTO_WORKER"] = "1"
+os.environ["PATRICK_AUTO_UPDATE"] = "0"      # ni `git fetch` ni redémarrage automatique depuis un serveur ou un worker de test
 
 from patrick.tracking import db as trackdb  # après le filet de session ci-dessus
 

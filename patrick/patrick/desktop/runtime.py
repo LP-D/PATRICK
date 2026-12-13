@@ -128,6 +128,75 @@ def is_worker_cmdline(cmd: list[str] | None) -> bool:
     return "patrick.cli" in cmd and "worker" in cmd
 
 
+# Variables d'environnement qui donnent à un processus une AUTRE installation (aperçu isolé, tests) : ses processus ne sont pas les nôtres.
+_INSTALL_ENV = ("PATRICK_DB_PATH", "PATRICK_SETTINGS_PATH")
+
+
+def _install_key(env) -> tuple[str, ...]:
+    return tuple(os.path.normcase(env.get(name) or "") for name in _INSTALL_ENV)
+
+
+def is_isolated_install() -> bool:
+    """Ce processus travaille-t-il sur une base ou des réglages à part (aperçu, tests) ?"""
+    return any(_install_key(os.environ))
+
+
+def _same_install(proc: psutil.Process) -> bool:
+    """Ce processus travaille-t-il sur la même base et les mêmes réglages que nous ? Dans le doute (lecture refusée), oui."""
+    try:
+        return _install_key(proc.environ()) == _install_key(os.environ)
+    except (psutil.Error, OSError):
+        return True
+
+
+def _patrick_processes(match: Callable[[list[str]], bool]) -> list[psutil.Process]:
+    """Processus de cette installation dont la ligne de commande satisfait `match`."""
+    return [proc for proc in psutil.process_iter(["cmdline"]) if match(proc.info.get("cmdline") or []) and _same_install(proc)]
+
+
+def worker_processes() -> list[psutil.Process]:
+    """Processus d'entraînement (`patrick.cli worker`) de cette installation, lanceur de l'environnement virtuel compris."""
+    return _patrick_processes(is_worker_cmdline)
+
+
+def server_processes() -> list[psutil.Process]:
+    """Serveurs web (`patrick.cli serve`) de cette installation, y compris celui qui démarre et n'écoute pas encore."""
+    return _patrick_processes(lambda cmd: "patrick.cli" in cmd and "serve" in cmd)
+
+
+def sync_running() -> bool:
+    """Une synchronisation (`patrick.cli sync`) de cette installation tourne-t-elle ?"""
+    return bool(_patrick_processes(lambda cmd: "patrick.cli" in cmd and "sync" in cmd))
+
+
+def _self_and_launchers(stop_at: int | None = None) -> set[int]:
+    """Ce processus et ceux qui l'ont lancé, jusqu'à `stop_at` exclu. Sous Windows, le `python.exe` d'un environnement virtuel n'est qu'un
+    lanceur : l'interpréteur est son enfant et meurt avec lui. L'assistant de relance, lancé par le serveur qu'il arrête, doit donc
+    épargner son lanceur autant que lui-même."""
+    me = psutil.Process()
+    keep = {me.pid}
+    with contextlib.suppress(psutil.Error):
+        for parent in me.parents():
+            if parent.pid == stop_at:
+                break
+            keep.add(parent.pid)
+    return keep
+
+
+def stop_processes(procs: list[psutil.Process], *, wait_s: float = 5.0) -> None:
+    """Arrête ces processus (puis les force après `wait_s`), jamais celui qui appelle ni ceux qui l'ont lancé."""
+    keep = _self_and_launchers()
+    victims = [p for p in procs if p.pid not in keep]
+    for p in victims:
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            p.terminate()
+    _, alive = psutil.wait_procs(victims, timeout=wait_s)
+    for p in alive:
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            p.kill()
+    psutil.wait_procs(alive, timeout=2.0)
+
+
 def _worker_survivors(proc: psutil.Process) -> set[int]:
     """Les entraînements descendants de `proc` (le worker est lancé par le serveur web, détaché mais encore son enfant pour le
     système) et tout ce qu'ils ont lancé : calcul parallèle, suivi de ressources. Arrêter le serveur ne doit pas les emporter."""
@@ -141,8 +210,9 @@ def _worker_survivors(proc: psutil.Process) -> set[int]:
 
 
 def kill_process_tree(pid: int, *, wait_s: float = 5.0) -> bool:
-    """Arrête `pid` et ses descendants, SAUF le processus appelant : l'assistant de relance est lancé par le
-    serveur qu'il doit arrêter, donc il en est un descendant (il s'arrêterait lui-même avant le serveur).
+    """Arrête `pid` et ses descendants, SAUF le processus appelant et son lanceur (`_self_and_launchers`) : l'assistant de relance est
+    lancé par le serveur qu'il doit arrêter, donc il en est un descendant. Jusqu'au 13/12/2026 seul l'appelant était épargné : sous
+    Windows l'assistant mourait avec son lanceur à « Arrêt de PATRICK… », et le serveur ne revenait jamais.
 
     Sont aussi épargnés les entraînements (`patrick.cli worker`) et leurs descendants : le serveur web les lance, détachés, pour
     qu'un run survive à sa fermeture. Sans cette exception, fermer la fenêtre, relancer le serveur ou « Arrêter PATRICK » tuait le
@@ -151,9 +221,8 @@ def kill_process_tree(pid: int, *, wait_s: float = 5.0) -> bool:
         proc = psutil.Process(pid)
     except psutil.NoSuchProcess:
         return False
-    me = os.getpid()
-    spared = _worker_survivors(proc)
-    victims = [p for p in (*proc.children(recursive=True), proc) if p.pid != me and p.pid not in spared]
+    spared = _worker_survivors(proc) | _self_and_launchers(stop_at=pid)
+    victims = [p for p in (*proc.children(recursive=True), proc) if p.pid not in spared]
     for p in victims:
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
             p.terminate()
@@ -193,11 +262,8 @@ def server_error_tail(lines: int = 8) -> str:
 
 
 def worker_running() -> bool:
-    """Un entraînement (processus `patrick.cli worker`) est-il en cours ?"""
-    for proc in psutil.process_iter(["cmdline"]):
-        if is_worker_cmdline(proc.info.get("cmdline")):
-            return True
-    return False
+    """Un processus d'entraînement (`patrick.cli worker`) existe-t-il ? Il peut être en pause ou sans travail : voir `training.status`."""
+    return bool(worker_processes())
 
 
 NIGHTLY_MARKERS = ("daily_predict.py", "nightly_run.ps1")
@@ -246,13 +312,29 @@ def open_window(url: str, *, app_window: bool = True) -> bool:
     return True
 
 
+def window_processes() -> list[psutil.Process]:
+    """Processus Chrome/Edge qui utilisent le profil dédié de cette installation."""
+    needle = os.path.normcase(str(profile_dir()))
+    return [proc for proc in psutil.process_iter(["name", "cmdline"])
+            if (proc.info.get("name") or "").lower() in ("chrome.exe", "msedge.exe")
+            and any(needle in os.path.normcase(arg) for arg in proc.info.get("cmdline") or [])]
+
+
 def window_count() -> int:
-    """Nombre de processus Chrome/Edge qui utilisent le profil dédié (0 = fenêtre fermée)."""
-    needle = APP_PROFILE_NAME.lower()
-    count = 0
-    for proc in psutil.process_iter(["name", "cmdline"]):
-        if (proc.info.get("name") or "").lower() not in ("chrome.exe", "msedge.exe"):
-            continue
-        if any(needle in arg.lower() for arg in proc.info.get("cmdline") or []):
-            count += 1
-    return count
+    """Nombre de processus de la fenêtre (0 = fenêtre fermée)."""
+    return len(window_processes())
+
+
+def close_window(wait_s: float = 5.0) -> bool:
+    """Ferme la fenêtre de PATRICK : d'abord comme un clic sur la croix (`taskkill` sans `/F`), puis de force après `wait_s`. Renvoie False
+    s'il n'y en avait pas."""
+    if not window_processes():
+        return False
+    for proc in window_processes():
+        if not any(arg.startswith("--type=") for arg in proc.info.get("cmdline") or []):      # le processus principal, qui porte la fenêtre
+            run_hidden(["taskkill.exe", "/PID", str(proc.pid)], timeout=10)
+    deadline = time.monotonic() + wait_s
+    while window_count() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    stop_processes(window_processes())
+    return True

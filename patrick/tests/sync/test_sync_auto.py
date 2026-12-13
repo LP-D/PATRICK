@@ -142,6 +142,26 @@ def test_nothing_is_merged_or_published_while_a_job_is_running(pcs):
     assert pc2.runs() == {"b1"}
 
 
+def test_a_run_whose_worker_is_gone_does_not_hold_the_merge_and_is_not_lost(pcs):
+    """12/12/2026 : fusion reportée « un entraînement est en cours » alors que le worker était mort avec le PC."""
+    pc1, pc2, share = pcs
+    pc1.seed(["a1"])
+    pc1.auto(share)
+    pc2.seed(["b1"])
+    conn = sqlite3.connect(pc2.db)
+    conn.execute("INSERT INTO job (job_id, config_json, status, started_at, worker_pid) VALUES ('j1', '{}', 'running', datetime('now'), 999999999)")
+    conn.commit()
+    conn.close()
+
+    pc2.auto(share)
+
+    assert pc2.runs() == {"a1", "b1"}
+    conn = sqlite3.connect(pc2.db)
+    from patrick.tracking import jobs as jobs_db
+    assert jobs_db.recover_interrupted_jobs(conn)["requeued"] == ["j1"]          # repris au démarrage, comme après une coupure
+    conn.close()
+
+
 def test_merge_is_blocked_while_the_database_is_open(pcs):
     if sync.os.name != "nt":
         pytest.skip("détection d'ouverture par renommage : Windows")

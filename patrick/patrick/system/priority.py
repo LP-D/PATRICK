@@ -31,6 +31,7 @@ NAVIGATION_MAX_WAIT_S = 30.0                      # attente maximale par tâche 
 
 _nav_lock = threading.Lock()
 _last_navigation = 0.0                            # horloge monotone de la dernière page demandée (0 = jamais)
+_last_use = time.monotonic()                      # dernière page ou dernière action (au plus tôt : le démarrage de ce processus)
 
 
 def lower_for_training() -> dict:
@@ -78,8 +79,25 @@ def _is_navigation(scope: dict) -> bool:
     return not path.startswith(("/static", "/api/"))
 
 
+def _is_use(scope: dict) -> bool:
+    """Quelqu'un se sert de PATRICK : une page, ou une action (tout ce qui n'est pas une simple lecture)."""
+    return _is_navigation(scope) or (scope.get("type") == "http" and scope.get("method") not in ("GET", "HEAD", "OPTIONS"))
+
+
+def note_use() -> None:
+    global _last_use
+    with _nav_lock:
+        _last_use = time.monotonic()
+
+
+def unused_for() -> float:
+    """Secondes depuis la dernière page ou action : un redémarrage automatique attend que personne ne s'en serve."""
+    with _nav_lock:
+        return time.monotonic() - _last_use
+
+
 class NavigationActivity:
-    """Middleware ASGI : note chaque navigation, sans rien changer à la requête ni à la réponse."""
+    """Middleware ASGI : note chaque navigation et chaque action, sans rien changer à la requête ni à la réponse."""
 
     def __init__(self, app):
         self.app = app
@@ -87,6 +105,8 @@ class NavigationActivity:
     async def __call__(self, scope, receive, send):
         if _is_navigation(scope):
             note_navigation()
+        if _is_use(scope):
+            note_use()
         await self.app(scope, receive, send)
 
 
