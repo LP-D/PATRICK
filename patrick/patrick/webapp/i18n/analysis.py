@@ -576,7 +576,7 @@ ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ah_map_hint": _s("Vert = mieux que le hasard (AUC dir. et bonne direction au-dessus de 0,5, MCC au-dessus de 0, Brier sous 0,25), rouge = moins bien. Un seul couple très vert parmi des centaines n'est pas une preuve : c'est ce qu'on attend du hasard.", "Green = better than chance (dir. AUC and right direction above 0.5, MCC above 0, Brier below 0.25), red = worse. One very green pair among hundreds is not proof: it is what chance produces."),
     "ah_box_x": _s("distribution des modèles", "distribution of models"),
     "ah_box_t": _s("médiane {med} · quartiles {q1} – {q3} · extrêmes {mn} – {mx} · n={n}", "median {med} · quartiles {q1} – {q3} · extremes {mn} – {mx} · n={n}"),
-    "ah_box_hint": _s("Trait épais = médiane, boîte = quartiles, trait fin = extrêmes. Bleu : test walk-forward ; orange : holdout.", "Thick line = median, box = quartiles, thin line = extremes. Blue: walk-forward test; orange: holdout."),
+    "ah_box_hint": _s("Trait épais = médiane, boîte = quartiles, trait fin = extrêmes. Gris : test walk-forward ; orange : holdout.", "Thick line = median, box = quartiles, thin line = extremes. Grey: walk-forward test; orange: holdout."),
     "ah_rl_none": _s("Aucun run RL terminé avec un Sharpe.", "No finished RL run with a Sharpe."),
     "ah_rl_x": _s("Sharpe d'acheter-garder", "Buy-and-hold Sharpe"),
     "ah_rl_y": _s("Sharpe de l'agent", "Agent Sharpe"),

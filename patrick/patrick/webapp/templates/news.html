@@ -18,9 +18,9 @@
 {{ metric(t('news_k_last'), summary.last_known_at or t('news_k_last_none'), '', "neutral") }}
 </div>
 
-<p class="news-toolbar">
-    {{ t('news_window') }} :
-    {% for w in windows %}{% if w == window %}<strong>{{ t('news_win_' ~ w) }}</strong>{% else %}<a href="/news?window={{ w }}{% if symbol %}&amp;symbol={{ symbol | urlencode }}{% endif %}">{{ t('news_win_' ~ w) }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+<p class="link-seg news-toolbar">
+    {{ t('news_window') }} <span class="link-seg-group">
+    {% for w in windows %}{% if w == window %}<strong>{{ t('news_win_' ~ w) }}</strong>{% else %}<a href="/news?window={{ w }}{% if symbol %}&amp;symbol={{ symbol | urlencode }}{% endif %}">{{ t('news_win_' ~ w) }}</a>{% endif %}{% endfor %}</span>
     <button type="button" class="btn" id="news-refresh" data-url="/api/newsflow/refresh" data-status-url="/api/newsflow/status">{{ t('news_refresh') }}</button>
     <span id="news-status" role="status" aria-live="polite"></span>
 </p>

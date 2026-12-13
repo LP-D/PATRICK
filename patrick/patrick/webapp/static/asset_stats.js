@@ -18,7 +18,11 @@
     }
     function fmtPct(v, digits) {
         if (v === null || v === undefined || Number.isNaN(v)) return "—";
-        return fmtNum(v * 100, digits) + "%";
+        return Number(v).toLocaleString(document.documentElement.lang || "fr", { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+    function fmtSignedPct(v, digits) {
+        var text = fmtPct(v, digits);
+        return v > 0 ? "+" + text : text;
     }
     function fmtSigned(v, digits) {
         if (v === null || v === undefined || Number.isNaN(v)) return "—";
@@ -55,7 +59,7 @@
         };
     }
 
-    function drawChart(host, symbol, data) {
+    function drawChart(host, symbol, data, height) {
         var P = window.PatrickPlot, dates = data.dates || [], closes = data.closes || [];
         var xs = dates.map(P.parseDate), timed = xs.length === closes.length && xs.every(function (x) { return isFinite(x); });
         if (!timed) xs = closes.map(function (_, i) { return i; });
@@ -66,7 +70,7 @@
             type: "line", xKind: timed ? "time" : "index", xs: cone ? cone.xs : xs, xLabel: function (i) { return dates[i] || String(i); },
             series: cone ? mainSeries.concat(cone.series) : mainSeries,
             title: (window.PatrickNames ? window.PatrickNames.label(symbol) : symbol), quoteTitle: false, initialDays: 365,
-            quote: timed, trend: true, ranges: timed, height: 220, empty: tr("preview_no_data", "No data for this period."),
+            quote: timed, trend: true, ranges: timed, height: height || 220, empty: tr("preview_no_data", "No data for this period."),
             ohlc: cone ? null : ohlc, volume: !cone && ohlc && data.volumes && data.volumes.some(function (v) { return v > 0; }) ? data.volumes : null,
             // D3 : changements de champion (« C1 » = horizon 1 jour) et publications de résultats (« R »), repères verticaux datés ;
             // A17 : calendrier économique (« IPC », « Emploi », « Fed », « BCE »...) en pointillé plus discret
@@ -83,43 +87,94 @@
             (hint ? '<p class="hint">' + hint + '</p>' : '') + '</div>';
     }
 
-    function renderReturnsTable(data) {
-        var horizonKeys = Object.keys(data.returns || {});
-        var longKeys = Object.keys(data.long_window_returns || {});
-        if (!horizonKeys.length && !longKeys.length) return '';
-        var head = '<tr>';
-        horizonKeys.forEach(function (h) { head += '<th class="num pk-mono">' + h + tr("day_suffix", "d") + '</th>'; });
-        longKeys.forEach(function (w) { head += '<th class="num pk-mono">' + w + 'b</th>'; });
-        head += '</tr>';
-        var row = '<tr>';
-        horizonKeys.forEach(function (h) { row += '<td class="num pk-mono">' + fmtSigned(data.returns[h] * 100, 2) + '%</td>'; });
-        longKeys.forEach(function (w) {
-            var v = data.long_window_returns[w];
-            row += '<td class="num pk-mono">' + (v === null ? '—' : fmtSigned(v * 100, 2) + '%') + '</td>';
-        });
-        row += '</tr>';
-        return '<p class="hint">' + tr("assetpanel_returns", "Returns (pipeline horizons)") + ' / ' +
-            tr("assetpanel_long_window", "Longer-window view") + '</p>' +
-            '<div class="table-scroll"><table class="data-table"><thead>' + head + '</thead><tbody>' + row + '</tbody></table></div>';
-    }
-
-    function renderMetricsGrid(data) {
+    function statPairs(data) {
         var metrics = [];
         metrics.push([tr("assetpanel_zscore", "Z-score (60 bars)"),
             data.zscore_60d === null || data.zscore_60d === undefined ? '—' : fmtSigned(data.zscore_60d, 2)]);
         Object.keys(data.moving_averages || {}).forEach(function (w) {
             var v = data.moving_averages[w];
             metrics.push([fmtStr(tr("assetpanel_ma", "Price vs moving average"), {}) + ' MA' + w,
-                v === null ? '—' : fmtSigned(v * 100, 2) + '%']);
+                v === null ? '—' : fmtSignedPct(v, 2)]);
         });
         if (data.volatility) {
             metrics.push([tr("assetpanel_vol_current", "current (20 bars)"), fmtPct(data.volatility.annualized_current, 1)]);
             metrics.push([tr("assetpanel_vol_long_run", "long-run (~252 bars)"), fmtPct(data.volatility.annualized_long_run, 1)]);
         }
-        return '<div class="metric-grid asset-metric-grid">' + metrics.map(function (m) {
-            return '<div class="metric"><div class="metric-label">' + m[0] + '</div>' +
-                '<div class="metric-value pk-mono">' + m[1] + '</div></div>';
-        }).join('') + '</div>';
+        return metrics;
+    }
+
+    /* Volet « instrument » de la fiche d'un actif (v5) : où se situe le cours dans la séance et sur un an, puis les repères en liste. Tout vient
+       de la série déjà chargée pour le graphique : aucun appel de plus. */
+    var YEAR_MS = 365 * 86400000;
+    function lastRange(data) {
+        var n = data.closes.length - 1, lo = (data.lows || [])[n], hi = (data.highs || [])[n];
+        return lo > 0 && hi > lo ? { low: lo, high: hi } : null;                 // série FRED ou séance sans amplitude : pas de fourchette du jour
+    }
+    function yearRange(data) {
+        var n = data.closes.length - 1, end = Date.parse(data.dates[n]), low = Infinity, high = -Infinity;
+        for (var i = n; i >= 0 && end - Date.parse(data.dates[i]) <= YEAR_MS; i--) {
+            var l = (data.lows || [])[i], h = (data.highs || [])[i], c = data.closes[i];
+            low = Math.min(low, l > 0 ? l : c); high = Math.max(high, h > 0 ? h : c);
+        }
+        return high > low ? { low: low, high: high } : null;
+    }
+    function node(tag, cls, text) {
+        var el = document.createElement(tag);
+        if (cls) el.className = cls;
+        if (text !== undefined) el.textContent = text;
+        return el;
+    }
+    function priceDigits(v) { return Math.abs(v) >= 10 ? 2 : 4; }
+    function rangeRow(label, range, last) {
+        var row = node("div", "range-row"), d = priceDigits(range.high), at = Math.min(1, Math.max(0, (last - range.low) / (range.high - range.low)));
+        row.appendChild(node("div", "range-label", label));
+        var track = node("div", "range-track"), dot = node("span", "range-dot");
+        dot.style.left = (at * 100).toFixed(1) + "%";
+        track.setAttribute("role", "img");
+        track.setAttribute("aria-label", fmtStr(tr("assetpanel_range_aria", "{label}: {last} between {low} and {high}"),
+            { label: label, last: fmtNum(last, d), low: fmtNum(range.low, d), high: fmtNum(range.high, d) }));
+        track.appendChild(dot);
+        row.appendChild(track);
+        var ends = node("div", "range-ends");
+        ends.appendChild(node("span", "", fmtNum(range.low, d))); ends.appendChild(node("span", "", fmtNum(range.high, d)));
+        row.appendChild(ends);
+        return row;
+    }
+    function factList(pairs) {
+        var dl = node("dl", "facts facts-tight");
+        pairs.forEach(function (p) {
+            var div = node("div");
+            div.appendChild(node("dt", "", p[0])); div.appendChild(node("dd", p[2] || "", p[1]));
+            dl.appendChild(div);
+        });
+        return dl;
+    }
+    function returnsGrid(data) {
+        var grid = node("dl", "returns-grid");
+        function cell(label, v) {
+            var div = node("div");
+            div.appendChild(node("dt", "", label));
+            div.appendChild(node("dd", v > 0 ? "pos" : (v < 0 ? "neg" : ""), v === null || v === undefined ? "—" : fmtSignedPct(v, 2)));
+            grid.appendChild(div);
+        }
+        Object.keys(data.returns || {}).forEach(function (h) { cell(h + " " + tr("day_suffix", "d"), data.returns[h]); });
+        Object.keys(data.long_window_returns || {}).forEach(function (w) { cell(w + " " + tr("assetpanel_bars", "bars"), data.long_window_returns[w]); });
+        return grid;
+    }
+    function renderInstrument(host, data) {
+        var n = data.closes.length - 1, last = data.closes[n], d = priceDigits(last);
+        host.replaceChildren();
+        host.appendChild(node("h2", "", tr("assetpanel_key_stats", "Key statistics")));
+        var day = lastRange(data), year = yearRange(data);
+        if (day) host.appendChild(rangeRow(tr("assetpanel_range_day", "Session range"), day, last));
+        if (year) host.appendChild(rangeRow(tr("assetpanel_range_year", "52-week range"), year, last));
+        var pairs = [];
+        if (data.opens && data.opens[n] > 0) pairs.push([tr("assetpanel_open", "Open"), fmtNum(data.opens[n], d)]);
+        if (n > 0) pairs.push([tr("assetpanel_prev_close", "Previous close"), fmtNum(data.closes[n - 1], d)]);
+        if (data.volumes && data.volumes[n] > 0) pairs.push([tr("assetpanel_volume", "Volume"), Number(data.volumes[n]).toLocaleString(document.documentElement.lang || "fr", { notation: "compact", maximumFractionDigits: 1 })]);
+        host.appendChild(factList(pairs.concat(statPairs(data))));
+        host.appendChild(node("h3", "", tr("assetpanel_returns_h", "Returns")));
+        host.appendChild(returnsGrid(data));
     }
 
     function renderPanel(panel, data) {
@@ -127,6 +182,8 @@
         if (!body) return;
         var symbol = panel.getAttribute("data-symbol") || "?";
 
+        var side = panel.getAttribute("data-events") ? document.getElementById("instrument") : null;
+        if (side && (data.error || data.insufficient_history)) side.hidden = true;
         if (data.error) {
             body.dataset.state = "error";
             body.innerHTML = emptyStateHtml(
@@ -142,13 +199,13 @@
         }
 
         body.dataset.state = "ready";
-        body.innerHTML =
-            '<div class="chart-wrap asset-chart"></div>' +
-            renderReturnsTable(data) +
-            renderMetricsGrid(data);
+        var instrument = panel.getAttribute("data-events") ? document.getElementById("instrument") : null;
+        body.innerHTML = '<div class="chart-wrap asset-chart"></div>';
+        if (instrument) renderInstrument(instrument, data);
+        else { body.appendChild(returnsGrid(data)); body.appendChild(factList(statPairs(data))); }
 
         var host = body.querySelector(".asset-chart");
-        if (host) drawChart(host, symbol, data);
+        if (host) drawChart(host, symbol, data, instrument ? 470 : 0);
         if (host && panel.getAttribute("data-events")) renderNotes(panel, symbol, data);
     }
 

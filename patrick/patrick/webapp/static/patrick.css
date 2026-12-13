@@ -1,5 +1,5 @@
-/* PATRICK — Design System v3 ("Cockpit Pro")
-   Source of truth: design-system/patrick/MASTER.md (v3 section).
+/* PATRICK — Design System v5 (tuiles)
+   Source of truth: design-system/patrick/MASTER.md.
    Replaces patrick-v2.css ("Internal Cockpit", dark-only, Fira). Every class
    name used by templates and by the static JS (app.js, simulate.js,
    market.js, drift.js, asset_stats.js, shap_waterfall.js, glossary.js) is
@@ -384,7 +384,11 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  padding-bottom: 24px;
   scrollbar-width: none;
+  /* le bas s'estompe quand la liste continue sous le pied (elle défile) */
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
 }
 .sidebar-nav-group { display: flex; flex-direction: column; gap: 2px; --lvl: 0; }
 .nav-tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -456,12 +460,16 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 .nav-label { overflow: hidden; text-overflow: ellipsis; }
 
 /* Onglets d'espace affichés (barre assez large) : la barre latérale ne garde que les pages de l'espace ouvert, son titre est l'onglet.
-   Sous 1 280 px, dans le rail replié, dans le tiroir du téléphone et sur une page d'usage (aucun espace ouvert), tout reste là. */
-@media (min-width: 1280px) {
+   Le menu « Parcourir » remplace les onglets quand la barre est trop étroite. Dans le rail replié et dans le tiroir (≤ 1 023 px),
+   tout reste là. */
+@media (min-width: 1024px) {
   :root:not([data-sidebar="collapsed"]) .sidebar-nav:has(> [data-has-active]) > .sidebar-nav-group:not([data-has-active], .sidebar-pins),
   :root:not([data-sidebar="collapsed"]) .sidebar-nav > [data-has-active] > .sidebar-nav-heading,
   :root:not([data-sidebar="collapsed"]) .sidebar:has(.sidebar-nav > [data-has-active]) .sidebar-tree-head { display: none; }
   :root:not([data-sidebar="collapsed"]) .sidebar-nav > [data-has-active] > .nav-tree { display: flex; }
+  /* Page d'usage (Réglages, Santé…) : les onglets suffisent à repartir, la barre ne garde que les épingles et les pages d'usage. */
+  :root:not([data-sidebar="collapsed"]) .sidebar:has(.sidebar-utility [aria-current="page"]) .sidebar-nav > .sidebar-nav-group:not(.sidebar-pins),
+  :root:not([data-sidebar="collapsed"]) .sidebar:has(.sidebar-utility [aria-current="page"]) .sidebar-tree-head { display: none; }
 }
 
 .sidebar-footer {
@@ -606,7 +614,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   min-width: 0;
   overflow: hidden;
 }
-@media (max-width: 1079px) { :root:not([data-sidebar="collapsed"]) .search-trigger .search-label { display: none; } }
+@container topbar (max-width: 560px) { .search-trigger .search-label { display: none; } }
 /* Menu « Plus d'actions » : n'existe qu'à 640 px et moins (voir plus bas). Au-delà, l'enveloppe s'efface (`display: contents`) et ses
    boutons restent des éléments de la barre, dans le même ordre ; le bouton qui l'ouvre est masqué. */
 .topbar-more { display: contents; }
@@ -802,6 +810,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 }
 /* 5 ou 6 KPI : trois colonnes ; 7 ou 8 : quatre ; 9 ou 10 : cinq. Des rangées presque pleines au lieu de 6 + 1. */
 .metric-grid:is(:has(> :nth-child(5):last-child), :has(> :nth-child(6):last-child)) { grid-template-columns: repeat(auto-fit, minmax(max(180px, (100% - 24px) / 3), 1fr)); }
+@media (min-width: 1280px) { .main-content .metric-grid:has(> :nth-child(5):last-child):not(.card *, .mosaic *, .tile-in *) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .metric-grid:is(:has(> :nth-child(7):last-child), :has(> :nth-child(8):last-child)) { grid-template-columns: repeat(auto-fit, minmax(max(180px, (100% - 36px) / 4), 1fr)); }
 .metric-grid:is(:has(> :nth-child(9):last-child), :has(> :nth-child(10):last-child)) { grid-template-columns: repeat(auto-fit, minmax(max(180px, (100% - 48px) / 5), 1fr)); }
 
@@ -1028,6 +1037,9 @@ span.class-balance-warn, td .class-balance-warn { color: var(--warn); font-weigh
 
 /* ============ Buttons ============ */
 
+/* Aucun bouton ne garde l'habillage du navigateur (cadre en relief, fond gris) ; spécificité nulle, toute classe l'emporte. */
+:where(button) { border: 0; background: none; color: inherit; font: inherit; }
+
 /* Boutons : pilules. L'action principale porte l'encre de la page (claire en sombre, graphite en clair), une seule par écran ; le reste est gris. */
 button.primary, .btn {
   display: inline-flex;
@@ -1101,6 +1113,7 @@ button.primary:disabled, .btn:disabled {
 .btn-danger { background: var(--neg-soft); color: var(--neg); }
 .btn-danger:hover { background: color-mix(in srgb, var(--neg) 22%, transparent); color: var(--neg); }
 .inline-form { display: inline; }
+.main-content summary > :is(h2, h3, h4) { display: inline; margin: 0; }   /* le triangle et le titre sur la même ligne */
 
 /* ============ Forms ============ */
 
@@ -1145,12 +1158,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .run-form select[multiple] { padding: 4px; }
 .run-form select[multiple] option, .run-form select[multiple] optgroup { padding: 4px 8px; border-radius: var(--radius-sm); }
 .run-form select[multiple] option:checked {
-  background: linear-gradient(var(--brand-soft), var(--brand-soft)), var(--surface);
+  background: linear-gradient(var(--surface-3), var(--surface-3)), var(--surface);
   color: var(--text);
   font-weight: 600;
 }
 .run-form select[multiple]:focus option:checked {
-  background: linear-gradient(color-mix(in srgb, var(--brand) 30%, transparent), color-mix(in srgb, var(--brand) 30%, transparent)), var(--surface);
+  background: linear-gradient(var(--line-strong), var(--line-strong)), var(--surface);
 }
 .run-form select[multiple] option:disabled { color: var(--text-3); }
 .run-form optgroup { color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; }
@@ -1158,7 +1171,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 
 /* Controls outside .run-form (portfolio pairs, runs filters, ...): same look,
    zero specificity so any page-specific rule still wins. */
-:where(.main-content) :where(textarea, select, input[type="text"], input[type="search"], input[type="number"], input[type="date"]) {
+:where(.main-content) :where(textarea, select, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="date"]) {
   min-height: var(--control-h);
   padding: 8px 12px;
   border: 0;

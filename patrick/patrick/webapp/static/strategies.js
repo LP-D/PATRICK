@@ -541,7 +541,7 @@
     function runBlock() {
         var bar = h("progress", { class: "st-progress", max: "1", value: "0", hidden: true });
         var status = h("span", { class: "hint", role: "status", "aria-live": "polite" });
-        var button = h("button", { type: "button", class: "btn-primary", text: t("st_run"), onclick: function () {
+        var button = h("button", { type: "button", class: "btn", text: t("st_run"), onclick: function () {
             var f = state.form;
             if (!f.symbols.length) { status.textContent = t("st_need_symbol"); return; }
             var body = new FormData();

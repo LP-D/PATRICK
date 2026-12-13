@@ -7,7 +7,7 @@
 {{ empty_state(t('as_no_signal'), t('as_no_signal_hint'), '/ml?profile=quick&target=' ~ (symbol | urlencode), t('es_launch_quick')) }}
 {% else %}
 <div class="table-scroll">
-<table class="data-table as-signals">
+<table class="data-table as-signals as-signals-two">
     <thead><tr>
         <th>{{ t('col_horizon') }}</th><th>{{ t('as_col_signal') }}</th><th>{{ t('as_col_champion') }}</th>
         <th class="num">{{ t('as_col_live') }}</th><th class="num">{{ t('as_col_dm') }}</th>

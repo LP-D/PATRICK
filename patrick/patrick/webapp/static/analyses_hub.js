@@ -57,13 +57,13 @@
         algos.forEach(function (a) { ["test", "holdout"].forEach(function (k) { var b = a.metrics[key][k]; if (b) { lo = Math.min(lo, b.min); hi = Math.max(hi, b.max); } }); });
         lo = Math.min(lo, p0.chance); hi = Math.max(hi, p0.chance);
         var pad = (hi - lo) * 0.05 || 0.02;
-        var rowH = 34, H = 30 + algos.length * rowH + 24;
-        var P = PK.plot({ w: 780, h: H, m: { l: 140, t: 10, b: 24, r: 14 }, x: { type: "linear", domain: [lo - pad, hi + pad], fmt: function (v) { return fmtPm(d, key, v, 3); }, label: T("pm_" + key) + " · " + T("ah_box_x") }, y: { domain: [0, 1], ticks: [], zero: false }, title: T("ah_s_algos") });
+        var rowH = 34, H = 30 + algos.length * rowH + 40;
+        var P = PK.plot({ w: 780, h: H, m: { l: 140, t: 10, b: 40, r: 14 }, x: { type: "linear", domain: [lo - pad, hi + pad], fmt: function (v) { return fmtPm(d, key, v, 3); }, label: T("pm_" + key) + " · " + T("ah_box_x") }, y: { domain: [0, 1], ticks: [], zero: false }, title: T("ah_s_algos") });
         PK.vline(P, p0.chance, { color: "var(--text-3)" });
         algos.forEach(function (a, i) {
             var y = P.m.t + i * rowH + 17, am = a.metrics[key];
             P.add(PK.s("text", { x: P.m.l - 8, y: y + 4, "text-anchor": "end", class: "ra-axis", text: a.algo + " (" + ((am.holdout || am.test).n) + ")" }));
-            [["test", -6, "var(--brand)"], ["holdout", 6, "var(--warn)"]].forEach(function (p) {
+            [["test", -6, "var(--text-3)"], ["holdout", 6, "var(--brand)"]].forEach(function (p) {
                 var b = am[p[0]];
                 if (!b) return;
                 var yy = y + p[1];
@@ -74,7 +74,7 @@
             });
         });
         host.appendChild(P.node);
-        host.appendChild(PK.legend([{ color: "var(--brand)", label: T("ra_split_test") }, { color: "var(--warn)", label: T("ra_split_holdout") }]));
+        host.appendChild(PK.legend([{ color: "var(--text-3)", label: T("ra_split_test") }, { color: "var(--brand)", label: T("ra_split_holdout") }]));
         host.appendChild(PK.note(T("ah_box_hint")));
         host.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
         }

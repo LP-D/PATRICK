@@ -113,11 +113,12 @@ def test_templates_keep_only_data_driven_inline_styles():
     # _model_set.html : --w (p du MCS d'un modèle, D6)
     # paquet 11 : _fund_correlation.html -- largeur des segments de poids et de part du risque de chaque ligne (D36) ;
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
+    # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
     assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
                                                       "_fund_panel.html": 2, "run_detail.html": 4, "_fund_correlation.html": 3,
                                                       "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1,
-                                                      "patrimoine_account.html": 1}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
+                                                      "patrimoine_account.html": 1, "_home_signals.html": 2}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
 
 
 def test_shell_offers_pins_machine_chip_and_shortcut_help(client):
