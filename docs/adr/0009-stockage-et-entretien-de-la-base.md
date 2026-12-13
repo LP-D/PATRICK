@@ -85,6 +85,22 @@ la base de 10 à 69 Go, et les trois sauvegardes conservées de 57 à 65 Go chac
 sous `predict_min_free_gb`, 5 Go par défaut), toujours seule : `evict_vol_cache` et les suppressions de la base restent réservées à la fin d'un job et aux commandes manuelles. Détails, code de sortie et
 limites : `docs/ops/passage-de-nuit.md`. Code : `live/refresh.py` (`trim_feature_cache`, `_stop_for_low_space`), `data/store.py` (écriture atomique du Parquet) · Tests : `tests/system/test_nightly_disk_guard.py`.
 
+## Mise à jour du 13/12/2026 : un seul programme à la fois réécrit l'index du magasin de cours
+
+Mesure : 3 092 fichiers parquet sur 105 928 n'avaient pas de ligne dans `store/_index.json`, presque tous les jours depuis le 10/10. `DataStore.save` relisait l'index, écrivait le parquet,
+puis réécrivait l'index entier sans verrou : la ligne ajoutée entre-temps par un autre programme disparaissait. Un fichier sans ligne est suivi d'un autre enregistrement au bout de 2 s en médiane,
+contre 37 s pour une ligne gardée. Conséquence : un run qui cite cette version est affiché avec les cours les plus récents (note `snapshot_fallback`) et `patrick resume` échoue (158 runs, 30 versions).
+
+- `data/store.py` (`update_json`) : lecture, modification et écriture de `_index.json` et de `_series_observations.json` sous un verrou entre programmes (`<fichier>.lock`, vide, à ne pas supprimer
+  pendant que PATRICK tourne). L'écriture du parquet reste hors du verrou. Même règle pour l'import du partage (`sync/core.py`, `_merge_store_indexes`), qui réécrivait aussi les deux fichiers.
+- Durée du verrou sur l'index réel (44 Mo) : 1,0 s, dont 0,4 s de lecture (l'ancienne écriture, `json.dump`, prenait 4,4 s à elle seule). À trois programmes qui enregistrent chacun toutes les 2 s, PC chargé à 90 % :
+  attente de 0,6 s en médiane, 1,2 s au 90e centile, 8,5 s au pire. Au-delà de 300 s l'enregistrement échoue au lieu de perdre une ligne.
+- `patrick storage repair-store-index` (`storage/store_index.py`) relit les fichiers sans ligne et les réinscrit, sans jamais changer la dernière ligne d'une clé. À lancer une fois sur **chaque** PC :
+  les fichiers sans ligne d'un PC arrivent aussi sur l'autre par le partage.
+- Le verrou ne protège que les programmes qui le prennent : après la mise à jour, relancer `patrick serve` et le worker.
+
+Tests : `tests/data/test_store_concurrent_writes.py`, `tests/system/test_store_index_repair.py`.
+
 ## Conséquences
 
 - Gain attendu sur la base : `vol_model_cache` ~26 Go -> ~11 Go (compression), 15,7 M de lignes de prédiction en moins (~45 % des lignes de scan) ; l'espace

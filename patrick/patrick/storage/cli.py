@@ -302,6 +302,33 @@ def offsite_restore_cmd(
     typer.echo(f"Base restaurée : {done['path']} ({_gb(done['size'])}), intégrité {done['integrity']}.")
 
 
+@storage_app.command(name="repair-store-index")
+def repair_store_index_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Lit et compte seulement, n'écrit rien")) -> None:
+    """Redonne leur ligne dans `_index.json` aux fichiers de cours qui l'ont perdue (deux programmes enregistraient en même temps, avant le
+    13/12/2026). Relit chaque fichier sans ligne : compter quatre fichiers par seconde. L'index d'avant est copié à côté."""
+    from patrick.data.store import DataStore
+    from patrick.storage import store_index
+
+    if not dry_run:
+        _connect_idle().close()
+
+    def show(done: int, total: int) -> None:
+        if done % 500 == 0:
+            typer.echo(f"  {_n(done)} / {_n(total)} fichiers relus")
+
+    out = store_index.repair(DataStore(), dry_run=dry_run, progress=show)
+    n = len(out.added)
+    verb = "à réinscrire" if dry_run else "réinscrite" if n < 2 else "réinscrites"
+    typer.echo(f"{_n(out.files)} fichiers de cours, lignes perdues : {_n(n)} {verb}.")
+    if out.before_last:
+        typer.echo(f"  dont {len(out.before_last)} plus récentes que la dernière ligne de leur clé, placées juste avant elle.")
+    for label, ids in (("illisibles (coupés), laissés sans ligne", out.unreadable), ("sans clé correspondante dans l'index", out.unknown_key)):
+        if ids:
+            typer.echo(f"  {label} : {len(ids)}\n    " + "\n    ".join(ids))
+    if out.backup:
+        typer.echo(f"index d'avant : {out.backup}")
+
+
 @storage_app.command(name="vacuum")
 def vacuum_cmd(yes: bool = typer.Option(False, "--yes", help="Confirme (réécrit tout le fichier ; arrêter aussi `patrick serve`)")) -> None:
     """Rend l'espace libéré au disque (VACUUM). Réécrit toute la base : demande autant d'espace libre que son poids."""
