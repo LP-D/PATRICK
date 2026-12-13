@@ -132,6 +132,8 @@ def _isolated_machine_settings(tmp_path, monkeypatch):
     # Une clé Amplitude exportée dans le shell ferait envoyer un vrai événement par chaque démarrage d'app de test.
     monkeypatch.delenv("AMPLITUDE_API_KEY", raising=False)
     monkeypatch.delenv("AMPLITUDE_REGION", raising=False)
+    # Le mot de passe du partage, posé en variable d'environnement sur un PC réel, chiffrerait le patrimoine publié par les tests.
+    monkeypatch.delenv("PATRICK_SYNC_PASSPHRASE", raising=False)
     # La reprise automatique (`run_manager.recover_interrupted_runs`, appelée par `/api/run-state`) relance un worker quand la file n'est pas
     # vide : un test qui lit l'état d'une file ne doit pas faire démarrer un vrai processus. Les tests de la reprise retirent cette variable.
     monkeypatch.setenv("PATRICK_NO_AUTO_WORKER", "1")

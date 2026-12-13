@@ -35,14 +35,47 @@ from __future__ import annotations
 
 import sqlite3
 
-# Tables rattachées à un run par `run_id`, clé primaire naturelle : INSERT OR IGNORE.
-_RUN_KEYED = ("baseline_metric", "dm_result", "feature_stability", "run_feature_stability",
-              "screening_decision")
-# Tables rattachées à un essai (`trial_id`), décalé comme `trial`.
-_TRIAL_KEYED = ("fold_metric", "holdout_diagnostic", "prediction")
+# Ce que devient CHAQUE table du schéma quand deux PC échangent leur recherche. Une seule liste, lue par la fusion et par l'envoi au fil
+# de l'eau (`sync.packets`) ; `tests/sync/test_sync_merge.py` refuse une table non classée. Trois tables ajoutées au schéma après la
+# fusion (`dm_brier_result`, `dm_logloss_result`, `run_placebo`) n'y avaient pas été inscrites : leurs lignes ne voyageaient pas (12/12/2026).
+CORE = ("snapshot", "data_quality_issue", "job", "run", "trial")
+# Rattachées à un run par `run_id`, clé primaire naturelle : INSERT OR IGNORE.
+RUN_KEYED = ("baseline_metric", "dm_result", "dm_brier_result", "dm_logloss_result", "feature_stability", "run_feature_stability",
+             "run_placebo", "screening_decision")
+# Rattachées à un run par `run_id`, clé auto-incrémentée propre à chaque base (laissée à la base d'arrivée).
+RUN_SERIAL = {"run_phase_timing": "phase_timing_id", "model_archive": "archive_id"}
+# Rattachées à un essai (`trial_id`), décalé comme `trial`.
+TRIAL_KEYED = ("fold_metric", "holdout_diagnostic", "prediction")
+# Registres qui ne font que s'allonger : table -> (clé auto-incrémentée, colonne qui témoigne que la ligne est bien la même).
+REGISTERS = {"trial_registry": ("registry_id", "recorded_at"), "holdout_access": ("access_id", "accessed_at"),
+             "prediction_journal": ("journal_id", "entry_hash")}
+CACHES = ("vol_model_cache", "shap_selection_cache", "shap_explanation_cache")
+# Voyagent par la publication complète seulement (ni run, ni registre).
+FULL_ONLY = ("watchlist", "research_note", "excluded_symbol", "drift_feature_reference")
+# Restent sur le PC qui les a produites : état d'exécution, suivi en direct, données retéléchargeables, vues recalculées.
+LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing", "relaunch_log", "duel_outcome", "shadow_challenger",
+         "live_failure", "rl_live_position", "drift_psi_history", "drift_break", "pooled_signal", "asset_last_value", "chart_note",
+         "econ_release", "earn_alias", "earn_batch", "earn_batch_item", "earn_calendar", "earn_instrument", "earn_result", "earn_snapshot",
+         "earn_state", "earn_study_cache", "news_item", "news_body", "news_link", "news_score", "phase9_journal", "phase9_snapshot")
+# Données personnelles : jamais dans la recherche partagée (fonds et patrimoine ont leur propre fichier par PC).
+PERSONAL_PREFIXES = ("wealth_", "fund_")
+PERSONAL_EXACT = ("simulation",)
 # Union par clé primaire naturelle, sans lien avec un run.
-_BY_KEY = ("snapshot", "excluded_symbol", "drift_feature_reference",
-           "shap_selection_cache", "vol_model_cache")
+_BY_KEY = ("snapshot", "excluded_symbol", "drift_feature_reference", "shap_selection_cache", "vol_model_cache")
+
+
+def table_class(name: str) -> str | None:
+    """Classe d'une table : `core`, `run`, `trial`, `register`, `champion`, `full_only`, `cache`, `local`, `personal` ; None si personne
+    n'a encore dit ce qu'elle devient entre deux PC."""
+    if name.startswith(PERSONAL_PREFIXES) or name in PERSONAL_EXACT:
+        return "personal"
+    if name == "champion":
+        return "champion"
+    for label, tables in (("core", CORE), ("run", (*RUN_KEYED, *RUN_SERIAL)), ("trial", TRIAL_KEYED), ("register", REGISTERS),
+                          ("full_only", FULL_ONLY), ("cache", CACHES), ("local", LOCAL)):
+        if name in tables:
+            return label
+    return None
 
 
 # Patrimoine de l'ancien partage (jusqu'au passage à la fusion, voir `patrick.wealth.share`) : un PC « référence » le
@@ -184,13 +217,13 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
             conn.executemany("INSERT INTO _new_trials VALUES (?)", [(t,) for t in report["new_trial_ids"]])
             added["trial"] = _insert(conn, "trial", off=off, where=in_new_runs)
             by_new_trial = "WHERE s.trial_id IN (SELECT trial_id FROM temp._new_trials)"
-            for table in _TRIAL_KEYED:
+            for table in TRIAL_KEYED:
                 added[table] = _insert(conn, table, off=off, where=by_new_trial)
 
-            for table in _RUN_KEYED:
+            for table in RUN_KEYED:
                 added[table] = _insert(conn, table, or_ignore=True, where=in_new_runs)
-            added["run_phase_timing"] = _insert(conn, "run_phase_timing", skip=("phase_timing_id",), where=in_new_runs)
-            added["model_archive"] = _insert(conn, "model_archive", skip=("archive_id",), off=off, where=in_new_runs)
+            for table, serial in RUN_SERIAL.items():        # `off` ne touche que les colonnes `trial_id`
+                added[table] = _insert(conn, table, skip=(serial,), off=off, where=in_new_runs)
 
             # Registre des essais (DSR) : union dédoublonnée sur tout le contenu.
             reg = [c for c in _shared_columns(conn, "trial_registry") if c != "registry_id"]

@@ -15,7 +15,7 @@ niveau par **union** : aucun run n'est jamais perdu ni écrasé, quel que soit l
 
 | Commande | Effet |
 |---|---|
-| `patrick sync setup --folder <dossier> [--schedule]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
+| `patrick sync setup --folder <dossier> [--schedule] [--packets]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--packets` : active l'envoi au fil de l'eau, voir plus bas; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
 | `patrick sync status` | dit ce que `auto` ferait, sans rien modifier |
 | `patrick sync auto [--only pull\|push] [--min-push-hours N]` | fusionne ce que l'autre PC a publié, puis publie ce que ce PC a de neuf (au plus toutes les N heures ; défaut : réglage `sync_min_push_hours`, sinon 24 ; `0` = sans délai) |
 | `patrick sync merge --from <dossier> [--dry-run-to f.db]` | fusion explicite (à blanc : écrit dans `f.db`, la base locale n'est pas touchée) |
@@ -31,6 +31,27 @@ absents du partage et le dépannage du message « Fichier corrompu (sha256 diff�
 **même** dossier OneDrive que sur le premier PC (le patrimoine des autres PC arrive à la première synchronisation).
 La première fusion peut durer plusieurs minutes. (À la main, depuis la version
 stable, PATRICK fermé : `patrick sync setup --folder "<dossier OneDrive>" --schedule`.)
+
+### Envoi au fil de l'eau (`--packets`)
+
+La publication complète réécrit toute la base (8 Go) et attend la fin de l'entraînement en cours. Avec
+`patrick sync setup --folder <dossier> --packets`, chaque passage de `sync auto` (donc la tâche horaire) envoie en plus les runs
+terminés qui manquent au partage, **même pendant un entraînement** : il ne fait que lire la base.
+
+```
+runs/<nom du PC>/000001.db.gz     50 runs au plus, avec leurs prédictions, métriques et travaux (environ 0,3 Mo par run)
+runs/<nom du PC>/000001.json      écrit en dernier : liste des runs, champions, empreinte, fichiers joints
+```
+
+- Un run part une fois son travail (`job`) fini, donc après le duel des champions. Les runs en échec partent aussi : leurs essais
+  comptent dans le Sharpe déflaté. Un entraînement par renforcement (sans ligne `run`) part avec son `job`.
+- Partent avec lui : son modèle et le fichier de cours qu'il cite, s'ils ne sont pas déjà dans le dossier. Partent aussi les
+  nouvelles lignes des registres (essais, accès au holdout, journal des prédictions de ce PC) et les champions promus depuis.
+- Ce qui est déjà parti se lit dans le dossier partagé. Un envoi coupé reprend au passage suivant, sous un nouveau numéro. Rien n'y
+  est jamais réécrit ni supprimé.
+- `patrick sync status` dit combien de runs attendent. `--no-packets` coupe l'envoi : le partage complet continue comme avant.
+- **La réception n'est pas encore écrite** (étape 2) : l'autre PC ne lit pas encore ces lots, il reçoit les runs par la publication
+  complète. Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-12-envoi-par-run-design.md).
 
 ### Règles de la fusion
 

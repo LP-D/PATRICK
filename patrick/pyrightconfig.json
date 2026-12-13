@@ -131,6 +131,7 @@
     "patrick/sync/__init__.py",
     "patrick/sync/feature_cache_share.py",
     "patrick/sync/merge.py",
+    "patrick/sync/packets.py",
     "patrick/sync/tree.py",
     "patrick/system/__init__.py",
     "patrick/system/awake_clock.py",

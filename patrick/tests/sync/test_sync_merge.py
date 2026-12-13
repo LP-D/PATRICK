@@ -294,3 +294,33 @@ def test_watchlist_and_note_merge_is_idempotent(tmp_path):
 
     assert again["added"]["watchlist"] == 0 and again["added"]["research_note"] == 0
     assert _q(local, "SELECT COUNT(*) FROM watchlist") == [(1,)] and _q(local, "SELECT COUNT(*) FROM research_note") == [(1,)]
+
+
+def test_every_table_of_the_schema_is_classified(tmp_path):
+    """Une table ajoutée au schéma doit dire si elle voyage entre les PC : `run_placebo` et deux autres ont été oubliées sans bruit."""
+    conn = db.connect(str(tmp_path / "neuve.db"))
+    try:
+        tables = [n for (n,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        assert [t for t in tables if sync_merge.table_class(t) is None] == []
+        children = [t for t in tables
+                    if {r[2] for r in conn.execute(f'PRAGMA foreign_key_list("{t}")')} & {"run", "trial"}]
+    finally:
+        conn.close()
+    assert "run_placebo" in children
+    assert [t for t in children if sync_merge.table_class(t) in ("local", "full_only")] == []
+
+
+def test_brier_logloss_and_placebo_results_follow_their_run(tmp_path):
+    local, remote = _pair(tmp_path, ["l1"], ["r1"])
+    conn = db.connect(str(remote))
+    with conn:
+        conn.execute("INSERT INTO dm_brier_result (run_id, baseline, brier_model, brier_baseline) VALUES ('r1', 'taux', 0.24, 0.25)")
+        conn.execute("INSERT INTO dm_logloss_result (run_id, baseline, logloss_model, logloss_baseline) VALUES ('r1', 'taux', 0.68, 0.69)")
+        conn.execute("INSERT INTO run_placebo (run_id, variant, metric, value) VALUES ('r1', 'lag_5', 'AUC', 0.5)")
+    conn.close()
+
+    report = sync_merge.merge_databases(str(local), str(remote))
+
+    for table in ("dm_brier_result", "dm_logloss_result", "run_placebo"):
+        assert report["added"][table] == 1
+        assert _q(local, f"SELECT run_id FROM {table}") == [("r1",)]
