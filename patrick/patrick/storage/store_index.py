@@ -106,7 +106,7 @@ def repair(store: DataStore, *, dry_run: bool = False, progress: Callable[[int, 
         snapshot_id = f"{day}__{path.stem}"
         m = _FILE_RE.fullmatch(path.name)
         candidates = keys.get(m["safe_key"], []) if m else []
-        if len(candidates) != 1:
+        if m is None or len(candidates) != 1:
             out.unknown_key.append(snapshot_id)
             continue
         try:

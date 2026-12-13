@@ -482,8 +482,8 @@ def test_a_nearly_full_share_stops_the_send_but_not_the_rest(pc1, share, monkeyp
 
 def test_two_passes_at_once_do_not_write_the_same_packet(pc1, share):
     pc1.seed(["a"]).train().use()
-    with packets.interprocess_lock.file_lock(sync.state_path().with_name(packets.LOCK_NAME)):
-        assert _said(pc1.auto(share), "un autre passage est déjà en train d'envoyer")
+    with sync.exchange_lock():
+        assert _said(pc1.auto(share), "envoi des runs : une autre synchronisation est en cours")
     assert _sent(share) == {}
 
 
