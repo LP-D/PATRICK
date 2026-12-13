@@ -4,6 +4,7 @@ worker writing to the database)."""
 from __future__ import annotations
 
 import json
+import os
 
 from typer.testing import CliRunner
 
@@ -70,7 +71,7 @@ def test_init_apply_is_refused_while_a_worker_is_alive(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", db_path)
     _seed(tmp_path, db_path)
     conn = trackdb.connect(db_path)
-    jobs_db.write_heartbeat(conn, pid=12345)
+    jobs_db.write_heartbeat(conn, pid=os.getpid())
     conn.close()
 
     result = CliRunner().invoke(app, ["champions", "init", "--apply"])

@@ -365,7 +365,7 @@ def _updated_since_start() -> dict | None:
     """La dernière mise à jour si elle s'est terminée après le démarrage de ce processus, qui a donc chargé l'ancien code."""
     import psutil
 
-    last = load_state().get("last_update")
+    last = load_state().get("last_update") or {}
     try:
         at = datetime.fromisoformat(last["at"]).timestamp()
     except (KeyError, TypeError, ValueError):
