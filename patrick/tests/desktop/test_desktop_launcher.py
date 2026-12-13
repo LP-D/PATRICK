@@ -263,6 +263,16 @@ def test_stop_ends_the_launcher_the_window_the_server_and_the_run(stoppable, mon
     assert "GSPC_1 reprendra où il en était" in launcher.stop_message(out)
 
 
+def test_a_step_that_fails_does_not_spare_the_next_ones(stoppable, monkeypatch):
+    def gone():
+        raise psutil.NoSuchProcess(1)
+
+    monkeypatch.setattr(runtime, "close_window", gone)
+    stoppable.work = {"state": training.PAUSED, "runs": ["dax"], "queued": 0}
+    assert launcher.stop()["runs"] == ["dax"]
+    assert "stop_server" in stoppable.events and stoppable.events[-1] == "stop_training"
+
+
 def test_stop_can_leave_a_computing_run_but_never_a_paused_one(stoppable):
     stoppable.work = {"state": training.RUNNING, "runs": ["GSPC_1"], "queued": 0}
     out = launcher.stop(stop_run=False)

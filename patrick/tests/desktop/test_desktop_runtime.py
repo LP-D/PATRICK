@@ -226,6 +226,17 @@ def test_the_relaunch_assistant_survives_the_server_that_started_it(tmp_path):
             proc.kill()
 
 
+def test_a_process_that_dies_while_being_read_does_not_break_the_stop(monkeypatch):
+    """13/12/2026, essai réel : le lanceur du serveur s'éteignait entre deux lectures, l'arrêt plantait et le worker survivait."""
+    def gone(self, recursive=False):
+        raise psutil.NoSuchProcess(self.pid)
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(psutil.Process, "children", gone)
+    assert runtime.kill_process_tree(proc.pid) is True
+    assert proc.wait(timeout=10) is not None
+
+
 def test_stop_processes_never_stops_the_caller_nor_what_launched_it():
     me = psutil.Process()
     runtime.stop_processes([me, *me.parents()[:1]], wait_s=0.1)

@@ -69,7 +69,23 @@ def _launch(*, no_update: bool, no_ui: bool) -> int:
 
 
 def _stop(*, keep_run: bool) -> int:
-    """« Arrêter PATRICK ». Depuis le raccourci (pas de console), un run qui se calcule est d'abord signalé : l'arrêter ou le laisser finir."""
+    """« Arrêter PATRICK ». Toute erreur est journalisée et affichée : sans console, le raccourci échouerait en silence."""
+    from patrick.desktop import launcher, ui
+
+    try:
+        return _ask_and_stop(keep_run=keep_run)
+    except Exception as exc:
+        import traceback
+
+        launcher.log("erreur de « Arrêter PATRICK » :\n" + traceback.format_exc())
+        if sys.stdout is not None:
+            raise
+        ui.notify(f"PATRICK n'a pas pu être arrêté entièrement : {exc}\n\nJournal : {launcher.runtime.log_dir() / 'launcher.log'}", error=True)
+        return 1
+
+
+def _ask_and_stop(*, keep_run: bool) -> int:
+    """Depuis le raccourci (pas de console), un run qui se calcule est d'abord signalé : l'arrêter ou le laisser finir."""
     from patrick.desktop import launcher, prefs, training, ui
 
     shortcut = sys.stdout is None

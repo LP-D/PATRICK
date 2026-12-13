@@ -67,11 +67,7 @@ def stop(wait_s: float = 30.0) -> list[str]:
     runs = status()["runs"]
     victims: dict[int, psutil.Process] = {}
     for proc in runtime.worker_processes():
-        victims[proc.pid] = proc
-        try:
-            victims.update({child.pid: child for child in proc.children(recursive=True)})
-        except psutil.Error:
-            continue
+        victims.update({p.pid: p for p in (proc, *runtime.descendants(proc))})
     runtime.stop_processes(list(victims.values()), wait_s=wait_s)
     release()
     return runs

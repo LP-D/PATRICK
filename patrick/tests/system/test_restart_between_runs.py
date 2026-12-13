@@ -17,7 +17,6 @@ from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
 from patrick.webapp import run_manager
 
-
 _SPAWN_AFTER_WORKER = update.spawn_after_worker           # la vraie : `loop` la remplace
 
 

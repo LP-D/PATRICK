@@ -197,15 +197,23 @@ def stop_processes(procs: list[psutil.Process], *, wait_s: float = 5.0) -> None:
     psutil.wait_procs(alive, timeout=2.0)
 
 
+def descendants(proc: psutil.Process) -> list[psutil.Process]:
+    """Les descendants de `proc` ; aucun s'il vient de disparaître (arrêter un serveur emporte son lanceur l'instant d'après)."""
+    try:
+        return proc.children(recursive=True)
+    except psutil.Error:
+        return []
+
+
 def _worker_survivors(proc: psutil.Process) -> set[int]:
     """Les entraînements descendants de `proc` (le worker est lancé par le serveur web, détaché mais encore son enfant pour le
     système) et tout ce qu'ils ont lancé : calcul parallèle, suivi de ressources. Arrêter le serveur ne doit pas les emporter."""
     spared: set[int] = set()
-    for child in proc.children(recursive=True):
+    for child in descendants(proc):
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
             if child.pid not in spared and is_worker_cmdline(child.cmdline()):
                 spared.add(child.pid)
-                spared.update(p.pid for p in child.children(recursive=True))
+                spared.update(p.pid for p in descendants(child))
     return spared
 
 
@@ -222,7 +230,7 @@ def kill_process_tree(pid: int, *, wait_s: float = 5.0) -> bool:
     except psutil.NoSuchProcess:
         return False
     spared = _worker_survivors(proc) | _self_and_launchers(stop_at=pid)
-    victims = [p for p in (*proc.children(recursive=True), proc) if p.pid not in spared]
+    victims = [p for p in (*descendants(proc), proc) if p.pid not in spared]
     for p in victims:
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
             p.terminate()

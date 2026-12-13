@@ -64,6 +64,12 @@ def test_nothing_running_means_nothing_more_to_do(stop):
     assert stop.updates == [] and stop.messages == ["PATRICK ne tournait pas."]
 
 
+def test_a_failure_is_shown_never_silent(stop, monkeypatch):
+    monkeypatch.setattr(launcher, "stop", lambda *, stop_run: 1 / 0)
+    assert stop.click() == 1
+    assert len(stop.messages) == 1 and "n'a pas pu être arrêté" in stop.messages[0] and "launcher.log" in stop.messages[0]
+
+
 def test_in_a_terminal_it_never_opens_a_window(stop, monkeypatch, capsys):
     stop.work = {"state": training.RUNNING, "runs": ["dax"], "queued": 0}
     monkeypatch.setattr(ui, "ask", lambda text: 1 / 0)

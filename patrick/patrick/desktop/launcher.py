@@ -384,22 +384,35 @@ def stop(*, stop_run: bool = True) -> dict:
     Renvoie `{"stopped": quelque chose tournait, "runs": runs interrompus, "kept": runs laissés en cours, "left": [...]}`."""
     with contextlib.suppress(OSError):
         _write_json(STOP_STATE, {"at": time.time()})
-    stopped = False
     guardian = SingleInstance().owner()
-    if guardian and guardian != os.getpid():
-        with contextlib.suppress(psutil.Error):
-            runtime.stop_processes([psutil.Process(guardian)])
+
+    def stop_guardian() -> bool:
+        if not guardian or guardian == os.getpid():
+            return False
+        runtime.stop_processes([psutil.Process(guardian)])
+        return True
+
+    def stop_servers() -> bool:                      # ceux qui n'écoutent pas (encore), ou lancés à la main sur un autre port, compris
+        found = runtime.stop_server(prefs.get_port())
+        for server in runtime.server_processes():
+            found += runtime.kill_process_tree(server.pid)
+        return found > 0
+
+    stopped = False
+    for what, action in (("le lanceur", stop_guardian), ("la fenêtre", runtime.close_window), ("le serveur", stop_servers)):
+        try:
+            stopped = action() or stopped
+        except (psutil.Error, OSError) as exc:       # un processus qui s'éteint pendant qu'on le lit ne doit pas laisser vivre les suivants
+            log(f"Arrêter PATRICK : {what} : {exc}")
             stopped = True
-    stopped = runtime.close_window() or stopped
-    stopped = runtime.stop_server(prefs.get_port()) > 0 or stopped
-    for server in runtime.server_processes():        # en plein démarrage (n'écoute pas encore) ou lancé à la main sur un autre port
-        stopped = runtime.kill_process_tree(server.pid) or stopped
     work = training.status()
     kept = work["runs"] if work["state"] == training.RUNNING and not stop_run else []
     runs: list[str] = []
     if work["state"] != training.NONE and not kept:
         runs = training.stop()
         stopped = True
+        if runtime.worker_running():
+            log("Arrêter PATRICK : un worker résiste à l'arrêt")
     left = [what for what, alive in (("une synchronisation", runtime.sync_running()), ("la tâche de nuit", runtime.nightly_running())) if alive]
     log("Arrêter PATRICK : " + ("tout est arrêté" if stopped else "rien ne tournait")
         + (f" ; run(s) interrompu(s) : {', '.join(runs)}" if runs else "") + (f" ; run(s) laissé(s) : {', '.join(kept)}" if kept else "")
