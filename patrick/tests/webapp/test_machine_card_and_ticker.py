@@ -160,15 +160,6 @@ def test_pages_still_render_when_the_server_predates_the_ticker(client, monkeypa
         assert re.search(r'<div class="ticker" id="market-ticker"[^>]*\bhidden\b', response.text)
 
 
-def test_the_ticker_never_moves_on_its_own(client):
-    """v5 (ADR 0039) : un texte qui défile seul ne se lit pas ; la liste est posée une fois et se parcourt à la main."""
-    css = (client.get("/static/patrick.css").text + "\n" + client.get("/static/patrick-pages.css").text)
-    script = client.get("/static/ticker.js").text
-    assert "ticker-scroll" not in css and "--ticker-duration" not in css + script
-    rule = css[css.index("\n.ticker-viewport {"):]
-    assert "overflow-x: auto" in rule[:rule.index("}")]
-
-
 def test_the_ticker_stays_on_screen_while_the_page_scrolls(client):
     """Collé en haut, là où il est affiché : la barre du haut et tout ce qui se colle dessous se décalent de sa hauteur."""
     css = (client.get("/static/patrick.css").text + "\n" + client.get("/static/patrick-pages.css").text)
@@ -194,3 +185,14 @@ def test_browser_strings_for_the_card_reach_every_page():
     for path in ("/ml", "/dl", "/rl", "/runs"):
         keys = i18n.js_strings("fr", path)
         assert keys["machine_idle"] and keys["rlp_phase_rl_train"] and keys["queue_summary"]
+
+
+def test_the_ticker_scrolls_in_a_loop_and_stops_on_request(client):
+    """Demande de Léon (13/12) : il défile tout seul, en boucle, de droite à gauche ; arrêt sous la souris et au clavier, rien en mouvement réduit."""
+    css, js = client.get("/static/patrick-pages.css").text, client.get("/static/ticker.js").text
+    assert re.search(r"\.ticker\[data-looping\] \.ticker-track \{ animation: ticker-scroll [^}]*\binfinite; \}", css)
+    assert "@keyframes ticker-scroll { to { transform: translateX(-50%); } }" in css
+    assert re.search(r"\.ticker:is\(:hover, :has\(:focus-visible\)\) \.ticker-track \{ animation-play-state: paused; \}", css)
+    reduced = css[css.index("@keyframes ticker-scroll"):]
+    assert re.search(r"prefers-reduced-motion: reduce\) \{\s*\.ticker\[data-looping\] \.ticker-track \{ animation: none; \}", reduced[:400])
+    assert '"aria-hidden", "true"' in js and "a.tabIndex = -1" in js                # les copies ne sont ni lues ni atteintes au clavier
