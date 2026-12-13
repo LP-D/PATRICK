@@ -320,8 +320,10 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
 # --------------------------------------------------------------------------
 
 # Un lot est rangé en plusieurs petites transactions : PATRICK peut être ouvert, un entraînement ou les prédictions peuvent écrire, et chacun
-# n'attend une écriture que 30 s (`tracking.db.connect`). 180 runs d'un seul tenant les bloquaient 13 s (12/12/2026).
+# n'attend une écriture que 30 s (`tracking.db.connect`). Un run a en général 8 000 prédictions, mais jusqu'à un million en validation croisée
+# à chemins multiples : cinq runs d'un seul tenant ont gardé la base 37 s (14/12/2026).
 RUNS_PER_TRANSACTION = 5
+PREDICTIONS_PER_TRANSACTION = 50_000     # un run plus gros passe seul : environ 15 s pour un million de prédictions
 REGISTER_ROWS_PER_TRANSACTION = 5_000
 PAUSE_S = 0.15                           # entre deux transactions : un programme qui attend la base réessaie toutes les 0,1 s au plus
 
@@ -336,6 +338,21 @@ def _write(conn: sqlite3.Connection) -> Iterator[None]:
         conn.execute("ROLLBACK")
         raise
     time.sleep(PAUSE_S)
+
+
+def _run_batches(conn: sqlite3.Connection, run_ids: list[str]) -> Iterator[list[str]]:
+    """Paquets de runs à écrire d'un seul tenant, dans l'ordre."""
+    sizes = dict(conn.execute("SELECT t.run_id, COUNT(*) FROM src.trial t JOIN src.prediction p USING (trial_id) GROUP BY t.run_id"))
+    batch, rows = [], 0
+    for run_id in run_ids:
+        n = sizes.get(run_id, 0)
+        if batch and (len(batch) == RUNS_PER_TRANSACTION or rows + n > PREDICTIONS_PER_TRANSACTION):
+            yield batch
+            batch, rows = [], 0
+        batch.append(run_id)
+        rows += n
+    if batch:
+        yield batch
 
 
 def _chunks(items: list, size: int) -> Iterator[list]:
@@ -353,6 +370,7 @@ def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iter
     try:
         conn.execute("PRAGMA foreign_keys = ON")            # chaque ligne est contrôlée à son insertion : pas de relecture de toute la base
         conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA cache_size = -65536")          # 64 Mo, comme `tracking.db.connect` : trois fois plus vite qu'avec les 2 Mo d'office
         conn.execute("ATTACH DATABASE ? AS src", (src_path,))
         for table in (*CORE, *TRIAL_KEYED, *RUN_KEYED, *RUN_SERIAL, *REGISTERS):
             _shared_columns(conn, table)
@@ -364,7 +382,7 @@ def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iter
 
         with _write(conn):
             _insert_context(conn, added)
-        for batch in _chunks(new_runs, RUNS_PER_TRANSACTION):
+        for batch in _run_batches(conn, new_runs):
             with _write(conn):
                 conn.execute("DELETE FROM temp._new_runs")
                 conn.executemany("INSERT INTO temp._new_runs VALUES (?)", [(r,) for r in batch])

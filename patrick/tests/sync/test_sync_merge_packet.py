@@ -172,6 +172,27 @@ def test_a_run_cut_in_the_middle_leaves_nothing(sender, tmp_path, monkeypatch, t
     assert _q(here, "SELECT COUNT(*) FROM prediction") == [(48,)]
 
 
+def test_a_big_run_is_written_alone(sender, tmp_path, monkeypatch):
+    """Chaque run d'ici a 6 prédictions, r3 en a 60 : il ne retient pas la base avec d'autres."""
+    trial = _q(sender, "SELECT trial_id FROM trial WHERE run_id = 'r3' AND is_best = 1")[0][0]
+    conn = trackdb.connect(str(sender))
+    with conn:
+        conn.executemany("INSERT INTO prediction (trial_id, ts, split, y_pred) VALUES (?, ?, 'test', 0)", [(trial, f"2025-{i:03d}") for i in range(54)])
+    conn.close()
+    monkeypatch.setattr(sync_merge, "PREDICTIONS_PER_TRANSACTION", 12)
+    here = _base(tmp_path, ["ici"], name="pc2.db", snapshot="snap_pc2")
+    real, batches = sync_merge._insert_runs, []
+
+    def insert(conn, added, **kw):
+        batches.append([r for (r,) in conn.execute("SELECT run_id FROM temp._new_runs ORDER BY 1")])
+        return real(conn, added, **kw)
+
+    monkeypatch.setattr(sync_merge, "_insert_runs", insert)
+    _receive(here, *_lot(sender))
+    assert batches == [["r0", "r1"], ["r2"], ["r3"], ["r4", "r5"], ["r6"]]
+    assert _detail(here)["predictions"] == sorted(_detail(sender)["predictions"] + [p for p in _detail(here)["predictions"] if p[0] == "ici"], key=repr)
+
+
 def test_trials_created_here_between_two_writes_keep_their_numbers(sender, tmp_path, monkeypatch):
     """Un entraînement tourne pendant la réception : il crée des essais entre deux transactions du lot."""
     here = _base(tmp_path, ["ici"], name="pc2.db", snapshot="snap_pc2")
