@@ -8,6 +8,7 @@ import sqlite3
 from typer.testing import CliRunner
 
 from patrick.cli import app
+from patrick.core import settings
 from patrick.tracking import db as trackdb
 
 
@@ -155,7 +156,7 @@ def test_setup_turns_the_packets_on_and_status_counts_the_waiting_runs(tmp_path,
         conn.execute("UPDATE run SET status = 'done', finished_at = datetime('now', '-2 hours')")
     conn.close()
     assert runner.invoke(app, ["sync", "setup", "--folder", str(share)]).exit_code == 0
-    assert "au fil de l'eau : coupé" in runner.invoke(app, ["sync", "status"]).output
+    assert "au fil de l'eau : coupés" in runner.invoke(app, ["sync", "status"]).output
 
     setup = runner.invoke(app, ["sync", "setup", "--folder", str(share), "--packets"])
     assert setup.exit_code == 0 and "activé" in setup.output
@@ -164,10 +165,19 @@ def test_setup_turns_the_packets_on_and_status_counts_the_waiting_runs(tmp_path,
     assert auto.exit_code == 0 and "envoi au fil de l'eau : 1 run(s) en 1 lot(s)" in auto.output
     assert "0 run(s) en attente; dernier lot : n° 1" in runner.invoke(app, ["sync", "status"]).output
 
+    other = _pc_env(tmp_path, monkeypatch, "pc2")
+    trackdb.connect(other).close()
+    settings.save({"sync_pc_name": "pc2"})                       # les deux « PC » de ce test ont le même nom d'ordinateur
+    assert runner.invoke(app, ["sync", "setup", "--folder", str(share), "--packets"]).exit_code == 0
+    assert "Réception au fil de l'eau : 1 lot(s) en attente, 0 reçu(s)" in runner.invoke(app, ["sync", "status"]).output
+    assert "réception au fil de l'eau : 1 run(s)" in runner.invoke(app, ["sync", "auto", "--only", "push"]).output
+    assert "Réception au fil de l'eau : 0 lot(s) en attente, 1 reçu(s); dernier le 20" in runner.invoke(app, ["sync", "status"]).output
+    _pc_env(tmp_path, monkeypatch, "pc1")
+
     assert runner.invoke(app, ["sync", "setup", "--folder", str(share)]).exit_code == 0         # sans l'option : réglage inchangé
     assert "n° 1" in runner.invoke(app, ["sync", "status"]).output
     assert runner.invoke(app, ["sync", "setup", "--folder", str(share), "--no-packets"]).exit_code == 0
-    assert "au fil de l'eau : coupé" in runner.invoke(app, ["sync", "status"]).output
+    assert "au fil de l'eau : coupés" in runner.invoke(app, ["sync", "status"]).output
 
 
 def test_manual_push_refuses_to_overwrite_an_unmerged_share(tmp_path, monkeypatch):
