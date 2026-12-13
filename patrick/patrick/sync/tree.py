@@ -101,11 +101,10 @@ def copy_file(src: Path, dest: Path, *, free_bytes: Callable[[Path], int], floor
     return sha
 
 
-def publish(folder: Path, *, db_file: Path, immutable: list[tuple[Path, str]], small: dict[str, str],
-            free_bytes: Callable[[Path], int], floor: int, low_space: Callable[[], str]) -> dict:
-    """Copie vers `folder`, dans cet ordre : les fichiers immuables MANQUANTS (modèles, parquet), les petits JSON (index), puis la
-    base (seul gros fichier réécrit). Le manifeste est écrit par l'appelant, en dernier. Retourne les empreintes à y inscrire :
-    `files` (base et petits fichiers : taille, sha256), `tree` (fichiers immuables : taille) et `uploaded` (fichiers et octets écrits)."""
+def copy_missing(folder: Path, immutable: list[tuple[Path, str]], *, free_bytes: Callable[[Path], int], floor: int,
+                 low_space: Callable[[], str]) -> tuple[dict[str, dict], int, int]:
+    """Copie vers `folder` les fichiers immuables (modèles, parquet) qui y MANQUENT. Retourne `(tree, fichiers écrits, octets écrits)`,
+    `tree` = `{chemin: {"size": taille}}` de tous les fichiers annoncés, déjà présents compris."""
     uploaded_files = uploaded_bytes = 0
     tree: dict[str, dict] = {}
     for src, rel in immutable:
@@ -118,6 +117,15 @@ def publish(folder: Path, *, db_file: Path, immutable: list[tuple[Path, str]], s
         copy_file(src, target, free_bytes=free_bytes, floor=floor, low_space=low_space)
         uploaded_files += 1
         uploaded_bytes += size
+    return tree, uploaded_files, uploaded_bytes
+
+
+def publish(folder: Path, *, db_file: Path, immutable: list[tuple[Path, str]], small: dict[str, str],
+            free_bytes: Callable[[Path], int], floor: int, low_space: Callable[[], str]) -> dict:
+    """Copie vers `folder`, dans cet ordre : les fichiers immuables MANQUANTS (modèles, parquet), les petits JSON (index), puis la
+    base (seul gros fichier réécrit). Le manifeste est écrit par l'appelant, en dernier. Retourne les empreintes à y inscrire :
+    `files` (base et petits fichiers : taille, sha256), `tree` (fichiers immuables : taille) et `uploaded` (fichiers et octets écrits)."""
+    tree, uploaded_files, uploaded_bytes = copy_missing(folder, immutable, free_bytes=free_bytes, floor=floor, low_space=low_space)
 
     files: dict[str, dict] = {}
     for rel, text in small.items():

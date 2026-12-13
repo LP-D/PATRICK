@@ -1254,10 +1254,14 @@ def sync_setup_cmd(
                                           help="Ancien partage : ce PC était la RÉFÉRENCE du patrimoine. Ne sert plus "
                                                "qu'au passage à la fusion entre PC (sa copie fait foi une dernière fois). "
                                                "Défaut : inchangé"),
+    packets: bool = typer.Option(None, "--packets/--no-packets",
+                                 help="Envoie chaque heure les runs terminés de ce PC dans un petit fichier, même pendant un "
+                                      "entraînement (dossier `runs/` du partage). Défaut : inchangé (coupé au départ)"),
 ) -> None:
     """Enregistre le dossier de partage de CE PC (à faire une fois par PC) : `sync auto` s'en sert."""
     from patrick.core import settings
     from patrick.sync import core as sync
+    from patrick.sync import packets as sync_packets
 
     if not os.path.isdir(folder):
         typer.echo(f"Dossier introuvable : {folder}")
@@ -1265,8 +1269,13 @@ def sync_setup_cmd(
     updates: dict = {sync.KEY_SYNC_FOLDER: folder}
     if wealth_reference is not None:
         updates[sync.KEY_WEALTH_REFERENCE] = wealth_reference
+    if packets is not None:
+        updates[sync_packets.KEY_SYNC_PACKETS] = packets
     settings.save(updates)
     typer.echo(f"Dossier de partage enregistré : {folder}")
+    if packets is not None:
+        typer.echo("Envoi au fil de l'eau activé : les runs terminés partent à chaque passage de `sync auto`." if packets
+                   else "Envoi au fil de l'eau coupé.")
     if wealth_reference is not None:
         typer.echo("Ce PC est l'ancienne référence du patrimoine : sa copie fait foi au passage à la fusion entre PC."
                    if wealth_reference else "Ce PC n'est pas l'ancienne référence du patrimoine.")
@@ -1283,10 +1292,12 @@ def sync_setup_cmd(
 def sync_status_cmd(folder: str = typer.Option(None, "--folder", help="Défaut : le dossier de `sync setup`")) -> None:
     """Dit ce que `sync auto` ferait, sans rien modifier."""
     from patrick.sync import core as sync
+    from patrick.sync import packets as sync_packets
 
     folder = _sync_folder(folder)
     try:
         st = sync.status(folder)
+        pk = sync_packets.status(folder, trackdb.default_db_path()) if sync_packets.enabled() else None
     except sync.SyncError as exc:
         typer.echo(f"Refusé : {exc}")
         raise typer.Exit(code=1) from exc
@@ -1299,6 +1310,11 @@ def sync_status_cmd(folder: str = typer.Option(None, "--folder", help="Défaut :
     else:
         typer.echo("Patrimoine : passage à la fusion entre PC au prochain échange"
                    + (" (ce PC était la référence : sa copie fait foi)." if st["wealth_reference"] else "."))
+    if pk is None:
+        typer.echo("Envoi au fil de l'eau : coupé (`patrick sync setup --packets` pour l'activer).")
+    else:
+        typer.echo(f"Envoi au fil de l'eau : {pk['waiting_runs']} run(s) en attente; dernier lot : "
+                   + (f"n° {pk['last_number']}, le {pk['last_at']}" if pk["last_at"] else "aucun"))
     todo = [label for flag, label in ((st["need_pull"], "fusionner le partage"),
                                        (st["need_push"], "publier ce PC")) if flag]
     typer.echo("À faire : " + (" puis ".join(todo) if todo else "rien, tout est à jour"))

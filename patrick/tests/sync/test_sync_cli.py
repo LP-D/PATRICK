@@ -144,6 +144,32 @@ def test_two_pcs_sync_through_the_cli(tmp_path, monkeypatch):
     assert "Rien à faire" in runner.invoke(app, ["sync", "auto"]).output
 
 
+def test_setup_turns_the_packets_on_and_status_counts_the_waiting_runs(tmp_path, monkeypatch):
+    share = tmp_path / "share"
+    share.mkdir()
+    runner = CliRunner()
+    db = _pc_env(tmp_path, monkeypatch, "pc1")
+    _add_run(db, "run_a")
+    conn = trackdb.connect(db)
+    with conn:
+        conn.execute("UPDATE run SET status = 'done', finished_at = datetime('now', '-2 hours')")
+    conn.close()
+    assert runner.invoke(app, ["sync", "setup", "--folder", str(share)]).exit_code == 0
+    assert "au fil de l'eau : coupé" in runner.invoke(app, ["sync", "status"]).output
+
+    setup = runner.invoke(app, ["sync", "setup", "--folder", str(share), "--packets"])
+    assert setup.exit_code == 0 and "activé" in setup.output
+    assert "1 run(s) en attente; dernier lot : aucun" in runner.invoke(app, ["sync", "status"]).output
+    auto = runner.invoke(app, ["sync", "auto", "--only", "push"])
+    assert auto.exit_code == 0 and "envoi au fil de l'eau : 1 run(s) en 1 lot(s)" in auto.output
+    assert "0 run(s) en attente; dernier lot : n° 1" in runner.invoke(app, ["sync", "status"]).output
+
+    assert runner.invoke(app, ["sync", "setup", "--folder", str(share)]).exit_code == 0         # sans l'option : réglage inchangé
+    assert "n° 1" in runner.invoke(app, ["sync", "status"]).output
+    assert runner.invoke(app, ["sync", "setup", "--folder", str(share), "--no-packets"]).exit_code == 0
+    assert "au fil de l'eau : coupé" in runner.invoke(app, ["sync", "status"]).output
+
+
 def test_manual_push_refuses_to_overwrite_an_unmerged_share(tmp_path, monkeypatch):
     share = tmp_path / "share"
     runner = CliRunner()

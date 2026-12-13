@@ -32,6 +32,7 @@ Destinations :
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import gzip
 import hashlib
@@ -45,6 +46,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -608,10 +610,10 @@ def _default_models_roots() -> list[str]:
 _CACHE_TABLES = ("vol_model_cache", "shap_selection_cache")
 
 
-def _export_research_copy(src: str, work: Path, *, include_personal: bool, include_caches: bool) -> None:
-    """Construit `work` (schéma neuf, migré) table par table depuis la base locale, au lieu de copier la base entière
-    (27 Go dont 25 de cache) : seuls la recherche (runs, essais, métriques, prédictions...) et, si demandé, les tables
-    personnelles sont recopiés. Lecture seule sur `src`."""
+@contextlib.contextmanager
+def _export_connection(src: str, work: Path) -> Iterator[sqlite3.Connection]:
+    """Base neuve `work` (schéma à jour, vide) avec la base locale attachée sous `src`, en LECTURE SEULE, dans une transaction validée à la
+    sortie : toutes les copies faites dans le bloc voient le même instant de la base locale, même si un entraînement y écrit."""
     trackdb.connect(str(work)).close()                       # schéma à jour, vide
     conn = sqlite3.connect(Path(work).resolve().as_uri(), uri=True, isolation_level=None)
     try:
@@ -621,8 +623,32 @@ def _export_research_copy(src: str, work: Path, *, include_personal: bool, inclu
         conn.execute("PRAGMA journal_mode = OFF")
         conn.execute("PRAGMA cache_size = -400000")
         conn.execute("ATTACH DATABASE ? AS src", (Path(src).resolve().as_uri() + "?mode=ro",))
-        src_tables = {n for (n,) in conn.execute("SELECT name FROM src.sqlite_master WHERE type = 'table'")}
         conn.execute("BEGIN")
+        yield conn
+        conn.execute("COMMIT")
+        conn.execute("DETACH DATABASE src")
+    finally:
+        conn.close()
+
+
+def _copy_table(conn: sqlite3.Connection, name: str, where: str = "") -> int:
+    """Recopie `src.<name>` (alias `s`, filtrée par `where`) dans `main.<name>`, sur les colonnes que les deux ont ; nombre de lignes copiées."""
+    main_cols = [r[1] for r in conn.execute(f'PRAGMA main.table_info("{name}")')]
+    src_cols = {r[1] for r in conn.execute(f'PRAGMA src.table_info("{name}")')}
+    cols = [c for c in main_cols if c in src_cols]
+    if not cols:                                             # table absente d'une base pas encore migrée
+        return 0
+    quoted = [f'"{c}"' for c in cols]
+    return conn.execute(f'INSERT OR IGNORE INTO main."{name}" ({", ".join(quoted)}) '
+                        f'SELECT {", ".join("s." + c for c in quoted)} FROM src."{name}" AS s {where}').rowcount
+
+
+def _export_research_copy(src: str, work: Path, *, include_personal: bool, include_caches: bool) -> None:
+    """Construit `work` (schéma neuf, migré) table par table depuis la base locale, au lieu de copier la base entière
+    (27 Go dont 25 de cache) : seuls la recherche (runs, essais, métriques, prédictions...) et, si demandé, les tables
+    personnelles sont recopiés. Lecture seule sur `src`."""
+    with _export_connection(src, work) as conn:
+        src_tables = {n for (n,) in conn.execute("SELECT name FROM src.sqlite_master WHERE type = 'table'")}
         copied: list[str] = []
         for (name,) in conn.execute("SELECT name FROM main.sqlite_master WHERE type = 'table' "
                                     "AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
@@ -632,10 +658,7 @@ def _export_research_copy(src: str, work: Path, *, include_personal: bool, inclu
                 continue
             if name in _CACHE_TABLES and not include_caches:
                 continue
-            main_cols = [r[1] for r in conn.execute(f'PRAGMA main.table_info("{name}")')]
-            src_cols = {r[1] for r in conn.execute(f'PRAGMA src.table_info("{name}")')}
-            cols = ", ".join(f'"{c}"' for c in main_cols if c in src_cols)
-            conn.execute(f'INSERT OR IGNORE INTO main."{name}" ({cols}) SELECT {cols} FROM src."{name}"')
+            _copy_table(conn, name)
             copied.append(name)
         if copied and "sqlite_sequence" in src_tables:       # compteurs d'auto-incrément : ne jamais reculer
             for seq_name, seq in conn.execute("SELECT name, seq FROM src.sqlite_sequence").fetchall():
@@ -643,10 +666,37 @@ def _export_research_copy(src: str, work: Path, *, include_personal: bool, inclu
                                        (seq, seq_name)).rowcount if seq_name in copied else 1
                 if updated == 0:
                     conn.execute("INSERT INTO main.sqlite_sequence (name, seq) VALUES (?, ?)", (seq_name, seq))
-        conn.execute("COMMIT")
-        conn.execute("DETACH DATABASE src")
-    finally:
-        conn.close()
+
+
+def _collect_models_by_content(copy: sqlite3.Connection, roots: list[str]) -> tuple[list[tuple[Path, str]], dict[str, str], list[str]]:
+    """`_collect_models` pour un partage en clair : un modèle est rangé par empreinte de son CONTENU (les id d'essai sont propres à chaque PC)."""
+    digests: dict[Path, str] = {}
+
+    def arc_for(_trial_id, found: Path) -> str:
+        digest = digests.setdefault(found, sync_tree.sha256_file(found)[:16])
+        return f"models/{digest}/{found.name}"
+
+    return _collect_models(copy, roots, arc_for)
+
+
+class UsernameLeak(SyncError):
+    """Le nom d'utilisateur du PC apparaît ailleurs que dans un message d'erreur. `tables` : celles où on l'a trouvé."""
+
+    def __init__(self, leaks: dict[str, int]):
+        self.tables = {key.split(".", 1)[0] for key in leaks}
+        super().__init__("La base contient le nom d'utilisateur du PC (" + ", ".join(
+            f"{k}: {v} ligne(s)" for k, v in leaks.items()) + ") : publication refusée.")
+
+
+def _check_username(copy: sqlite3.Connection) -> None:
+    """Retire le nom d'utilisateur des messages d'erreur de la COPIE, puis refuse la publication s'il apparaît encore quelque part."""
+    needle = Path.home().name
+    if len(needle) < 4:
+        return
+    _redact_username_in_errors(copy, needle)                 # messages d'erreur seulement ; la copie jetable, pas la base locale
+    leaks = _username_leaks(copy, needle)
+    if leaks:
+        raise UsernameLeak(leaks)
 
 
 def push(dest: str, *, db_path: str | None = None, store_root: str | None = None,
@@ -682,25 +732,13 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
             if layout == "zip":
                 models_info = _build_models_bundle(copy, roots, tmp / MODELS_ASSET)
             else:
-                digests: dict[Path, str] = {}
-
-                def arc_for(_trial_id, found: Path) -> str:      # rangé par empreinte du CONTENU : les id d'essai sont propres à chaque PC
-                    digest = digests.setdefault(found, sync_tree.sha256_file(found)[:16])
-                    return f"models/{digest}/{found.name}"
-
-                models_files, models_index, missing = _collect_models(copy, roots, arc_for)
+                models_files, models_index, missing = _collect_models_by_content(copy, roots)
                 models_info = {"included": len(models_index), "missing": missing}
             _neutralise_runtime_state(copy)
             excluded: list[str] = []
             if not include_personal:
                 excluded = personal_tables(copy)            # non copiées dans l'export : on vérifie seulement la fuite
-                needle = Path.home().name
-                if len(needle) >= 4:
-                    _redact_username_in_errors(copy, needle)         # messages d'erreur seulement ; la copie jetable, pas la base locale
-                leaks = _username_leaks(copy, needle) if len(needle) >= 4 else {}
-                if leaks:
-                    raise SyncError("La base contient le nom d'utilisateur du PC (" + ", ".join(
-                        f"{k}: {v} ligne(s)" for k, v in leaks.items()) + ") : publication refusée.")
+                _check_username(copy)
             version = copy.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
             runs = copy.execute("SELECT COUNT(*) FROM run").fetchone()[0]
             copy.execute("PRAGMA journal_mode = DELETE")
@@ -1318,6 +1356,13 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
                 out["actions"].append(f"fusion : {res['new_runs']} run(s) importé(s) du partage "
                                       f"({res['runs_before']} -> {res['runs_after']}){note}")
                 out["merge"] = res
+
+    if only in (None, "push") and os.path.exists(db_path):
+        from patrick.sync import packets  # importé ici : `packets` se sert de ce module
+
+        # Avant la publication complète : elle attend la fin d'un entraînement et peut échouer, les runs terminés partent quand même.
+        if packets.enabled():
+            packets.send(folder, db_path, out, store_root=store_root, models_roots=models_roots)
 
     if only in (None, "push") and os.path.exists(db_path):
         state, stamp = load_state(), remote_stamp(folder)
