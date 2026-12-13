@@ -917,14 +917,14 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
 }
 :is(.card, .dash-panel) .table-scroll { max-width: none; margin: 0 -12px; padding: 0; border-radius: 0; background: transparent; }
 
-.data-table, table.leaderboard {
+.data-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--fs-base);
 }
 .table-scroll th { position: sticky; top: 0; z-index: 1; }
-.data-table th, table.leaderboard th {
+.data-table th {
   height: 36px;
   padding: 0 12px;
   background: var(--surface);
@@ -935,7 +935,7 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
   white-space: nowrap;
 }
 .card .card .data-table th, .tile-in .data-table th { background: var(--surface-2); }
-.data-table td, table.leaderboard td {
+.data-table td {
   height: var(--row-h);
   padding: 4px 12px;
   vertical-align: middle;
@@ -943,10 +943,10 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
 }
 /* En-tête de rang : la première colonne porte le nom, en encre pleine ; le reste suit. */
 .data-table tbody th { background: transparent; color: var(--text-2); font-size: var(--fs-base); }
-.data-table tbody tr:hover :is(td, th), table.leaderboard tbody tr:hover td { background: var(--surface-2); }
+.data-table tbody tr:hover :is(td, th) { background: var(--surface-2); }
 .card .card .data-table tbody tr:hover td { background: var(--surface-3); }
-.data-table tbody tr > :first-child, table.leaderboard tbody tr > :first-child { border-radius: var(--radius) 0 0 var(--radius); }
-.data-table tbody tr > :last-child, table.leaderboard tbody tr > :last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.data-table tbody tr > :first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.data-table tbody tr > :last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .data-table tbody tr > :only-child { border-radius: var(--radius); }
 .data-table td.num, .data-table th.num { text-align: right; }
 .data-table a { color: var(--text); font-weight: 500; }

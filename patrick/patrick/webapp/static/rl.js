@@ -155,12 +155,13 @@
     });
 
     // ------------------------------------------------------------------ suivi d'un run
-    function track(runId) {
+    // `follow` : la file est passée seule au run suivant ; le dernier résultat reste à l'écran jusqu'au prochain.
+    function track(runId, follow) {
         clearTimeout(pollTimer);
         currentRun = { id: runId, status: "queued" };
         $("rl-idle").classList.add("hidden");
         $("rl-status-panel").classList.remove("hidden");
-        $("rl-results-panel").hidden = true;
+        if (!follow) $("rl-results-panel").hidden = true;
         lastLog = "";
         poll();
     }
@@ -198,11 +199,14 @@
     // « Avancement » est désormais le seul endroit qui montre le run en cours.
     if (window.PatrickMachine) window.PatrickMachine.subscribe(function (state) {
         var active = state.active;
-        if (active && active.kind === "rl" && (!currentRun || currentRun.id !== active.id)) track(active.id);
+        if (!active || active.kind !== "rl" || (currentRun && currentRun.id === active.id)) return;
+        var unseen = currentRun && currentRun.status !== "done" && currentRun.status !== "error" ? currentRun.id : null;
+        track(active.id, true);
+        if (unseen) { loadResult(unseen, true); refreshRuns(); }              // sa fin est passée entre deux lectures
     });
 
     // ------------------------------------------------------------------ résultats
-    function loadResult(runId) {
+    function loadResult(runId, quiet) {
         fetch("/runs/" + encodeURIComponent(runId) + "/results")
             .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
             .then(function (result) {
@@ -211,7 +215,7 @@
                 $("rl-results-panel").hidden = false;
                 if (window.PatrickHelp) window.PatrickHelp.scan($("rl-results-panel"));
             })
-            .catch(function () { $("rl-results").replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: tr("rlp_status_lost") })); $("rl-results-panel").hidden = false; });
+            .catch(function () { if (quiet) return; $("rl-results").replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: tr("rlp_status_lost") })); $("rl-results-panel").hidden = false; });
     }
 
     var LEGS = [["strategy", "rlp_leg_strategy"], ["agent_ungated", "rlp_leg_agent_raw"], ["buy_hold", "rlp_leg_buy_hold"],

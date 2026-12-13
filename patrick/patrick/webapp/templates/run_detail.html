@@ -27,11 +27,14 @@
 </p>
 {# C34 : un run aux règles d'une autre époque le dit (`tracking/method_tags.py`) ; une reprise les garde, une relance non. #}
 {% if detail.method_tags %}<p class="hint" data-method-tags="{{ detail.method_tags | join(',') }}">{{ t('mt_title') }} : {% for k in detail.method_tags %}{{ status_badge(t('mt_' ~ k), 'warning') }} {% endfor %}— {{ t('mt_hint') }}</p>{% endif %}
+<div class="run-actions">
 <form method="post" action="/runs/{{ run.run_id }}/relaunch" class="inline-form">
     <button type="submit" class="primary btn-arrow">{{ t('rd_relaunch') }}</button>
 </form>
 <a class="btn-secondary" href="/ml?run_id={{ run.run_id | urlencode }}">{{ t('rd_duplicate') }}</a>
 <a class="btn-secondary" href="/runs/{{ run.run_id | urlencode }}/analyse">{{ t('ra_open_analysis') }}</a>
+</div>
+{% if files %}<p class="run-files">{{ t('rd_files') }}{% for f in files %} · <a href="/runs/{{ f.job_id }}/download/{{ f.key }}" download>{{ t(f.label) }}</a>{% endfor %}</p>{% endif %}
 
 {# D1 (2026-12-08) : le niveau de preuve en une ligne -- PBO et son intervalle, DM unilatéral du holdout, lectures du holdout ; le
    Sharpe déflaté et la place dans l'ensemble de confiance de modèles (MCS) arrivent après la page (calculs plus longs). #}

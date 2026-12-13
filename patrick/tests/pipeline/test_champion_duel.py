@@ -306,6 +306,20 @@ def test_the_challengers_known_holdout_evaluation_is_reused(setup):
     assert [c["algo"] for c in setup.calls] == ["LogisticRegression", "ChampAlgo"]   # la référence linéaire, puis le titulaire
 
 
+@pytest.mark.parametrize("winner", ["challenger", "champion"])
+def test_the_test_figures_are_noted_before_the_loser_is_pruned(setup, winner):
+    """Le modèle battu est élagué avec ses prédictions : ce qu'il valait, sens par sens, n'existe plus que dans la décision du lancement."""
+    if winner == "champion":
+        setup.aucs["ChalAlgo"] = 0.40
+    setup.conn.execute("INSERT INTO fold_metric (trial_id, fold_index, split, metric, value) VALUES (?, 7, 'test', 'AUC_dir', 0.53)", (setup.chal_tid,))
+    setup.conn.executemany("INSERT INTO prediction (trial_id, ts, fold_index, split, y_true, y_pred, p_up) VALUES (?, ?, 7, 'test', ?, 2, ?)",
+                           [(setup.chal_tid, f"2020-{i:04d}", 2.0 if i % 3 else 1.0, 0.4 + (i % 10) / 50) for i in range(120)])
+    d = _duel(setup)
+    assert d["decision"] == f"{winner}_wins" and _run_exists(setup.conn, "chal_run") is (winner == "challenger")
+    assert d["tested"]["run_id"] == "chal_run" and d["tested"]["panel"]["AUC_dir"] == pytest.approx(0.53)
+    assert d["tested"]["sides"]["up"]["n"] >= 20 and d["tested"]["sides"]["down"]["n"] >= 20
+
+
 def test_the_linear_baseline_is_replayed_and_recorded_without_deciding(setup):
     """A35 : la configuration du challenger rejouée avec une logistique sur le même holdout. Le challenger la bat (0,60 contre 0,52) :
     noté dans la décision, dans le duel archivé et dans `duel_outcome` ; la décision du duel, elle, ne change pas."""
