@@ -20,6 +20,7 @@ REVIEWED: dict[str, str] = {
     "fund/store.py": "UPDATE fund_strategy : `allowed` ; fund_order : `_ORDER_COLUMNS` ; `_NOW` constante",
     "fund/systematic.py": "DELETE : seulement des marques `?`",
     "storage/cache_eviction.py": "DELETE FROM {table} : tables d'une liste fixe du module",
+    "sync/packets.py": "INSERT dans les tables temporaires `_runs` et `_jobs` (noms écrits dans la fonction), valeurs en marques `?` (relue le 13/12)",
     "tracking/champions.py": "DELETE FROM {table} : tables d'une liste fixe du module",
     "tracking/jobs.py": "UPDATE job : fragments littéraux `col = ?` écrits dans la fonction",
     "tracking/prediction_archive.py": "DELETE/INSERT prediction : `COLUMNS` du module, clause WHERE de marques `?`",

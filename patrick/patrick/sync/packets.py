@@ -32,6 +32,7 @@ FORMAT = 1
 DIR = "runs"
 KEY_SYNC_PACKETS = "sync_packets"
 MAX_RUNS = 50                            # par lot ; 180 runs fusionnés d'un coup bloquaient 13 s les autres écritures, PATRICK en tolère 30
+MAX_REGISTER_ROWS = 20_000               # par lot et par registre : le premier envoi en compte 600 000, l'autre PC les écrira par petites transactions
 REGISTERS_ALONE_HOURS = 24               # sans run ni champion nouveau, les registres (journal des prédictions...) partent une fois par jour
 NO_JOB_MARGIN_HOURS = 1                  # un run sans `job` (ligne de commande) : délai après sa fin, le duel des champions peut encore le supprimer
 CACHE_NAME = "sync_packets_cache.json"
@@ -122,19 +123,22 @@ def _jobs_to_send(conn: sqlite3.Connection, schema: str, shared: Shared, runs: l
     return [j for (j,) in finished if j not in shared.jobs and j not in held and j not in skip][:limit]
 
 
-def _registers_to_send(conn: sqlite3.Connection, schema: str, shared: Shared) -> dict[str, int]:
-    """Registres qui ont des lignes au-delà du dernier lot. Si la ligne du repère n'est plus la même (base restaurée ou remplacée, numéros
-    repartis en arrière), tout repart : la réception dédoublonne."""
-    out = {}
+def _registers_to_send(conn: sqlite3.Connection, schema: str, shared: Shared) -> tuple[dict[str, int], bool]:
+    """Registres qui ont des lignes au-delà du dernier lot, et s'il en reste assez pour remplir un lot. Si la ligne du repère n'est plus la
+    même (base restaurée ou remplacée, numéros repartis en arrière), tout repart : la réception dédoublonne."""
+    out, full = {}, False
     for table, (key, witness) in sync_merge.REGISTERS.items():
         start = 0
         if mark := shared.marks.get(table):
             row = conn.execute(f"SELECT {witness} FROM {schema}.{table} WHERE {key} = ?", (mark[0],)).fetchone()
             if row is not None and row[0] == mark[1]:
                 start = int(mark[0])
-        if conn.execute(f"SELECT 1 FROM {schema}.{table} s {_register_where(table, start)} LIMIT 1").fetchone():
+        waiting = conn.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM {schema}.{table} s {_register_where(table, start)} LIMIT ?)",
+                               (MAX_REGISTER_ROWS,)).fetchone()[0]
+        if waiting:
             out[table] = start
-    return out
+        full = full or waiting >= MAX_REGISTER_ROWS
+    return out, full
 
 
 def _register_where(table: str, start: int) -> str:
@@ -164,8 +168,8 @@ def select(conn: sqlite3.Connection, schema: str, shared: Shared, limit: int = M
         f"SELECT {', '.join(keys)} FROM {schema}.champion ORDER BY promoted_at, target, horizon")]
     # Un champion voyage avec son run ou après lui ; celui d'un run pas encore parti attend ce run.
     champions = [c for c in champions if c["run_id"] in known and _champion_key(c) not in shared.champions]
-    registers = _registers_to_send(conn, schema, shared)
-    if not (runs or jobs or champions) and _registers_alone_too_soon(shared):
+    registers, full = _registers_to_send(conn, schema, shared)
+    if not (runs or jobs or champions or full) and _registers_alone_too_soon(shared):
         registers = {}
     return Selection(runs, jobs, champions, registers)
 
@@ -188,7 +192,8 @@ def _copy_selection(conn: sqlite3.Connection, sel: Selection) -> dict[str, int]:
     plan = {"snapshot": of_snapshots, "data_quality_issue": of_snapshots, "job": "WHERE s.job_id IN (SELECT id FROM temp._jobs)",
             "run": of_runs, "trial": of_runs, **dict.fromkeys(sync_merge.TRIAL_KEYED, of_trials),
             **dict.fromkeys((*sync_merge.RUN_KEYED, *sync_merge.RUN_SERIAL), of_runs),
-            **{table: _register_where(table, start) for table, start in sel.registers.items()}}
+            **{table: f"{_register_where(table, start)} ORDER BY s.{sync_merge.REGISTERS[table][0]} LIMIT {MAX_REGISTER_ROWS}"
+               for table, start in sel.registers.items()}}
     return {table: core._copy_table(conn, table, where) for table, where in plan.items()}
 
 

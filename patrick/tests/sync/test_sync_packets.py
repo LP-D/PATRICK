@@ -192,6 +192,22 @@ def test_registers_alone_leave_once_a_day(tmp_path):
     assert list(_build(path, shared)[0].selection.registers) == ["trial_registry"]
 
 
+def test_a_long_register_leaves_in_several_packets_without_losing_a_row(tmp_path, monkeypatch):
+    path = _base(tmp_path, ["a"])
+    for i in range(6):
+        _exec(path, "INSERT INTO trial_registry (target, horizon, source, n_trials) VALUES (?, 5, 'optuna', 1)", f"T{i}")
+    monkeypatch.setattr(packets, "MAX_REGISTER_ROWS", 3)
+    shared, sent = packets.Shared(), []
+    while (packet := _build(path, shared)[0]) is not None:
+        sent.append([i for (i,) in _q(path.with_name("paquet.db"), "SELECT registry_id FROM trial_registry ORDER BY 1")])
+        shared.add(packet.meta)
+        shared.marks, shared.last_at = packet.meta["marks"], sync.datetime.now(sync.UTC).isoformat()
+    assert sent == [[1, 2, 3], [4, 5, 6]]                                   # la 7e, seule, attend un run ou le lendemain
+    shared.last_at = "2026-12-01T00:00:00+00:00"
+    _build(path, shared)
+    assert _q(path.with_name("paquet.db"), "SELECT registry_id FROM trial_registry") == [(7,)]
+
+
 def test_the_journal_of_the_other_pc_is_not_sent_back(tmp_path):
     path = _base(tmp_path, ["a"])
     for entry, origin in (("mien", None), ("autre", "import")):

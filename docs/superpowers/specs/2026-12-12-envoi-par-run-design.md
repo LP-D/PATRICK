@@ -176,6 +176,6 @@ Contrôle lot par lot contre la base d'origine : mêmes nombres et mêmes totaux
 
 Non mesuré : l'écriture sur le vrai Drive, et le passage pendant un vrai entraînement (les tests couvrent le cas, pas sa vitesse).
 
-Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), car deux programmes le réécrivent en même temps sans verrou. L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
+Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), sans doute parce que deux programmes le réécrivent en même temps sans verrou (cause à confirmer par un test). L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
 
 **À retenir pour l'étape 2** : un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).
