@@ -458,7 +458,7 @@ def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
             if here is not None and here[0] != run_id:
                 replaced.append(dict(zip(("target", "horizon", "run_id", "trial_id", "promoted_at", "reason", "holdout_f1_dir"),
                                          (*cell, *here), strict=True)))
-                # La référence de dérive d'ici décrit l'ancien champion, et celle du nouveau ne voyage pas : mieux vaut aucune qu'une fausse.
+                # La référence de dérive d'ici décrit l'ancien champion, et le lot n'a pas celle du nouveau : mieux vaut aucune qu'une fausse.
                 if symbol := champions.target_symbol(conn, run_id):
                     conn.execute("DELETE FROM main.drift_feature_reference WHERE symbol = ? AND horizon = ?", (symbol, horizon))
             applied += 1
