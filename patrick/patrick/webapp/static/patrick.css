@@ -890,7 +890,8 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
 }
 .card h3 { margin: 20px 0 8px; font-size: var(--fs-base); font-weight: 600; line-height: 20px; color: var(--text); }
 .card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
-.card-head h2 { margin: 0; }
+.card-head :is(h2, h3) { margin: 0; }
+.card > h3:first-child { margin-top: 0; }
 .card > .table-scroll:last-child { margin-bottom: 0; }
 .card > .hint + .table-scroll, .card > .hint + .empty-state { margin-top: 12px; }
 .card > .table-scroll + .hint { margin-top: 12px; }

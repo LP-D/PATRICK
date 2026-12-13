@@ -35,7 +35,7 @@
             [T("dg_a_version"), a.version || "—"], [T("dg_a_runs"), Object.keys(a.runs).map(function (k) { return k + " " + a.runs[k]; }).join(" · ")], [T("dg_a_python"), s.python], [T("dg_a_platform"), s.platform], [T("dg_a_boot"), s.boot_time], [T("dg_a_home"), s.home]];
         PK.clear(document.getElementById("dg-app")).appendChild(h("dl", { class: "rp-grid ra-ident" }, items.map(function (p) { return h("div", {}, [h("dt", { text: p[0] }), h("dd", { class: "pk-mono", text: p[1] === undefined || p[1] === null ? "—" : String(p[1]) })]); })));
 
-        var rows = d.processes.map(function (p) { return [PK.chip(T("dg_role_" + p.role), p.role === "worker" ? "ok" : (p.role === "server" ? "neutral" : "warn")), p.pid, bytes(p.rss), p.started, { cell: p.cmd, cls: "pk-mono" }]; });
+        var rows = d.processes.map(function (p) { return [PK.chip(T("dg_role_" + p.role), p.role === "worker" ? "ok" : (p.role === "server" ? "neutral" : "warn")), p.pid, bytes(p.rss).replace(" ", "\u00a0"), String(p.started || "—").replace(" ", "\u00a0"), { cell: p.cmd, cls: "pk-mono" }]; });
         PK.clear(document.getElementById("dg-proc")).appendChild(rows.length ? PK.table([T("dg_c_role"), "PID", T("dg_c_mem"), T("dg_c_started"), T("dg_c_cmd")], rows, { num: [1, 2] }) : PK.empty(T("dg_no_proc")));
 
         var cores = h("div", { class: "ra-hbars" }, s.cpu_per_core.map(function (v, i) { return h("div", { class: "ra-hbar" }, [h("span", { class: "ra-hbar-label", text: T("dg_core", { n: i + 1 }) }), bar(v, v > 85 ? "var(--neg)" : "var(--brand)"), h("span", { class: "ra-hbar-val pk-mono", text: num(v, 0) + " %" })]); }));

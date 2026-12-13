@@ -218,7 +218,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
                 </div>
             </header>
 
-            <main class="main-content{{ '' if self.crumb_trail() | trim or not ns.entry else ' is-top-page' }}" id="main">
+            <main class="main-content{{ '' if ns.entry and self.crumb_trail() | trim else ' is-top-page' }}" id="main">
                 {# Fil de localisation : visible seulement sur une page enfant (run, fiche d'un actif…). Ailleurs l'onglet et la barre latérale disent déjà où l'on est. #}
                 <div class="topbar-crumbs">
                     {% if ns.entry %}
