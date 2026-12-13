@@ -13,6 +13,7 @@ from test_sync_packets import _base, _exec, _finish, _rows
 from patrick.sync import merge as sync_merge
 from patrick.sync import packets
 from patrick.tracking import db as trackdb
+from patrick.tracking import journal
 
 RECEIPT = {"pc": "pc1", "number": 1, "sha256": "x", "created_at": "2026-12-13T00:00:00+00:00"}
 # Tout ce qui dépend d'un run, sans les numéros propres à chaque base.
@@ -66,7 +67,16 @@ def sender(tmp_path):
     _exec(path, "INSERT INTO run_phase_timing (run_id, phase, started_at, finished_at) VALUES ('r3', 'scan', '2026-12-01', '2026-12-02')")
     _exec(path, "INSERT INTO holdout_access (target, horizon, purpose, run_id) VALUES ('T_r3', 5, 'final_eval', 'r3')")
     _exec(path, "INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('snap_pc1', 'X', 'trou', 'd')")
+    _predict(path, "r3")
     return path
+
+
+def _predict(path: Path, run_id: str) -> None:
+    """Deux signaux de plus dans le journal de prédictions (la chaîne d'empreintes du PC)."""
+    conn = trackdb.connect(str(path))
+    trial = conn.execute("SELECT trial_id FROM trial WHERE run_id = ? AND is_best = 1", (run_id,)).fetchone()[0]
+    journal.record_signals(conn, trial, ["2026-12-10", "2026-12-11"], [1.0, -1.0], [0.6, 0.4])
+    conn.close()
 
 
 def test_a_packet_gives_the_same_numbers_run_by_run(sender, tmp_path):
@@ -80,6 +90,19 @@ def test_a_packet_gives_the_same_numbers_run_by_run(sender, tmp_path):
         assert got[name] == sorted(mine[name] + theirs[name], key=repr), name
     assert out["added"]["prediction"] == 42 and _q(here, "PRAGMA foreign_key_check") == []
     assert _q(here, "SELECT pc, number, sha256, runs, champions FROM sync_received") == [("pc1", 1, "x", 7, 0)]
+
+
+def test_the_prediction_journals_of_both_pcs_stay_verifiable(sender, tmp_path):
+    """Chaque PC garde sa chaîne d'empreintes ; celle de l'autre arrive marquée, sinon la prochaine prédiction d'ici s'y accrocherait."""
+    here = _base(tmp_path, ["ici"], name="pc2.db", snapshot="snap_pc2")
+    _predict(here, "ici")
+    _receive(here, *_lot(sender))
+    conn = trackdb.connect(str(here))
+    trial = conn.execute("SELECT trial_id FROM trial WHERE run_id = 'ici' AND is_best = 1").fetchone()[0]
+    journal.record_signals(conn, trial, ["2026-12-12"], [1.0], [0.7])
+    state = journal.verify(conn)
+    conn.close()
+    assert (state["ok"], state["n"], state["n_imported"]) == (True, 3, 2), state
 
 
 def test_the_same_content_twice_changes_nothing(sender, tmp_path):
@@ -124,6 +147,29 @@ def test_a_packet_cut_anywhere_resumes_without_loss_or_duplicate(sender, tmp_pat
         got = _detail(here)
         assert {k: v for k, v in got.items() if k != "runs"} == {k: v for k, v in expected.items() if k != "runs"}, cut
         assert len(got["runs"]) == len(expected["runs"])
+
+
+@pytest.mark.parametrize("table", ["trial", "prediction", "run_phase_timing"])
+def test_a_run_cut_in_the_middle_leaves_nothing(sender, tmp_path, monkeypatch, table):
+    """Coupure au milieu du second paquet de runs : le premier reste, rien du second."""
+    here = _base(tmp_path, ["ici"], name="pc2.db", snapshot="snap_pc2")
+    work, meta = _lot(sender)
+    real, seen = sync_merge._insert, []
+
+    def insert(conn, name, **kw):
+        seen.append(name)
+        if seen.count(table) == 2:
+            raise KeyboardInterrupt("coupure")
+        return real(conn, name, **kw)
+
+    monkeypatch.setattr(sync_merge, "_insert", insert)
+    with pytest.raises(KeyboardInterrupt):
+        _receive(here, work, meta)
+    assert _q(here, "SELECT COUNT(*) FROM run") == [(1 + sync_merge.RUNS_PER_TRANSACTION,)]
+    assert _q(here, "SELECT COUNT(*) FROM trial") == [(2 * (1 + sync_merge.RUNS_PER_TRANSACTION),)]
+    monkeypatch.setattr(sync_merge, "_insert", real)
+    assert len(_receive(here, work, meta)["new_run_ids"]) == 2
+    assert _q(here, "SELECT COUNT(*) FROM prediction") == [(48,)]
 
 
 def test_trials_created_here_between_two_writes_keep_their_numbers(sender, tmp_path, monkeypatch):

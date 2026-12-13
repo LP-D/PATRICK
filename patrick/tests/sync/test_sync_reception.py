@@ -116,6 +116,11 @@ def test_reception_writes_nothing_on_the_share(pc1, pc2, share):  # noqa: F811
     assert _files(share) == before
 
 
+def test_a_pc_does_not_receive_its_own_lots(pc1, share):  # noqa: F811
+    pc1.seed(["a"]).train().auto(share)
+    assert _receive(pc1, share) == {"actions": [], "skipped": []} and _rows(pc1.db, "sync_received") == []
+
+
 def test_launching_patrick_does_not_wait_for_reception(pc1, pc2, share):  # noqa: F811
     pc1.seed(["a"]).train().auto(share)
     pc2.seed(["c"]).train()
