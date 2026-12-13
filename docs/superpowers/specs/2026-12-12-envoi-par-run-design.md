@@ -25,7 +25,7 @@ Hors du chantier : la sauvegarde complète de la nuit sur D: (elle reste, voir �
 | Runs de l'autre PC absents d'ici | 568 |
 | Écrit par la dernière publication de l'autre PC | 10,8 Go, dont 8 Go de base |
 | Rythme récent | 6 à 240 runs par jour, une centaine en moyenne |
-| Fichiers de cours cités par les 2 341 runs | 862, dont 835 encore présents : 2,0 Go |
+| Fichiers de cours cités par les 2 341 runs | 862, tous présents (27 sans ligne dans l'index, voir §11) : 2,0 Go |
 
 Pourquoi rien ne part : la publication refuse de tourner pendant un entraînement, et refuse aussi tant que le partage contient des données non fusionnées. Or la fusion exige que PATRICK soit fermé. Avec des entraînements presque continus, ces conditions ne sont presque jamais réunies ensemble.
 
@@ -168,8 +168,10 @@ Répétition générale sur la vraie base, en lecture seule, vers un faux partag
 |---|---|
 | Runs envoyés | 2 341 sur 2 341, aucun en double |
 | Lots | 47 de runs, puis 30 de travaux sans run (apprentissage par renforcement, duels perdus) |
-| Durée du rattrapage | 11 min 34 |
-| Poids | 722 Mo de lots, 3,5 Go de modèles et de cours |
+| Durée du rattrapage | 10 min 29 |
+| Poids | 722 Mo de lots (12 Mo par lot de runs en général, 58 Mo au plus), 3,6 Go de modèles et de cours |
+| Registres | 600 337 lignes, réparties sur 19 lots (20 000 au plus par registre et par lot) |
+| Absents de ce PC | 6 modèles, aucun fichier de cours |
 | Passage horaire sans rien de neuf | 0,5 s |
 
 Contrôle lot par lot contre la base d'origine : mêmes nombres et mêmes totaux de prédictions et de métriques pour chaque run, registres complets, aucun lien interne cassé, aucun nom d'utilisateur.
@@ -178,4 +180,4 @@ Non mesuré : l'écriture sur le vrai Drive, et le passage pendant un vrai entra
 
 Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), sans doute parce que deux programmes le réécrivent en même temps sans verrou (cause à confirmer par un test). L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
 
-**À retenir pour l'étape 2** : un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).
+**À retenir pour l'étape 2** : la marge sous 30 s (§5) a été mesurée sur des runs seuls. Les registres d'un lot s'écrivent dans leur propre transaction, courte, et la durée du verrou est à remesurer sur le lot de 58 Mo. Un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).
