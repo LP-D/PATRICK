@@ -113,8 +113,7 @@ def test_a_beaten_launch_is_shown_even_though_its_run_was_pruned(client, run):
     _sql(("DELETE FROM prediction", ()), ("DELETE FROM trial", ()), ("DELETE FROM run", ()))
     panel = _panel(client.get("/ml").text)                          # tout est dans le résumé : posé dans la page, sans chargement différé
     assert "0.517" in panel and "56,1" in panel and "48,2" in panel and "data-lazy-url" not in panel
-    assert 'href="/runs/j1"' in panel and "/runs/r1" not in panel   # plus de page pour ce run
-    assert client.get("/runs/j1", follow_redirects=False).status_code == 200
+    assert "GSPC_1" in panel and 'href="/runs/' not in panel         # plus de page pour ce run : ni lien sur son horizon, ni sur son nom
 
 
 def test_the_panel_exists_in_english(client, run):

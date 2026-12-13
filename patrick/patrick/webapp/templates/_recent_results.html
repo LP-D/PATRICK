@@ -2,7 +2,8 @@
    et les précédents sur une ligne (horizon retenu). Remplace le rapport de fin de run, effacé dès que la file passait au run suivant ; tout
    le détail est sur la page du run. AUC, Brier, réussite des annonces de hausse et de baisse (une stratégie long seul ne vit que des
    premières, une short seul que des secondes) : moyennes des plis de test. L'écart sous chaque réussite la compare à « toujours parier
-   dans ce sens ». Un horizon dont le modèle a été battu par celui en service n'a plus de page (run élagué) : sa ligne n'est pas un lien.
+   dans ce sens ». Un horizon dont le modèle a été battu par celui en service n'a plus de page (run élagué) : sa ligne n'est pas un lien, ni
+   le nom du lancement quand plus aucun de ses runs n'existe.
    Posé dans la page quand les chiffres sont en mémoire, sinon par `/fragments/recent-results`. #}
 {% from "_components.html" import status_badge %}
 {% macro value(v, key) %}<td class="n">{% if v is not none and v is defined %}{{ v | pmfmt(key) }}{% else %}<span class="na">—</span>{% endif %}</td>{% endmacro %}
@@ -18,7 +19,7 @@
     {{ side(h.sides.down if h.sides, 'down') }}
 </tr>
 {% endmacro %}
-{% macro heading(l) %}<span class="rr-head"><a href="/runs/{{ l.job_id }}">{{ l.name }}</a> <span class="rr-where" title="{{ l.target | iname }} · {{ l.target }}">{{ l.target | iname_short }}</span></span>{% endmacro %}
+{% macro heading(l) %}<span class="rr-head">{% if l.status != 'done' or l.horizons | selectattr('run_id') | list %}<a class="rr-name" href="/runs/{{ l.job_id }}">{{ l.name }}</a>{% else %}<span class="rr-name">{{ l.name }}</span>{% endif %} <span class="rr-where" title="{{ l.target | iname }} · {{ l.target }}">{{ l.target | iname_short }}</span></span>{% endmacro %}
 
 {% set RULES = ('persistence', 'momentum_5', 'momentum_20', 'majority_by_regime', 'random_walk_drift', 'random_walk_no_drift', 'har_rv') %}
 {% set last = launches[0] %}

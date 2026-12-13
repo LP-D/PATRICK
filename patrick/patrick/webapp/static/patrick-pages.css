@@ -285,8 +285,8 @@
    La réussite d'un sens et son écart à la base tiennent sur une ligne, sur deux quand la colonne est étroite (téléphone, 1024 px). */
 .recent-results { container-type: inline-size; }
 .rr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rr-head a { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.rr-head a:hover, .rr-table tbody th a:hover { text-decoration: underline; }
+.rr-name { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.rr-table tbody th a:hover, a.rr-name:hover { text-decoration: underline; }
 .rr-where { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
 .rr-last p { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-2); }
 .rr-last .rr-verdict { margin: 8px 0; }
@@ -300,7 +300,7 @@
 .rr-table thead .rr-wide { padding-right: 52px; }                 /* l'en-tête au-dessus de la réussite, pas de l'écart */
 .rr-table tbody th { color: var(--text-2); }
 .rr-table tbody th a { color: var(--text-2); }
-.rr-table .rr-head a { color: var(--text); font-size: var(--fs-sm); }
+.rr-table tbody .rr-name { color: var(--text); font-size: var(--fs-sm); }
 .rr-side { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; column-gap: 8px; }
 .rr-gap { min-width: 44px; font-size: var(--fs-xs); color: var(--text-3); }
 .rr-gap.is-over { color: var(--text-2); }
