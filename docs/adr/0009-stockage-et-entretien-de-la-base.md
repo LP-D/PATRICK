@@ -94,9 +94,12 @@ contre 37 s pour une ligne gardée. Conséquence : un run qui cite cette version
 - `data/store.py` (`update_json`) : lecture, modification et écriture de `_index.json` et de `_series_observations.json` sous un verrou entre programmes (`<fichier>.lock`, vide, à ne pas supprimer
   pendant que PATRICK tourne). L'écriture du parquet reste hors du verrou. Même règle pour l'import du partage (`sync/core.py`, `_merge_store_indexes`), qui réécrivait aussi les deux fichiers.
 - Durée du verrou sur l'index réel (44 Mo) : 1,0 s, dont 0,4 s de lecture (l'ancienne écriture, `json.dump`, prenait 4,4 s à elle seule). À trois programmes qui enregistrent chacun toutes les 2 s, PC chargé à 90 % :
-  attente de 0,6 s en médiane, 1,2 s au 90e centile, 8,5 s au pire. Au-delà de 300 s l'enregistrement échoue au lieu de perdre une ligne.
+  attente de 0,6 s en médiane, 1,2 s au 90e centile, 8,5 s au pire (mesuré sur `C:` ; sur le disque mécanique `D:`, 2,3 s pour la réparation, copie de l'index d'avant comprise). Au-delà de
+  300 s l'enregistrement échoue au lieu de perdre une ligne.
 - `patrick storage repair-store-index` (`storage/store_index.py`) relit les fichiers sans ligne et les réinscrit, sans jamais changer la dernière ligne d'une clé. À lancer une fois sur **chaque** PC :
   les fichiers sans ligne d'un PC arrivent aussi sur l'autre par le partage.
+- Fait sur ce PC le 13/12 à 12:22 : 3 085 lignes rendues, les 102 836 d'avant inchangées et dans le même ordre, dernière ligne identique pour les 520 clés. Restent sans ligne 7 fichiers coupés avant
+  l'écriture atomique du 14/11 (MCO, ADBE, SHEL.L, ^BVSP, ^FTSE, ^GDAXI, FCX), qu'aucun run ne cite. `pit_version` reste absente des lignes rendues : elle n'est pas dans le fichier.
 - Le verrou ne protège que les programmes qui le prennent : après la mise à jour, relancer `patrick serve` et le worker.
 
 Tests : `tests/data/test_store_concurrent_writes.py`, `tests/system/test_store_index_repair.py`.
