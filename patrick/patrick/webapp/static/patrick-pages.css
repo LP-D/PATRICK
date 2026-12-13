@@ -1639,9 +1639,9 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 
 /* Outils de tableau (`table_tools.js`) : filtre, nombre de lignes, export CSV ; tri au clic sur l'en-tête. */
 .table-tools { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
-.table-tools input[type="search"] { height: var(--control-h); min-width: 180px; max-width: 280px; padding: 0 12px; font-size: var(--fs-sm);
+.table-tools input[type="search"] { height: var(--control-h); flex: 0 1 200px; min-width: 0; max-width: 280px; padding: 0 12px; font-size: var(--fs-sm);
   border: 0; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--text); }
-.table-tools .table-tools-count { margin-left: auto; }
+.table-tools .table-tools-count { margin-left: auto; white-space: nowrap; }
 .table-tools .table-tools-csv { width: auto; padding: 0 12px; font-size: var(--fs-sm); }
 .data-table th:is([aria-sort="ascending"], [aria-sort="descending"]) { color: var(--text); }
 .data-table th[aria-sort="ascending"]::after { content: " \25B2"; }
@@ -1702,7 +1702,7 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .stack > .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stack > .metric-grid:only-child { flex: 1; }
 .mosaic > .stack.span-4 > .metric-grid:only-child { grid-template-columns: minmax(0, 1fr); }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .page-head > .page-title { margin-bottom: 0; }
 .page-head { margin-bottom: 12px; }
 /* Titre de tuile qui ouvre une page : chevron discret, plein au survol. */
@@ -2081,7 +2081,7 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 .split-layout-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .split-layout-btn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
 .split-hint { margin: 0; flex: 1 1 220px; }
-.split-toolbar-tools { display: inline-flex; gap: 8px; margin-left: auto; }
+.split-toolbar-tools { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 
 .split-stage { position: relative; flex: 1 1 auto; min-height: 0; padding: 8px; background: var(--bg); }
 .split-pane { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
@@ -2647,7 +2647,7 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .nq-bar.nq-guessed { fill-opacity: 0.45; stroke: var(--line); stroke-dasharray: 3 2; }
 
 /* D33 (200 idées, 2026-12-08) : structure par terme du VIX et courbe des taux (/macro) */
-.mc-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-md); }
+.mc-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--gutter); }
 .mc-svg { width: 100%; max-width: 480px; height: auto; display: block; }
 .mc-grid { stroke: var(--line); stroke-dasharray: 2 3; }
 .mc-tick { fill: var(--text-3); font-size: var(--fs-xs); }

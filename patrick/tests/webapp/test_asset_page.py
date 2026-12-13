@@ -60,7 +60,7 @@ def test_the_signals_fragment_gives_one_signal_per_horizon_with_the_champion(con
     html = FullPageClient(app).get("/fragments/asset-signals/%5EVIX").text
     assert "Hausse forte" in html and "5j" in html                         # le signal du jour, à 5 jours
     assert 'href="/runs/run1/detail"' in html and "RandomForest" in html
-    assert "AUC dir. 0.570" in html and "Brier 0.240" in html and "Bonne dir. 53.0 %" in html and "F1 0.610" not in html   # panneau du holdout
+    assert "AUC dir. 0.570" in html and "Brier 0.240" in html and "Bonne dir. 53,0 %" in html and "F1 0.610" not in html   # panneau du holdout
     assert "1j" not in html.split("<tbody>")[1].split("</tbody>")[0].split("5j")[0]      # seuls les horizons qui ont un signal ou un champion
 
 

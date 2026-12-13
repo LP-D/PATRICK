@@ -66,7 +66,7 @@
 .kb-toc-indent-2 a { padding-left: 32px; font-size: var(--fs-xs); }
 @media (max-width: 960px) { .kb-reader { grid-template-columns: 1fr; } .kb-toc { position: static; max-height: none; } }
 
-.kb-course-body { min-width: 0; max-width: 80ch; font-size: var(--fs-md); line-height: 1.65; color: var(--text); }
+.kb-course-body { min-width: 0; overflow-wrap: anywhere; max-width: 80ch; font-size: var(--fs-md); line-height: 1.65; color: var(--text); }
 .kb-course-body h1 { margin: 42px 0 12px; font-size: var(--fs-xl); padding-top: 16px; }
 .kb-course-body h1:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
 .kb-course-body h2 { margin: 32px 0 12px; font-size: var(--fs-xl); scroll-margin-top: 84px; }
