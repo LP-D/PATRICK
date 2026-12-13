@@ -1,4 +1,4 @@
-# Design System Master File — v4 « Terminal »
+# Design System Master File — v5 « Tuiles »
 
 > **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.
 > If that file exists, its rules **override** this Master file.
@@ -7,23 +7,25 @@
 ---
 
 **Project:** PATRICK
-**v4 (refonte visuelle complète) :** 2026-11-09 — « très pro, style Bloomberg, avec la propreté d'Apple » (demande de Léon). Remplace v3 « Cockpit Pro » (2026-09-25 : bleu de marque, cartes à 20 px avec ombre douce, boutons en pilule à dégradé). Décision et mesures : `docs/adr/0019-design-v4-terminal.md`. Historique v3 : `git log -- design-system/patrick/MASTER.md`. Cartographie de l'existant faite avant la refonte : `design-system/patrick/v4/research/01…06`.
+**v5 (tuiles) :** 2026-12-13 — rendu Apple et formats de GridX et Trade Republic (demande de Léon). Décision : `docs/adr/0039-design-v5-tuiles.md` ; audit : `v5/AUDIT.md`.
+**v4 « Terminal » (remplacée) :** 2026-11-09 — « très pro, style Bloomberg, avec la propreté d'Apple » (demande de Léon). Remplace v3 « Cockpit Pro » (2026-09-25 : bleu de marque, cartes à 20 px avec ombre douce, boutons en pilule à dégradé). Décision et mesures : `docs/adr/0019-design-v4-terminal.md`. Historique v3 : `git log -- design-system/patrick/MASTER.md`. Cartographie de l'existant faite avant la refonte : `design-system/patrick/v4/research/01…06`.
 **Category:** Financial Dashboard — outil interne de recherche quantitative, pas un produit commercial.
 
 **Fichiers :** `webapp/static/patrick.css` (feuille principale), `analysis.css` (pages d'analyse), `knowledge.css` (Connaissances), `webapp/templates/base_v2.html` (shell), `webapp/static/shell.js` (thème, rail, tiroir, palette), `webapp/icons.py` (icônes).
 
-**Contrat de migration (inchangé depuis la v3) :** tous les noms de classes, identifiants et attributs utilisés par les gabarits, le JS et les tests sont conservés ; les jetons lus par le JS (`--brand`, `--brand-soft`, `--mono`, `--text`, `--text-3`, `--bg`, `--chart-bg`, `--chart-grid`, `--line-strong`, `--pos`, `--neg`, `--warn`, `--neutral-soft`, `--ra-c1…8` et les alias hérités) gardent leur nom et une valeur `#rrggbb` / `rgba()`. La v4 est un re-skin : aucun balisage de zone de données ne change.
+**Contrat de migration (inchangé depuis la v3) :** tous les noms de classes, identifiants et attributs utilisés par les gabarits, le JS et les tests sont conservés ; les jetons lus par le JS (`--brand`, `--brand-soft`, `--mono`, `--text`, `--text-3`, `--bg`, `--chart-bg`, `--chart-grid`, `--line-strong`, `--pos`, `--neg`, `--warn`, `--neutral-soft`, `--ra-c1…8` et les alias hérités) gardent leur nom et une valeur `#rrggbb` / `rgba()`. La v5 garde ce contrat ; seuls la coque, la Synthèse et la fiche d'un actif changent de balisage.
 
 ---
 
 ## Principes
 
-1. **La donnée d'abord (Bloomberg).** Densité d'un terminal : corps à 13 px, lignes de tableau de 30 px, en-têtes courts en capitales, chiffres en JetBrains Mono tabulaire. Les KPI forment un **tableau d'affichage joint** (filets de 1 px), pas des cartes séparées.
-2. **Aucun chiffre sans sa fiabilité** (hérité de la Phase 7) : `metric(label, value, reliability)` impose le troisième argument.
-3. **Propre, pas décoré (Apple).** Panneaux en aplat (`--shadow-card: none`), profondeur par surfaces étagées (`--bg` < `--surface` < `--surface-2` < `--surface-3`) et filets ; aucun dégradé, aucune animation d'entrée des panneaux au chargement, aucune translation au survol. Les ombres restent aux couches flottantes (menus, bulles, fenêtres) ; seules elles, et ce que l'utilisateur fait apparaître, bougent (section « Mouvement »).
-4. **Une seule couleur d'identité : l'orange terminal** (`--brand`) pour la marque, la page active, l'action principale et l'anneau de focus. Vert / rouge / jaune réservés au **sens** (gain / perte / alerte), bleu `--info` à « en cours » ; jamais décoratifs.
-5. **Deux thèmes de première classe.** Noir pur par défaut (écran de terminal), clair sur le gris de macOS (`#F2F2F7`, panneaux blancs, orange brûlé). Choix persisté (`localStorage['patrick-theme']`), sinon préférence OS, appliqué avant le premier rendu.
-6. **Une échelle, pas des valeurs.** Tailles, rayons, hauteurs de contrôle et durées viennent des jetons ; une valeur en dur dans une règle de page est un défaut.
+1. **Des tuiles, pas des cadres.** Tout contenu est dans une tuile en aplat (`--surface`, rayon 20 px, marge 20 px) séparée par une gouttière de 12 px. Aucune bordure ni filet décoratif. Dans une tuile, un bloc imbriqué prend `--surface-2`, un état choisi `--surface-3`.
+2. **La taille suit l'importance.** Une mosaïque de 12 colonnes : une grande tuile répond à la question de la page, les autres la complètent. Un seul chiffre héros (`--fs-hero`) par page.
+3. **Aucun chiffre sans sa fiabilité** (hérité de la Phase 7) : `metric(label, value, reliability)` impose le troisième argument.
+4. **L'orange désigne, il n'habille pas.** `--brand` marque la série suivie, l'icône de la page active et l'anneau de focus. L'action principale prend `--action` (blanc cassé ou graphite), une sélection `--surface-3`. Vert / rouge / jaune réservés au **sens** (gain / perte / alerte), bleu `--info` à « en cours » ; jamais décoratifs.
+5. **Un verdict = un point et un mot.** Pas de pastille encadrée autour d'un état dans un tableau.
+6. **Deux thèmes de première classe.** Graphite par défaut, clair sur le gris de macOS. Choix persisté (`localStorage['patrick-theme']`), sinon préférence OS, appliqué avant le premier rendu.
+7. **Une échelle, pas des valeurs.** Tailles, rayons, hauteurs de contrôle et durées viennent des jetons ; une valeur en dur dans une règle de page est un défaut.
 
 ## Jetons
 
@@ -31,20 +33,21 @@ Définis sur `:root` (sombre) et `:root[data-theme="light"]` (+ `@media (prefers
 
 | Rôle | Sombre | Clair | Usage |
 |---|---|---|---|
-| `--bg` | `#000000` | `#F2F2F7` | fond de page, bandeau des variations |
-| `--surface` | `#111113` | `#FFFFFF` | panneaux, barre latérale |
-| `--surface-2` | `#18181B` | `#F7F7F9` | champs, en-têtes de tableau, survol |
-| `--surface-3` | `#222226` | `#EBEBF0` | boutons secondaires, pistes |
-| `--line` / `--line-strong` | blanc 8 % / 16 % | `rgba(60,60,67,.14)` / `.29` | filets / bordures de contrôles |
-| `--text` | `#F5F5F7` (19,3 / 17,3) | `#1D1D1F` (15,1 / 16,8) | texte |
-| `--text-2` | `#AEAEB2` (9,5 / 8,5) | `#48484A` (8,2 / 9,1) | texte secondaire, libellés |
-| `--text-3` | `#8E8E93` (6,4 / 5,8) | `#636368` (5,4 / 6,0) | métadonnées |
-| `--brand` | `#FF9F0A` (10,2 / 9,2) | `#A93A0B` (5,7 / 6,4) | identité, actif, bouton principal, focus ; texte posé dessus `--on-brand` (noir / blanc) |
+| `--bg` | `#0F0F10` | `#F5F5F7` | fond de page, barre latérale, barre du haut |
+| `--surface` | `#19191B` | `#FFFFFF` | tuile |
+| `--surface-2` | `#212124` | `#F5F5F7` | tuile imbriquée, champ, survol |
+| `--surface-3` | `#2A2A2D` | `#EDEDF0` | état choisi, bouton secondaire, piste |
+| `--line` / `--line-strong` | blanc 8 % / 16 % | noir 10 % / 20 % | couches flottantes, lignes d'une liste longue ; jamais le tour d'une tuile |
+| `--text` | `#F5F5F7` (16,1 sur `--surface`) | `#1D1D1F` (16,8) | texte |
+| `--text-2` | `#AEAEB2` (7,9) | `#48484A` (9,1) | texte secondaire, libellés |
+| `--text-3` | `#96969B` (6,0) | `#636368` (6,0) | métadonnées |
+| `--action` / `--on-action` | `#F5F5F7` / `#161617` | `#1D1D1F` / `#FFFFFF` | bouton principal |
+| `--brand` | `#FF9F0A` (8,5) | `#B84600` (5,4) | série suivie, icône active, focus ; texte posé dessus `--on-brand` (noir / blanc) |
 | `--pos` | `#30D158` | `#146C2E` | gain, significatif, OK |
-| `--neg` | `#FF453A` | `#C80014` | perte, erreur, drawdown |
+| `--neg` | `#FF5A50` | `#C80014` | perte, erreur, drawdown |
 | `--warn` | `#FFD60A` | `#7F5300` | à vérifier, biais signalé (jaune : distinct de l'orange d'identité) ; **jamais une baisse** : une baisse prédite ou constatée est rouge (`--neg`) |
 | `--info` | `#409CFF` | `#005BBF` | « en cours », bannière d'information |
-| `--chart-bg` / `--chart-grid` | `#0A0A0B` / blanc 7 % | `#FFFFFF` / noir 7 % | fonds et grilles de graphiques |
+| `--chart-bg` / `--chart-grid` | `#19191B` / blanc 7 % | `#FFFFFF` / noir 8 % | fonds et grilles de graphiques : le graphique fait partie de sa tuile |
 | `--ra-c1…8` | bleu `#3987E5` … rouge `#E66767` | bleu `#2A78D6` … rouge `#E34948` | séries catégorielles des graphiques (voir *Graphiques*) |
 
 Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités** (`--color-*`, `--accent-ink`, `--ok-ink`, `--error-ink`, `--ink-2`, `--ink-text-2`) pointent vers ces jetons.
@@ -53,29 +56,29 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 
 | Famille | Jetons |
 |---|---|
-| Texte | `--fs-xs` 11 · `--fs-sm` 12 · `--fs-base` 13 · `--fs-md` 15 · `--fs-lg` 17 · `--fs-xl` 22 · `--fs-2xl` 28 (px) |
-| Rayons | `--radius-sm` 4 (pastilles internes) · `--radius` 6 (boutons, champs, onglets) · `--radius-lg` 8 (blocs internes, barres de filtres) · `--radius-card` 10 (panneaux, fenêtres, menu en blocs) · `--radius-pill` (pastilles de filtre, badges) |
-| Hauteurs | `--control-h` 30 · `--row-h` 30 · `--topbar-h` 48 · 44 en pointeur grossier |
-| Espacements | `--space-2xs` 2 · `xs` 4 · `sm` 8 · `12` · `md` 16 · `lg` 24 · `xl` 32 · `2xl` 48 |
+| Texte | `--fs-xs` 12 · `--fs-sm` 13 · `--fs-base` 14 · `--fs-md` 17 · `--fs-lg` 20 · `--fs-xl` 22 · `--fs-2xl` 28 · `--fs-title` 30 · `--fs-hero` 44 (px) |
+| Rayons | `--radius-sm` 6 (étiquettes) · `--radius` 10 (champs, rangs de navigation) · `--radius-lg` 12 (tuiles imbriquées) · `--radius-card` 20 (tuiles, fenêtres) · `--radius-pill` (boutons, segments, filtres) |
+| Hauteurs | `--control-h` 36 · `--row-h` 40 · `--topbar-h` 60 · 44 en pointeur grossier |
+| Espacements | `--space-2xs` 2 · `xs` 4 · `sm` 8 · `12` · `md` 16 · `lg` 24 · `xl` 32 · `2xl` 48 ; `--gutter` 12 entre deux tuiles, `--tile-pad` 20 dans une tuile |
 | Mouvement | `--ease-out` ; 120 ms pour les états, 140–220 ms pour une couche qui s'ouvre ; tout est coupé par `prefers-reduced-motion` |
 
 ## Typographie
 
-- **UI :** Inter (variable, vendorisée, OFL), **13 px** de base, interligne 1,5, `cv11/ss01/ss03` + `tnum`.
-- **Chiffres et code :** JetBrains Mono (variable, vendorisée, OFL), `tabular-nums`, poids 500 pour les grands chiffres (KPI, cours, comptes).
-- Titre de page 22/650 (−0,022 em) ; titre de panneau 15/600 ; sous-titre de panneau (`h3`) 13/600 ; libellé KPI 12/500 `--text-2` ; valeur KPI 22 mono ; en-tête de tableau 11/600 capitales (+0,05 em).
+- **UI et chiffres :** Inter (variable, vendorisée, OFL), **14 px** de base, chiffres alignés (`tabular-nums`). Graisses 400 et 500, 600 pour les titres.
+- **Code et identifiants seulement :** JetBrains Mono (variable, vendorisée, OFL).
+- Titre de page 30/600 ; titre de tuile 17/600 ; sous-titre de tuile (`h3`) 14/600 ; libellé de chiffre 13 `--text-2` ; chiffre clé 28/500, héros 44 ; en-tête de tableau 12 `--text-3`.
 - **Plancher de 11 px** (`--fs-xs`) pour tout texte, repères et axes compris.
-- **Capitales** : en-têtes de tableau, catégories de la barre latérale et du menu en blocs, groupes de la palette de commandes. Partout ailleurs (surtitres, légendes, libellés de bandeau, groupes de champs), casse de phrase ; aucun texte n'est saisi en capitales dans les traductions, sauf les catégories de navigation.
+- **Aucune capitale** de style : casse de phrase partout, en-têtes de tableau et navigation compris. Seuls les codes le restent (VIX, AUC, FUT).
 - **Écart sous le titre de page** : 4 px avant un sous-titre visible, sinon `--space-md` (16 px) avant le premier bloc, y compris quand `help.js` replie le sous-titre derrière le « ? ».
 - Lecture longue (cours de Connaissances) : 15 px, ligne ≤ 80 caractères.
 - Aucune requête externe (pas de CDN de polices).
 
 ## Shell
 
-- **Barre latérale** 240 px (`--sidebar-width` ; rail 56 px replié), lignes de 26 px façon liste source macOS : marque (pastille orange pleine), **arborescence** du registre de navigation, pied (langue + repli). < 1024 px : tiroir, **hors de l'ordre de tabulation quand il est fermé** (`visibility: hidden`).
-- **Barre du haut** collante, 48 px, opaque : fil de localisation, menu en blocs (« Parcourir »), **ligne de commande** (déclencheur de la palette en monospace, icône orange, Ctrl K / ⌘K / `/`), raccourcis, cloche, thème. ≤ 640 px (WCAG 1.4.10, 320 px sans défilement) : Vocabulaire, Réglages, Santé, Diagnostics, la cloche et le thème passent dans le menu « Plus d'actions » (`.topbar-more-btn` « … » → `.topbar-more`, libellé visible de chaque ligne = son `aria-label`) ; épingle, loupe et puce machine restent dans la barre, le fil ne garde que la page courante. Au-delà, `.topbar-more` est en `display: contents` : barre et ordre de tabulation inchangés. Barre pleine (1024-1200 px, puce machine allongée) : le fil passe en dernier — les libellés de la loupe et de la puce se replient d'abord (une ligne, jamais sous leur premier mot ; libellé de la loupe masqué sous 1080 px rail ouvert), puis la catégorie et les parents du fil (jusqu'à « C… »), la page courante en dernier ; jamais de texte sous les boutons.
-- **Bandeau des variations** au-dessus : bande noire (`--bg`), symboles en `--text-2`, variations colorées par le sens.
-- **Menu en blocs** : carte de la catégorie courante (aplat `--surface-2`, filet orange en haut), une colonne par catégorie ; comportement inchangé (clic, clavier, Échap, survol différé à la souris).
+- **Barre latérale** 240 px (`--sidebar-width` ; rail replié) sans fond propre, rangs de 32 px : marque, rubriques de **l'espace ouvert** (la catégorie de la page ; seule la rubrique courante est dépliée), puis en bas les pages d'usage (Vocabulaire, Réglages, Santé, Diagnostics) et le pied (langue + repli). < 1024 px : tiroir avec l'arborescence complète, **hors de l'ordre de tabulation quand il est fermé** (`visibility: hidden`).
+- **Barre du haut** collante, opaque : **onglets d'espace** (une catégorie = un onglet), menu en blocs (« Parcourir »), épingle, recherche en pilule (palette, Ctrl K / ⌘K / `/`), cloche, thème. Le fil de localisation est au-dessus du titre, seulement sur une page enfant (un run, un actif). ≤ 640 px (WCAG 1.4.10, 320 px sans défilement) : Vocabulaire, Réglages, Santé, Diagnostics, la cloche et le thème passent dans le menu « Plus d'actions » (`.topbar-more-btn` « … » → `.topbar-more`, libellé visible de chaque ligne = son `aria-label`) ; épingle, loupe et puce machine restent dans la barre, le fil ne garde que la page courante. Au-delà, `.topbar-more` est en `display: contents` : barre et ordre de tabulation inchangés. Barre pleine (1024-1200 px, puce machine allongée) : le fil passe en dernier — les libellés de la loupe et de la puce se replient d'abord (une ligne, jamais sous leur premier mot ; libellé de la loupe masqué sous 1080 px rail ouvert), puis la catégorie et les parents du fil (jusqu'à « C… »), la page courante en dernier ; jamais de texte sous les boutons.
+- **Bandeau des variations** au-dessus, immobile, seulement sur les pages de marché et de lancement : variations colorées par le sens.
+- **Menu en blocs** : une colonne par catégorie, la courante en aplat `--surface-2` ; comportement inchangé (clic, clavier, Échap, survol différé à la souris).
 - **Palette de commandes** : entrées = registre de navigation, recherche insensible aux accents.
 - **Contenu** : colonne `max-width: 1680px`, marges 20 × 24 px (16 px mobile). Lien d'évitement « Aller au contenu » visible au focus.
 
@@ -83,20 +86,22 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 
 | Composant | Classes | Notes |
 |---|---|---|
-| KPI | `.metric-grid > .metric` (`.metric-label`, `.metric-value.status-*`, `.metric-reliability`) | tableau d'affichage joint : filets de 1 px entre les cases, cadre et rayon communs ; aucune animation. 7–8 cases : 4 colonnes au plus, 9–10 cases : 5 ; une rangée incomplète garde le fond du panneau, sans pavé gris. Même dessin pour `.headline-metrics` (AUC / F1) |
-| Panneau | `.card` (`h2`, `.card-head`), `.dash-panel` (`.dash-panel-title`) | aplat `--surface`, filet `--line`, rayon `--radius-card` ; le titre forme un **en-tête séparé par un filet** (marges négatives) ; seul un panneau cliquable réagit au survol (bordure) |
-| Tableau | `.table-scroll > .data-table` (`th.num`/`td.num`, `tr.best`) | lignes `--row-h`, en-têtes 11 px capitales sur filet fort, chiffres mono à droite, en-tête collant ; tri ▲ ▼. Une largeur de colonne se pose par **classe** (`.hc-*` de l'Historique), jamais par rang (`nth-child`) : ajouter une colonne décalait toutes les autres. Place réduite : les colonnes secondaires se retirent (`@container runs`), les en-têtes passent sur deux lignes |
-| Badge | `.status-badge.status-{ok,error,warning,pending,neutral,disabled}` | 20 px, pastille ; `pending` = bleu `--info`. L'état d'un run s'écrit avec le filtre `run_status` (« terminé », « en file »…), jamais la valeur brute de la base |
+| KPI | `.metric-grid > .metric` (`.metric-label`, `.metric-value.status-*`, `.metric-reliability`) | une tuile par chiffre, gouttière de 12 px ; aucune animation. 5 cases : une rangée au-delà de 1 280 px ; 7–8 cases : 4 colonnes au plus. Un état se lit au point posé devant le libellé, jamais à un chiffre coloré. Même dessin pour `.headline-metrics` |
+| Mosaïque | `.mosaic > .span-N` (`.stack`, `.tile-in`) | 12 colonnes ; `.stack` empile deux tuiles dans une colonne, `.tile-in` est une tuile imbriquée |
+| Volet de repères | `#instrument.instrument` (`.range-row`, `.returns-grid`, `.facts-tight`) | fiche d'un actif : fourchettes avec curseur, rendements, liste libellé / valeur (`asset_stats.js`) |
+| Panneau | `.card` (`h2`, `.card-head`), `.dash-panel` (`.dash-panel-title`) | aplat `--surface`, rayon `--radius-card`, aucune bordure ; le titre ouvre la tuile sans filet ; seule une tuile cliquable réagit au survol (ton) |
+| Tableau | `.table-scroll > .data-table` (`th.num`/`td.num`, `tr.best`) | lignes `--row-h` sans filet, en-têtes 12 px gris (la colonne triée en encre), chiffres à droite, en-tête collant ; tri ▲ ▼. Une largeur de colonne se pose par **classe** (`.hc-*` de l'Historique), jamais par rang (`nth-child`) : ajouter une colonne décalait toutes les autres. Place réduite : les colonnes secondaires se retirent (`@container runs`), les en-têtes passent sur deux lignes |
+| Badge | `.status-badge.status-{ok,error,warning,pending,neutral,disabled}` | point de couleur + texte, sans fond ; `pending` = bleu `--info`. L'état d'un run s'écrit avec le filtre `run_status` (« terminé », « en file »…), jamais la valeur brute de la base |
 | Type, classe, algorithme | `.kind-badge`, `.ac-badge`, `.algo-tag` | une catégorie n'est ni bonne ni mauvaise : fond neutre, aucune couleur de sens ; le type porte un point `--ra-c*` ; une cible synthétique (`X__val`, `X__alpha_Y`) prend la classe de son actif |
-| Bannière | `.banner.banner-{error,warning,info}` | filet gauche 3 px, rayon `--radius-lg` |
-| Boutons | `button.primary` / `.btn` (aplat orange, texte `--on-brand`) et `.btn-secondary` (`--surface-3` + filet) ; `.btn-ghost`, `.icon-btn`, `.btn-danger` (contour rouge) | `--control-h`, rayon `--radius`, 44 px en pointeur grossier. Un seul bouton principal par page ; `.btn-arrow` sur l'action principale. L'attribut `hidden` doit masquer : un composant qui pose son propre `display` rejoint la règle `:is(button, .btn, …)[hidden]` |
-| Champs | `.run-form`, `.form`, `.filter-bar`, `:where(.card, .filter-bar, .dash-panel)` | `--control-h`, fond `--surface-2`, bordure `--line-strong` ; focus = bordure orange + anneau plein de 2 px |
+| Bannière | `.banner.banner-{error,warning,info}` | aplat teinté selon l'état (`*-soft`), rayon `--radius-lg`, sans filet |
+| Boutons | `button.primary` / `.btn` (`--action`, texte `--on-action`) et `.btn-secondary` (`--surface-3`, sans bordure) ; `.btn-ghost`, `.icon-btn`, `.btn-danger` (rouge sur fond teinté) | `--control-h`, pilule, 44 px en pointeur grossier. Un seul bouton principal par page ; `.btn-arrow` sur l'action principale. L'attribut `hidden` doit masquer : un composant qui pose son propre `display` rejoint la règle `:is(button, .btn, …)[hidden]` |
+| Champs | `.run-form`, `.form`, `.filter-bar`, `:where(.card, .filter-bar, .dash-panel)` | `--control-h`, fond `--surface-2`, sans bordure ; focus = anneau orange de 2 px |
 | Focus clavier | `:focus-visible` | anneau `--focus` de **3 px**, décalé de 2 px (−3 px à l'intérieur des lignes et onglets), partout |
 | Info-bulles | `.info-icon`, `.help-q`, `.tip[data-tip]`, `.help-pop`, `.glossary-popover` | couches flottantes : rayon `--radius-lg`, ombre `--shadow-lg`. Un seul « ? » par titre de page : les définitions du glossaire suivent l'aide dans la même bulle (`PatrickGlossary.definitions`) |
-| Pastilles de filtre | `.kind-tabs > .kind-tab` (+ `.kind-count`), `.vocab-chip`, `.kb-chip` | pilule de 28 px, la pastille active est pleine (orange) |
-| Segments | `.segmented` / `.preview-range-buttons > .range-btn`, `.ra-seg` | contrôle segmenté façon macOS : cadre `--radius-lg`, segments `--radius`, actif teinté orange avec filet |
-| Onglets | `.exp-tabs [role=tab]`, `.run-tabs a` | soulignés (filet orange de 2 px), même dessin |
-| Index de sections | `.section-index > a[href="#…"]` | barre collée opaque, onglets rectangulaires numérotés `01`, `02`… (compteurs CSS) ; section en cours soulignée en orange |
+| Pastilles de filtre | `.kind-tabs > .kind-tab` (+ `.kind-count`), `.vocab-chip`, `.kb-chip` | segments gris dans une pilule, l'actif en `--surface-3` |
+| Segments | `.segmented` / `.preview-range-buttons > .range-btn`, `.ra-seg` | même dessin que les filtres ; `.link-seg` pour une suite de liens (horizons, fenêtres) |
+| Onglets | `.exp-tabs [role=tab]`, `.run-tabs a` | soulignés (trait de 2 px à l'encre du texte), même dessin |
+| Index de sections | `.section-index > a[href="#…"]` | barre collée opaque, liens texte ; la section en cours passe à l'encre |
 | Barre de lancement | `.launch-bar` (`[data-confirm]`) | collée au bas du panneau, aplat ; confirmation en jaune `--warn` |
 | Retour en haut | `#to-top.to-top` | carré arrondi `--radius-card`, au-dessus du bandeau d'aide |
 | Patrimoine | `.account-grid > .account-card[data-kind]`, `.drop-zone[data-over]`, `.draggable-row`, `.drop-target` | comptes en aplat, valeur mono |
@@ -209,12 +214,13 @@ Garde-fous : un geste au clavier n'anime rien (`<html data-input="keyboard">`) ;
 
 ## Anti-Patterns (Do NOT Use)
 
-- ❌ Emojis comme icônes — icônes Lucide via `icon()` uniquement (un seul jeu, trait 2px)
+- ❌ Emojis comme icônes — icônes Lucide via `icon()` uniquement (un seul jeu, un seul trait)
 - ❌ Couleur littérale dans un gabarit ou un script (hors `patrick.css` jetons)
 - ❌ Une `<canvas>` dessinée à la main dans une page : tout graphique passe par `PatrickPlot` (`chart_kit.js`)
 - ❌ Un texte français en dur dans un gabarit, un script ou un libellé d'erreur affiché tel quel
-- ❌ Vert / rouge / jaune décoratifs (réservés au sens) ; orange ailleurs que sur l'identité, l'actif, l'action principale et le focus
-- ❌ Dégradé, ombre sous un panneau posé, animation d'entrée d'un panneau au chargement, flou décoratif (le flou ne sert qu'à faire passer un état à un autre : icône, popover, révélation)
+- ❌ Vert / rouge / jaune décoratifs (réservés au sens) ; orange ailleurs que sur la série suivie, l'icône active et le focus
+- ❌ Bordure ou filet autour d'une tuile ; capitales de style ; phrase en monospace
+- ❌ Dégradé de couleur, ombre portée sous un panneau posé, animation d'entrée d'un panneau au chargement, flou décoratif (le flou ne sert qu'à faire passer un état à un autre : icône, popover, révélation)
 - ❌ Taille de police, rayon ou hauteur de contrôle en dur : utiliser les échelles (`--fs-*`, `--radius*`, `--control-h`)
 - ❌ Plus de deux niveaux de boutons côte à côte (un principal, un secondaire)
 - ❌ Translation/zoom au survol de panneaux statiques (décale la mise en page)
@@ -237,3 +243,5 @@ Garde-fous : un geste au clavier n'anime rien (`<html data-input="keyboard">`) ;
 **Amendement du 2026-11-09 — v4 « Terminal ».** Refonte visuelle de toute l'application (jetons, coque, composants, CSS des pages, palette des graphiques) ; noms de classes et balisage inchangés. Voir `docs/adr/0019-design-v4-terminal.md`.
 
 **Amendement du 2026-12-12 — passe de finition.** Audit des 35 pages, identité v4 inchangée : largeurs de l'Historique par classe, écart sous les titres, grille des KPI sans case grise, baisses en rouge, badges de catégorie neutres, capitales limitées aux tableaux et aux menus, plancher de 11 px, accords automatiques, états de run traduits, un seul « ? » par titre, `hidden` respecté. Garde-fous : `tests/webapp/test_ui_unslop.py`, `tests/webapp/test_i18n_plural.py`, `tests/js/plural.test.js`.
+
+**Amendement du 2026-12-13 — v5 « Tuiles ».** Tuiles sans bordure, onglets d'espace, orange réservé à l'élément suivi, volet de repères sur la fiche d'un actif, pourcentages à la virgule. Noms de classes et jetons conservés. Voir `docs/adr/0039-design-v5-tuiles.md` ; garde-fous : `tests/webapp/test_ui_lot_a.py`, `test_ui_unslop.py`, `test_home_board.py`.

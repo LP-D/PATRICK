@@ -147,8 +147,8 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
                 <div class="ticker-viewport"{% if ticker_data.updated_at %} title="{{ t('movers_updated_at', time=ticker_data.updated_at) }}"{% endif %}>
                     <div class="ticker-track" id="ticker-track">
                         <ul class="ticker-group">
-                            {% for row in ticker_data.gainers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-up">▲ +{{ "%.2f" | format(row.pct) }}%</span></a></li>{% endfor %}
-                            {% for row in ticker_data.losers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-down">▼ {{ "%.2f" | format(row.pct) }}%</span></a></li>{% endfor %}
+                            {% for row in ticker_data.gainers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-up">▲ {{ row.pct | num(2, true, '%') }}</span></a></li>{% endfor %}
+                            {% for row in ticker_data.losers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-down">▼ {{ row.pct | num(2, unit='%') }}</span></a></li>{% endfor %}
                         </ul>
                     </div>
                 </div>

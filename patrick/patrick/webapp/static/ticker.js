@@ -35,7 +35,8 @@
         var pct = document.createElement("span");
         pct.className = "ticker-pct " + (sign > 0 ? "movers-up" : "movers-down");
         var value = Number(row.pct);
-        pct.textContent = (sign > 0 ? "▲ +" : "▼ ") + value.toFixed(2) + "%";
+        var lang = document.documentElement.lang || "fr";
+        pct.textContent = (sign > 0 ? "▲ +" : "▼ ") + value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (lang === "en" ? "%" : "\u00a0%");
         a.append(sym, pct);
         li.appendChild(a);
         return li;

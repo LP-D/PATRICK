@@ -136,8 +136,8 @@ def test_the_ticker_lists_gainers_then_losers_with_a_non_colour_cue(client, move
     html = client.get("/ml").text
     ticker = html[html.index('id="market-ticker"'):html.index('class="topbar"')]
     assert "hidden" not in ticker.split(">", 1)[0]
-    assert re.search(r'data-symbol="NVDA".*?▲ \+12\.35%', ticker, re.DOTALL)
-    assert re.search(r'data-symbol="GC=F".*?▼ -4\.50%', ticker, re.DOTALL)
+    assert re.search(r'data-symbol="NVDA".*?▲ \+12,35\xa0%', ticker, re.DOTALL)
+    assert re.search(r'data-symbol="GC=F".*?▼ -4,50\xa0%', ticker, re.DOTALL)
     assert ticker.index("NVDA") < ticker.index("^N225") < ticker.index("GC=F")
     assert 'href="/targets/%5EN225"' in ticker                                   # lien vers la fiche de la cible
     assert "2026-10-11 09:30" in ticker                                          # fraîcheur lisible au survol

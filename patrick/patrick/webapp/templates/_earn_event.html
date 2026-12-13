@@ -10,7 +10,7 @@
     <dt>{{ t('earn_h_car') }}</dt><dd>{{ earn_fmt(d.reaction.car, 'pct') }}</dd>
     <dt>{{ t('earn_h_raw') }}</dt><dd>{{ earn_fmt(d.reaction.raw, 'pct') }}</dd>
     <dt>{{ t('earn_h_z') }}</dt><dd>{{ earn_fmt(d.reaction.z, 'num2') }}</dd>
-    <dt>{{ t('earn_e_model') }}</dt><dd>{{ p.model_used }}{% if p.model_fallback %} <span class="status-badge status-warning">{{ t('earn_e_fallback', m=p.model_req) }}</span>{% endif %} · σ = {{ '%.2f' | format(p.sigma * 100) }} % · {{ t('earn_e_nest', n=p.n_est) }}</dd>
+    <dt>{{ t('earn_e_model') }}</dt><dd>{{ p.model_used }}{% if p.model_fallback %} <span class="status-badge status-warning">{{ t('earn_e_fallback', m=p.model_req) }}</span>{% endif %} · σ = {{ p.sigma | num(2, unit='%', scale=100) }} · {{ t('earn_e_nest', n=p.n_est) }}</dd>
     <dt>{{ t('earn_h_surprise') }}</dt><dd>{{ earn_fmt((p.surprise_pct / 100) if p.surprise_pct is not none else none, 'pct') }}</dd>
     {% for k, v in d.bhar.items() %}<dt>BHAR [+{{ k.replace('_', ', +') }}]</dt><dd>{{ earn_fmt(v, 'pct') }}</dd>{% endfor %}
 </dl>

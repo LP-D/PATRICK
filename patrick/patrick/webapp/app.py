@@ -308,7 +308,14 @@ templates.env.globals["panel_keys_for"] = metric_panel.keys_for
 templates.env.globals["panel_cells"] = metric_panel.cells
 templates.env.globals["panel_heads"] = metric_panel.heads
 templates.env.globals["panel_best"] = metric_panel.best_of
-templates.env.filters["pmfmt"] = lambda value, key: metric_panel.fmt(key, value)
+@pass_context
+def _pmfmt_filter(context, value, key):
+    """Une mesure de modèle. AUC, Brier et MCC gardent le point décimal des articles ; un pourcentage s'écrit comme tous ceux de la page."""
+    text = metric_panel.fmt(key, value)
+    return text.replace(".", ",") if text.endswith("%") and (context.get("lang") or i18n.DEFAULT_LANG) != "en" else text
+
+
+templates.env.filters["pmfmt"] = _pmfmt_filter
 
 
 def _horizon_label(h) -> str:

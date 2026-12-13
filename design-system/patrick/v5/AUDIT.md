@@ -108,3 +108,18 @@ L'écart avec un rendu de type Apple vient d'ailleurs : tout a la même importan
 - « PATRICK » reste. SF Pro n'est pas redistribuable : Inter est gardée.
 - Tests à amender avec la direction : `test_ui_lot_a` (`--radius: 6px`, `--radius-card: 10px`, pastille active pleine), `test_machine_card_and_ticker` (hauteur du bandeau), `test_ui_shell` (barre du haut).
 - `MASTER.md` passe en v5, avec une ADR.
+
+## Combinaison retenue (12/12)
+
+Léon a validé toutes les propositions et demandé d'y combiner les formats de GridX et de Trade Republic web. Décision : `docs/adr/0039-design-v5-tuiles.md` ; règles à jour : `../MASTER.md`.
+
+| Pris à | Format | Où |
+|---|---|---|
+| GridX | Mosaïque de tuiles de tailles inégales, grands rayons, pas de bordure | Synthèse, fiche d'un actif |
+| GridX | Tuile dans la tuile, un ton plus clair | chiffres, lots, formulaires |
+| Trade Republic | Onglets d'espace en haut à gauche | barre du haut |
+| Trade Republic | Carte des marchés en pavés | Synthèse (signaux du jour), Indices |
+| Trade Republic | Volet « Instrument » : fourchettes avec curseur, libellé gris et valeur | fiche d'un actif |
+| Trade Republic | Filtres en pilules et tableaux sans filets | toutes les pages |
+
+Écarts avec la direction ci-dessus : fond `#0F0F10` et tuiles `#19191B` (au lieu de `#161617` / `#1D1D1F`), pour que l'écart de ton remplace la bordure ; rayon de tuile 20 px (au lieu de 16) ; lignes de tableau 40 px.

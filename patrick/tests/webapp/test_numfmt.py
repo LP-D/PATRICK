@@ -10,7 +10,7 @@ from patrick.webapp.routes import wealth
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "patrick" / "webapp" / "templates"
 # Les `'%.3f' | format(v)` des gabarits, antérieurs au filtre `num` : ce nombre ne peut que baisser.
-LEGACY_FORMAT_MAX = 182
+LEGACY_FORMAT_MAX = 169
 _LEGACY = re.compile(r"'%[^']*[fdeg%]'\s*\|\s*format")
 
 
@@ -61,3 +61,13 @@ def test_legacy_printf_formats_in_templates_only_decrease():
     n = sum(len(_LEGACY.findall(p.read_text(encoding="utf-8"))) for p in TEMPLATES.rglob("*.html"))
     assert n <= LEGACY_FORMAT_MAX, (
         f"{n} `'%.Nf' | format(...)` dans les gabarits (plafond {LEGACY_FORMAT_MAX}) : utiliser le filtre `num` (webapp/numfmt.py)")
+
+
+def test_model_metrics_keep_the_point_but_their_percentages_follow_the_page():
+    """Audit v5 : « 51.0 % » et « 51,6 % » se côtoyaient sur la Synthèse. AUC et Brier gardent le point des articles."""
+    from patrick.webapp import app as webapp_app
+
+    fmt = webapp_app.templates.env.filters["pmfmt"]
+    assert fmt({"lang": "fr"}, 0.516, "Acc_dir_p") == "51,6 %"
+    assert fmt({"lang": "en"}, 0.516, "Acc_dir_p") == "51.6 %"
+    assert fmt({"lang": "fr"}, 0.521, "AUC_dir") == "0.521"
