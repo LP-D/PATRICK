@@ -1371,12 +1371,15 @@ select option.target-short { color: var(--text-3); opacity: .55; font-style: ita
     background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--text); cursor: pointer; font: inherit; font-size: var(--fs-base); font-weight: 500;
     transition: background-color 120ms var(--ease-out); }
 .stats-bar-toggle:hover { background: color-mix(in srgb, var(--text) 10%, var(--surface-3)); }
+/* Au repos, l'icône seule : la pilule entière cachait une valeur du tableau qui passe dessous. Le libellé revient au survol, au clavier et ouverte. */
+.stats-bar-toggle:not(:hover, :focus-visible, [aria-expanded="true"]) { width: 40px; padding: 0; justify-content: center; }
+.stats-bar-toggle:not(:hover, :focus-visible, [aria-expanded="true"]) .stats-bar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .stats-bar-panel { width: min(880px, calc(100vw - 32px)); max-height: min(60vh, 640px); overflow: auto; padding: 0 20px 20px; border-radius: var(--radius-card);
     background: var(--surface); box-shadow: var(--shadow-xl), 0 0 0 1px var(--line); }
 .stats-bar-panel[hidden] { display: none; }
 @media (max-width: 640px) {
   .stats-bar { right: 16px; bottom: 16px; }
-  .stats-bar-toggle { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .stats-bar-toggle { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; }
   .stats-bar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 .stats-bar-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; position: sticky; top: 0;
