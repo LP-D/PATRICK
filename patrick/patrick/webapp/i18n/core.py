@@ -73,8 +73,16 @@ STRINGS: dict[str, dict[str, str]] = {
     # the rigor gates, for block summaries and the launch recap. Their state
     # is ALWAYS rendered, ON as much as OFF: a missing guarantee is
     # precisely the information that matters.
-    "recent_rel_trials": {"fr": "F1_dir, meilleur de {n} essai(s)",
-                          "en": "F1_dir, best of {n} trial(s)"},
+    "recent_rel_trials": {"fr": "meilleur de {n} essai(s)", "en": "best of {n} trial(s)"},
+    "recent_col_run": {"fr": "Run", "en": "Run"},
+    "recent_col_up": {"fr": "Hausse", "en": "Up"},
+    "recent_col_down": {"fr": "Baisse", "en": "Down"},
+    "recent_side_up": {"fr": "{n} annonces de hausse, {v} justes. Toujours parier sur la hausse : {b}.",
+                       "en": "{n} up calls, {v} right. Always betting up: {b}."},
+    "recent_side_down": {"fr": "{n} annonces de baisse, {v} justes. Toujours parier sur la baisse : {b}.",
+                         "en": "{n} down calls, {v} right. Always betting down: {b}."},
+    "recent_sides_hint": {"fr": "Hausse, Baisse : part des annonces justes dans ce sens, et l'écart avec parier toujours dans ce sens.",
+                          "en": "Up, Down: share of calls that way that were right, and the gap with always betting that way."},
     "recent_rel_running": {"fr": "essais en cours", "en": "trials in progress"},
     "recent_rel_none": {"fr": "aucun essai enregistré", "en": "no trial recorded"},
 
@@ -484,8 +492,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "artifact_best_model_meta_h": {"fr": "Métadonnées h={h}j (JSON)", "en": "Metadata h={h}d (JSON)"},
 
     # Phase 2 — statistical validity
-    "stat_holdout": {"fr": "Holdout terminal ({n} obs. jamais vues) : F1_dir={f1}",
-                      "en": "Terminal holdout ({n} unseen obs.): F1_dir={f1}"},
+    "stat_holdout": {"fr": "Holdout terminal ({n} obs. jamais vues) : {score}",
+                      "en": "Terminal holdout ({n} unseen obs.): {score}"},
     "stat_dm_significant": {"fr": "Diebold-Mariano vs {baseline} : p={p} — significatif",
                              "en": "Diebold-Mariano vs {baseline}: p={p} — significant"},
     "stat_dm_not_significant": {"fr": "Diebold-Mariano vs {baseline} : p={p} — non significatif",

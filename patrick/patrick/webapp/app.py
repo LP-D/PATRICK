@@ -69,6 +69,7 @@ from patrick.tracking import (
     no_signal,
     pooled_signal,
     retrain_advisor,
+    side_hits,
 )
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
@@ -532,23 +533,34 @@ def set_lang(lang: str, next: str = "/"):
     return resp
 
 
-def _recent_runs(limit: int = 8) -> list[dict]:
+def _recent_runs(limit: int = 8, *, cached_only: bool = False) -> tuple[list[dict], bool]:
     """Most recent persisted runs, for the "progress" column of the home
     page AT REST. Without them, this column stays empty across the whole
     first-viewport height as long as no run is running -- even though the
     database has exactly what's needed to fill it. Read-only, fails
     silently: the home page must render even if the database does not exist
-    yet (first install)."""
+    yet (first install).
+
+    Rend `(runs, prêts)` : `sides` (réussite des annonces de hausse et de baisse, à part) se lit sur les prédictions en base ;
+    `cached_only` ne prend que ce qui est déjà en mémoire et rend `prêts = False` s'il en manque, pour ne jamais retenir la page."""
     try:
         conn = trackdb.connect()
     except (sqlite3.Error, OSError):
-        return []
+        return [], True
     try:
-        return trackhistory.list_runs(conn, limit=limit)
+        runs = trackhistory.list_runs(conn, limit=limit)
+        sides = side_hits.batch_side_hits(conn, [r["run_id"] for r in runs], cached_only=cached_only)
+        return [{**r, "sides": sides.get(r["run_id"])} for r in runs], sides is not side_hits.NOT_READY
     except sqlite3.Error:
-        return []
+        return [], True
     finally:
         conn.close()
+
+
+@app.get("/fragments/recent-runs")
+def recent_runs_fragment(request: Request):
+    """La liste « Derniers runs » des pages de lancement, quand ses chiffres par sens n'étaient pas encore en mémoire."""
+    return templates.TemplateResponse(request, "_recent_runs.html", {"recent_runs": _recent_runs()[0], **_i18n_context(request)})
 
 
 def _target_groups_with_equity_badges() -> dict:
@@ -618,6 +630,7 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
         family_options = {"all_algos": forms.ALL_DL_ALGOS, "optuna_param_specs": D.DL_OPTUNA_PARAM_SPECS,
                           "deep_groups": _deep_field_groups()}
     torch_ok = family != "dl" or deep_models.torch_available()
+    recent_runs, recent_ready = _recent_runs(cached_only=True)
     return templates.TemplateResponse(
         request,
         f"{family}.html",
@@ -631,7 +644,8 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
             "duplicated_run_id": duplicated_run_id,
             "applied": applied,
             "training_profiles": _profile_gallery(family),
-            "recent_runs": _recent_runs(),
+            "recent_runs": recent_runs,
+            "recent_runs_ready": recent_ready,
             **FORM_OPTIONS,
             **family_options,
             "target_groups": _target_groups_with_equity_badges(),

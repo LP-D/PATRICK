@@ -250,9 +250,12 @@ FastAPI + Jinja2, design system **v3 « Cockpit Pro »**
   `target`). `app.js` (ML, DL) et `rl.js` s'y abonnent (`PatrickMachine.subscribe` / `onAction`) pour suivre le détail du run actif.
   Un « Arrêter » efface le pouls du worker tué (`jobs.clear_heartbeat`) avant de relancer un worker : sans cela la file restait à
   l'arrêt jusqu'à 30 s après l'arrêt (le pouls du mort passait pour vivant).
-- **Bandeau des plus fortes variations** : `templates/base_v2.html` (au-dessus de la barre du haut, toutes les pages) +
-  `static/ticker.js`, données de `alerts.get_cached()` / `/api/movers`. Sens du défilement : variable CSS `--ticker-dir` (`reverse` =
-  gauche → droite, `normal` = droite → gauche) ; arrêt au survol et sous `prefers-reduced-motion`.
+- **Bandeau des plus fortes variations** : `templates/base_v2.html` (au-dessus de la barre du haut : Synthèse, classes d'actifs, pages de
+  lancement) + `static/ticker.js`, données de `alerts.get_cached()` / `/api/movers`. Il défile en boucle de droite à gauche (`SPEED_PX_S`) ;
+  arrêt sous la souris et au clavier, immobile sous `prefers-reduced-motion`.
+- **Derniers runs** (`templates/_recent_runs.html`, pages de lancement) : AUC de direction, Brier, et la réussite des annonces de hausse et
+  de baisse à part, chacune avec l'écart à sa base (`tracking/side_hits.py`, lu sur `prediction`, gardé en mémoire). À froid la liste
+  arrive par `/fragments/recent-runs` : la page n'attend jamais.
 
 ## 7. Conventions clés
 

@@ -578,13 +578,21 @@
         attachSort(data.top_rows);
     }
 
+    // Un modèle se lit sur son AUC de direction et son Brier (ADR 0023) ; un ancien run sans P(hausse) n'a que son MCC ou son F1.
+    function panelText(m) {
+        const has = (key) => m[key] !== null && m[key] !== undefined && m[key] !== "" && Number.isFinite(Number(m[key]));
+        const keys = ["AUC_dir", "Brier_up"].filter(has);
+        const shown = keys.length ? keys : ["MCC_4cls", "F1_dir"].filter(has).slice(0, 1);
+        return shown.map((key) => `${tr("pm_" + key, key)} ${fmt(m[key])}`).join(" · ") || "—";
+    }
+
     function renderResults(data, runId) {
         const best = data.final_best;
         const bestHtml = best
             ? `<div class="best-box">
                  <strong>${tr("results_best_config", "Best config")}</strong> — h=${best.horizon ?? "?"}d
                  ${best.regime ?? ""} N=${best.N ?? "?"} ${best.sampler ?? ""} ${best.algo ?? ""}
-                 &rarr; F1_dir=${fmt(best.F1_dir)}
+                 &rarr; ${panelText(best)}
                </div>`
             : "";
 
@@ -632,8 +640,8 @@
 
         if (data.holdout && data.holdout.metrics) {
             const h = data.holdout.metrics;
-            lines.push(fmtStr(tr("stat_holdout", "Terminal holdout ({n} unseen obs.): F1_dir={f1}"),
-                { n: data.holdout.n_test ?? "?", f1: fmt(h.F1_dir) }));
+            lines.push(fmtStr(tr("stat_holdout", "Terminal holdout ({n} unseen obs.): {score}"),
+                { n: data.holdout.n_test ?? "?", score: panelText(h) }));
         }
 
         // Phase X5 : deux comparaisons DM (class_specific + common), plutôt

@@ -16,7 +16,7 @@ couleurs. L'audit des 49 pages est dans `design-system/patrick/v5/AUDIT.md`. Rem
 | Verdicts | Un point de couleur et un texte, sans pastille encadrée | La couleur garde son sens, le tableau redevient lisible |
 | Typographie | Inter partout, chiffres alignés ; mono réservée au code et aux identifiants ; **aucune capitale** | Phrases entières en mono et capitales espacées en v4 |
 | Fiche d'un actif | Cours à gauche, volet de repères à droite (fourchettes du jour et de 52 semaines, rendements, écarts aux moyennes) | Format repris de Trade Republic ; les valeurs viennent de la série déjà chargée |
-| Bandeau de cotations | Immobile, posé sur les pages de marché et de lancement seulement | Il défilait sur toutes les pages |
+| Bandeau de cotations | Posé sur les pages de marché et de lancement seulement ; il défile en boucle de droite à gauche (demande de Léon du 13/12, la v5 l'avait d'abord figé) | Il défilait sur toutes les pages |
 | Aide « p-values » | Seulement sur les pages qui affichent un test | Elle couvrait le bas de chaque page |
 | Pourcentages | Virgule décimale en français, y compris dans le panneau des mesures ; AUC, Brier et MCC gardent le point | « 51.0 % » et « 51,6 % » se côtoyaient |
 
