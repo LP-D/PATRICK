@@ -25,13 +25,14 @@ RÉGLAGES (engrenage en haut à droite)
 FERMER PATRICK
   Ferme simplement la fenêtre (croix). Le serveur s'arrête tout seul quelques secondes après et, si un dossier
   partagé est réglé, ce PC y publie ses nouveaux résultats en arrière-plan.
-  Un entraînement déjà lancé continue en arrière-plan et sera visible à la prochaine ouverture.
+  Un run qui se calcule continue en arrière-plan (une notification le dit) ; un run en pause reste en pause.
+  Pour tout arrêter, run compris : « Arrêter PATRICK » dans le menu Démarrer. Le run reprendra où il en était.
 
 MISE À JOUR AUTOMATIQUE
-  À chaque ouverture, PATRICK regarde s'il y a une nouvelle version sur GitHub (branche main).
-  Si oui : sauvegarde de la base de données, mise à jour, puis ouverture. Rien à faire.
+  PATRICK installe tout seul les versions validées : à l'ouverture, à la fermeture, entre deux runs, et quand il
+  reste ouvert sans être utilisé. La base est sauvegardée avant une mise à jour qui la modifie. Rien à faire.
   - Pas d'internet : PATRICK s'ouvre quand même avec la version actuelle.
-  - Entraînement en cours : la mise à jour est reportée à une prochaine ouverture.
+  - Run en cours : il finit d'abord, la mise à jour passe avant le suivant.
   - Si la mise à jour échoue, PATRICK revient à la version précédente.
   Se désactive dans Réglages. Journal : ~\.patrick\logs\launcher.log
 

@@ -313,6 +313,15 @@ def test_a_worker_that_computes_nothing_never_blocks_the_update(world, what):
     assert order == ["server", "worker"]                             # le serveur d'abord : vivant, il relancerait un worker
 
 
+def test_no_worker_can_start_in_the_middle_of_an_installation(world):
+    """Mise à jour de nuit, PATRICK ouvert : le serveur surveille les workers disparus et en relancerait un."""
+    world.publish("patrick/pyproject.toml", "deps = 2\n", "chore: x")
+    held = []
+    result, _ = _apply(world, stop_server=lambda: held.append(update.handover_running()),
+                       pip_install=lambda _p: (held.append(update.handover_running()) or 0, ""))
+    assert result["status"] == "updated" and held == [True, True] and update.handover_running() is False
+
+
 def test_a_computing_run_is_left_alone_and_the_refusal_says_why(world):
     world.publish("a.txt", "1", "feat: x")
     result, calls = _apply(world, worker_running=lambda: True, training_state=lambda: update.training.RUNNING, stop=lambda: 1 / 0)

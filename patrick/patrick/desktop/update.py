@@ -26,6 +26,7 @@ Mise à jour pendant un entraînement (demande du 25/11), deux façons, sans jam
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -106,22 +107,26 @@ def spawn_after_worker(worker_pid: int) -> None:
     """Lancé par le worker qui s'arrête pour une mise à jour : l'assistant attend sa fin, met à jour, relance le serveur. D'ici là, aucun
     worker ne doit repartir (`handover_running`) : le serveur encore ouvert en relançait un, avec l'ancien code, dès la fin du premier ;
     s'il avait le temps de prendre le run suivant, la mise à jour était refusée."""
-    import psutil
-
     proc = runtime.spawn_detached([runtime.console_python(), "-m", "patrick.desktop", "relaunch", "--update", "--wait-pid", str(worker_pid)],
                                   cwd=runtime.project_dir(), log=runtime.log_dir() / "relaunch.log")
-    try:
-        _handover_path().write_text(json.dumps({"pid": proc.pid, "created": psutil.Process(proc.pid).create_time()}), encoding="utf-8")
-    except (psutil.Error, OSError):
-        pass
+    _hold_queue(proc.pid)
 
 
 def _handover_path() -> Path:
     return runtime.data_dir() / HANDOVER_NAME
 
 
+def _hold_queue(pid: int) -> None:
+    """Aucun worker ne démarre tant que le processus `pid` vit ou jusqu'à `end_handover`."""
+    import psutil
+
+    with contextlib.suppress(psutil.Error, OSError):
+        _handover_path().write_text(json.dumps({"pid": pid, "created": psutil.Process(pid).create_time()}), encoding="utf-8")
+
+
 def handover_running() -> bool:
-    """L'assistant de relance d'un worker est-il au travail ? Faux dès qu'il a fini ou s'il est mort : la file n'attend jamais pour rien."""
+    """Une mise à jour s'installe-t-elle, ou l'assistant de relance d'un worker va-t-il le faire ? Faux dès que c'est fini ou si ce processus
+    est mort : la file n'attend jamais pour rien."""
     import psutil
 
     try:
@@ -419,7 +424,17 @@ def _apply(repo: Path, say: Progress, *, worker_running, training_state, stop_se
     if blocker:
         return {"status": "skipped", "to": remote, "reason": "postponed",
                 "message": f"Mise à jour reportée (sauvegarde préalable de la base impossible) : {blocker}."}
+    _hold_queue(os.getpid())                   # un serveur resté ouvert (mise à jour de nuit) relancerait un worker au milieu de l'installation
+    try:
+        return _install(git, project, say, local=local, remote=remote, state=state, migration=migration, worker_running=worker_running,
+                        stop_server=stop_server, backup=backup, pip_install=pip_install, stop=stop)
+    finally:
+        end_handover()
 
+
+def _install(git: _Git, project: Path, say: Progress, *, local: str, remote: str, state: str, migration: bool, worker_running, stop_server,
+             backup, pip_install, stop) -> dict:
+    """Arrête ce qui tourne, avance le code de `local` à `remote`, installe les composants."""
     # Le serveur d'abord : tant qu'il tourne, il relance un worker dès qu'un autre disparaît.
     if stop_server:
         stop_server()
