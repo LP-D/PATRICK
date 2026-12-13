@@ -10,8 +10,8 @@ vendre ». Sans elle, 56 % à la hausse paraît bon alors que l'actif montait 59
 annonce toujours un sens, donc ils ont toujours le même signe (une annonce de hausse mieux placée que le hasard en ôte une mauvaise à la
 baisse), et des tailles proches puisque la décision coupe à la médiane. Ce qui sépare les deux sens, c'est surtout la base.
 
-Rien n'est stocké : calcul à la lecture sur `prediction` (clé primaire : ~40 ms par essai, ~0,5 s disque froid), gardé en mémoire par essai
-terminé. `batch_side_hits(..., cached_only=True)` ne lit jamais la base des prédictions : une page l'appelle sans risquer d'attendre.
+Noté par le moteur à la fin d'un lancement (`champion_duel._tested`, dans le résumé du job). Pour les lancements d'avant, calcul à la
+lecture sur `prediction` (clé primaire : ~40 ms par essai, ~0,5 s disque froid), gardé en mémoire par essai terminé. `batch_side_hits(..., cached_only=True)` ne lit jamais la base des prédictions : une page l'appelle sans risquer d'attendre.
 """
 from __future__ import annotations
 

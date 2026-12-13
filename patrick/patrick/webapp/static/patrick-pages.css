@@ -298,6 +298,7 @@
 .rr-table .rr-wide { width: 112px; }
 .rr-table thead th { font-size: var(--fs-xs); color: var(--text-3); }
 .rr-table thead .rr-wide { padding-right: 52px; }                 /* l'en-tête au-dessus de la réussite, pas de l'écart */
+.rr-table tbody th { color: var(--text-2); }
 .rr-table tbody th a { color: var(--text-2); }
 .rr-table .rr-head a { color: var(--text); font-size: var(--fs-sm); }
 .rr-side { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; column-gap: 8px; }

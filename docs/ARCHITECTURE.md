@@ -253,14 +253,17 @@ FastAPI + Jinja2, design system **v3 « Cockpit Pro »**
 - **Bandeau des plus fortes variations** : `templates/base_v2.html` (au-dessus de la barre du haut : Synthèse, classes d'actifs, pages de
   lancement) + `static/ticker.js`, données de `alerts.get_cached()` / `/api/movers`. Il défile en boucle de droite à gauche (`SPEED_PX_S`) ;
   arrêt sous la souris et au clavier, immobile sous `prefers-reduced-motion`.
-- **Derniers résultats** (`templates/_recent_results.html`, pages `/ml` et `/dl`) : un lancement = un job, donc un run par horizon
-  (`tracking/recent_launches.py`). Le dernier est conclu en une phrase (bat la référence au contrôle final ou non, en service ou non) puis
-  chiffré horizon par horizon ; les cinq précédents tiennent sur une ligne, à l'horizon retenu. Colonnes : AUC de direction, Brier, et la
-  réussite des annonces de hausse et de baisse à part, chacune avec l'écart à sa base (`tracking/side_hits.py`, lu sur `prediction`, gardé
-  en mémoire). À froid la liste arrive par `/fragments/recent-results` : la page n'attend jamais. `app.js` la recharge à chaque fin de run,
-  et quand la file passe au suivant sans que la fin ait été vue. Ce cadre n'est jamais masqué : il remplace le rapport de fin de run, qui
-  s'effaçait au démarrage du suivant. Le détail et les fichiers (`_run_files`) sont sur la page du run ; `/runs/<job>` d'un lancement
-  terminé y renvoie.
+- **Derniers résultats** (`templates/_recent_results.html`, pages `/ml` et `/dl`) : un lancement = un `job`, lu par
+  `tracking/recent_launches.py`, jamais par ses lignes `run` (le modèle battu par celui en service est élagué, run et prédictions
+  compris : un lancement perdant n'a plus un seul run). Le moteur note donc avant chaque duel ce que vaut chaque horizon
+  (`champion_duel._tested`, dans `job.result_json` sous `champions[h]["tested"]`), ce qui vaut aussi pour les lancements de l'autre PC.
+  Le dernier lancement est conclu en une phrase (bat la règle simple au contrôle final ou non, en service ou non) puis chiffré horizon par
+  horizon ; les cinq précédents tiennent sur une ligne, à l'horizon retenu. Colonnes : AUC de direction, Brier, et la réussite des annonces
+  de hausse et de baisse à part, chacune avec l'écart à sa base (`tracking/side_hits.py`). Seuls les lancements d'avant cette note
+  relisent `prediction`, par `/fragments/recent-results` après la page. `app.js` recharge le cadre à chaque fin de run, et quand la file
+  passe au suivant sans que la fin ait été vue. Ce cadre n'est jamais masqué : il remplace le rapport de fin de run, qui s'effaçait au
+  démarrage du suivant. Les classements Excel et CSV sont dans le cadre, ces fichiers et le modèle sur la page du run (`_run_files`) ;
+  `/runs/<job>` d'un lancement terminé renvoie vers elle.
 
 ## 7. Conventions clés
 

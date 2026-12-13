@@ -124,6 +124,8 @@ def test_every_horizon_of_a_launch_keeps_its_own_holdout(tmp_path, monkeypatch):
     result = run_pipeline(config, store=store, db_path=db_path)
 
     assert set(result["champions"]) == {3, 5}
+    for decision in result["champions"].values():                # les chiffres de chaque horizon, notés avant son duel
+        assert decision["tested"]["panel"]["AUC_dir"] is not None and decision["tested"]["sides"]["up"]["n"] >= 20
     conn = trackdb.connect(db_path)
     try:
         rows = conn.execute(

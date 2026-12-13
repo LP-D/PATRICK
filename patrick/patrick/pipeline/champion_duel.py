@@ -37,7 +37,7 @@ import pandas as pd
 from patrick.config.schema import RunConfig
 from patrick.core import settings
 from patrick.pipeline import engine
-from patrick.tracking import champions, relaunch_stats
+from patrick.tracking import champions, relaunch_stats, side_hits
 from patrick.tracking import db as trackdb
 from patrick.validation import metric_panel, suspicion
 
@@ -471,6 +471,18 @@ def _note_duel(st, horizon: int, job_id: str | None, decision: dict, duration_s:
         traceback.print_exc()
 
 
+def _tested(st, horizon: int) -> dict | None:
+    """Ce que le modèle de cet horizon vaut sur ses plis de test (AUC, Brier..., réussite des annonces de hausse et de baisse), lu AVANT le
+    duel : battu, il est élagué avec ses prédictions, et le lancement ne pourrait plus rien dire de lui (`tracking/recent_launches.py`)."""
+    run_id = st.run_ids[horizon]
+    try:
+        metrics = (trackdb.batch_best_metrics(st.conn, [run_id]).get(run_id) or {}).get("test")
+        return {"run_id": run_id, "panel": metric_panel.panel(metrics), "sides": side_hits.batch_side_hits(st.conn, [run_id]).get(run_id)}
+    except Exception:  # noqa: BLE001 -- mesure : jamais bloquante
+        traceback.print_exc()
+        return None
+
+
 def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_horizon: dict[int, int],
                      holdout_evals: dict[int, dict] | None = None) -> dict[int, dict]:
     """One duel per exported horizon. `holdout_evals`: challenger holdout
@@ -482,12 +494,14 @@ def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_hor
         if trial_id is None:
             continue
         t_start = time.time()
-        job_id = _job_of(st, horizon)           # lu avant le duel : le run d'un challenger battu est élagué avec lui
+        job_id, tested = _job_of(st, horizon), _tested(st, horizon)      # avant le duel : le run d'un challenger battu est élagué avec lui
         try:
             decisions[horizon] = _duel_one(st, horizon, best_h, trial_id, holdout_evals.get(horizon))
         except Exception as exc:  # noqa: BLE001 -- a failed duel keeps the status quo, it never fails a finished run
             traceback.print_exc()
             decisions[horizon] = {"decision": "error", "error": f"{type(exc).__name__}: {exc}"}
+        if tested is not None:
+            decisions[horizon]["tested"] = tested
         try:
             _restore_drift_reference(st, horizon)
         except Exception:  # noqa: BLE001 -- same rule: housekeeping after a duel never fails a finished run
