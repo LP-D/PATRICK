@@ -34,6 +34,9 @@ Règles :
 from __future__ import annotations
 
 import sqlite3
+import time
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 
 # Ce que devient CHAQUE table du schéma quand deux PC échangent leur recherche. Une seule liste, lue par la fusion et par l'envoi au fil
 # de l'eau (`sync.packets`) ; `tests/sync/test_sync_merge.py` refuse une table non classée. Trois tables ajoutées au schéma après la
@@ -49,6 +52,8 @@ TRIAL_KEYED = ("fold_metric", "holdout_diagnostic", "prediction")
 # Registres qui ne font que s'allonger : table -> (clé auto-incrémentée, colonne qui témoigne que la ligne est bien la même).
 REGISTERS = {"trial_registry": ("registry_id", "recorded_at"), "holdout_access": ("access_id", "accessed_at"),
              "prediction_journal": ("journal_id", "entry_hash")}
+# Sans marque d'origine : une ligne reçue ne se reconnaît qu'à son contenu. Le journal, lui, a l'empreinte de chaque ligne.
+DEDUPED_REGISTERS = ("trial_registry", "holdout_access")
 CACHES = ("vol_model_cache", "shap_selection_cache", "shap_explanation_cache")
 # Voyagent par la publication complète seulement (ni run, ni registre).
 FULL_ONLY = ("watchlist", "research_note", "excluded_symbol", "drift_feature_reference")
@@ -56,7 +61,8 @@ FULL_ONLY = ("watchlist", "research_note", "excluded_symbol", "drift_feature_ref
 LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing", "relaunch_log", "duel_outcome", "shadow_challenger",
          "live_failure", "rl_live_position", "drift_psi_history", "drift_break", "pooled_signal", "asset_last_value", "chart_note",
          "econ_release", "earn_alias", "earn_batch", "earn_batch_item", "earn_calendar", "earn_instrument", "earn_result", "earn_snapshot",
-         "earn_state", "earn_study_cache", "news_item", "news_body", "news_link", "news_score", "phase9_journal", "phase9_snapshot")
+         "earn_state", "earn_study_cache", "news_item", "news_body", "news_link", "news_score", "phase9_journal", "phase9_snapshot",
+         "sync_received", "sync_champion_pending")
 # Données personnelles : jamais dans la recherche partagée (fonds et patrimoine ont leur propre fichier par PC).
 PERSONAL_PREFIXES = ("wealth_", "fund_")
 PERSONAL_EXACT = ("simulation",)
@@ -158,6 +164,68 @@ def _trial_offset(conn: sqlite3.Connection) -> int:
     return max(top, seq)
 
 
+def _temp_tables(conn: sqlite3.Connection) -> None:
+    """Runs à importer, leurs essais (numéros de `src`) et instantanés absents d'ici : ce que lisent les `_insert_*` et `_merge_champions`."""
+    conn.execute("CREATE TEMP TABLE _new_runs (run_id TEXT PRIMARY KEY)")
+    conn.execute("CREATE TEMP TABLE _new_snapshots (snapshot_id TEXT PRIMARY KEY)")
+    conn.execute("CREATE TEMP TABLE _new_trials (trial_id INTEGER PRIMARY KEY)")
+
+
+def _insert_context(conn: sqlite3.Connection, added: dict) -> None:
+    """Ce dont les runs dépendent : instantanés absents d'ici avec leurs défauts de données, et travaux."""
+    conn.execute("INSERT INTO temp._new_snapshots SELECT snapshot_id FROM src.snapshot "
+                 "WHERE snapshot_id NOT IN (SELECT snapshot_id FROM main.snapshot)")
+    added["snapshot"] = _insert(conn, "snapshot", or_ignore=True)
+    added["data_quality_issue"] = _insert(conn, "data_quality_issue", skip=("id",),
+                                          where="WHERE s.snapshot_id IN (SELECT snapshot_id FROM temp._new_snapshots)")
+    added["job"] = _insert(
+        conn, "job", or_ignore=True,
+        override={"status": "CASE WHEN s.status IN ('queued', 'running') THEN 'error' ELSE s.status END",
+                  "error": "CASE WHEN s.status IN ('queued', 'running') "
+                           "THEN COALESCE(s.error, 'Interrompu : importé par patrick sync') ELSE s.error END",
+                  "worker_pid": "NULL"})
+
+
+def _insert_runs(conn: sqlite3.Connection, added: dict, *, artifacts: bool = False) -> int:
+    """Importe les runs de `temp._new_runs` et tout ce qui en dépend ; remplit `temp._new_trials`. Rend le décalage des numéros d'essai, à relire
+    dans CHAQUE transaction : un entraînement peut en avoir créé depuis la précédente. `artifacts` : le chemin des modèles vient de
+    `temp._artifacts` (essai de `src` -> chemin sur ce PC)."""
+    in_new_runs = "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs)"
+    by_new_trial = "WHERE s.trial_id IN (SELECT trial_id FROM temp._new_trials)"
+    path = {"artifact_path": "(SELECT a.path FROM temp._artifacts a WHERE a.trial_id = s.trial_id)"} if artifacts else None
+
+    def add(table: str, **kw) -> None:
+        added[table] = added.get(table, 0) + _insert(conn, table, **kw)
+
+    add("run", where=in_new_runs)
+    off = _trial_offset(conn)
+    conn.execute("DELETE FROM temp._new_trials")
+    conn.execute(f"INSERT INTO temp._new_trials SELECT s.trial_id FROM src.trial s {in_new_runs}")
+    add("trial", off=off, where=in_new_runs, override=path)
+    for table in TRIAL_KEYED:
+        add(table, off=off, where=by_new_trial)
+    for table in RUN_KEYED:
+        add(table, or_ignore=True, where=in_new_runs)
+    for table, serial in RUN_SERIAL.items():                # `off` ne touche que les colonnes `trial_id`
+        add(table, skip=(serial,), off=off, where=in_new_runs)
+    return off
+
+
+def _absent_here(conn: sqlite3.Connection, table: str) -> str:
+    """Condition « cette ligne de `src` (alias `s`) n'est pas ici », sur tout son contenu sauf son numéro."""
+    cols = [c for c in _shared_columns(conn, table) if c != REGISTERS[table][0]]
+    same = " AND ".join(f'm."{c}" IS s."{c}"' for c in cols)
+    return f"NOT EXISTS (SELECT 1 FROM main.{table} m WHERE {same})"
+
+
+def _insert_journal(conn: sqlite3.Connection, where: str = "") -> int:
+    """Journal de prédictions : chaque PC garde SA chaîne ; les lignes de l'autre sont recopiées telles quelles (empreintes et trial_id compris,
+    ils sont hachés), dans l'ordre de leur chaîne, marquées `imported_from` (migration 0050). Une ligne déjà présente (même `entry_hash`) est
+    ignorée."""
+    return _insert(conn, "prediction_journal", or_ignore=True, skip=("journal_id",), where=f"{where} ORDER BY s.journal_id",
+                   override={"imported_from": "COALESCE(s.imported_from, 'import')"})
+
+
 def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict:
     """Fusionne la recherche de `src_path` dans `dst_path` (modifiée en place, en UNE transaction :
     en cas d'erreur, rien n'est écrit). Les deux bases doivent être migrées à la même version.
@@ -185,59 +253,20 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
         report: dict = {"new_runs": len(new_runs), "new_run_ids": new_runs, "local_only_runs": len(dst_runs - src_runs),
                         "trial_offset": 0, "new_trial_ids": [], "added": {}}
 
-        conn.execute("CREATE TEMP TABLE _new_runs (run_id TEXT PRIMARY KEY)")
-        conn.executemany("INSERT INTO _new_runs VALUES (?)", [(r,) for r in new_runs])
-        conn.execute("CREATE TEMP TABLE _new_snapshots (snapshot_id TEXT PRIMARY KEY)")
-        conn.execute("INSERT INTO _new_snapshots SELECT snapshot_id FROM src.snapshot "
-                     "WHERE snapshot_id NOT IN (SELECT snapshot_id FROM main.snapshot)")
-
+        _temp_tables(conn)
+        conn.executemany("INSERT INTO temp._new_runs VALUES (?)", [(r,) for r in new_runs])
         added = report["added"]
-        in_new_runs = "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs)"
 
         conn.execute("BEGIN")
         try:
             # Ordre = dépendances (clés étrangères) : snapshot, job, run, trial, puis tout le reste.
-            added["snapshot"] = _insert(conn, "snapshot", or_ignore=True)
-            added["data_quality_issue"] = _insert(
-                conn, "data_quality_issue", skip=("id",),
-                where="WHERE s.snapshot_id IN (SELECT snapshot_id FROM temp._new_snapshots)")
-            added["job"] = _insert(
-                conn, "job", or_ignore=True,
-                override={"status": "CASE WHEN s.status IN ('queued', 'running') THEN 'error' ELSE s.status END",
-                          "error": "CASE WHEN s.status IN ('queued', 'running') "
-                                   "THEN COALESCE(s.error, 'Interrompu : importé par patrick sync') ELSE s.error END",
-                          "worker_pid": "NULL"})
-            added["run"] = _insert(conn, "run", where=in_new_runs)
-
-            off = _trial_offset(conn)
+            _insert_context(conn, added)
+            off = _insert_runs(conn, added)
             report["trial_offset"] = off
-            report["new_trial_ids"] = [r[0] for r in conn.execute(
-                "SELECT trial_id FROM src.trial WHERE run_id IN (SELECT run_id FROM temp._new_runs) ORDER BY trial_id")]
-            conn.execute("CREATE TEMP TABLE _new_trials (trial_id INTEGER PRIMARY KEY)")
-            conn.executemany("INSERT INTO _new_trials VALUES (?)", [(t,) for t in report["new_trial_ids"]])
-            added["trial"] = _insert(conn, "trial", off=off, where=in_new_runs)
-            by_new_trial = "WHERE s.trial_id IN (SELECT trial_id FROM temp._new_trials)"
-            for table in TRIAL_KEYED:
-                added[table] = _insert(conn, table, off=off, where=by_new_trial)
-
-            for table in RUN_KEYED:
-                added[table] = _insert(conn, table, or_ignore=True, where=in_new_runs)
-            for table, serial in RUN_SERIAL.items():        # `off` ne touche que les colonnes `trial_id`
-                added[table] = _insert(conn, table, skip=(serial,), off=off, where=in_new_runs)
-
-            # Registre des essais (DSR) : union dédoublonnée sur tout le contenu.
-            reg = [c for c in _shared_columns(conn, "trial_registry") if c != "registry_id"]
-            same = " AND ".join(f'm."{c}" IS s."{c}"' for c in reg)
-            added["trial_registry"] = _insert(
-                conn, "trial_registry", skip=("registry_id",),
-                where=f"WHERE NOT EXISTS (SELECT 1 FROM main.trial_registry m WHERE {same})")
-
-            # Registre d'accès au holdout : même règle (union dédoublonnée sur tout le contenu).
-            acc = [c for c in _shared_columns(conn, "holdout_access") if c != "access_id"]
-            same = " AND ".join(f'm."{c}" IS s."{c}"' for c in acc)
-            added["holdout_access"] = _insert(
-                conn, "holdout_access", skip=("access_id",),
-                where=f"WHERE NOT EXISTS (SELECT 1 FROM main.holdout_access m WHERE {same})")
+            report["new_trial_ids"] = [t for (t,) in conn.execute("SELECT trial_id FROM temp._new_trials ORDER BY trial_id")]
+            # Registre des essais (DSR) et registre d'accès au holdout : union dédoublonnée sur tout le contenu.
+            for table in DEDUPED_REGISTERS:
+                added[table] = _insert(conn, table, skip=(REGISTERS[table][0],), where=f"WHERE {_absent_here(conn, table)}")
 
             added["champion"] = _merge_champions(conn, off)
 
@@ -245,11 +274,7 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
             added["watchlist"] = _insert(
                 conn, "watchlist", skip=("watchlist_id",),
                 where="WHERE NOT EXISTS (SELECT 1 FROM main.watchlist m WHERE m.name = s.name)")
-            # Journal de prédictions : chaque PC garde SA chaîne ; les lignes de l'autre sont recopiées telles quelles (empreintes et trial_id compris, ils sont hachés),
-            # dans l'ordre de leur chaîne, marquées `imported_from` (migration 0050). Une ligne déjà présente (même `entry_hash`) est ignorée.
-            added["prediction_journal"] = _insert(
-                conn, "prediction_journal", or_ignore=True, skip=("journal_id",), where="ORDER BY s.journal_id",
-                override={"imported_from": "COALESCE(s.imported_from, 'import')"})
+            added["prediction_journal"] = _insert_journal(conn)
             # Carnet de recherche : pas de clé naturelle, union dédoublonnée sur le contenu (sans l'identifiant propre à chaque base).
             note = [c for c in _shared_columns(conn, "research_note") if c not in ("note_id", "updated_at", "revisions", "status")]
             same = " AND ".join(f'm."{c}" IS s."{c}"' for c in note)
@@ -288,3 +313,136 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
         "SELECT 1 FROM main.champion m WHERE m.target = s.target AND m.horizon = s.horizon "
         "AND m.promoted_at >= s.promoted_at)")
     return conn.total_changes - before
+
+
+# --------------------------------------------------------------------------
+# Lot d'un autre PC (`sync.reception`)
+# --------------------------------------------------------------------------
+
+# Un lot est rangé en plusieurs petites transactions : PATRICK peut être ouvert, un entraînement ou les prédictions peuvent écrire, et chacun
+# n'attend une écriture que 30 s (`tracking.db.connect`). 180 runs d'un seul tenant les bloquaient 13 s (12/12/2026).
+RUNS_PER_TRANSACTION = 5
+REGISTER_ROWS_PER_TRANSACTION = 5_000
+PAUSE_S = 0.15                           # entre deux transactions : un programme qui attend la base réessaie toutes les 0,1 s au plus
+
+
+@contextmanager
+def _write(conn: sqlite3.Connection) -> Iterator[None]:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    time.sleep(PAUSE_S)
+
+
+def _chunks(items: list, size: int) -> Iterator[list]:
+    return (items[i:i + size] for i in range(0, len(items), size))
+
+
+def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iterable[dict], artifacts: dict[int, str]) -> dict:
+    """Range dans `dst_path` le lot `src_path` d'un autre PC (base au schéma d'ici, liens internes déjà contrôlés). Un run arrive entier ou pas du
+    tout ; un lot coupé en route se reprend en rappelant cette fonction : ce qui est déjà là est reconnu. Le reçu (`receipt` : pc, number,
+    sha256, created_at) n'est écrit qu'à la fin, dans la même transaction que les champions.
+    `artifacts` : essai du lot -> chemin du modèle sur ce PC, déjà copié : un run visible a toujours son modèle.
+
+    Renvoie `new_run_ids`, `champions` (nombre appliqué), `replaced` (champions d'ici remplacés) et les lignes ajoutées par table (`added`)."""
+    conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")            # chaque ligne est contrôlée à son insertion : pas de relecture de toute la base
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("ATTACH DATABASE ? AS src", (src_path,))
+        for table in (*CORE, *TRIAL_KEYED, *RUN_KEYED, *RUN_SERIAL, *REGISTERS):
+            _shared_columns(conn, table)
+        _temp_tables(conn)
+        conn.execute("CREATE TEMP TABLE _artifacts (trial_id INTEGER PRIMARY KEY, path TEXT NOT NULL)")
+        conn.executemany("INSERT INTO temp._artifacts VALUES (?, ?)", artifacts.items())
+        new_runs = [r for (r,) in conn.execute("SELECT run_id FROM src.run WHERE run_id NOT IN (SELECT run_id FROM main.run) ORDER BY rowid")]
+        added: dict[str, int] = {}
+
+        with _write(conn):
+            _insert_context(conn, added)
+        for batch in _chunks(new_runs, RUNS_PER_TRANSACTION):
+            with _write(conn):
+                conn.execute("DELETE FROM temp._new_runs")
+                conn.executemany("INSERT INTO temp._new_runs VALUES (?)", [(r,) for r in batch])
+                _insert_runs(conn, added, artifacts=True)
+        for table in REGISTERS:
+            _add_register_rows(conn, table, added)
+        with _write(conn):
+            conn.executemany("INSERT OR REPLACE INTO main.sync_champion_pending (target, horizon, run_id, promoted_at, reason, holdout_f1_dir) "
+                             "VALUES (:target, :horizon, :run_id, :promoted_at, :reason, :holdout_f1_dir)", champions)
+            replaced, applied = _apply_pending(conn)
+            conn.execute("INSERT INTO main.sync_received (pc, number, sha256, created_at, runs, champions) "
+                         "VALUES (:pc, :number, :sha256, :created_at, :runs, :champions)",
+                         {**receipt, "runs": len(new_runs), "champions": applied})
+        return {"new_run_ids": new_runs, "champions": applied, "replaced": replaced, "added": added}
+    finally:
+        conn.close()
+
+
+def _add_register_rows(conn: sqlite3.Connection, table: str, added: dict) -> None:
+    """Lignes d'un registre, dans leur ordre. Pour un registre dédoublonné par contenu, la recherche des doublons (longue) se fait hors de
+    toute écriture : seul un passage à la fois reçoit (verrou de `sync.reception`), les lignes écrites ici entre-temps sont d'autres lignes."""
+    key = REGISTERS[table][0]
+    where = f"WHERE {_absent_here(conn, table)}" if table in DEDUPED_REGISTERS else ""
+    rows = [k for (k,) in conn.execute(f"SELECT s.{key} FROM src.{table} s {where} ORDER BY s.{key}")]
+    added[table] = 0
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS _rows (k INTEGER PRIMARY KEY)")
+    for batch in _chunks(rows, REGISTER_ROWS_PER_TRANSACTION):
+        with _write(conn):
+            conn.execute("DELETE FROM temp._rows")
+            conn.executemany("INSERT INTO temp._rows VALUES (?)", [(k,) for k in batch])
+            chosen = f"WHERE s.{key} IN (SELECT k FROM temp._rows)"
+            added[table] += (_insert(conn, table, skip=(key,), where=f"{chosen} ORDER BY s.{key}") if table in DEDUPED_REGISTERS
+                             else _insert_journal(conn, chosen))
+
+
+def apply_pending_champions(dst_path: str) -> tuple[list[dict], int]:
+    """Réessaie les champions mis de côté : leur run a pu arriver depuis, par un autre lot ou par la publication complète."""
+    conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
+    try:
+        if conn.execute("SELECT 1 FROM sync_champion_pending LIMIT 1").fetchone() is None:
+            return [], 0
+        conn.execute("PRAGMA foreign_keys = ON")
+        with _write(conn):
+            return _apply_pending(conn)
+    finally:
+        conn.close()
+
+
+def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
+    """Le champion le plus récent gagne, avec sa date d'origine (une date neuve le ferait repartir vers le PC qui l'a annoncé). Son essai se
+    retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend. Rend les champions
+    d'ici remplacés et le nombre de champions appliqués."""
+    from patrick.tracking import champions
+    from patrick.tracking.db import SHADOW_ERROR
+
+    keys = ("target", "horizon", "run_id", "promoted_at", "reason", "holdout_f1_dir")
+    replaced, applied = [], 0
+    for row in conn.execute(f"SELECT {', '.join(keys)} FROM main.sync_champion_pending ORDER BY promoted_at").fetchall():
+        target, horizon, run_id, promoted_at, reason, f1 = row
+        cell = (target, horizon)
+        here = conn.execute("SELECT run_id, trial_id, promoted_at, reason, holdout_f1_dir FROM main.champion "
+                            "WHERE target = ? AND horizon = ?", cell).fetchone()
+        if here is None or here[2] < promoted_at:
+            trial = conn.execute("SELECT trial_id FROM main.trial WHERE run_id = ? AND is_best = 1 ORDER BY trial_id DESC LIMIT 1",
+                                 (run_id,)).fetchone()
+            if trial is None:
+                continue
+            conn.execute("INSERT OR REPLACE INTO main.champion (target, horizon, run_id, trial_id, promoted_at, reason, holdout_f1_dir) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (*cell, run_id, trial[0], promoted_at, reason, f1))
+            # Une ombre promue là-bas cesse d'en être une ici, comme dans `champions.promote`.
+            conn.execute("DELETE FROM main.shadow_challenger WHERE run_id = ?", (run_id,))
+            conn.execute("UPDATE main.run SET status = 'done', error = NULL WHERE run_id = ? AND error = ?", (run_id, SHADOW_ERROR))
+            if here is not None and here[0] != run_id:
+                replaced.append(dict(zip(("target", "horizon", "run_id", "trial_id", "promoted_at", "reason", "holdout_f1_dir"),
+                                         (*cell, *here), strict=True)))
+                # La référence de dérive d'ici décrit l'ancien champion, et celle du nouveau ne voyage pas : mieux vaut aucune qu'une fausse.
+                if symbol := champions.target_symbol(conn, run_id):
+                    conn.execute("DELETE FROM main.drift_feature_reference WHERE symbol = ? AND horizon = ?", (symbol, horizon))
+            applied += 1
+        conn.execute("DELETE FROM main.sync_champion_pending WHERE target = ? AND horizon = ? AND run_id = ?", (*cell, run_id))
+    return replaced, applied

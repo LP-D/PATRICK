@@ -241,7 +241,7 @@ def test_a_username_in_a_config_is_refused(tmp_path, monkeypatch):
     _exec(path, "UPDATE run SET config_json = ? WHERE run_id = 'b'", json.dumps({"dir": "C:/Users/dupont42/runs"}))
     with pytest.raises(packets.PacketRefused) as refused:
         _build(path)
-    assert refused.value.tables == {"run"} and refused.value.selection.runs == ["a", "b"]
+    assert refused.value.tables == {"run"} and sorted(refused.value.selection.runs) == ["a", "b"]
 
 
 def test_only_the_price_file_cited_by_the_run_is_listed(tmp_path):
