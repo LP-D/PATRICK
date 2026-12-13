@@ -243,6 +243,9 @@ def test_only_the_price_file_cited_by_the_run_is_listed(tmp_path):
     assert packet.files == [(store / rel, f"store/{rel}")]
     assert packet.meta["store_index"] == {"raw_X": {"snapshots": [{**entries[0], "path": rel}]}}
     assert packet.meta["store"] == {"files": 1, "missing": []}
+    (store / "_index.json").write_text("{}", encoding="utf-8")             # ligne d'index perdue : le fichier part quand même
+    packet, _ = _build(path)
+    assert (packet.files, packet.meta["store_index"]) == ([(store / rel, f"store/{rel}")], {})
     (store / rel).unlink()
     assert _build(path)[0].meta["store"] == {"files": 0, "missing": ["2026-12-11__raw_X__aaa"]}
 
@@ -476,9 +479,11 @@ def test_one_faulty_run_does_not_block_the_others(pc1, share, monkeypatch):
     out = pc1.auto(share)
     assert sorted(r for m in _sent(share).values() for r in m["runs"]) == sorted(set(runs) - {"r4"})
     assert _said(out, "laissé de côté : r4")
+    assert "job_r4" not in {j for m in _sent(share).values() for j in m["jobs"]}          # son travail l'attend
     _exec(pc1.db, "UPDATE run SET config_json = '{}' WHERE run_id = 'r4'")
     pc1.auto(share)
-    assert max(_sent(share).items())[1]["runs"] == ["r4"]
+    last = _sent(share)[max(_sent(share))]
+    assert (last["runs"], last["jobs"]) == (["r4"], ["job_r4"])
 
 
 def test_a_failed_full_publication_does_not_hold_the_runs_back(pc1, share, monkeypatch):

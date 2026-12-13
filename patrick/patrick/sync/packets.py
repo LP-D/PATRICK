@@ -204,25 +204,28 @@ def _new_marks(conn: sqlite3.Connection, sel: Selection, shared: Shared) -> dict
 
 def _cited_prices(store_root: str, snapshot_ids: set[str]) -> tuple[list[tuple[Path, str]], dict, list[str]]:
     """Fichiers de cours que citent des runs (`run.snapshot_id`, le seul qu'un run relit : `analysis/frames.load_levels`,
-    `data/ingest.load_snapshot`). Retourne (fichiers à publier, entrées d'index aux chemins relatifs, identifiants introuvables ici)."""
+    `data/ingest.load_snapshot`). Retourne (fichiers à publier, entrées d'index aux chemins relatifs, identifiants sans fichier ici).
+
+    Le fichier se trouve par son nom (`<jour>__<reste>` -> `snapshot=<jour>/<reste>.parquet`, `data/store.py`), pas par l'index : le
+    13/12/2026, 27 des 862 fichiers cités n'y avaient plus de ligne, alors qu'ils étaient bien sur le disque."""
     root = Path(store_root)
     files: list[tuple[Path, str]] = []
+    rels: dict[str, str] = {}
+    for snapshot_id in sorted(snapshot_ids):
+        day, _, rest = snapshot_id.partition("__")
+        rel = f"snapshot={day}/{rest}.parquet"
+        if rest and (root / rel).is_file():
+            rels[snapshot_id] = rel
+            files.append((root / rel, f"store/{rel}"))
     index: dict = {}
-    found: set[str] = set()
-    if snapshot_ids and root.is_dir():
+    if rels:
         from patrick.data.store import DataStore
 
         for key, value in DataStore(str(root)).info().items():
-            for entry in value.get("snapshots", []):
-                match = core._SNAPSHOT_REL_RE.search(entry.get("path", "")) if entry["snapshot_id"] in snapshot_ids else None
-                path = root / match[1] / match[2] if match else None
-                if path is None or not path.is_file():
-                    continue
-                rel = f"{match[1]}/{match[2]}"
-                found.add(entry["snapshot_id"])
-                files.append((path, f"store/{rel}"))
-                index.setdefault(key, {**value, "snapshots": []})["snapshots"].append({**entry, "path": rel})
-    return files, index, sorted(snapshot_ids - found)
+            entries = [{**e, "path": rels[e["snapshot_id"]]} for e in value.get("snapshots", []) if e["snapshot_id"] in rels]
+            if entries:
+                index[key] = {**value, "snapshots": entries}
+    return files, index, sorted(snapshot_ids - rels.keys())
 
 
 def build(db_path: str, work: Path, shared: Shared, *, models_roots: list[str], store_root: str, limit: int = MAX_RUNS,
@@ -425,8 +428,10 @@ def send(folder: str, db_path: str, out: dict, *, store_root: str | None = None,
                       models_roots=models_roots if models_roots is not None else core._default_models_roots(), sent=sent, refused=refused)
     except interprocess_lock.LockTimeout:
         out["skipped"].append("envoi des runs : un autre passage est déjà en train d'envoyer")
-    except (core.SyncError, sync_tree.TreeError, sqlite3.Error, OSError, ValueError) as exc:
+    except (core.SyncError, sync_tree.TreeError, sqlite3.Error, OSError) as exc:
         out["skipped"].append(f"envoi des runs : {exc}")
+    except Exception as exc:  # noqa: BLE001 -- un défaut d'ici ne doit retenir ni les fonds, ni le patrimoine, ni la publication complète
+        out["skipped"].append(f"envoi des runs, erreur inattendue : {type(exc).__name__} : {exc}")
     out["skipped"] += [f"envoi des runs, laissé de côté : {line}" for line in refused]
     if sent:
         size = f"{sum(m['uploaded'] for m in sent) / 1e6:.1f}".replace(".", ",")

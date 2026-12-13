@@ -1,6 +1,6 @@
 # Envoi des runs au fil de l'eau
 
-Date : 2026-12-12. Statut : **à valider par Léon**, rien n'est codé. Suite de l'étude du même jour sur les sauvegardes. Complète l'ADR 0020 (partage en clair) et `docs/ops/partage-entre-pc.md`.
+Date : 2026-12-12. Statut : **validée par Léon le 13/12** ; étape 1 (envoi) codée, voir §11. Suite de l'étude du même jour sur les sauvegardes. Complète l'ADR 0020 (partage en clair) et `docs/ops/partage-entre-pc.md`.
 
 ## 1. Intention
 
@@ -55,8 +55,11 @@ Contenu d'un paquet :
 
 - **Runs** `done` ou `failed` jamais publiés, avec tout ce qui en dépend (essais, plis, prédictions, métriques, `job`, `snapshot`, `data_quality_issue`, `model_archive`…). Liste des tables : celle de `sync/merge.py`, seule source, pour qu'une table ajoutée ne soit pas oubliée d'un côté.
 - **Registres** qui ne font que s'allonger (`trial_registry`, `holdout_access`, `prediction_journal`) : les lignes au-delà du repère noté dans le paquet précédent. Pour le journal, seulement celles de ce PC (`imported_from IS NULL`).
-- **Champions** promus ou changés depuis le paquet précédent, **même si leur run est parti plus tôt**. 551 champions sur 5 224 ont été promus plus de deux heures après la fin de leur run ; la règle actuelle (un champion ne voyage qu'avec son run) en perdrait beaucoup avec des envois rapprochés.
+- **Travaux sans run** : un entraînement par renforcement n'a pas de ligne `run`, son résultat est dans `job`. Les travaux finis partent aussi.
+- **Champions**, écrits dans le `.json` et non dans la table du paquet : promus ou changés depuis le paquet précédent, **même si leur run est parti plus tôt**. 551 champions sur 5 224 ont été promus plus de deux heures après la fin de leur run ; la règle actuelle (un champion ne voyage qu'avec son run) en perdrait beaucoup avec des envois rapprochés.
 - **Jamais** : caches (`vol_model_cache`, `shap_selection_cache`), fonds, patrimoine, état d'exécution. Le contrôle « nom d'utilisateur du PC » s'applique comme aujourd'hui.
+
+Un run part quand son travail (`job`) est fini, pas dès qu'il est marqué `done` : le duel des champions vient après et peut encore le supprimer. Sans travail, une heure après sa fin.
 
 « Jamais publié » = run local, moins ceux de la photo complète du partage, moins ceux déjà listés dans un paquet de n'importe quel PC. Un run reçu de l'autre PC n'est donc pas renvoyé.
 
