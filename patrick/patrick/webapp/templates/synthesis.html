@@ -1,4 +1,5 @@
 {% extends "base_v2.html" %}
+{% set stats_help = true %}
 {% from "_components.html" import status_badge, data_table, metric, empty_state, lazy_block, panel_th, panel_td %}
 {% block title %}PATRICK — {{ t('nav_home') }}{% endblock %}
 
@@ -11,15 +12,34 @@
 {% set more = t('rows_more') %}{% set less = t('rows_less') %}
 
 {% block content %}
-<h1 class="page-title">{{ t('nav_home') }}</h1>
+<header class="page-head">
+  <h1 class="page-title">{{ t('nav_home') }}</h1>
+  <div class="home-layout-bar"><button type="button" class="btn-ghost hidden" id="home-reset">{{ t('hl_reset') }}</button>
+  <button type="button" class="btn-ghost" id="home-customize" aria-pressed="false">{{ t('hl_customize') }}</button></div>
+</header>
 <p class="page-subtitle">{{ t('home_subtitle') }} <a href="/ml">{{ t('nav_ml') }} →</a></p>
 
+{# Mosaïque de 12 colonnes : la taille d'une tuile suit ce qu'elle montre (une courbe est large, un chiffre est petit). Les blocs marqués
+   `data-home-block` se réordonnent et se masquent (VI26, static/home_layout.js, gardé dans ce navigateur) ; « À faire » ne se masque pas. #}
+<div id="home-layout" class="mosaic" data-label-up="{{ t('hl_up') }}" data-label-down="{{ t('hl_down') }}" data-label-hide="{{ t('hl_hide') }}" data-label-show="{{ t('hl_show') }}">
+
+{% macro lead_metrics() %}
+<div class="metric-grid">
+{{ metric(t('home_kpi_auc'), home.panel_median.AUC_dir | pmfmt('AUC_dir'), t('home_kpi_auc_rel', b=home.panel_median.Brier_up | pmfmt('Brier_up'), m=home.panel_median.MCC_4cls | pmfmt('MCC_4cls'), a=home.panel_median.Acc_dir_p | pmfmt('Acc_dir_p')), "neutral") }}
+{% if home.pooled %}
+{{ metric(t('pooled_kpi'), home.pooled.n_significant ~ " / " ~ home.pooled.n_tested, t('pooled_kpi_rel', alpha=home.pooled.alpha), "ok" if home.pooled.n_significant else "neutral") }}
+{% else %}
+{{ metric(t('home_kpi_champions'), home.n_champions, t('home_kpi_champions_rel', total=coverage.total), "neutral") }}
+{% endif %}
+</div>
+{% endmacro %}
+<div class="stack{{ ' span-4' if home.n_done else '' }}">
 {# ---- À faire : ce qui demande une action maintenant, avec le lien vers la page où agir (`tracking/home.py::action_items`) ---- #}
 {% if home.actions %}
 <section class="card home-actions" aria-labelledby="home-actions-title">
-<h2 id="home-actions-title" class="flush-top">{{ t('hm_actions_today') if home.actions | length > 3 else t('hm_actions_title') }}</h2>
+<h2 id="home-actions-title">{{ t('hm_actions_today') if home.actions | length > 3 else t('hm_actions_title') }}</h2>
 {# D50 (200 idées) : les trois lignes les plus urgentes d'abord (`home.sort_by_urgency`), les autres repliées #}
-{% macro action_row(a) %}<li class="home-action home-action-{{ a.level }}"><span>{{ t('hm_action_' ~ a.key, n=a.n, d=a.days or 0, r=a.running or 0, s=a.series or '') }}</span><a class="btn-secondary" href="{{ a.href }}">{{ t('hm_action_open') }}</a></li>{% endmacro %}
+{% macro action_row(a) %}<li class="home-action home-action-{{ a.level }}"><a href="{{ a.href }}"><span>{{ t('hm_action_' ~ a.key, n=a.n, d=a.days or 0, r=a.running or 0, s=a.series or '') }}</span>{{ icon('chevron-right', 16) }}</a></li>{% endmacro %}
 <ol class="home-actions-list">
 {% for a in home.actions[:3] %}{{ action_row(a) }}
 {% endfor %}
@@ -34,51 +54,70 @@
 {% endif %}
 </section>
 {% endif %}
+{{ lead_metrics() }}
+</div>
 
-{# ---- Premier lancement : aucun run terminé, trois gestes dans l'ordre ---- #}
 {% if not home.n_done %}
+{# ---- Premier lancement : aucun run terminé, trois gestes dans l'ordre ---- #}
 <section class="card first-run" aria-labelledby="first-run-title">
-<h2 id="first-run-title" class="flush-top">{{ t('first_run_title') }}</h2>
+<h2 id="first-run-title">{{ t('first_run_title') }}</h2>
 <ol class="first-run-steps">
 <li><a href="/donnees">{{ t('fr_step_data') }}</a></li>
 <li><a href="/ml?profile=quick">{{ t('fr_step_run') }}</a></li>
 <li>{{ t('fr_step_read') }}</li>
 </ol>
 </section>
-{% endif %}
-
-{# ---- Ligne 1 : six chiffres ---- #}
-<div class="metric-grid">
-{{ metric(t('home_kpi_models'), home.n_sane, t('home_kpi_models_rel', d=home.kinds.directional.n, a=home.kinds.alpha.n), "ok" if home.n_sane else "neutral") }}
-{{ metric(t('home_kpi_champions'), home.n_champions, t('home_kpi_champions_rel', total=coverage.total), "neutral") }}
-{{ metric(t('home_kpi_auc'), home.panel_median.AUC_dir | pmfmt('AUC_dir'), t('home_kpi_auc_rel', b=home.panel_median.Brier_up | pmfmt('Brier_up'), m=home.panel_median.MCC_4cls | pmfmt('MCC_4cls'), a=home.panel_median.Acc_dir_p | pmfmt('Acc_dir_p')), "neutral") }}
-{{ metric(t('home_kpi_data'), (home.n_recent_failures + home.n_suspect), t('home_kpi_data_rel', f=home.n_recent_failures, s=home.n_suspect, d=home.recent_days), "error" if home.n_suspect else ("warning" if home.n_recent_failures else "ok")) }}
-{{ metric(t('home_kpi_short'), home.n_short, t('home_kpi_short_rel', y=home.min_years, n=home.n_targets), "warning" if home.n_short else "ok") }}
-{# Date seule quand l'heure est minuit (signal de clôture) ; sinon date et heure, sans le « T » ni les secondes. #}
-{% set inference_at = (coverage.last_inference_at | string) if coverage.last_inference_at else "" %}
-{% set inference_label = ((inference_at[:10] ~ ((" " ~ inference_at[11:16]) if inference_at[11:16] and inference_at[11:16] != "00:00" else "")) if inference_at else "—") %}
-{{ metric(t('home_kpi_inference'), inference_label, t('home_kpi_inference_rel'), "neutral" if coverage.last_inference_at else "pending") }}
-{% if verdict and verdict.n_runs %}
-{% if verdict.survivors is none %}
-{{ metric(t('verdict_survivors'), "—", t('verdict_not_computable'), "pending") }}
 {% else %}
-{{ metric(t('verdict_survivors'), verdict.survivors ~ " / " ~ verdict.n_tested, t('verdict_survivors_rel', alpha=verdict.alpha), "ok" if verdict.survivors > 0 else "neutral") }}
+{# ---- Le chiffre qui compte : ce que les modèles ont réellement deviné, à côté de ce que donnerait une règle sans modèle ---- #}
+<section class="card span-8" data-home-block="live" data-home-label="{{ t('hb_live_title') }}">
+<h2><a href="/reel">{{ t('hb_live_title') }}{{ icon('chevron-right', 16) }}</a></h2>
+{{ lazy_block('/fragments/home-live', 6, t('sb_loading'), t('lazy_retry')) }}
+</section>
 {% endif %}
-{{ metric(t('verdict_cost'), "{:,}".format(verdict.cumulative_trials).replace(",", " "), t('verdict_cost_rel', runs=verdict.n_runs, targets=verdict.n_targets), "neutral") }}
-{% endif %}
-{% if home.pooled %}
-{{ metric(t('pooled_kpi'), home.pooled.n_significant ~ " / " ~ home.pooled.n_tested, t('pooled_kpi_rel', alpha=home.pooled.alpha), "ok" if home.pooled.n_significant else "neutral") }}
-{% endif %}
-</div>
 
-{% if home.n_suspect %}
+{# L'alerte n'est répétée ici que si « À faire » ne la porte pas déjà. #}
+{% if home.n_suspect and not (home.actions | selectattr('key', 'equalto', 'suspect') | list) %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('home_suspect', n=home.n_suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
 {% endif %}
 
-{# VI26 (26/11) : synthèse personnalisable : ordre et cartes masquées gardés dans ce navigateur (static/home_layout.js) #}
-<div class="home-layout-bar"><button type="button" class="btn-ghost" id="home-customize" aria-pressed="false">{{ t('hl_customize') }}</button>
-  <button type="button" class="btn-ghost hidden" id="home-reset">{{ t('hl_reset') }}</button></div>
-<div id="home-layout" data-label-up="{{ t('hl_up') }}" data-label-down="{{ t('hl_down') }}" data-label-hide="{{ t('hl_hide') }}" data-label-show="{{ t('hl_show') }}">
+{% if home.n_done %}
+{# ---- Signaux du jour : carte par classe d'actifs ---- #}
+<section class="card span-8" data-home-block="board" data-home-label="{{ t('hb_map_title') }}">
+<h2><a href="/predictions">{{ t('hb_map_title') }}{{ icon('chevron-right', 16) }}</a></h2>
+{{ lazy_block('/fragments/home-signals', 8, t('sb_loading'), t('lazy_retry')) }}
+</section>
+{% endif %}
+
+{# ---- Les autres chiffres, en liste : libellé à gauche, valeur à droite ---- #}
+<section class="card{{ ' span-4' if home.n_done else '' }}" data-home-block="figures" data-home-label="{{ t('hb_figures') }}">
+<h2>{{ t('hb_figures') }}</h2>
+{% macro fact(label, value, note, state='') %}<div><dt>{{ label }}<span>{{ note }}</span></dt><dd{% if state %} class="status-{{ state }}"{% endif %}>{{ value }}</dd></div>{% endmacro %}
+<dl class="facts">
+{{ fact(t('home_kpi_models'), home.n_sane, t('home_kpi_models_rel', d=home.kinds.directional.n, a=home.kinds.alpha.n)) }}
+{{ fact(t('home_kpi_data'), (home.n_recent_failures + home.n_suspect), t('home_kpi_data_rel', f=home.n_recent_failures, s=home.n_suspect, d=home.recent_days), "error" if home.n_suspect else ("warning" if home.n_recent_failures else "")) }}
+{% if home.pooled %}{{ fact(t('home_kpi_champions'), home.n_champions, t('home_kpi_champions_rel', total=coverage.total)) }}{% endif %}
+{{ fact(t('home_kpi_short'), home.n_short, t('home_kpi_short_rel', y=home.min_years, n=home.n_targets), "warning" if home.n_short else "") }}
+{# Date seule quand l'heure est minuit (signal de clôture) ; sinon date et heure, sans le « T » ni les secondes. #}
+{% set inference_at = (coverage.last_inference_at | string) if coverage.last_inference_at else "" %}
+{% set inference_label = ((inference_at[:10] ~ ((" " ~ inference_at[11:16]) if inference_at[11:16] and inference_at[11:16] != "00:00" else "")) if inference_at else "—") %}
+{{ fact(t('home_kpi_inference'), inference_label, t('home_kpi_inference_rel')) }}
+{% if verdict and verdict.n_runs %}
+{% if verdict.survivors is none %}
+{{ fact(t('verdict_survivors'), "—", t('verdict_not_computable')) }}
+{% else %}
+{{ fact(t('verdict_survivors'), verdict.survivors ~ " / " ~ verdict.n_tested, t('verdict_survivors_rel', alpha=verdict.alpha)) }}
+{% endif %}
+{{ fact(t('verdict_cost'), "{:,}".format(verdict.cumulative_trials).replace(",", " "), t('verdict_cost_rel', runs=verdict.n_runs, targets=verdict.n_targets)) }}
+{% endif %}
+</dl>
+</section>
+
+{# ---- D10 : où est le signal (AUC regroupée cible x horizon) ---- #}
+<section class="card" id="carte-signal" data-home-block="signal" data-home-label="{{ t('ph_title') }}">
+<h2>{{ t('ph_title') }}</h2>
+{{ lazy_block('/fragments/pooled-heatmap', 6, t('sb_loading'), t('lazy_retry')) }}
+</section>
+
 {# ---- Trois questions ---- #}
 <div class="home-trio" data-home-block="trio" data-home-label="{{ t('hl_block_trio') }}">
 <section class="card home-card">
@@ -112,7 +151,7 @@
 </div>
 
 {# ---- Classes d'actifs ---- #}
-<section class="card" data-home-block="classes" data-home-label="{{ t('home_classes') }}">
+<section class="card span-7" data-home-block="classes" data-home-label="{{ t('home_classes') }}">
 <h2>{{ t('home_classes') }}</h2>
 {% set crows = [] %}
 {% for c in home.classes %}
@@ -122,10 +161,12 @@
 {{ data_table([t('home_col_class'), t('cls_kpi_targets'), t('cls_kpi_trained'), t('cls_kpi_alpha'), t('cls_kpi_champions'), t('cls_kpi_short')], crows, num_cols=[1, 2, 3, 4]) }}
 </section>
 
-{# ---- D10 : où est le signal (AUC regroupée cible x horizon) ---- #}
-<section class="card" id="carte-signal" data-home-block="signal" data-home-label="{{ t('ph_title') }}">
-<h2>{{ t('ph_title') }}</h2>
-{{ lazy_block('/fragments/pooled-heatmap', 6, t('sb_loading'), t('lazy_retry')) }}
+<section class="card span-5" data-home-block="regime" data-home-label="{{ t('home_regime') }}">
+<h2>{{ t('home_regime') }} <button type="button" class="info-icon" data-term="regime" data-term-label="{{ t('home_regime_term') }}" aria-label="{{ t('glossary_open_aria', term=t('home_regime_term')) }}">i</button></h2>
+<div id="market-state" class="market-state">
+<p class="hint">{{ t('home_regime_loading') }}</p>
+</div>
+<p class="hint">{{ t('home_regime_note') }}</p>
 </section>
 
 {# ---- Détail : chargé après l'affichage (6 s sur la vraie base) ---- #}
@@ -133,14 +174,8 @@
 {{ lazy_block('/fragments/home?fdr_alpha=' ~ fdr_alpha, 8, t('sb_loading'), t('lazy_retry')) }}
 </div>
 
-<section class="card" data-home-block="regime" data-home-label="{{ t('home_regime') }}">
-<h2>{{ t('home_regime') }} <button type="button" class="info-icon" data-term="regime" data-term-label="{{ t('home_regime_term') }}" aria-label="{{ t('glossary_open_aria', term=t('home_regime_term')) }}">i</button></h2>
-<div id="market-state" class="market-state">
-<p class="hint">{{ t('home_regime_loading') }}</p>
-</div>
-<p class="hint">{{ t('home_regime_note') }}</p>
-</section>
 </div>
 <script src="{{ asset('market_state.js') }}"></script>
+<script src="{{ asset('home_board.js') }}" defer></script>
 <script src="{{ asset('home_layout.js') }}" defer></script>
 {% endblock %}

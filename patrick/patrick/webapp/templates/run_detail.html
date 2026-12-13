@@ -1,4 +1,5 @@
 {% extends "base_v2.html" %}
+{% set stats_help = true %}
 {% from "_components.html" import status_badge, data_table, metric, empty_state, fold_metrics_table, headline_metrics, lazy_block, crumb, glossary_terms %}
 {% block title %}PATRICK — run {{ detail.run.run_id }}{% endblock %}
 

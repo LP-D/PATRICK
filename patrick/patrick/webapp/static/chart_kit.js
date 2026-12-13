@@ -27,6 +27,13 @@
         while (lo < hi) { var m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; }
         return lo;
     }
+    // Premier indice dont a[i] > v. Jamais `lowerBound(a, v + 1e-9)` : une date en millisecondes (1,8e12) absorbe un si petit écart et le
+    // dernier point sortait de la fenêtre (étiquette de fin, en-tête de cotation et variation lisaient l'avant-dernière séance).
+    function upperBound(a, v) {
+        var lo = 0, hi = a.length;
+        while (lo < hi) { var m = (lo + hi) >> 1; if (a[m] <= v) lo = m + 1; else hi = m; }
+        return lo;
+    }
     function nearestIndex(a, v) {
         var i = lowerBound(a, v);
         if (i <= 0) return 0;
@@ -116,7 +123,7 @@
         var lo = Infinity, hi = -Infinity;
         series.forEach(function (s) {
             if (s.hidden) return;
-            var i0 = lowerBound(s.xs, x0), i1 = lowerBound(s.xs, x1 + 1e-9);
+            var i0 = lowerBound(s.xs, x0), i1 = upperBound(s.xs, x1);
             for (var i = i0; i < i1; i++) { var v = s.ys[i]; if (v !== null && v !== undefined && isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
         });
         if (!isFinite(lo)) return null;
@@ -139,7 +146,7 @@
 
     // Variation sur la fenêtre [x0, x1] : premier et dernier points valides visibles → { i0, i1, first, last, abs, pct } (null si aucun).
     function windowChange(xs, ys, x0, x1) {
-        var lo = lowerBound(xs, x0), hi = lowerBound(xs, x1 + 1e-9) - 1, a = -1, b = -1, i;
+        var lo = lowerBound(xs, x0), hi = upperBound(xs, x1) - 1, a = -1, b = -1, i;
         function ok(v) { return v !== null && v !== undefined && isFinite(v); }
         for (i = lo; i <= hi; i++) if (ok(ys[i])) { a = i; break; }
         for (i = hi; i >= lo; i--) if (ok(ys[i])) { b = i; break; }
@@ -150,7 +157,7 @@
 
     // Bornes verticales d'une fenêtre pour des bougies : plus bas des « bas », plus haut des « hauts ».
     function candleExtent(xs, highs, lows, x0, x1) {
-        var lo = Infinity, hi = -Infinity, i0 = lowerBound(xs, x0), i1 = lowerBound(xs, x1 + 1e-9);
+        var lo = Infinity, hi = -Infinity, i0 = lowerBound(xs, x0), i1 = upperBound(xs, x1);
         for (var i = i0; i < i1; i++) {
             var h = highs[i], l = lows[i];
             if (h !== null && h !== undefined && isFinite(h) && h > hi) hi = h;
@@ -366,7 +373,7 @@
         }
         function chip(ctx, text, x, y, bg, fg, align) {   // pastille arrondie (valeur de l'axe, dernier point, date du réticule)
             ctx.save();
-            ctx.font = '600 11px ' + (token("--mono") || "monospace");
+            ctx.font = '600 11px ' + (token("--sans") || "monospace");
             var w = Math.ceil(ctx.measureText(text).width) + 12, h = 18, left = align === "center" ? x - w / 2 : (align === "right" ? x - w : x);
             left = Math.max(1, Math.min(left, W - w - 1));
             var top = Math.max(1, Math.min(y - h / 2, H - h - 1)), r = 4;
@@ -391,6 +398,7 @@
             // sinon un repère lointain empêcherait le recalcul de l'échelle. Bornes imposées (yMin/yMax) : vue initiale seulement.
             var marks = (o.hlines || []).map(function (l) { return l.y; });
             if (o.band) marks = marks.concat(isBar ? [o.band, -o.band] : o.band);
+            if (o.ribbon) marks = marks.concat(o.ribbon.low.concat(o.ribbon.high).filter(function (q) { return q !== null && q !== undefined; }));
             var always = isBar ? [0] : [];
             if (!view) {
                 always = always.concat(marks);
@@ -398,7 +406,7 @@
                 if (o.yMax !== undefined) always.push(o.yMax);
             }
             var ye = candle ? candleExtent(series[0].xs, o.ohlc.high, o.ohlc.low, vx0, vx1) : yExtent(series, vx0, vx1, view ? marks : [], always);
-            var muted = token("--text-3"), grid = token("--chart-grid"), line = token("--line-strong"), font = '11px ' + (token("--mono") || "monospace");
+            var muted = token("--text-3"), grid = token("--chart-grid"), line = token("--line-strong"), font = '11px ' + (token("--sans") || "monospace");
             if (!ye || !visible.length) {
                 ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "left";
                 ctx.fillText(o.empty || tr("chart_empty", "No data to plot."), 14, H / 2);
@@ -459,13 +467,25 @@
             });
             ctx.save(); ctx.beginPath(); ctx.rect(padL, padT - 1, pw, fullH + 2); ctx.clip();
             if (o.band) { ctx.fillStyle = token("--neutral-soft"); ctx.fillRect(padL, Y(o.band[1]), pw, Math.max(0, Y(o.band[0]) - Y(o.band[1]))); }
+            if (o.ribbon && !isBar && series[0]) {                                // intervalle autour de la première série (`ribbon: {low, high}`, un point par x)
+                var rxs = series[0].xs, up = [], down = [];
+                for (var ri = 0; ri < rxs.length; ri++) {
+                    if (o.ribbon.low[ri] === null || o.ribbon.high[ri] === null || o.ribbon.low[ri] === undefined) continue;
+                    up.push([X(rxs[ri]), Y(o.ribbon.high[ri])]); down.unshift([X(rxs[ri]), Y(o.ribbon.low[ri])]);
+                }
+                if (up.length > 1) {
+                    ctx.fillStyle = token("--neutral-soft"); ctx.beginPath();
+                    up.concat(down).forEach(function (pt, k) { if (k) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]); });
+                    ctx.closePath(); ctx.fill();
+                }
+            }
             if (isBar && o.band) {
                 [o.band, -o.band].forEach(function (b) { ctx.strokeStyle = muted; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(padL, Y(b)); ctx.lineTo(W - padR, Y(b)); ctx.stroke(); ctx.setLineDash([]); });
             }
             (o.hlines || []).forEach(function (l) {
                 ctx.strokeStyle = color(l.color || "--text-3"); ctx.lineWidth = l.width || 1;
                 ctx.setLineDash(dashOf(l.dash, [4, 4])); ctx.beginPath(); ctx.moveTo(padL, Y(l.y)); ctx.lineTo(W - padR, Y(l.y)); ctx.stroke(); ctx.setLineDash([]);
-                if (l.label) { ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillText(l.label, W - padR - 6, Y(l.y) - 3); ctx.textBaseline = "alphabetic"; }
+                if (l.label) { ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = l.start ? "left" : "right"; ctx.textBaseline = "bottom"; ctx.fillText(l.label, l.start ? padL + 6 : W - padR - 6, Y(l.y) - 3); ctx.textBaseline = "alphabetic"; }
             });
             var marks = visibleMarkers(o.vlines, vx0, vx1);
             marks.forEach(function (l) {             // événements datés (frontière de pli, début du holdout, promotion...) : x dans l'unité de l'axe
@@ -729,7 +749,7 @@
         // Pastille dessinée sur la surcouche (même dessin que sur la toile de base).
         function drawChipOn(c, text, x, y, bg, fg, align) {
             c.save();
-            c.font = '600 11px ' + (token("--mono") || "monospace");
+            c.font = '600 11px ' + (token("--sans") || "monospace");
             var w = Math.ceil(c.measureText(text).width) + 12, h = 18, left = align === "center" ? x - w / 2 : x;
             left = Math.max(1, Math.min(left, W - w - 1));
             var top = Math.max(1, Math.min(y - h / 2, H - h - 1)), r = 4;
@@ -767,7 +787,7 @@
             var s0 = series.find(function (s) { return !s.hidden && s.xs.length; });
             if (!ye || !s0) { over.setAttribute("aria-label", (o.title || "") + " — " + tr("chart_empty", "No data to plot.")); return; }
             var n = s0.xs.length, v = cur();
-            var i0 = Math.max(0, lowerBound(s0.xs, v[0])), i1 = Math.min(n - 1, lowerBound(s0.xs, v[1] + 1e-9) - 1);
+            var i0 = Math.max(0, lowerBound(s0.xs, v[0])), i1 = Math.min(n - 1, upperBound(s0.xs, v[1]) - 1);
             over.setAttribute("aria-label", fmtStr(tr("chart_aria", "{title}: {n} points from {from} to {to}, from {min} to {max}. Drag to zoom; double-click to reset."), {
                 title: o.title || "", n: Math.max(0, i1 - i0 + 1),
                 from: xText(s0.xs[i0], i0), to: xText(s0.xs[Math.max(i0, i1)], Math.max(i0, i1)),
@@ -1006,7 +1026,7 @@
         });
     }
 
-    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, candleExtent: candleExtent, yearStart: yearStart, seriesCsv: seriesCsv } };
+    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, upperBound: upperBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, candleExtent: candleExtent, yearStart: yearStart, seriesCsv: seriesCsv } };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     root.PatrickPlot = api;
 })(typeof window !== "undefined" ? window : globalThis);

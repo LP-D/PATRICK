@@ -8,7 +8,7 @@ def _s(fr: str, en: str) -> dict[str, str]:
 
 
 KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
-    "nav_cat_connaissances": _s("CONNAISSANCES", "KNOWLEDGE"),
+    "nav_cat_connaissances": _s("Connaissances", "Knowledge"),
     "nav_cat_desc_connaissances": _s("Apprendre : un parcours des bases de la finance aux méthodes avancées, des cours détaillés et un dictionnaire du quant.",
                                      "Learn: a path from the basics of finance to advanced methods, detailed courses and a quant dictionary."),
     "nav_knowledge_hub": _s("Parcours", "Learning path"),

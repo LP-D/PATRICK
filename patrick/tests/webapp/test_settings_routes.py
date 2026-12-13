@@ -59,7 +59,7 @@ def test_page_renders_in_both_languages(client):
     assert "Sharing between PCs" in en.text and "Updates" in en.text
 
 
-def test_settings_button_is_in_the_topbar_of_every_page_and_in_the_palette(client):
+def test_settings_link_is_in_the_shell_of_every_page_and_in_the_palette(client):
     html = client.get("/").text
     assert 'href="/reglages"' in html and 'id="nav-settings"' in html
     palette = json.loads(re.search(r'<script id="cmdk-data"[^>]*>(.*?)</script>', html, re.DOTALL).group(1))

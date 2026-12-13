@@ -117,13 +117,19 @@ def movers_cache(monkeypatch):
     return snapshot
 
 
-@pytest.mark.parametrize("path", ["/", "/ml", "/dl", "/rl", "/exploration", "/runs", "/vocabulary", "/reglages"])
-def test_the_ticker_sits_at_the_top_of_every_page(client, movers_cache, path):
+@pytest.mark.parametrize("path", ["/", "/ml", "/dl", "/rl", "/universe", "/targets/%5EVIX"])
+def test_the_ticker_sits_at_the_top_of_market_and_launch_pages(client, movers_cache, path):
     response = client.get(path)
     assert response.status_code == 200
     html = response.text
     assert 'id="market-ticker"' in html and "/static/ticker.js" in html
     assert html.index('id="market-ticker"') < html.index('class="topbar"')       # au-dessus de la barre du haut
+
+
+@pytest.mark.parametrize("path", ["/exploration", "/runs", "/vocabulary", "/reglages", "/fonds"])
+def test_pages_that_do_not_look_at_the_market_have_no_ticker(client, movers_cache, path):
+    """v5 (ADR 0039) : le bandeau n'est posé que là où il sert (marchés) ou agit (pages de lancement : un clic ajoute la cible)."""
+    assert 'id="market-ticker"' not in client.get(path).text
 
 
 def test_the_ticker_lists_gainers_then_losers_with_a_non_colour_cue(client, movers_cache):
@@ -148,21 +154,23 @@ def test_pages_still_render_when_the_server_predates_the_ticker(client, monkeypa
     s'afficher quand même (bandeau masqué), pas répondre 500."""
     from patrick.webapp.app import templates
     monkeypatch.delitem(templates.env.globals, "movers_snapshot")
-    for path in ("/ml", "/runs", "/exploration"):
+    for path in ("/", "/ml", "/universe"):
         response = client.get(path)
         assert response.status_code == 200
         assert re.search(r'<div class="ticker" id="market-ticker"[^>]*\bhidden\b', response.text)
 
 
-def test_the_ticker_animation_stops_on_hover_and_for_reduced_motion(client):
+def test_the_ticker_never_moves_on_its_own(client):
+    """v5 (ADR 0039) : un texte qui défile seul ne se lit pas ; la liste est posée une fois et se parcourt à la main."""
     css = (client.get("/static/patrick.css").text + "\n" + client.get("/static/patrick-pages.css").text)
-    assert "@keyframes ticker-scroll" in css and "animation-play-state: paused" in css
-    assert re.search(r"prefers-reduced-motion: reduce\)\s*\{\s*\.ticker-track\s*\{\s*animation:\s*none", css)
-    assert "--ticker-dir: reverse" in css                                         # gauche -> droite, inversable en une ligne
+    script = client.get("/static/ticker.js").text
+    assert "ticker-scroll" not in css and "--ticker-duration" not in css + script
+    rule = css[css.index("\n.ticker-viewport {"):]
+    assert "overflow-x: auto" in rule[:rule.index("}")]
 
 
 def test_the_ticker_stays_on_screen_while_the_page_scrolls(client):
-    """Collé en haut, sur toutes les pages : la barre du haut et tout ce qui se colle dessous se décalent de sa hauteur."""
+    """Collé en haut, là où il est affiché : la barre du haut et tout ce qui se colle dessous se décalent de sa hauteur."""
     css = (client.get("/static/patrick.css").text + "\n" + client.get("/static/patrick-pages.css").text)
     ticker_rule = css[css.index("\n.ticker {"):css.index("\n.ticker[hidden]")]
     assert "position: sticky" in ticker_rule and "top: 0" in ticker_rule

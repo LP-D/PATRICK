@@ -1,5 +1,5 @@
 """Lot A de l'audit de l'interface (inspiré d'un site vitrine, 2026-11-04) : menu en blocs, deux niveaux de boutons, cartes arrondies,
-pastilles de filtre, onglets de section numérotés, bouton retour en haut."""
+pastilles de filtre, onglets de section, bouton retour en haut. Formes mises à jour par la refonte v5 (ADR 0039)."""
 from __future__ import annotations
 
 import json
@@ -79,12 +79,12 @@ def test_back_to_top_button_is_hidden_until_the_page_scrolls(client):
 
 
 # ---------------------------------------------------------------- boutons, cartes, pastilles, onglets
-def test_buttons_have_two_levels_and_share_the_control_radius():
-    # design v4 « Terminal » (ADR 0019) : boutons en rectangles arrondis de 6 px (--radius), comme les champs ; les pastilles restent aux filtres
+def test_buttons_have_two_levels_and_share_the_pill_shape():
+    # design v5 (ADR 0039) : boutons, menus déroulants et filtres en pilules ; les champs de saisie gardent le rayon des contrôles (10 px)
     for selector in ("button.primary, .btn {", ".btn-secondary, button.secondary {"):
         block = CSS[CSS.index(selector):CSS.index("}", CSS.index(selector))]
-        assert "border-radius: var(--radius)" in block, selector
-    assert "--radius: 6px" in CSS
+        assert "border-radius: var(--radius-pill)" in block, selector
+    assert "--radius: 10px" in CSS
     assert ".btn-arrow::after" in CSS and "mask:" in CSS
 
 
@@ -96,21 +96,23 @@ def test_main_actions_carry_the_arrow(client):
 def test_cards_use_the_panel_radius_and_the_shadow_token():
     card = CSS[CSS.index("\n.card {"):CSS.index("\n}", CSS.index("\n.card {"))]
     assert "var(--radius-card)" in card and "var(--shadow-card)" in card
-    # v4 : panneaux en aplat (ombre nulle dans les trois thèmes), rayon de 10 px
-    assert "--radius-card: 10px" in CSS and CSS.count("--shadow-card:") == 3          # sombre, clair, clair automatique
+    # v5 : tuiles sans bordure, rayon de 20 px ; l'ombre ne sert qu'en clair, où une tuile blanche doit se détacher du fond
+    assert "border:" not in card
+    assert "--radius-card: 20px" in CSS and CSS.count("--shadow-card:") == 3          # sombre, clair, clair automatique
 
 
-def test_filter_tabs_are_independent_pills():
+def test_filter_tabs_are_one_segmented_control():
+    """v5 : le choix actif monte d'un ton ; l'orange est réservé à l'élément suivi (une valeur par écran)."""
     tabs = CSS[CSS.index(".kind-tab {"):CSS.index("}", CSS.index(".kind-tab {"))]
     assert "var(--radius-pill)" in tabs
-    assert ".kind-tab.active { background: var(--brand);" in CSS
+    assert ".kind-tab.active { background: var(--surface-3); color: var(--text);" in CSS
 
 
-def test_section_index_tabs_are_numbered_and_track_the_current_section(client):
-    assert 'content: counter(sec, decimal-leading-zero)' in CSS
+def test_section_index_tabs_are_plain_and_track_the_current_section(client):
+    assert 'counter(sec' not in CSS                              # v5 : les sections ne sont pas des étapes, leur numéro n'apprenait rien
     assert '.section-index a[aria-current="true"]' in CSS
     html = client.get("/runs/run1").text
-    assert 'class="section-index"' in html                       # la numérotation est portée par le CSS : aucun numéro en dur
+    assert 'class="section-index"' in html
     assert not re.search(r'class="section-index".*?>\s*0\d', html, re.DOTALL)
 
 

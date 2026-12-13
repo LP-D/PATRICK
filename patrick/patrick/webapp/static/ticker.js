@@ -1,7 +1,7 @@
-/* Bandeau défilant des plus fortes variations (5 jours), en haut de TOUTES les pages (`base_v2.html`), comme les écrans de cours d'une
-   salle de marché. Données : `/api/movers` (calculées côté serveur toutes les 30 min). Le gabarit pose une première copie de la liste ;
-   ce script la double pour une boucle sans coupure, règle la vitesse selon la largeur réelle, et ne reconstruit le bandeau que si le
-   classement a changé (un rafraîchissement qui le reconstruirait à chaque fois relancerait l'animation depuis le début).
+/* Bandeau des plus fortes variations (5 jours), au-dessus de la barre du haut sur la Synthèse, les classes d'actifs et les pages de
+   lancement (`base_v2.html`). Immobile : les premières variations se lisent d'un coup d'œil, la suite se fait défiler de côté.
+   Données : `/api/movers` (calculées côté serveur toutes les 30 min). Le gabarit pose la liste ; ce script ne la reconstruit que si le
+   classement a changé, pour ne pas ramener au début quelqu'un qui la parcourt.
 
    Un clic sur un symbole : sur /ml, /dl et /rl il AJOUTE la cible à la sélection en cours (on compose un lot depuis le bandeau) ;
    ailleurs le lien ouvre la fiche de la cible. */
@@ -18,7 +18,6 @@
         return str.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; });
     }
 
-    var SPEED_PX_S = 45;            // vitesse de défilement (px par seconde) : lisible, sans fatigue
     var REFRESH_MS = 5 * 60 * 1000;
     var RETRY_MS = 30 * 1000;       // le classement peut ne pas être encore calculé au démarrage du serveur
     var signature = null;
@@ -42,32 +41,12 @@
         return li;
     }
 
-    function groupFor(data, hidden) {
+    function fill(data) {
         var ul = document.createElement("ul");
         ul.className = "ticker-group";
-        if (hidden) ul.setAttribute("aria-hidden", "true");
         (data.gainers || []).forEach(function (r) { ul.appendChild(itemFor(r, 1)); });
         (data.losers || []).forEach(function (r) { ul.appendChild(itemFor(r, -1)); });
-        if (hidden) Array.prototype.forEach.call(ul.querySelectorAll("a"), function (a) { a.tabIndex = -1; });
-        return ul;
-    }
-
-    // Une seule copie ne remplit pas toujours la largeur de l'écran : on répète jusqu'à la dépasser, sinon la boucle laisserait un vide.
-    function fill(data) {
-        track.replaceChildren();
-        var first = groupFor(data, false);
-        track.appendChild(first);
-        var guard = 0;
-        var base = first.cloneNode(true);
-        while (first.scrollWidth < viewport.clientWidth && guard++ < 8) {
-            Array.prototype.forEach.call(base.children, function (li) { first.appendChild(li.cloneNode(true)); });
-        }
-        var second = first.cloneNode(true);
-        second.setAttribute("aria-hidden", "true");
-        Array.prototype.forEach.call(second.querySelectorAll("a"), function (a) { a.tabIndex = -1; });
-        track.appendChild(second);
-        var width = first.scrollWidth || 1;
-        bar.style.setProperty("--ticker-duration", Math.max(20, Math.round(width / SPEED_PX_S)) + "s");
+        track.replaceChildren(ul);
     }
 
     function apply(data) {
@@ -105,6 +84,6 @@
         select.focus({ preventScroll: false });
     });
 
-    // Le gabarit pose déjà une copie de la liste (premier affichage sans attente) ; l'API la remplace par la version en boucle.
+    // Le gabarit pose déjà la liste (premier affichage sans attente) ; l'API la tient à jour.
     refresh();
 })();

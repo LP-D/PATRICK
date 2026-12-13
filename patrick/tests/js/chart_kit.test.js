@@ -94,6 +94,11 @@ assert.deepEqual([wc.i0, wc.i1, wc.first, wc.last, wc.abs], [1, 4, 10, 15, 5], "
 assert.equal(Math.round(wc.pct), 50);
 wc = K.windowChange(wx, wy, 2, 5);
 assert.deepEqual([wc.first, wc.last], [12, 15], "seule la fenêtre compte");
+// dates en millisecondes : le dernier point de la fenêtre compte (x + 1e-9 === x à cette échelle)
+const days = ["2026-12-09", "2026-12-10", "2026-12-11"].map((d) => Date.parse(d));
+assert.equal(K.windowChange(days, [100, 110, 121], days[0], days[2]).last, 121, "dernière séance incluse");
+assert.equal(K.upperBound(days, days[2]), 3);
+assert.equal(K.upperBound([1, 3, 5], 3), 2);
 assert.equal(K.windowChange(wx, wy, 20, 30), null, "aucun point visible");
 assert.equal(K.windowChange([0, 1], [0, 5], 0, 1).pct, null, "départ nul : pas de pourcentage");
 assert.ok(K.windowChange([0, 1], [10, 8], 0, 1).abs < 0, "baisse : variation négative");

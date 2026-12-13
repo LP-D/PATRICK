@@ -546,14 +546,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_home": {"fr": "Synthèse", "en": "Overview"},
     # feature/nav-categories-registry -- en-tetes de section de la sidebar
     # (webapp/nav_registry.py::CATEGORIES), deja en capitales.
-    "nav_cat_pilotage": {"fr": "PILOTAGE", "en": "CONTROL"},
-    "nav_cat_classes_actifs": {"fr": "CLASSES D'ACTIFS", "en": "ASSET CLASSES"},
-    "nav_cat_simulation": {"fr": "SIMULATION", "en": "SIMULATION"},
-    "nav_cat_patrimoine": {"fr": "PATRIMOINE", "en": "WEALTH"},
+    "nav_cat_pilotage": {"fr": "Pilotage", "en": "Control"},
+    "nav_cat_classes_actifs": {"fr": "Classes d'actifs", "en": "Asset classes"},
+    "nav_cat_simulation": {"fr": "Simulation", "en": "Simulation"},
+    "nav_cat_patrimoine": {"fr": "Patrimoine", "en": "Wealth"},
     "nav_launch": {"fr": "Lancer", "en": "Launch"},
     # Design system v3 shell (base_v2.html / static/shell.js).
     "skip_to_content": {"fr": "Aller au contenu", "en": "Skip to content"},
-    "brand_tagline": {"fr": "Recherche quantitative", "en": "Quant research"},
     "sidebar_toggle": {"fr": "Réduire / déplier la navigation", "en": "Collapse / expand navigation"},
     "nav_open": {"fr": "Ouvrir la navigation", "en": "Open navigation"},
     "topbar_more": {"fr": "Plus d'actions", "en": "More actions"},

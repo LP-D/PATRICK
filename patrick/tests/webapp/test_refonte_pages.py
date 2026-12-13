@@ -129,11 +129,13 @@ def test_the_stats_help_fragment_explains_a_run(seeded):
     assert {r["run_id"] for r in runs} == {"XLI_1_h1_a", "MC_1_h1_b"}
 
 
-def test_the_bar_is_on_every_page_except_the_launch_bar_page(seeded):
+def test_the_pvalue_help_is_only_on_pages_that_show_a_test(seeded):
+    """v5 (ADR 0039) : l'aide des p-values suit les pages qui en affichent (`{% set stats_help = true %}` en tête du gabarit)."""
     client = TestClient(app)
-    for path in ("/", "/runs", "/predictions", "/runs/XLI_1_h1_a/detail", "/vocabulary"):
+    for path in ("/", "/runs", "/predictions", "/runs/XLI_1_h1_a/detail"):
         assert 'id="stats-bar"' in client.get(path).text, path
-    assert 'id="stats-bar"' not in client.get("/ml").text
+    for path in ("/ml", "/vocabulary", "/reglages", "/strategies"):
+        assert 'id="stats-bar"' not in client.get(path).text, path
     assert 'data-run-id="XLI_1_h1_a"' in client.get("/runs/XLI_1_h1_a/detail").text
 
 
