@@ -14,6 +14,7 @@ import json
 import os
 import sqlite3
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,9 @@ from patrick.sync import merge as sync_merge
 from patrick.sync import tree as sync_tree
 from patrick.tracking import backup as backup_mod
 from patrick.tracking import db as trackdb
+
+# Un fichier du Drive coûte surtout l'attente de sa réponse (0,45 s par fichier le 13/12/2026, deux à quatre fichiers par run).
+COPIES_AT_ONCE = 8
 
 
 class Waits(core.SyncError):
@@ -161,8 +165,9 @@ def _copy_files(files: list[tuple[str, Path, int]], folder: Path, db_path: str, 
         if free - needed < keep:
             raise Waits(f"{needed / 1e9:.1f} Go à copier pour {free / 1e9:.1f} Go libres : il faut en garder {keep / 1e9:.1f}"
                         + (" pour la sauvegarde de la nuit" if volume == backups else ""))
-    for source, target, size in missing:
-        core._copy_from_share(source, target, size)
+    with ThreadPoolExecutor(COPIES_AT_ONCE) as pool:
+        for copy in [pool.submit(core._copy_from_share, *file) for file in missing]:
+            copy.result()
 
 
 def _receive_lot(lot: Lot, folder: Path, db_path: str, *, store_root: str, models_dir: Path, backup_dir: str | None) -> dict:
