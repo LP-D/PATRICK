@@ -371,24 +371,28 @@ def _restore_store(archive: Path, store_root: str) -> int:
 
 def _merge_store_indexes(root: Path, remote_index: dict, remote_series: dict) -> None:
     """Fusionne l'index et les dates d'observation du partage dans ceux du magasin local (rien de local n'est perdu ; les chemins
-    du partage deviennent des chemins locaux)."""
-    index_path = root / "_index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
-    for key, value in remote_index.items():
-        local = index.setdefault(key, {**value, "snapshots": []})
-        known = {e["snapshot_id"] for e in local["snapshots"]}
-        for entry in value["snapshots"]:
-            local_path = root.joinpath(*entry["path"].split("/"))
-            if entry["snapshot_id"] not in known and local_path.exists():
-                local["snapshots"].append({**entry, "path": str(local_path)})
-    index_path.write_text(json.dumps(index, indent=1), encoding="utf-8")
+    du partage deviennent des chemins locaux). Sous le même verrou que les enregistrements de cours (`update_json`)."""
+    from patrick.data.store import DataStore, update_json  # ce module charge pandas
 
-    series_path = root / "_series_observations.json"
-    series = json.loads(series_path.read_text(encoding="utf-8")) if series_path.exists() else {}
-    for symbol, obs in remote_series.items():
-        if symbol not in series or str(obs.get("date_max", "")) > str(series[symbol].get("date_max", "")):
-            series[symbol] = obs
-    series_path.write_text(json.dumps(series, indent=1), encoding="utf-8")
+    def known(index: dict, key: str) -> set[str]:
+        return {e["snapshot_id"] for e in index.get(key, {}).get("snapshots", [])}
+
+    before = DataStore(str(root)).info()                     # présence des fichiers contrôlée avant de prendre le verrou
+    arrived: dict[str, list[dict]] = {}
+    for key, value in remote_index.items():
+        seen = known(before, key)
+        files = ((e, root.joinpath(*e["path"].split("/"))) for e in value["snapshots"] if e["snapshot_id"] not in seen)
+        arrived[key] = [{**e, "path": str(path)} for e, path in files if path.exists()]
+    with update_json(str(root / "_index.json")) as index:
+        for key, entries in arrived.items():
+            seen = known(index, key)
+            local = index.setdefault(key, {**remote_index[key], "snapshots": []})
+            local["snapshots"].extend(e for e in entries if e["snapshot_id"] not in seen)
+
+    with update_json(str(root / "_series_observations.json"), sort_keys=True) as series:
+        for symbol, obs in remote_series.items():
+            if symbol not in series or str(obs.get("date_max", "")) > str(series[symbol].get("date_max", "")):
+                series[symbol] = obs
 
 
 # Lecture d'un partage en clair (format 2). Les chemins viennent du manifeste d'un autre PC : `sync_tree.safe_rel` les contrôle.

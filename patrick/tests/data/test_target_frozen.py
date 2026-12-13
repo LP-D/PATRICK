@@ -25,7 +25,7 @@ from patrick.data import freshness, quality
 from patrick.data import ingest as ingest_module
 from patrick.data.quality import FrozenTargetError
 from patrick.data.sources import fred_source, yfinance_source
-from patrick.data.store import DataStore
+from patrick.data.store import DataStore, update_json
 from patrick.pipeline import engine as engine_module
 from patrick.storage.cache_manager import LocalCache
 from patrick.tracking import data_health
@@ -249,10 +249,9 @@ def test_a_snapshot_built_before_the_check_is_downloaded_again_once(tmp_path, mo
     _yahoo(monkeypatch)
     _ingest(store, "TZFROZ")
     key = _objective("TZFROZ").raw_cache_key()
-    idx = store._read_index()
-    for entry in idx[key]["snapshots"]:
-        entry.pop(ATTR, None)                                              # instantané d'avant le contrôle
-    store._write_index(idx)
+    with update_json(store._index_path()) as idx:
+        for entry in idx[key]["snapshots"]:
+            entry.pop(ATTR, None)  # instantané d'avant le contrôle
     LocalCache().save_dataframe(f"{key}_local", store.load(key), max_age_days=30,
                                 extra_meta={"pit_version": store.latest_entry(key)["pit_version"]})
     calls = _yahoo(monkeypatch)
@@ -270,10 +269,9 @@ def test_a_synthetic_snapshot_without_a_recorded_quote_is_served_as_before(tmp_p
     _yahoo(monkeypatch)
     _ingest(store, "TZLIVE")
     key = _objective("TZLIVE").raw_cache_key()
-    idx = store._read_index()
-    for entry in idx[key]["snapshots"]:
-        entry.pop(ATTR, None)
-    store._write_index(idx)
+    with update_json(store._index_path()) as idx:
+        for entry in idx[key]["snapshots"]:
+            entry.pop(ATTR, None)
     os.remove(store._series_index_path())
     calls = _yahoo(monkeypatch)
     seen = _stop_at_registration(monkeypatch)

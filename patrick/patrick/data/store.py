@@ -16,12 +16,14 @@ them one by one into pandas memory.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import numpy as np
@@ -29,6 +31,7 @@ import pandas as pd
 
 from patrick.core import paths
 from patrick.core.clock import utc_today
+from patrick.system.interprocess_lock import file_lock
 
 
 def _default_store_dir() -> str:
@@ -68,6 +71,44 @@ def _read_json(path: str) -> dict:
     return _retry_locked(_load)
 
 
+def _write_json(path: str, data: dict, *, sort_keys: bool = False) -> None:
+    """Atomic write (worker process and web process both touch `_index.json`, see module docstring / `_default_store_dir`): writes to a
+    temp file in the SAME directory, then `os.replace()` -- an atomic rename on both Windows and Unix, unlike writing the target path
+    directly, which a concurrent reader could observe half-written.
+
+    `json.dumps` puis `write`, jamais `json.dump(f)` : ce dernier passe par l'encodeur en Python pur, 4,4 s au lieu de 0,8 s pour le même
+    contenu (index de 44 Mo, 13/12/2026), et tout ce temps compte dans l'attente des autres programmes."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    text = json.dumps(data, indent=1, sort_keys=sort_keys)
+    fd, tmp_path = tempfile.mkstemp(prefix=f"{stem}.", suffix=f"{ext}.tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        _retry_locked(lambda: os.replace(tmp_path, path))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp_path)
+        raise
+
+
+_UPDATE_TIMEOUT_S = 300.0
+
+
+@contextlib.contextmanager
+def update_json(path: str, *, sort_keys: bool = False) -> Iterator[dict]:
+    """Lecture, modification puis écriture de `_index.json` ou `_series_observations.json` par UN programme à la fois : le bloc reçoit le
+    contenu relu sous le verrou et le modifie sur place, il est écrit à la sortie du bloc (rien si une erreur l'interrompt).
+
+    Sans ce verrou, le serveur, le worker et les prédictions de la nuit se volaient des lignes : chacun réécrit le fichier entier, donc le
+    dernier effaçait ce que les autres avaient ajouté depuis sa lecture. Mesuré le 13/12/2026 : 3 092 fichiers de cours sur 105 928 sans
+    ligne, suivis d'un autre enregistrement au bout de 2 s en médiane (37 s pour une ligne gardée). À garder court : le bloc fait attendre
+    tous les autres programmes (jamais d'écriture de parquet dedans), et il n'est pas réentrant."""
+    with file_lock(f"{path}.lock", timeout_s=_UPDATE_TIMEOUT_S, poll_s=0.05):
+        data = _read_json(path)
+        yield data
+        _write_json(path, data, sort_keys=sort_keys)
+
+
 _INDEX_CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
 _INDEX_CACHE_LOCK = threading.Lock()
 
@@ -78,6 +119,12 @@ def _content_hash(df: pd.DataFrame) -> str:
     regardless of when `save()` is called."""
     row_hashes = pd.util.hash_pandas_object(df, index=True).values
     return hashlib.sha256(row_hashes.tobytes()).hexdigest()[:12]
+
+
+def frame_span(df: pd.DataFrame) -> dict:
+    """Ce que la ligne d'index dit d'une version sans ouvrir son fichier : taille et dates couvertes."""
+    return {"rows": len(df), "cols": int(df.shape[1]) if df.ndim == 2 else 1,
+            "date_min": str(df.index.min()) if len(df) else None, "date_max": str(df.index.max()) if len(df) else None}
 
 
 READJUST_TOLERANCE = 1e-6
@@ -130,7 +177,7 @@ class DataStore:
         """L'index pour LIRE (`exists`, `latest_snapshot_id`, `load`, `latest_entry`) : relu seulement quand le fichier a changé (date de modification et taille),
         sinon le dict déjà décodé. `_index.json` pèse 21 Mo sur la vraie base et le décoder coûte 0,13 s : `exists` et `load` l'ont relu à chaque appel, soit
         400 s sur les 655 s du lot « runs conseillés » (17/11/2026, `refit` de 465 cibles = 3 000 lectures). Le dict renvoyé est partagé : ne jamais le modifier
-        (`save` repart d'une lecture fraîche, `_read_index`)."""
+        (`save` modifie une lecture fraîche, `update_json`)."""
         path = self._index_path()
         try:
             stat = _retry_locked(lambda: os.stat(path))
@@ -145,29 +192,9 @@ class DataStore:
             _INDEX_CACHE[path] = (stamp, idx)       # lu après le `stat` : au pire un fichier plus récent que son cachet, relu au prochain appel
         return idx
 
-    def _write_index(self, idx: dict) -> None:
-        """Atomic write (worker process and web process both touch
-        `_index.json`, see module docstring / `_default_store_dir`): writes
-        to a temp file in the SAME directory, then `os.replace()` -- an
-        atomic rename on both Windows and Unix, unlike writing the target
-        path directly, which a concurrent reader could observe half-written
-        or which a second concurrent writer could interleave with."""
-        fd, tmp_path = tempfile.mkstemp(
-            prefix="_index.", suffix=".json.tmp", dir=self.root)
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(idx, f, indent=1)
-            _retry_locked(lambda: os.replace(tmp_path, self._index_path()))
-        except BaseException:
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-            raise
-
     @staticmethod
     def _write_parquet(df: pd.DataFrame, path: str) -> None:
-        """Atomic like `_write_index`: the Parquet file goes to a temporary file of the SAME directory, then `os.replace()`. Written
+        """Atomic like `_write_json`: the Parquet file goes to a temporary file of the SAME directory, then `os.replace()`. Written
         straight to its final name, a full disk left `raw_FCX__a09f723cf153.parquet` cut at 986 828 bytes (14/11/2026) -- a truncated
         file under the name of a real snapshot. The temporary name does not end in `.parquet` (`query()` globs `snapshot=*/*.parquet`)
         and is removed on any failure."""
@@ -234,45 +261,57 @@ class DataStore:
         point-in-time alignment version the frame was built under. Merged
         into an existing identical-content entry (the data is the same, the
         rule that produced it is recorded), which also moves that entry to
-        the end of the list: "latest" means "last produced"."""
+        the end of the list: "latest" means "last produced".
+
+        Tout ce qui est long (empreinte, comparaison à la version précédente, écriture du parquet) se fait hors du verrou de l'index ; la
+        ligne est ajoutée à une lecture fraîche, faite sous le verrou (`update_json`)."""
         content_hash = _content_hash(df)
-        idx = self._read_index()
-        entries = idx.setdefault(key, {}).setdefault("snapshots", [])
+        entries = self._read_index_shared().get(key, {}).get("snapshots", [])
+        entry = self._same_content(entries, content_hash)
+        if entry is None:
+            entry = self._write_snapshot(key, df, content_hash, entries[-1] if entries else None)
+        elif not meta:
+            return self._stamp(df, entry)
 
-        existing = next((e for e in entries if e["content_hash"] == content_hash), None)
-        if existing is not None:
-            if meta:
-                existing.update(meta)
-                entries.remove(existing)
-                entries.append(existing)
-                self._write_index(idx)
-            df.attrs["snapshot_id"] = existing["snapshot_id"]
-            df.attrs["data_hash"] = content_hash
-            return existing["snapshot_id"]
+        with update_json(self._index_path()) as idx:
+            entries = idx.setdefault(key, {}).setdefault("snapshots", [])
+            existing = self._same_content(entries, content_hash)
+            if existing is None:
+                entries.append({**entry, **(meta or {})})
+            else:
+                entry = existing
+                if meta:
+                    existing.update(meta)
+                    entries.remove(existing)
+                    entries.append(existing)
+        return self._stamp(df, entry)
 
-        readjust = readjustment(entries[-1], df, key) if entries else None
+    @staticmethod
+    def _same_content(entries: list[dict], content_hash: str) -> dict | None:
+        """La version la plus récente de ce contenu : le même contenu peut être inscrit sous deux jours (fusion avec l'autre PC, réparation)."""
+        return next((e for e in reversed(entries) if e["content_hash"] == content_hash), None)
+
+    @staticmethod
+    def _stamp(df: pd.DataFrame, entry: dict) -> str:
+        df.attrs["snapshot_id"] = entry["snapshot_id"]
+        df.attrs["data_hash"] = entry["content_hash"]
+        return entry["snapshot_id"]
+
+    def _write_snapshot(self, key: str, df: pd.DataFrame, content_hash: str, previous: dict | None) -> dict:
+        """Écrit le parquet d'une nouvelle version et renvoie sa ligne d'index, pas encore inscrite."""
+        readjust = readjustment(previous, df, key) if previous else None
         snapshot_date = utc_today().isoformat()
-        snapshot_id = f"{snapshot_date}__{self._safe_key(key)}__{content_hash}"
         path = self._snapshot_path(key, snapshot_date, content_hash)
         os.makedirs(self._partition_dir(snapshot_date), exist_ok=True)
         self._write_parquet(df, path)
-
-        entries.append({
-            "snapshot_id": snapshot_id,
+        return {
+            "snapshot_id": f"{snapshot_date}__{self._safe_key(key)}__{content_hash}",
             "content_hash": content_hash,
             "path": path,
-            "rows": len(df),
-            "cols": int(df.shape[1]) if df.ndim == 2 else 1,
-            "date_min": str(df.index.min()) if len(df) else None,
-            "date_max": str(df.index.max()) if len(df) else None,
+            **frame_span(df),
             "created_at": datetime.now(UTC).isoformat(),
             **({"readjusted_vs_previous": readjust} if readjust else {}),
-            **(meta or {}),
-        })
-        self._write_index(idx)
-        df.attrs["snapshot_id"] = snapshot_id
-        df.attrs["data_hash"] = content_hash
-        return snapshot_id
+        }
 
     # -- per-series last REAL observation (freshness) ----------------------
     # `ingest` joins the whole universe under `raw_<target>` and forward-fills
@@ -298,27 +337,16 @@ class DataStore:
         Without it, a target that is simply not re-downloaded would look as dead as one that is."""
         if not last_dates:
             return
-        idx = self._read_series_index()
         now = datetime.now(UTC).isoformat()
-        for symbol, date_max in last_dates.items():
-            if not date_max:
-                continue
-            date_max = str(pd.Timestamp(date_max).date())
-            entry = idx.get(symbol)
-            if entry is None or entry.get("date_max", "") < date_max:
-                entry = {"date_max": date_max, "source": source, "recorded_at": now}
-            idx[symbol] = {**entry, "checked_at": now}
-        fd, tmp_path = tempfile.mkstemp(prefix="_series_observations.", suffix=".json.tmp", dir=self.root)
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(idx, f, indent=1, sort_keys=True)
-            _retry_locked(lambda: os.replace(tmp_path, self._series_index_path()))
-        except BaseException:
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-            raise
+        with update_json(self._series_index_path(), sort_keys=True) as idx:
+            for symbol, date_max in last_dates.items():
+                if not date_max:
+                    continue
+                date_max = str(pd.Timestamp(date_max).date())
+                entry = idx.get(symbol)
+                if entry is None or entry.get("date_max", "") < date_max:
+                    entry = {"date_max": date_max, "source": source, "recorded_at": now}
+                idx[symbol] = {**entry, "checked_at": now}
 
     def series_observation(self, symbol: str) -> dict | None:
         return self._read_series_index().get(symbol)
