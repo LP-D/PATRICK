@@ -253,9 +253,14 @@ FastAPI + Jinja2, design system **v3 « Cockpit Pro »**
 - **Bandeau des plus fortes variations** : `templates/base_v2.html` (au-dessus de la barre du haut : Synthèse, classes d'actifs, pages de
   lancement) + `static/ticker.js`, données de `alerts.get_cached()` / `/api/movers`. Il défile en boucle de droite à gauche (`SPEED_PX_S`) ;
   arrêt sous la souris et au clavier, immobile sous `prefers-reduced-motion`.
-- **Derniers runs** (`templates/_recent_runs.html`, pages de lancement) : AUC de direction, Brier, et la réussite des annonces de hausse et
-  de baisse à part, chacune avec l'écart à sa base (`tracking/side_hits.py`, lu sur `prediction`, gardé en mémoire). À froid la liste
-  arrive par `/fragments/recent-runs` : la page n'attend jamais.
+- **Derniers résultats** (`templates/_recent_results.html`, pages `/ml` et `/dl`) : un lancement = un job, donc un run par horizon
+  (`tracking/recent_launches.py`). Le dernier est conclu en une phrase (bat la référence au contrôle final ou non, en service ou non) puis
+  chiffré horizon par horizon ; les cinq précédents tiennent sur une ligne, à l'horizon retenu. Colonnes : AUC de direction, Brier, et la
+  réussite des annonces de hausse et de baisse à part, chacune avec l'écart à sa base (`tracking/side_hits.py`, lu sur `prediction`, gardé
+  en mémoire). À froid la liste arrive par `/fragments/recent-results` : la page n'attend jamais. `app.js` la recharge à chaque fin de run,
+  et quand la file passe au suivant sans que la fin ait été vue. Ce cadre n'est jamais masqué : il remplace le rapport de fin de run, qui
+  s'effaçait au démarrage du suivant. Le détail et les fichiers (`_run_files`) sont sur la page du run ; `/runs/<job>` d'un lancement
+  terminé y renvoie.
 
 ## 7. Conventions clés
 

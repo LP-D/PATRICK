@@ -1,0 +1,55 @@
+{# « Derniers résultats » (`tracking/recent_launches.py`) : le dernier lancement terminé, conclu en une phrase puis chiffré horizon par horizon,
+   et les précédents sur une ligne (horizon retenu). Remplace le rapport de fin de run, effacé dès que la file passait au run suivant ; tout
+   le détail est sur la page du run. AUC, Brier, réussite des annonces de hausse et de baisse (une stratégie long seul ne vit que des
+   premières, une short seul que des secondes) : moyennes des plis de test. L'écart sous chaque réussite la compare à « toujours parier
+   dans ce sens ». Posé dans la page quand les chiffres sont en mémoire, sinon par `/fragments/recent-results`. #}
+{% from "_components.html" import status_badge %}
+{% macro value(v, key) %}<td class="n">{% if v is not none and v is defined %}{{ v | pmfmt(key) }}{% else %}<span class="na">—</span>{% endif %}</td>{% endmacro %}
+{% macro side(s, name) %}
+<td class="n"{% if s %} title="{{ t('recent_side_' ~ name, n=(s.n | num(0)), v=(s.hit | num(1, unit='%', scale=100)), b=(s.base | num(1, unit='%', scale=100))) }}"{% endif %}>{% if s %}<span class="rr-side"><span>{{ s.hit | num(1, unit='%', scale=100) }}</span> <span class="rr-gap{% if s.hit > s.base %} is-over{% endif %}">{{ (s.hit - s.base) | num(1, signed=true, unit='pt', scale=100) }}</span></span>{% else %}<span class="na">—</span>{% endif %}</td>
+{% endmacro %}
+{% macro figures(h) %}
+<tr>
+    <th scope="row"><a href="/runs/{{ h.run_id }}">{{ t('h_horizon_unit', h=h.horizon) }}</a></th>
+    {{ value(h.panel.AUC_dir if h.panel, 'AUC_dir') }}
+    {{ value(h.panel.Brier_up if h.panel, 'Brier_up') }}
+    {{ side(h.sides.up if h.sides, 'up') }}
+    {{ side(h.sides.down if h.sides, 'down') }}
+</tr>
+{% endmacro %}
+{% macro heading(l) %}<span class="rr-head"><a href="/runs/{{ l.kept.run_id }}">{{ l.name }}</a> <span class="rr-where" title="{{ l.target | iname }} · {{ l.target }}">{{ l.target | iname_short }}</span></span>{% endmacro %}
+
+{% set last = launches[0] %}
+{% set in_service = last.horizons | selectattr('champion') | map(attribute='horizon') | list %}
+<div class="rr-last">
+    {{ heading(last) }}
+    {% if last.status == 'done' %}
+    <p class="rr-verdict">{% if last.final %}{{ status_badge(t('rr_beats') if last.final.beats else t('rr_not'), 'ok' if last.final.beats else 'neutral') }}{% else %}{{ status_badge(t('rr_no_final'), 'neutral') }}{% endif %}</p>
+    {% if last.final and last.final.panel.AUC_dir is not none %}<p>{{ t('rr_final', h=t('h_horizon_unit', h=last.kept.horizon), auc=(last.final.panel.AUC_dir | pmfmt('AUC_dir')), brier=(last.final.panel.Brier_up | pmfmt('Brier_up'))) }}</p>{% endif %}
+    <p>{% if not in_service %}{{ t('rr_live_none') }}{% elif in_service | length == last.horizons | length %}{{ t('rr_live_all') }}{% else %}{{ t('rr_live_some', hs=(in_service | map('string') | join(', ')), u=t('day_suffix')) }}{% endif %}</p>
+    {% else %}
+    <p class="rr-verdict">{{ status_badge(last.status | run_status, 'error' if last.status == 'failed' else 'neutral') }}</p>
+    {% endif %}
+    <p class="rr-meta">{{ t('rr_finished', d=last.finished_at[:16]) }}{% if last.n_trials %} · {{ t('rr_trials', n=last.n_trials) }}{% endif %}</p>
+</div>
+<table class="rr-table">
+    <thead><tr>
+        <th scope="col"><span class="visually-hidden">{{ t('rd_horizon') }}</span></th>
+        <th scope="col" class="n" title="{{ t('metric_AUC_dir') }}">AUC</th>
+        <th scope="col" class="n" title="{{ t('metric_Brier_up') }}">Brier</th>
+        <th scope="col" class="n rr-wide">{{ t('recent_col_up') }}</th>
+        <th scope="col" class="n rr-wide">{{ t('recent_col_down') }}</th>
+    </tr></thead>
+    <tbody>{% for h in last.horizons %}{{ figures(h) }}{% endfor %}</tbody>
+    {% if launches | length > 1 %}
+    <tbody><tr class="rr-before"><th scope="rowgroup" colspan="5">{{ t('rr_before') }}</th></tr></tbody>
+    {% for l in launches[1:] %}
+    <tbody class="rr-old">
+        <tr><th scope="rowgroup" colspan="5">{{ heading(l) }}</th></tr>
+        {% if l.status == 'done' %}{{ figures(l.kept) }}{% else %}<tr><td colspan="5">{{ status_badge(l.status | run_status, 'error' if l.status == 'failed' else 'neutral') }}</td></tr>{% endif %}
+    </tbody>
+    {% endfor %}
+    {% endif %}
+</table>
+<p class="hint" data-keep>{{ t('recent_sides_hint') }}</p>
+<p class="hint" data-keep>{{ t('rr_hint') }}</p>

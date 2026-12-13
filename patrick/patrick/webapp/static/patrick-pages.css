@@ -276,27 +276,45 @@
 }
 .log-raw[open] > summary { margin-bottom: 8px; }
 
-.recent-runs { container-type: inline-size; margin: 8px 0 0; }
-/* Trois lignes par run : son nom sur toute la largeur, la cible et quatre chiffres alignés d'un run à l'autre, puis l'écart avec la base. */
-.recent-runs-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); }
-.recent-runs-table :is(th, td) { padding: 0; text-align: left; font-weight: 400; line-height: 20px; }
-.recent-runs-table .n { width: 56px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recent-runs-table thead th { padding-bottom: 4px; font-size: var(--fs-xs); color: var(--text-3); }
-.recent-runs-name th { padding-top: 12px; }
-.recent-runs-name th > span { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.recent-runs-where { display: none; flex: none; font-size: var(--fs-xs); color: var(--text-3); }
-.recent-runs-name a { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.recent-runs-name a:hover { text-decoration: underline; }
-.recent-runs-table .recent-runs-meta { overflow: hidden; padding-right: 8px; font-size: var(--fs-xs); color: var(--text-3); text-overflow: ellipsis; white-space: nowrap; }
-.recent-runs-under .n { font-size: var(--fs-xs); color: var(--text-3); }
-.recent-runs-under .is-over { color: var(--text); }
-/* Colonne étroite (téléphone, écran de 1024 px) : la cible n'a plus de place à côté des chiffres, elle passe à droite du nom. */
-@container (max-width: 340px) {
-  .recent-runs-where { display: block; }
-  .recent-runs-table tr:nth-child(2) .recent-runs-meta > span { visibility: hidden; }
+/* Page d'un run : boutons espacés, dont le libellé long passe à la ligne au lieu de sortir d'un écran de 320 px. */
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.run-actions > *, .run-actions button { max-width: 100%; }
+.run-actions :is(button, .btn-secondary) { height: auto; min-height: 36px; white-space: normal; }
+.run-files { font-size: var(--fs-sm); color: var(--text-2); }
+/* Derniers résultats : la conclusion du dernier lancement, puis un chiffre par colonne, alignés d'un horizon et d'un lancement à l'autre.
+   La réussite d'un sens et son écart à la base tiennent sur une ligne, sur deux quand la colonne est étroite (téléphone, 1024 px). */
+.recent-results { container-type: inline-size; }
+.rr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rr-head a { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.rr-head a:hover, .rr-table tbody th a:hover { text-decoration: underline; }
+.rr-where { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
+.rr-last p { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-2); }
+.rr-last .rr-verdict { margin: 8px 0; }
+.rr-last .rr-verdict .status-badge { height: auto; white-space: normal; }
+.rr-last .rr-meta { color: var(--text-3); }
+.rr-table { width: 100%; margin: 16px 0; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); line-height: 20px; }
+.rr-table :is(th, td) { padding: 4px 0; text-align: left; vertical-align: top; font-weight: 400; }
+.rr-table .n { width: 56px; padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-table .rr-wide { width: 112px; }
+.rr-table thead th { font-size: var(--fs-xs); color: var(--text-3); }
+.rr-table thead .rr-wide { padding-right: 52px; }                 /* l'en-tête au-dessus de la réussite, pas de l'écart */
+.rr-table tbody th a { color: var(--text-2); }
+.rr-table .rr-head a { color: var(--text); font-size: var(--fs-sm); }
+.rr-side { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; column-gap: 8px; }
+.rr-gap { min-width: 44px; font-size: var(--fs-xs); color: var(--text-3); }
+.rr-gap.is-over { color: var(--text-2); }
+.rr-before th { padding-top: 16px; font-size: var(--fs-xs); color: var(--text-3); }
+.rr-old tr:first-child th { padding-top: 8px; padding-bottom: 0; }
+.rr-old tr:last-child :is(th, td) { padding-top: 0; }
+@container (max-width: 400px) {
+  .rr-table :is(thead, tbody) .rr-wide { width: 60px; padding-right: 0; }
+  .rr-table .n { width: 52px; }
 }
-.recent-runs > .hint { margin: 16px 0 0; font-size: var(--fs-xs); }
-.recent-runs-foot { margin: 8px 0 0; font-size: var(--fs-sm); }
+.recent-results > .hint { margin: 4px 0 0; font-size: var(--fs-xs); }
+.recent-results-foot { margin: 12px 0 0; font-size: var(--fs-sm); }
+.results-arriving { animation: lazy-in 140ms linear; }           /* un résultat vient d'arriver : le même fondu que les blocs différés */
+@media (prefers-reduced-motion: reduce) { .results-arriving { animation: none; } }
+.dash-panel[hidden] { display: none; }
 
 /* Market preview (market.js) */
 .target-preview { margin: 0 0 var(--space-md); }

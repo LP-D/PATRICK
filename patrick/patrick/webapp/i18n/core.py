@@ -73,8 +73,6 @@ STRINGS: dict[str, dict[str, str]] = {
     # the rigor gates, for block summaries and the launch recap. Their state
     # is ALWAYS rendered, ON as much as OFF: a missing guarantee is
     # precisely the information that matters.
-    "recent_rel_trials": {"fr": "meilleur de {n} essai(s)", "en": "best of {n} trial(s)"},
-    "recent_col_run": {"fr": "Run", "en": "Run"},
     "recent_col_up": {"fr": "Hausse", "en": "Up"},
     "recent_col_down": {"fr": "Baisse", "en": "Down"},
     "recent_side_up": {"fr": "{n} annonces de hausse, {v} justes. Toujours parier sur la hausse : {b}.",
@@ -83,8 +81,20 @@ STRINGS: dict[str, dict[str, str]] = {
                          "en": "{n} down calls, {v} right. Always betting down: {b}."},
     "recent_sides_hint": {"fr": "Hausse, Baisse : part des annonces justes dans ce sens, et l'écart avec parier toujours dans ce sens.",
                           "en": "Up, Down: share of calls that way that were right, and the gap with always betting that way."},
-    "recent_rel_running": {"fr": "essais en cours", "en": "trials in progress"},
-    "recent_rel_none": {"fr": "aucun essai enregistré", "en": "no trial recorded"},
+    "rr_hint": {"fr": "Contrôle final : dernière période, jamais vue à l'entraînement. Référence : le dernier mouvement se répète.",
+                "en": "Final check: the last period, never seen in training. Benchmark: the last move repeats itself."},
+    "rr_beats": {"fr": "Bat la référence", "en": "Beats the benchmark"},
+    "rr_not": {"fr": "Ne bat pas la référence", "en": "Does not beat the benchmark"},
+    "rr_no_final": {"fr": "Contrôle final non calculé", "en": "Final check not computed"},
+    "rr_final": {"fr": "Contrôle final à l'horizon retenu ({h}) : AUC {auc}, Brier {brier}.",
+                 "en": "Final check at the chosen horizon ({h}): AUC {auc}, Brier {brier}."},
+    "rr_live_all": {"fr": "En service pour les prédictions : tous les horizons.", "en": "In use for predictions: every horizon."},
+    "rr_live_some": {"fr": "En service pour les prédictions : {hs} {u} seulement.",
+                     "en": "In use for predictions: {hs} {u} only."},
+    "rr_live_none": {"fr": "Pas en service pour les prédictions.", "en": "Not in use for predictions."},
+    "rr_finished": {"fr": "Terminé le {d}", "en": "Finished {d}"},
+    "rr_trials": {"fr": "meilleur de {n} essai(s) par horizon", "en": "best of {n} trial(s) per horizon"},
+    "rr_before": {"fr": "Avant, horizon retenu", "en": "Earlier, chosen horizon"},
 
     "gate_data_quality_enabled": {"fr": "Qualité", "en": "Quality"},
     "gate_purge": {"fr": "Purge", "en": "Purge"},
@@ -143,6 +153,7 @@ STRINGS: dict[str, dict[str, str]] = {
 
     "section_progress": {"fr": "Avancement", "en": "Progress"},
     "section_recent": {"fr": "Derniers runs", "en": "Recent runs"},
+    "section_results": {"fr": "Derniers résultats", "en": "Latest results"},
     "section_stock": {"fr": "Aperçu marché — cible choisie", "en": "Market overview — chosen target"},
     "no_run_yet": {"fr": "Aucun run pour l'instant — configure et lance à gauche.",
                    "en": "No run yet — configure and launch on the left."},
@@ -473,41 +484,14 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "status_error": {"fr": "Erreur : {error}", "en": "Error: {error}"},
     "status_done": {"fr": "Terminé en {elapsed}.", "en": "Done in {elapsed}."},
-    "results_title": {"fr": "Résultats", "en": "Results"},
-    "results_summary": {"fr": "{n} évaluations{tuned}.", "en": "{n} evaluations{tuned}."},
-    "results_summary_tuned": {"fr": " + {n} après tuning", "en": " + {n} after tuning"},
-    "results_best_config": {"fr": "Meilleure config", "en": "Best config"},
-    "results_leaderboard": {"fr": "Leaderboard (top {n}, triable par colonne)",
-                             "en": "Leaderboard (top {n}, sortable by column)"},
-    "artifact_leaderboard_csv": {"fr": "Leaderboard (CSV)", "en": "Leaderboard (CSV)"},
-    "artifact_leaderboard_xlsx": {"fr": "Leaderboard (Excel)", "en": "Leaderboard (Excel)"},
+    "rd_files": {"fr": "Fichiers", "en": "Files"},
+    "artifact_leaderboard_csv": {"fr": "Tous les essais (CSV)", "en": "All trials (CSV)"},
+    "artifact_leaderboard_xlsx": {"fr": "Tous les essais (Excel)", "en": "All trials (Excel)"},
     "artifact_tuned_csv": {"fr": "Configs affinées (CSV)", "en": "Refined configs (CSV)"},
-    "artifact_best_model": {"fr": "Meilleur modèle (joblib)", "en": "Best model (joblib)"},
+    "artifact_best_model": {"fr": "Modèle (joblib)", "en": "Model (joblib)"},
     "artifact_best_model_meta": {"fr": "Métadonnées (JSON)", "en": "Metadata (JSON)"},
-    # Fix report [per-horizon export] : un run multi-horizons exporte
-    # désormais un modèle par horizon (`best_model_h<horizon>`, cf.
-    # worker.py::_summarize_result) -- {h} substitué dynamiquement, une seule
-    # entrée couvre tous les horizons.
-    "artifact_best_model_h": {"fr": "Modèle h={h}j (joblib)", "en": "Model h={h}d (joblib)"},
-    "artifact_best_model_meta_h": {"fr": "Métadonnées h={h}j (JSON)", "en": "Metadata h={h}d (JSON)"},
 
     # Phase 2 — statistical validity
-    "stat_holdout": {"fr": "Holdout terminal ({n} obs. jamais vues) : {score}",
-                      "en": "Terminal holdout ({n} unseen obs.): {score}"},
-    "stat_dm_significant": {"fr": "Diebold-Mariano vs {baseline} : p={p} — significatif",
-                             "en": "Diebold-Mariano vs {baseline}: p={p} — significant"},
-    "stat_dm_not_significant": {"fr": "Diebold-Mariano vs {baseline} : p={p} — non significatif",
-                                 "en": "Diebold-Mariano vs {baseline}: p={p} — not significant"},
-    "stat_cumulative_trials": {"fr": "{n} essais cumulés sur cette cible/horizon (tout l'historique)",
-                                "en": "{n} cumulative trials on this target/horizon (full history)"},
-    "stat_pbo": {"fr": "PBO (surapprentissage de backtest) : {pbo} ({n} combinaisons)",
-                 "en": "PBO (backtest overfitting): {pbo} ({n} combinations)"},
-    "stat_pbo_reliability": {
-        "fr": "IC 90% du PBO (bootstrap, {n} combinaisons) : [{lo}, {hi}] — un PBO issu d'un run "
-              "unique n'est pas interprétable isolément",
-        "en": "PBO 90% CI (bootstrap, {n} combinations): [{lo}, {hi}] — a single-run PBO is not "
-              "interpretable in isolation",
-    },
 
     # market.js
     "preview_loading": {"fr": "Chargement…", "en": "Loading…"},
@@ -930,10 +914,6 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
         "confirm_line_combos", "confirm_line_combos_unknown", "confirm_line_models",
         "confirm_line_staged", "confirm_line_exhaustive", "confirm_line_topk",
         "confirm_line_tuning", "confirm_line_tuning_off", "confirm_line_large",
-        "results_title", "results_summary", "results_summary_tuned", "results_best_config",
-        "results_leaderboard", "artifact_leaderboard_csv", "artifact_leaderboard_xlsx",
-        "artifact_tuned_csv", "artifact_best_model", "artifact_best_model_meta",
-        "artifact_best_model_h", "artifact_best_model_meta_h",
         "preview_loading", "preview_no_data", "preview_unavailable", "preview_load_error",
         "news_loading", "news_none", "news_load_error",
         "movers_updated_at",
@@ -942,8 +922,6 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
         "queue_eta", "queue_eta_end", "queue_eta_unknown", "queue_frise_unknown", "queue_eta_tip", "queue_item_eta_tip", "eta_basis_exact", "eta_basis_near",
         "eta_basis_family", "dur_short_d", "dur_short_h", "dur_short_min", "dur_short_lt", "status_running_hist", "status_running_overdue",
         "run_pause", "run_resume", "run_stop", "run_paused", "run_control_error",
-        "stat_holdout", "stat_dm_significant", "stat_dm_not_significant",
-        "stat_cumulative_trials", "stat_pbo", "stat_pbo_reliability",
         "preview_aria_empty", "preview_aria",
         "btn_confirm_launch", "btn_cancel", "confirm_line_target", "confirm_line_scheme",
         "confirm_line_combos", "confirm_line_combos_unknown", "confirm_line_queue",

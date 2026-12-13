@@ -605,32 +605,12 @@
    cellule de gauche (Configuration, très haute et dépliable) : plus elle grandissait, plus ils s'écartaient les uns des autres. #}
 <div class="station-side">
 
-{# Le titre suit l'état du panneau. « Avancement » au-dessus d'une liste de
-   runs passés décrivait une chose et en montrait une autre : au repos, ce
-   panneau ne montre pas l'avancement de quoi que ce soit, il montre
-   l'historique récent. `app.js` bascule le titre en même temps que le
-   contenu. #}
-<section class="dash-panel dash-progress" aria-labelledby="progress-title">
-    <h2 id="progress-title" class="dash-panel-title"
-        data-title-idle="{{ t('section_recent') }}"
-        data-title-active="{{ t('section_progress') }}">{{ t('section_progress') if initial_run_id else t('section_recent') }}</h2>
+{# Deux cadres, chacun son contenu. « Avancement » n'existe que pendant le suivi d'un run ; « Derniers résultats » reste TOUJOURS à l'écran :
+   dans une file, le run suivant démarre dans la seconde, et l'ancien rapport de fin de run s'effaçait avant d'avoir été lu. #}
+<section class="dash-panel dash-progress" id="progress-panel" aria-labelledby="progress-title" {% if not initial_run_id %}hidden{% endif %}>
+    <h2 id="progress-title" class="dash-panel-title">{{ t('section_progress') }}</h2>
     <div class="dash-panel-body">
-
-    {# Ce message ne vaut que si la colonne est REELLEMENT vide. Avec la liste
-       des derniers runs juste en dessous, « aucun run pour l'instant » etait
-       une contre-verite imprimee sur le premier ecran du produit. #}
-    <p id="no-run-message" class="hint {% if initial_run_id or recent_runs %}hidden{% endif %}">{{ t('no_run_yet') }}</p>
-
-    {# Au repos, cette colonne n'avait rien à montrer sur toute la hauteur du premier viewport : elle montre les derniers runs. Les chiffres
-       par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : s'ils ne sont pas en mémoire, la liste arrive après. #}
-    {% if recent_runs %}
-    <div id="recent-runs" class="recent-runs {% if initial_run_id %}hidden{% endif %}">
-        {% if recent_runs_ready %}{% include "_recent_runs.html" %}{% else %}{{ lazy_block('/fragments/recent-runs', 12, t('sb_loading'), t('lazy_retry')) }}{% endif %}
-        <p class="recent-runs-foot"><a href="/runs">{{ t('lg_full_history') }} →</a></p>
-    </div>
-    {% endif %}
-
-    <div id="status-panel" class="{% if not initial_run_id %}hidden{% endif %}">
+    <div id="status-panel">
         <p id="run-name-line" class="run-name-line"></p>
         <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
         {% include "_run_controls.html" %}
@@ -643,7 +623,20 @@
             <pre id="log-tail" class="log-tail"></pre>
         </details>
     </div>
-    <div id="results-panel" class="hidden"></div>
+    </div>
+</section>
+
+{# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : s'ils ne sont pas en mémoire, la liste arrive
+   après la page. `app.js` la recharge à la fin de chaque run. #}
+<section class="dash-panel dash-results" aria-labelledby="results-title">
+    <h2 id="results-title" class="dash-panel-title">{{ t('section_results') }}</h2>
+    <div class="dash-panel-body">
+    <div id="recent-results" class="recent-results">
+        {% if not launches %}<p class="hint" data-keep>{{ t('no_run_yet') }}</p>
+        {% elif launches_ready %}{% include "_recent_results.html" %}
+        {% else %}{{ lazy_block('/fragments/recent-results', 10, t('sb_loading'), t('lazy_retry')) }}{% endif %}
+    </div>
+    <p class="recent-results-foot"><a href="/runs">{{ t('lg_full_history') }} →</a></p>
     </div>
 </section>
 
