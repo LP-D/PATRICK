@@ -67,6 +67,7 @@ from patrick.tracking import (
     memo,
     method_tags,
     no_signal,
+    pooled_signal,
     retrain_advisor,
 )
 from patrick.tracking import db as trackdb
@@ -86,6 +87,7 @@ from patrick.webapp import (
     forms,
     forms_rl,
     fund_visuals,
+    home_board,
     icons,
     instruments,
     launch_batches,
@@ -306,7 +308,14 @@ templates.env.globals["panel_keys_for"] = metric_panel.keys_for
 templates.env.globals["panel_cells"] = metric_panel.cells
 templates.env.globals["panel_heads"] = metric_panel.heads
 templates.env.globals["panel_best"] = metric_panel.best_of
-templates.env.filters["pmfmt"] = lambda value, key: metric_panel.fmt(key, value)
+@pass_context
+def _pmfmt_filter(context, value, key):
+    """Une mesure de modèle. AUC, Brier et MCC gardent le point décimal des articles ; un pourcentage s'écrit comme tous ceux de la page."""
+    text = metric_panel.fmt(key, value)
+    return text.replace(".", ",") if text.endswith("%") and (context.get("lang") or i18n.DEFAULT_LANG) != "en" else text
+
+
+templates.env.filters["pmfmt"] = _pmfmt_filter
 
 
 def _horizon_label(h) -> str:
@@ -655,8 +664,6 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
     groups = forms_rl.rl_target_groups() if family == "rl" else forms.TARGET_GROUPS
     conn = trackdb.connect()
     try:
-        from patrick.tracking import pooled_signal
-
         evidence = {c["class"]: c for c in pooled_signal.class_summary(pooled_signal.load(conn))}
         symbols = [sym for items in groups.values() for sym, _ in items]
         depths = data_health.depth_by_symbol_for_form()
@@ -906,6 +913,34 @@ def home_fragment(request: Request, fdr_alpha: float = 0.10):
     return templates.TemplateResponse(
         request, "_home_details.html",
         {"overview": snap.value, **_view_context((cached_views.HOME_OVERVIEW, fdr_alpha, snap)), **_i18n_context(request, fdr_alpha=fdr_alpha)},
+    )
+
+
+@app.get("/fragments/home-live")
+def home_live_fragment(request: Request):
+    """Grande tuile de la Synthèse : part de bonnes directions semaine après semaine (`/reel` en donne le détail)."""
+    snap = cached_views.LIVE_BOARD.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_fragment(request, (cached_views.LIVE_BOARD, None, None))
+    return templates.TemplateResponse(
+        request, "_home_live.html",
+        {"board": snap.value, "series": home_board.weekly_series(snap.value), **_i18n_context(request)},
+    )
+
+
+@app.get("/fragments/home-signals")
+def home_signals_fragment(request: Request):
+    """Carte des signaux du jour : un avis par cible, colorée seulement là où un signal est démontré (`home_board.signal_map`)."""
+    snap = cached_views.LIVE_BOARD.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_fragment(request, (cached_views.LIVE_BOARD, None, None))
+    conn = trackdb.connect()
+    try:
+        proven = home_board.proven_pairs(pooled_signal.load(conn))
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request, "_home_signals.html", {"map": home_board.signal_map(snap.value["consensus"], proven), **_i18n_context(request)},
     )
 
 

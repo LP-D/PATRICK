@@ -495,9 +495,9 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 
 ## Affichage global — limites assumées (2026-12-08, paquet 12)
 
-- **Format des nombres (D23)** : écarts volontaires au filtre `num` -- `pmfmt` (panneau des mesures de modèle) garde le point décimal,
-  pour se comparer aux articles et aux journaux ; le JavaScript formate avec `toLocaleString(LANG)` (mêmes séparateurs en français) ;
-  182 `'%.Nf' | format(...)` subsistent dans les gabarits (point décimal), plafonnés par `test_numfmt`. Les « pb » (points de base) ne sont
+- **Format des nombres (D23)** : écarts volontaires au filtre `num` -- `pmfmt` (panneau des mesures de modèle) garde le point décimal
+  pour AUC, Brier et MCC, qui se comparent aux articles et aux journaux ; ses pourcentages prennent la virgule (v5, ADR 0039) ; le JavaScript formate avec `toLocaleString(LANG)` (mêmes séparateurs en français) ;
+  169 `'%.Nf' | format(...)` subsistent dans les gabarits (point décimal), plafonnés par `test_numfmt`. Les « pb » (points de base) ne sont
   pas unifiés.
 - **Santé statistique (D18)** : pi0 de Storey à lambda = 0,5, pas de lissage sur lambda ; non estimé sous 20 p-values. L'attendu des fausses
   découvertes BH (alpha · pi0 · découvertes) est une espérance, pas un compte.

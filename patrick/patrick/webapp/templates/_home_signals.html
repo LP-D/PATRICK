@@ -1,0 +1,19 @@
+{# Carte des signaux du jour (`/fragments/home-signals`, `home_board.signal_map`). Surface : horizons suivis ; couleur : seulement si un signal est démontré. #}
+{% if not map.groups %}
+<p class="sig-empty">{{ t('hb_map_empty') }}</p>
+{% else %}
+<div class="sig-map">
+  {% for g in map.groups %}
+  <section class="sig-group" style="{{ g.box }}">
+    <h3>{{ t('mkt_' ~ g.key) }}</h3>
+    <div class="sig-tiles">
+    {% for c in g.tiles %}{% set side = t('hb_up') if c.direction == 'UP' else t('hb_down') %}
+      <a class="sig-tile{{ (' is-up' if c.direction == 'UP' else ' is-down') if c.proven else '' }}" href="/targets/{{ c.target | urlencode }}" style="{{ c.box }};--a:{{ c.strength }}"
+         title="{{ c.target | iname }} · {{ side }} · {{ t('hb_tile_title', p=c.score | pct(0), n=c.n_horizons) }}{{ '' if c.proven else ' · ' ~ t('hb_unproven') }}"><span class="sig-box"><span class="sig-name">{{ c.target | iname_short }}</span><span class="sig-val">{{ '▲' if c.direction == 'UP' else '▼' }} {{ c.score | pct(0) }}</span></span></a>
+    {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<p class="hint sig-legend">{{ t('hb_map_hint', shown=map.n_shown, total=map.n_total, proven=map.n_proven) }}</p>
+{% endif %}

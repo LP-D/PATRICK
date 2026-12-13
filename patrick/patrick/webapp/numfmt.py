@@ -6,7 +6,8 @@ s'écrit « — ».
 
 Les filtres de gabarit `eur`, `pct` et `qty` (patrimoine, fonds) et le filtre général `num` passent tous par `number`. Écarts restants,
 volontaires et documentés (KNOWN_ISSUES, « Format des nombres ») :
-- `pmfmt` (panneau des mesures de modèle) garde le point décimal : ces mesures (AUC, Brier) se comparent aux articles et aux journaux ;
+- `pmfmt` (panneau des mesures de modèle) garde le point décimal pour AUC, Brier et MCC, qui se comparent aux articles et aux journaux ;
+  ses pourcentages (bonne direction) prennent la virgule ;
 - le JavaScript formate avec `toLocaleString(LANG)` / `Intl.NumberFormat`, qui donne les mêmes séparateurs en français (U+202F, virgule) ;
 - les anciens `'%.3f' | format(v)` des gabarits : leur nombre ne peut que baisser (test `test_numfmt`).
 """

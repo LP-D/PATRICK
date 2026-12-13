@@ -1,20 +1,18 @@
 <!doctype html>
 <html lang="{{ lang | default('fr') }}">
 <!--
-DESIGN SYSTEM v3 — "Cockpit Pro" (design-system/patrick/MASTER.md, section v3).
-Shell: collapsible icon sidebar (nav_registry is still the ONLY source of
-nav links), sticky topbar (location + command palette + theme), content
-column capped at --content-max. Light and dark themes; the explicit choice
-is persisted in localStorage and applied before first paint by the inline
-script below (no flash), otherwise the OS preference applies.
+DESIGN SYSTEM v5 (design-system/patrick/MASTER.md, ADR 0039) : espace de travail en tuiles.
+Coque : onglets d'espace en haut (une catégorie du registre de navigation par onglet), barre latérale limitée aux pages de l'espace
+ouvert, pages d'usage (vocabulaire, réglages…) en pied de barre latérale. `webapp/nav_registry.py` reste la SEULE source des liens.
+Thèmes clair et sombre : le choix explicite est gardé dans localStorage et posé avant le premier affichage par le script ci-dessous.
 -->
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0F0F10" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
     <title>{% block title %}PATRICK{% endblock %}</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235B8DEF'/%3E%3Cstop offset='1' stop-color='%233D63C9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cg stroke='%23fff' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M10 22v-4'/%3E%3Cpath d='M16 22v-8'/%3E%3Cpath d='M22 22v-6'/%3E%3C/g%3E%3Ccircle cx='22' cy='10' r='2.6' fill='%237CF0B8'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231D1D1F'/%3E%3Cg stroke='%23F5F5F7' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M10 23v-4'/%3E%3Cpath d='M16 23v-8'/%3E%3Cpath d='M22 23v-6'/%3E%3C/g%3E%3Ccircle cx='22' cy='10' r='2.6' fill='%23FF9F0A'/%3E%3C/svg%3E">
     <script>
         (function () {
             try {
@@ -67,7 +65,7 @@ script below (no flash), otherwise the OS preference applies.
                         <circle class="mark-head" cx="17" cy="7.5" r="2"/>
                     </svg>
                 </span>
-                <span class="brand-text">PATRICK<span class="brand-sub">{{ t('brand_tagline') }}</span></span>
+                <span class="brand-text">PATRICK</span>
             </a>
             {# Arborescence (style explorateur de VS Code) generee depuis webapp/nav_registry.py (seule source, cf.
                MASTER.md "Navigation Registry") -- jamais de <a> en dur ici. Categories et dossiers sont des boutons
@@ -122,6 +120,13 @@ script below (no flash), otherwise the OS preference applies.
                 })();
             </script>
             <div class="sidebar-footer">
+                {# Pages d'usage (Vocabulaire, Réglages, Santé, Diagnostics) : même forme qu'une entrée de navigation ; registre `UTILITY_ENTRIES`. #}
+                <div class="sidebar-utility">
+                    {% for u in utility_links(request.url.path) %}
+                    {% set u_label = t(u.label_key) if (t and u.label_key) else u.label %}
+                    <a href="{{ u.url }}" id="nav-{{ u.slug }}" title="{{ u_label }}"{% if u.active %} aria-current="page"{% endif %}>{{ nav_icon(u.slug) }}<span class="nav-label">{{ u_label }}</span></a>
+                    {% endfor %}
+                </div>
                 <nav class="sidebar-lang" aria-label="Langue / Language">
                     <a href="/set-lang/fr?next={{ request.url.path }}" class="{{ 'active' if (lang | default('fr')) == 'fr' else '' }}">fr</a>
                     <a href="/set-lang/en?next={{ request.url.path }}" class="{{ 'active' if (lang | default('fr')) == 'en' else '' }}">en</a>
@@ -132,29 +137,38 @@ script below (no flash), otherwise the OS preference applies.
         <div class="nav-scrim" id="nav-scrim" hidden></div>
 
         <div class="main-column">
-            {# Bandeau défilant des plus fortes variations (5 jours), sur toutes les pages : ticker.js double la liste pour la boucle et la
-               rafraîchit ; la copie posée ici évite un bandeau vide au premier affichage. Masqué tant que le classement n'est pas calculé. Le test
-               `is defined` garde les pages affichables par un serveur démarré avant la fusion (ancien Python, gabarits relus à chaud). #}
+            {# Bandeau des plus fortes variations (5 jours), immobile : Synthèse, classes d'actifs, et pages de lancement (un clic y ajoute la cible
+               à la sélection). Ailleurs il n'apprend rien : il n'est pas posé. ticker.js le rafraîchit ; la copie posée ici évite un bandeau vide au
+               premier affichage. Masqué tant que le classement n'est pas calculé. Le test `is defined` garde les pages affichables par un
+               serveur démarré avant la fusion (ancien Python, gabarits relus à chaud). #}
+            {% if request.url.path == '/' or (ns.cat and ns.cat.key in ('classes_actifs', 'modeles')) %}
             {% set ticker_data = movers_snapshot() if movers_snapshot is defined else {} %}
             <div class="ticker" id="market-ticker" role="region" aria-label="{{ t('movers_title') }}"{% if not (ticker_data.gainers or ticker_data.losers) %} hidden{% endif %}>
                 <div class="ticker-viewport"{% if ticker_data.updated_at %} title="{{ t('movers_updated_at', time=ticker_data.updated_at) }}"{% endif %}>
                     <div class="ticker-track" id="ticker-track">
                         <ul class="ticker-group">
-                            {% for row in ticker_data.gainers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-up">▲ +{{ "%.2f" | format(row.pct) }}%</span></a></li>{% endfor %}
-                            {% for row in ticker_data.losers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-down">▼ {{ "%.2f" | format(row.pct) }}%</span></a></li>{% endfor %}
+                            {% for row in ticker_data.gainers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-up">▲ {{ row.pct | num(2, true, '%') }}</span></a></li>{% endfor %}
+                            {% for row in ticker_data.losers %}<li><a class="ticker-item movers-pick" href="/targets/{{ row.symbol | urlencode }}" data-symbol="{{ row.symbol }}" title="{{ row.label }}"><span class="ticker-sym">{{ row.symbol }}</span><span class="ticker-pct movers-down">▼ {{ row.pct | num(2, unit='%') }}</span></a></li>{% endfor %}
                         </ul>
                     </div>
                 </div>
             </div>
+            {% endif %}
             <header class="topbar">
                 <button type="button" class="icon-btn mobile-only" id="nav-open" aria-controls="sidebar" aria-label="{{ t('nav_open') }}">{{ icon('menu') }}</button>
+                {# Onglets d'espace de travail : un par catégorie du registre, vers sa première page. En dessous de 1 040 px de barre, ils cèdent la place
+                   au menu « Parcourir » (patrick.css, requête de conteneur). #}
+                <nav class="workspace-tabs" aria-label="{{ t('nav_workspaces') }}">
+                    {% for section in sections %}<a href="{{ section.entries[0].url }}"{% if ns.cat and ns.cat.key == section.key %} aria-current="true"{% endif %}>{{ t(section.label_key) if t else section.label }}</a>
+                    {% endfor %}
+                </nav>
                 {# Menu en blocs : toutes les pages d'un coup d'œil, par catégorie (carte de la catégorie courante à gauche, colonnes à droite). Généré depuis le
                    registre de navigation comme la barre latérale, jamais de lien en dur ; ouvert au clic, au clavier ou au survol (shell.js). #}
                 {% set mega_cat = ns.cat if ns.cat else sections[0] %}
                 {% macro mega_leaf(item) %}{% set label = t(item.label_key) if (t and item.label_key) else item.label %}<li><a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endmacro %}
                 <div class="topbar-mega desktop-only" id="mega">
                     <button type="button" class="mega-trigger" id="mega-trigger" aria-expanded="false" aria-controls="mega-panel" title="{{ t('nav_mega_aria') }}">
-                        {{ icon('grid', 15) }}<span>{{ t('nav_mega_trigger') }}</span>{{ icon('chevron-down', 14, 'mega-caret') }}
+                        {{ icon('grid', 16) }}<span class="mega-trigger-label">{{ t('nav_mega_trigger') }}</span>
                     </button>
                     <div class="mega-panel" id="mega-panel" role="group" aria-label="{{ t('nav_mega_aria') }}" hidden>
                         <div class="mega-feature">
@@ -181,34 +195,19 @@ script below (no flash), otherwise the OS preference applies.
                         </div>
                     </div>
                 </div>
-                <div class="topbar-crumbs">
-                    {% if ns.entry %}
-                    <span>{{ (t(ns.cat.label_key) if t else ns.cat.label) | lower | capitalize }}</span>
-                    {{ icon('chevron-right', 14) }}
-                    <a class="crumb-entry" href="{{ ns.entry.url }}">{{ t(ns.entry.label_key) if (t and ns.entry.label_key) else ns.entry.label }}</a>
-                    {# Pages enfants (détail d'un run, fiche d'une cible…) : le gabarit ajoute ses maillons avec la macro `crumb` ; le dernier est la page courante. #}
-                    {% block crumb_trail %}{% endblock %}
-                    {% else %}
-                    <span class="crumb-current">{{ self.title() | replace("PATRICK — ", "") | replace("PATRICK - ", "") }}</span>
-                    {% endif %}
-                </div>
                 <div class="topbar-actions">
                     {# Puce « machine » : run en cours, avancement, temps pour vider la file (shell.js, toutes les pages). #}
                     <a class="machine-chip" id="machine-chip" href="/ml#machine-card" hidden>{{ icon('cpu', 14) }}<span class="machine-chip-text"></span></a>
                     {# Puce « nuit » (D21) : seulement si la dernière tâche de nuit a échoué, été partielle ou manquée (shell.js, /api/night-status). #}
                     <a class="machine-chip night-chip" id="night-chip" href="/sante#nuit" hidden>{{ icon('moon', 14) }}<span class="machine-chip-text"></span></a>
                     <button type="button" class="icon-btn pin-toggle" id="pin-toggle" aria-pressed="false" aria-label="{{ t('pin_add') }} (P)" title="{{ t('pin_add') }} (P)">{{ icon('star') }}</button>
-                    <button type="button" class="search-trigger" id="cmdk-open" aria-haspopup="dialog" aria-controls="cmdk">
-                        {{ icon('search', 15) }}<span class="search-label">{{ t('cmdk_placeholder') }}</span><span class="kbd">Ctrl K</span>
+                    <button type="button" class="search-trigger" id="cmdk-open" aria-haspopup="dialog" aria-controls="cmdk" title="{{ t('cmdk_placeholder') }}">
+                        {{ icon('search') }}<span class="search-label">{{ t('search_short') }}</span><span class="kbd">Ctrl K</span>
                     </button>
-                    {# ≤ 480 px : la barre déborderait (WCAG 1.4.10, 320 px) ; ces boutons passent dans le menu « Plus d'actions » (shell.js), libellés
-                       visibles tirés de leur aria-label. Au-delà, l'enveloppe est `display: contents` : barre, ordre et tabulation inchangés. #}
+                    {# ≤ 640 px : la cloche et le thème passent dans le menu « Plus d'actions » (shell.js), libellés visibles tirés de leur aria-label.
+                       Au-delà, l'enveloppe est `display: contents` : barre, ordre et tabulation inchangés. #}
                     <button type="button" class="icon-btn topbar-more-btn" id="topbar-more-btn" aria-expanded="false" aria-controls="topbar-more" aria-label="{{ t('topbar_more') }}" title="{{ t('topbar_more') }}">{{ icon('more') }}</button>
                     <div class="topbar-more" id="topbar-more">
-                        {% for u in utility_links(request.url.path) %}
-                        {% set u_label = t(u.label_key) if (t and u.label_key) else u.label %}
-                        <a class="icon-btn" href="{{ u.url }}" id="nav-{{ u.slug }}" title="{{ u_label }}" aria-label="{{ u_label }}" {% if u.active %}aria-current="page"{% endif %}>{{ nav_icon(u.slug) }}</a>
-                        {% endfor %}
                         <button type="button" class="icon-btn notify-toggle" id="notify-toggle" aria-pressed="false" aria-label="{{ t('nt_toggle_off') }}" title="{{ t('nt_toggle_off') }}">
                             <span class="icon-bell-on" hidden>{{ icon('bell') }}</span><span class="icon-bell-off">{{ icon('bell-off') }}</span>
                         </button>
@@ -219,7 +218,19 @@ script below (no flash), otherwise the OS preference applies.
                 </div>
             </header>
 
-            <main class="main-content" id="main">
+            <main class="main-content{{ '' if ns.entry and self.crumb_trail() | trim else ' is-top-page' }}" id="main">
+                {# Fil de localisation : visible seulement sur une page enfant (run, fiche d'un actif…). Ailleurs l'onglet et la barre latérale disent déjà où l'on est. #}
+                <div class="topbar-crumbs">
+                    {% if ns.entry %}
+                    <span>{{ t(ns.cat.label_key) if t else ns.cat.label }}</span>
+                    {{ icon('chevron-right', 14) }}
+                    <a class="crumb-entry" href="{{ ns.entry.url }}">{{ t(ns.entry.label_key) if (t and ns.entry.label_key) else ns.entry.label }}</a>
+                    {# Pages enfants (détail d'un run, fiche d'une cible…) : le gabarit ajoute ses maillons avec la macro `crumb` ; le dernier est la page courante. #}
+                    {% block crumb_trail %}{% endblock %}
+                    {% else %}
+                    <span class="crumb-current">{{ self.title() | replace("PATRICK — ", "") | replace("PATRICK - ", "") }}</span>
+                    {% endif %}
+                </div>
                 {# Contexte de reproductibilite (run detail) : bloc imprime en
                    tete de contenu -- un enfant qui definit un bloc absent du
                    parent verrait son contenu disparaitre sans erreur Jinja. #}
@@ -263,14 +274,12 @@ script below (no flash), otherwise the OS preference applies.
     {% endfor %}
     <script id="cmdk-data" type="application/json">{{ cmdk_items | tojson }}</script>
 
-    {# Bandeau d'aide statistique (p-values, procédure du run affiché) : replié en bas de page, déplié à la demande. Pas sur
-       les pages de lancement (/ml, /dl, /rl), qui portent déjà leur propre barre d'action collée en bas. #}
-    {% if request.url.path not in ('/ml', '/dl', '/rl') %}
+    {# Aide statistique (p-values, procédure du run affiché) : une pastille en bas à droite, dépliée à la demande. Seulement sur les pages qui affichent
+       un test : le gabarit de la page pose `{% set stats_help = true %}` en tête. #}
+    {% if stats_help is defined and stats_help %}
     <aside class="stats-bar" id="stats-bar" data-open="false" data-run-id="{{ stats_run_id | default('') }}" aria-label="{{ t('sb_label') if t else 'Statistics help' }}">
         <button type="button" class="stats-bar-toggle" id="stats-bar-toggle" aria-expanded="false" aria-controls="stats-bar-panel">
             {{ icon('info', 15) }}<span class="stats-bar-label">{{ t('sb_label') if t else 'Understand p-values' }}</span>
-            <span class="stats-bar-hint">{{ t('sb_hint') if t else '' }}</span>
-            <span class="stats-bar-caret" aria-hidden="true">▴</span>
         </button>
         <div class="stats-bar-panel" id="stats-bar-panel" hidden>
             <div class="stats-bar-tools">

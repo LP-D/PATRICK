@@ -7,10 +7,10 @@
 <div class="metric-grid">
     <div class="metric"><div class="metric-label">{{ t('earn_t_n') }}</div><div class="metric-value pk-mono">{{ st.n }}</div>
         <div class="metric-reliability hint"><span class="status-badge status-{{ 'ok' if st.reliability.level in ['bon', 'moyen'] else 'warning' }}">{{ t('earn_rel_label') }} : {{ t('earn_level_' ~ st.reliability.level) }}</span></div></div>
-    <div class="metric"><div class="metric-label">{{ t('earn_t_mean_abs') }}</div><div class="metric-value pk-mono">{{ '%.2f' | format(st.mean_abs * 100) }} %</div>
-        <div class="metric-reliability hint">{% if st.q10 is not none %}{{ t('earn_t_range', lo=('%.1f' | format(st.q10 * 100)), hi=('%.1f' | format(st.q90 * 100))) }}{% endif %}</div></div>
+    <div class="metric"><div class="metric-label">{{ t('earn_t_mean_abs') }}</div><div class="metric-value pk-mono">{{ st.mean_abs | num(2, unit='%', scale=100) }}</div>
+        <div class="metric-reliability hint">{% if st.q10 is not none %}{{ t('earn_t_range', lo=(st.q10 | num(1, scale=100)), hi=(st.q90 | num(1, scale=100))) }}{% endif %}</div></div>
     <div class="metric"><div class="metric-label">{{ t('earn_t_pup') }}</div><div class="metric-value pk-mono">{{ '%.0f' | format(st.p_up * 100) }} %</div>
-        <div class="metric-reliability hint">{{ t('earn_t_sigma', v=('%.2f' | format(st.sigma * 100))) }}</div></div>
+        <div class="metric-reliability hint">{{ t('earn_t_sigma', v=(st.sigma | num(2, scale=100))) }}</div></div>
     {% if st.beat_rate == st.beat_rate %}<div class="metric"><div class="metric-label">{{ t('earn_t_beat') }}</div><div class="metric-value pk-mono">{{ '%.0f' | format(st.beat_rate * 100) }} %</div></div>{% endif %}
 </div>
 {% if st.n < cfg.min_events %}<p class="banner banner-warning" role="note">{{ t('earn_t_small_n', n=st.n, m=cfg.min_events) }}</p>{% endif %}

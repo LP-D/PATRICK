@@ -13,6 +13,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "day_suffix": _s("j", "d"),
     # --- menu en blocs (barre du haut) et bouton retour en haut
     "nav_mega_trigger": _s("Parcourir", "Browse"),
+    "nav_workspaces": _s("Espaces de travail", "Workspaces"),
+    "search_short": _s("Rechercher", "Search"),
     "nav_mega_aria": _s("Toutes les pages, par catégorie", "All pages, by category"),
     "nav_mega_open": _s("Ouvrir {page}", "Open {page}"),
     "nav_cat_desc_pilotage": _s("Suivre vos modèles, vos signaux, vos recherches et la santé des données, au même endroit.",

@@ -546,14 +546,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_home": {"fr": "Synthèse", "en": "Overview"},
     # feature/nav-categories-registry -- en-tetes de section de la sidebar
     # (webapp/nav_registry.py::CATEGORIES), deja en capitales.
-    "nav_cat_pilotage": {"fr": "PILOTAGE", "en": "CONTROL"},
-    "nav_cat_classes_actifs": {"fr": "CLASSES D'ACTIFS", "en": "ASSET CLASSES"},
-    "nav_cat_simulation": {"fr": "SIMULATION", "en": "SIMULATION"},
-    "nav_cat_patrimoine": {"fr": "PATRIMOINE", "en": "WEALTH"},
+    "nav_cat_pilotage": {"fr": "Pilotage", "en": "Control"},
+    "nav_cat_classes_actifs": {"fr": "Classes d'actifs", "en": "Asset classes"},
+    "nav_cat_simulation": {"fr": "Simulation", "en": "Simulation"},
+    "nav_cat_patrimoine": {"fr": "Patrimoine", "en": "Wealth"},
     "nav_launch": {"fr": "Lancer", "en": "Launch"},
     # Design system v3 shell (base_v2.html / static/shell.js).
     "skip_to_content": {"fr": "Aller au contenu", "en": "Skip to content"},
-    "brand_tagline": {"fr": "Recherche quantitative", "en": "Quant research"},
     "sidebar_toggle": {"fr": "Réduire / déplier la navigation", "en": "Collapse / expand navigation"},
     "nav_open": {"fr": "Ouvrir la navigation", "en": "Open navigation"},
     "topbar_more": {"fr": "Plus d'actions", "en": "More actions"},
@@ -657,10 +656,19 @@ STRINGS: dict[str, dict[str, str]] = {
     "notes_delete": {"fr": "Supprimer", "en": "Delete"},
     "assetpanel_returns": {"fr": "Rendements (horizons du pipeline)", "en": "Returns (pipeline horizons)"},
     "assetpanel_long_window": {"fr": "Vue longue période", "en": "Longer-window view"},
-    "assetpanel_zscore": {"fr": "Z-score (60 barres)", "en": "Z-score (60 bars)"},
-    "assetpanel_ma": {"fr": "Cours vs moyenne mobile", "en": "Price vs moving average"},
-    "assetpanel_vol_current": {"fr": "courante (20 barres)", "en": "current (20 bars)"},
-    "assetpanel_vol_long_run": {"fr": "long terme (~252 barres)", "en": "long-run (~252 bars)"},
+    "assetpanel_zscore": {"fr": "Z-score (60 séances)", "en": "Z-score (60 sessions)"},
+    "assetpanel_ma": {"fr": "Écart à la", "en": "Gap to"},
+    "assetpanel_key_stats": {"fr": "Statistiques clés", "en": "Key statistics"},
+    "assetpanel_range_day": {"fr": "Fourchette de la séance", "en": "Session range"},
+    "assetpanel_range_year": {"fr": "Fourchette sur 52 semaines", "en": "52-week range"},
+    "assetpanel_range_aria": {"fr": "{label} : {last}, entre {low} et {high}", "en": "{label}: {last}, between {low} and {high}"},
+    "assetpanel_open": {"fr": "Ouverture", "en": "Open"},
+    "assetpanel_prev_close": {"fr": "Clôture précédente", "en": "Previous close"},
+    "assetpanel_volume": {"fr": "Volume", "en": "Volume"},
+    "assetpanel_returns_h": {"fr": "Rendements", "en": "Returns"},
+    "assetpanel_bars": {"fr": "séances", "en": "sessions"},
+    "assetpanel_vol_current": {"fr": "Volatilité (20 séances)", "en": "Volatility (20 sessions)"},
+    "assetpanel_vol_long_run": {"fr": "Volatilité (~252 séances)", "en": "Volatility (~252 sessions)"},
 
     # "Observation station" world — chrome: theme toggle and activity
     # record strip. The theme button names the current STATE, not the
@@ -941,7 +949,8 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
         # feature/ticker-stats-panel (asset_stats.js)
         "assetpanel_error", "assetpanel_insufficient",
         "assetpanel_load_error", "assetpanel_returns", "assetpanel_long_window", "cone_95", "cone_68", "notes_title", "notes_day", "notes_text", "notes_placeholder", "notes_add", "notes_delete",
-        "assetpanel_zscore", "assetpanel_ma", "assetpanel_vol_current", "assetpanel_vol_long_run", # feature/shap-waterfall (shap_waterfall.js)
+        "assetpanel_key_stats", "assetpanel_range_day", "assetpanel_range_year", "assetpanel_range_aria", "assetpanel_open", "assetpanel_prev_close",
+        "assetpanel_volume", "assetpanel_returns_h", "assetpanel_bars", "assetpanel_zscore", "assetpanel_ma", "assetpanel_vol_current", "assetpanel_vol_long_run", # feature/shap-waterfall (shap_waterfall.js)
         "shap_loading", "shap_load_error", "shap_unavailable", "shap_caption", "shap_plain_for", "shap_plain_against",
         "shap_units_hint", "shap_units_hint_probability", "shap_class_0", "shap_class_1", "shap_class_2", "shap_class_3",
     ]

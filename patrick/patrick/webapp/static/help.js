@@ -87,7 +87,24 @@
             if (head && head !== el && (head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
                     && !head.contains(el)) return head;
         }
-        return pageTitle(el);
+        return pageTitle(el) || titleOfPreviousBlock(el) || neighbourRow(el);
+    }
+
+    // Note sans titre dans son cadre : la rangée de réglages voisine (avant ou après) accueille son « ? ».
+    function neighbourRow(el) {
+        var near = [el.previousElementSibling, el.nextElementSibling];
+        for (var i = 0; i < near.length; i++) {
+            if (near[i] && near[i].querySelector("select, input") && window.getComputedStyle(near[i]).display === "flex") return near[i];
+        }
+        return null;
+    }
+
+    // Note hors de tout cadre, sous un bloc titré : c'est ce bloc qu'elle explique.
+    function titleOfPreviousBlock(el) {
+        if (el.parentElement && el.parentElement.closest(CONTAINERS)) return null;
+        var prev = el.previousElementSibling;
+        while (prev && prev.matches(STATIC)) prev = prev.previousElementSibling;
+        return prev && prev.querySelector ? prev.querySelector(SECTION_HEADINGS) : null;
     }
 
     function contextName(node) {

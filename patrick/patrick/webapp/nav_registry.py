@@ -50,12 +50,12 @@ class NavEntry:
 
 # Ordre fixe, jamais trie : c'est l'ordre des sections dans la sidebar.
 CATEGORIES: tuple[NavCategory, ...] = (
-    NavCategory("pilotage", "PILOTAGE", "nav_cat_pilotage"),
-    NavCategory("modeles", "MODÈLES", "nav_cat_models"),
-    NavCategory("classes_actifs", "CLASSES D'ACTIFS", "nav_cat_classes_actifs"),
-    NavCategory("simulation", "SIMULATION", "nav_cat_simulation"),
-    NavCategory("patrimoine", "PATRIMOINE", "nav_cat_patrimoine"),
-    NavCategory("connaissances", "CONNAISSANCES", "nav_cat_connaissances"),
+    NavCategory("pilotage", "Pilotage", "nav_cat_pilotage"),
+    NavCategory("modeles", "Modèles", "nav_cat_models"),
+    NavCategory("classes_actifs", "Classes d'actifs", "nav_cat_classes_actifs"),
+    NavCategory("simulation", "Simulation", "nav_cat_simulation"),
+    NavCategory("patrimoine", "Patrimoine", "nav_cat_patrimoine"),
+    NavCategory("connaissances", "Connaissances", "nav_cat_connaissances"),
 )
 
 # Sous-dossiers de l'arborescence. Un dossier prend la place de sa premiere entree (plus petit `order`) dans sa categorie ;

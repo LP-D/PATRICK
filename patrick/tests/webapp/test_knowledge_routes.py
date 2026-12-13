@@ -33,7 +33,7 @@ def test_the_knowledge_section_is_a_sixth_category_with_three_pages():
     assert urls == ["/connaissances", "/connaissances/cours", "/connaissances/dictionnaire"]
 
 
-@pytest.mark.parametrize("lang, label", [("fr", "CONNAISSANCES"), ("en", "KNOWLEDGE")])
+@pytest.mark.parametrize("lang, label", [("fr", "Connaissances"), ("en", "Knowledge")])
 def test_the_section_appears_in_the_sidebar_and_the_command_palette(lang, label):
     html = _client(lang).get("/connaissances").text
     assert label in html and 'href="/connaissances/dictionnaire"' in html and '"url": "/connaissances/dictionnaire"' in html

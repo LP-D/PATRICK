@@ -1,4 +1,5 @@
 {% extends "base_v2.html" %}
+{% set stats_help = true %}
 {% from "_components.html" import status_badge, data_table, metric, empty_state, up_down, crumb, asset_panel, lazy_block, mcc_gap, rel_time %}
 {% block title %}PATRICK — {{ target | iname }}{% endblock %}
 
@@ -30,19 +31,28 @@
 <nav class="section-index" aria-label="{{ t('rd_sections_aria') }}">
     <span class="section-index-label">{{ t('rd_sections') }}</span>
     <a href="#marche">{{ t('as_market_h') }}</a>
-    {% if fiche.context %}<a href="#contexte">{{ t('eq_context_h') }}</a>{% endif %}
     <a href="#signaux">{{ t('as_signals_h') }}</a>
-    <a href="#champions">{{ t('ch_title') }}</a>
-    {% if fiche.context %}<a href="#valorisation">{{ t('val_nav') }}</a>{% endif %}
+    {% if fiche.context %}<a href="#contexte">{{ t('eq_context_h') }}</a>{% endif %}
     <a href="#volatilite">{{ t('vf_nav') }}</a>
+    {% if fiche.context %}<a href="#valorisation">{{ t('val_nav') }}</a>{% endif %}
+    <a href="#champions">{{ t('ch_title') }}</a>
     <a href="#actualites">{{ t('as_news_h') }}</a>
     <a href="#fonds">{{ t('as_funds_h') }}</a>
     <a href="#entrainements">{{ t('as_runs_h') }}</a>
 </nav>
 
-{# Cours, graphique zoomable et statistiques : le même panneau que les pages de classes d'actifs (asset_stats.js), rempli après l'affichage. #}
-<section id="marche" class="asset-hero">{{ asset_panel(target, target | iname, fiche.slug, events=true) }}</section>
+{# Une mosaïque : le cours à gauche, ses repères à droite (asset_stats.js remplit les deux avec la même série), puis chaque lecture dans sa tuile. #}
+<div class="mosaic">
+<section id="marche" class="asset-hero span-8">{{ asset_panel(target, target | iname, fiche.slug, events=true) }}</section>
+<section id="instrument" class="card instrument span-4" aria-label="{{ t('assetpanel_key_stats') }}">
+    <div class="skeleton-line sk-70 sk-gap-lg"></div><div class="skeleton-line sk-100 sk-gap-lg"></div><div class="skeleton-line sk-85 sk-gap-lg"></div><div class="skeleton-line sk-94"></div>
+</section>
 
+<section id="signaux" class="card span-8">
+    <h2>{{ t('as_signals_h') }}</h2>
+    {{ lazy_block('/fragments/asset-signals/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
+</section>
+<div class="stack span-4">
 {% if fiche.context %}
 <section id="contexte" class="card">
     <h2>{{ t('eq_context_h') }}</h2>
@@ -54,12 +64,12 @@
     </p>
     <p class="hint">{{ t('as_ctx_foot') }}</p>
 </section>
-
 {% endif %}
-<section id="signaux" class="card">
-    <h2>{{ t('as_signals_h') }}</h2>
-    {{ lazy_block('/fragments/asset-signals/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
+<section id="volatilite" class="card">
+    <h2>{{ t('vf_title') }}</h2>
+    {{ lazy_block('/fragments/vol-forecast/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
+</div>
 
 <section id="cours-signaux" class="card">
     <h2>{{ t('ps_title') }}</h2>
@@ -67,40 +77,38 @@
 </section>
 
 {% if fiche.context %}
-<section id="valorisation" class="card">
+<section id="valorisation" class="card span-8">
     <h2>{{ t('val_title') }}</h2>
     {{ lazy_block('/fragments/valuation/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
 </section>
-
-{% endif %}
-<section id="volatilite" class="card">
-    <h2>{{ t('vf_title') }}</h2>
-    {{ lazy_block('/fragments/vol-forecast/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
+<section id="champions" class="card span-4">
+    <h2>{{ t('ch_title') }}</h2>
+    {{ lazy_block('/fragments/champion-history/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
-
+{% else %}
 <section id="champions" class="card">
     <h2>{{ t('ch_title') }}</h2>
     {{ lazy_block('/fragments/champion-history/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
+{% endif %}
 
-<section id="regimes-champions" class="card">
+<section id="ensemble-modeles" class="card span-7">
+    <h2>{{ t('ms_title') }}</h2>
+    <p class="hint">{{ t('ms_hint') }}</p>
+    {{ lazy_block('/fragments/model-set/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
+</section>
+<section id="regimes-champions" class="card span-5">
     <details class="cr-details">
     <summary><h2 class="cr-h2">{{ t('cr_title') }}</h2> <span class="hint">{{ t('cr_open_hint') }}</span></summary>
     {{ lazy_block('/fragments/champion-regimes/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry'), on_open=true) }}
     </details>
 </section>
 
-<section id="ensemble-modeles" class="card">
-    <h2>{{ t('ms_title') }}</h2>
-    <p class="hint">{{ t('ms_hint') }}</p>
-    {{ lazy_block('/fragments/model-set/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
-</section>
-
-<section id="actualites" class="card">
+<section id="actualites" class="card span-8">
     <h2>{{ t('as_news_h') }} <a class="hint" href="/news?symbol={{ target | urlencode }}">{{ t('as_news_all') }}</a></h2>
     {{ lazy_block('/fragments/news-feed?symbol=' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
 </section>
-
+<div class="stack span-4">
 <section id="fonds" class="card">
     <h2>{{ t('as_funds_h') }}</h2>
     {% if fiche.funds %}
@@ -114,13 +122,14 @@
     <p class="hint">{{ t('as_funds_none') }}</p>
     {% endif %}
 </section>
-
 {% if fiche.peers %}
 <section id="voisins" class="card">
     <h2>{{ t('as_peers_h') }}</h2>
     <p class="as-peers">{% for p in fiche.peers %}<a class="vocab-chip" href="/targets/{{ p | urlencode }}" title="{{ p }}">{{ p | iname }}</a> {% endfor %}</p>
 </section>
 {% endif %}
+</div>
+</div>
 
 <h2 id="entrainements" class="as-section-title">{{ t('as_runs_h') }}</h2>
 <p class="hint">{{ t('tg_sub2') }}</p>

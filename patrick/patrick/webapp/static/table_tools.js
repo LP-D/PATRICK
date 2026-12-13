@@ -49,7 +49,9 @@
         csv.title = T.csv;
         csv.setAttribute("aria-label", T.csv);
         csv.textContent = "CSV";
-        bar.appendChild(input); bar.appendChild(count); bar.appendChild(csv);
+        // Un seul champ de recherche par tableau : ceux des pages d'analyse et de l'historique ont déjà le leur.
+        if (!table.matches(".ra-sortable, .history-table")) bar.appendChild(input);
+        bar.appendChild(count); bar.appendChild(csv);
         wrap.parentNode.insertBefore(bar, wrap);
 
         function open() { return !toggle || toggle.getAttribute("aria-expanded") === "true"; }

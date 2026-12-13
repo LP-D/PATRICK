@@ -19,7 +19,7 @@ def _s(fr: str, en: str) -> dict[str, str]:
 
 MODELS_STRINGS: dict[str, dict[str, str]] = {
     # --- navigation
-    "nav_cat_models": _s("MODÈLES", "MODELS"),
+    "nav_cat_models": _s("Modèles", "Models"),
     "nav_ml": _s("Machine learning", "Machine learning"),
     "nav_dl": _s("Deep learning", "Deep learning"),
     "nav_rl": _s("Reinforcement learning", "Reinforcement learning"),
@@ -336,7 +336,7 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     "ph_none": _s("Signal regroupé pas encore calculé (« patrick audit signal », fait chaque nuit).", "Pooled signal not computed yet (\"patrick audit signal\", run nightly)."),
     "ph_target": _s("Cible", "Target"),
     "ph_cell_title": _s("AUC regroupée {auc} · q = {q} · {n} run(s)", "Pooled AUC {auc} · q = {q} · {n} run(s)"),
-    "ph_hint": _s("{shown} cibles sur {total} : celles qui ont au moins une paire significative (contour vert, Benjamini-Hochberg) d'abord, puis les plus fortes AUC. Couleur pleine à 0,65.", "{shown} targets out of {total}: those with at least one significant pair (green outline, Benjamini-Hochberg) first, then the strongest AUC. Full colour at 0.65."),
+    "ph_hint": _s("{shown} cibles sur {total} : celles qui ont au moins une paire significative (en vert, Benjamini-Hochberg) d'abord, puis les plus fortes AUC. Plus la case est pleine, plus l'AUC est haute (pleine à 0,65).", "{shown} targets out of {total}: those with at least one significant pair (in green, Benjamini-Hochberg) first, then the strongest AUC. The fuller the cell, the higher the AUC (full at 0.65)."),
     "pooled_kpi_rel": _s("paires cible-horizon dont l'AUC regroupée dépasse le hasard (permutation, BH α={alpha})",
                          "target-horizon pairs whose pooled AUC beats chance (permutation, BH α={alpha})"),
     "batch_class_auc": _s("AUC {auc} · {n} signal(aux)", "AUC {auc} · {n} signal(s)"),

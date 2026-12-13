@@ -1,0 +1,17 @@
+{# Grande tuile de la Synthèse (`/fragments/home-live`) : bonnes directions en réel, à côté de ce que donnerait une règle sans modèle. #}
+{% set total = board.total %}
+{% if not total.n %}
+<p class="hint">{{ t('lb_empty_hint') }}</p>
+{% else %}
+<div class="lead">
+  <span class="lead-value">{{ total.rate | pct(1) }}</span>
+  <dl class="lead-facts">
+    <div><dt>{{ t('hb_naive') }}</dt><dd>{{ ([total.up_rate, 1 - total.up_rate] | max) | pct(1) }}</dd></div>
+    <div><dt>{{ t('hb_edge') }}</dt><dd class="{{ 'up' if total.edge > 0 else 'down' }}">{{ total.edge | num(1, signed=true, unit='pt', scale=100) }}</dd></div>
+    <div><dt>{{ t('hb_judged') }}</dt><dd>{{ total.n | num(0) }}</dd></div>
+  </dl>
+</div>
+<div class="home-live-chart" id="home-live-chart" role="img" aria-label="{{ t('hb_live_aria') }}"
+     data-l-rate="{{ t('lb_k_rate') }}" data-l-naive="{{ t('hb_naive') }}" data-l-chance="{{ t('hb_chance') }}"></div>
+<script type="application/json" id="home-live-data">{{ series | tojson }}</script>
+{% endif %}

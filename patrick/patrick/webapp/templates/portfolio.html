@@ -39,7 +39,7 @@
 {% set _ = group_rows.append([
     group_labels.get(g.group, g.group),
     status_badge(g.n_bullish, 'ok') if g.n_bullish else g.n_bullish,
-    status_badge(g.n_bearish, 'warning') if g.n_bearish else g.n_bearish,
+    status_badge(g.n_bearish, 'error') if g.n_bearish else g.n_bearish,
     g.n_no_signal,
     g.n_pairs,
 ]) %}
@@ -66,7 +66,7 @@
 <form method="get" action="/portfolio" class="filter-bar">
     <label>{{ t('portfolio_pairs_label') }}
         {{ help_icon('portfolio_pairs', t('portfolio_pairs_label'), t('glossary_open_aria', term=t('portfolio_pairs_label'))) }}
-        <textarea name="pairs" rows="4" cols="48" class="pk-mono">{{ pairs_text }}</textarea>
+        <textarea name="pairs" rows="4" cols="48">{{ pairs_text }}</textarea>
     </label>
     <button type="submit">{{ t('portfolio_pairs_apply') or 'Appliquer' }}</button>
 </form>
@@ -78,8 +78,8 @@
 {% set _ = contradiction_rows.append([
     '<a href="/targets/' ~ c.symbol_a ~ '" title="' ~ c.symbol_a ~ '">' ~ (c.symbol_a | iname_h) ~ '</a> / <a href="/targets/' ~ c.symbol_b ~ '" title="' ~ c.symbol_b ~ '">' ~ (c.symbol_b | iname_h) ~ '</a>',
     (c.horizon | hlabel),
-    status_badge((c.symbol_a | iname) ~ ' : ' ~ c.direction_a, 'ok' if c.direction_a == 'UP' else 'warning'),
-    status_badge((c.symbol_b | iname) ~ ' : ' ~ c.direction_b, 'ok' if c.direction_b == 'UP' else 'warning'),
+    status_badge((c.symbol_a | iname) ~ ' : ' ~ c.direction_a, 'ok' if c.direction_a == 'UP' else 'error'),
+    status_badge((c.symbol_b | iname) ~ ' : ' ~ c.direction_b, 'ok' if c.direction_b == 'UP' else 'error'),
     ('négative attendue' if c.correlation == 'negative' else 'positive attendue'),
     c.rationale,
 ]) %}
@@ -125,9 +125,9 @@
     {{ help_icon('black_litterman', t('pf_bl_term'), t('glossary_open_aria', term=t('pf_bl_term'))) }}
 </h2>
 <p class="hint">{{ t('pf_bl_sub') }}</p>
-<p class="hint">{{ t('pf_bl_horizon') }} :
-{% for h in bl_horizons %}{% if h == bl_horizon %}<strong>{{ t('pf_bl_days', h=h) }}</strong>{% else %}<a href="/portfolio?bl_horizon={{ h }}">{{ t('pf_bl_days', h=h) }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
-</p>
+<p class="link-seg">{{ t('pf_bl_horizon') }} <span class="link-seg-group">
+{% for h in bl_horizons %}{% if h == bl_horizon %}<strong>{{ t('pf_bl_days', h=h) }}</strong>{% else %}<a href="/portfolio?bl_horizon={{ h }}">{{ t('pf_bl_days', h=h) }}</a>{% endif %}{% endfor %}
+</span></p>
 {{ lazy_block('/fragments/portfolio-bl?horizon=' ~ bl_horizon, 5, t('sb_loading'), t('lazy_retry')) }}
 </section>
 {# D35 (200 idées) : corrélations dynamiques (DCC-GARCH) entre cibles, curseur de date ; ~5 s, calculées à l'ouverture du bloc #}

@@ -113,11 +113,12 @@ def test_templates_keep_only_data_driven_inline_styles():
     # _model_set.html : --w (p du MCS d'un modèle, D6)
     # paquet 11 : _fund_correlation.html -- largeur des segments de poids et de part du risque de chaque ligne (D36) ;
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
+    # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
     assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
                                                       "_fund_panel.html": 2, "run_detail.html": 4, "_fund_correlation.html": 3,
                                                       "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1,
-                                                      "patrimoine_account.html": 1}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
+                                                      "patrimoine_account.html": 1, "_home_signals.html": 2}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
 
 
 def test_shell_offers_pins_machine_chip_and_shortcut_help(client):
@@ -134,16 +135,19 @@ def test_shell_offers_pins_machine_chip_and_shortcut_help(client):
 
 # ---------------------------------------------------------------- barre du haut à 320 px (WCAG 2.2, critère 1.4.10 « Reflow »)
 def test_topbar_groups_secondary_buttons_in_an_overflow_menu(client):
-    """≤ 480 px : Vocabulaire, Réglages, Santé, Diagnostics, la cloche et le thème passent dans le menu « Plus d'actions » (la barre
-    débordait de 36 px à 320 px). Au-delà, l'enveloppe est `display: contents` : la barre reste identique."""
+    """≤ 640 px : la cloche et le thème passent dans le menu « Plus d'actions » (la barre débordait de 36 px à 320 px). Au-delà,
+    l'enveloppe est `display: contents` : la barre reste identique. v5 (ADR 0039) : les pages d'usage sont en pied de barre latérale,
+    donc dans le tiroir sur un téléphone."""
     page = client.get("/").text
     bar = page[page.index('<div class="topbar-actions">'):page.index("</header>")]
     btn = re.search(r'<button[^>]*id="topbar-more-btn"[^>]*>', bar).group(0)
     assert 'aria-expanded="false"' in btn and 'aria-controls="topbar-more"' in btn and 'aria-label="' in btn
     menu = bar[bar.index('id="topbar-more"'):]
-    for hook in ('id="nav-vocabulary"', 'id="nav-settings"', 'id="nav-health"', 'id="nav-diagnostics"', 'id="notify-toggle"',
-                 'id="theme-toggle"'):
+    for hook in ('id="notify-toggle"', 'id="theme-toggle"'):
         assert hook in menu, hook
+    footer = page[page.index('<div class="sidebar-footer">'):page.index("</aside>")]
+    for hook in ('id="nav-vocabulary"', 'id="nav-settings"', 'id="nav-health"', 'id="nav-diagnostics"'):
+        assert hook in footer and hook not in bar, hook
     # la palette (loupe) et l'épingle restent dans la barre, avant le bouton du menu
     assert bar.index('id="pin-toggle"') < bar.index('id="cmdk-open"') < bar.index('id="topbar-more-btn"')
     css = "\n".join((BASE_DIR / "static" / n).read_text(encoding="utf-8") for n in ("patrick.css", "patrick-pages.css"))

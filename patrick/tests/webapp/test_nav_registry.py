@@ -54,7 +54,7 @@ def _app_get_paths() -> set[str]:
 def test_categories_are_the_six_fixed_ones_in_order():
     assert [c.key for c in nav_registry.CATEGORIES] == EXPECTED_CATEGORIES
     assert [c.label for c in nav_registry.CATEGORIES] == [
-        "PILOTAGE", "MODÈLES", "CLASSES D'ACTIFS", "SIMULATION", "PATRIMOINE", "CONNAISSANCES",
+        "Pilotage", "Modèles", "Classes d'actifs", "Simulation", "Patrimoine", "Connaissances",
     ]
 
 
@@ -162,8 +162,8 @@ def test_sidebar_is_grouped_by_category_with_section_headings():
     assert groups == expected
 
     headings = [h for h, _ in groups]
-    assert headings[0] == "PILOTAGE"
-    assert "CLASSES D&#39;ACTIFS" in headings
+    assert headings[0] == "Pilotage"                      # casse de phrase (v5) : plus de capitales espacées
+    assert "Classes d&#39;actifs" in headings
 
 
 def test_empty_category_is_not_rendered(monkeypatch):
@@ -247,7 +247,7 @@ def test_sidebar_labels_are_translated():
     resp = client.get("/")
     side = _sidebar(resp.text)
     assert ">Overview<" in side
-    assert "ASSET CLASSES" in side
+    assert "Asset classes" in side
 
 
 # ---------------------------------------------------------------------------
