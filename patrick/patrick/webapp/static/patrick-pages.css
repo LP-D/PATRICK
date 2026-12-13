@@ -1738,7 +1738,9 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .sig-tile:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; border-radius: var(--radius); }
 .sig-name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .sig-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
-@container (max-width: 72px) { .sig-box { padding: 4px; font-size: var(--fs-xs); } .sig-val { display: none; } }
+@container (max-width: 72px) { .sig-box { padding: 4px; font-size: var(--fs-xs); } }
+@container (max-width: 52px) { .sig-val { white-space: normal; } }
+@container (max-width: 40px) { .sig-val { display: none; } }
 @container (max-height: 44px) { .sig-box { padding: 4px 8px; } .sig-val { display: none; } }
 @container (max-width: 40px) or (max-height: 24px) { .sig-name { display: none; } }
 .home-trio .card, .mosaic .card { margin-bottom: 0; }
