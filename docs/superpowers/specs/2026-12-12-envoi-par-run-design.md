@@ -159,3 +159,23 @@ Contrôles à écrire, au-delà des cas simples :
 - les runs en échec partent aussi, car leurs essais comptent dans le Sharpe déflaté ;
 - photo complète tous les 30 jours ;
 - rien n'est supprimé sur le Drive.
+
+## 11. Étape 1 : ce qui a été mesuré (13/12/2026)
+
+Répétition générale sur la vraie base, en lecture seule, vers un faux partage sur `C:` (le Drive n'était pas lancé ce matin-là) :
+
+| | |
+|---|---|
+| Runs envoyés | 2 341 sur 2 341, aucun en double |
+| Lots | 47 de runs, puis 30 de travaux sans run (apprentissage par renforcement, duels perdus) |
+| Durée du rattrapage | 11 min 34 |
+| Poids | 722 Mo de lots, 3,5 Go de modèles et de cours |
+| Passage horaire sans rien de neuf | 0,5 s |
+
+Contrôle lot par lot contre la base d'origine : mêmes nombres et mêmes totaux de prédictions et de métriques pour chaque run, registres complets, aucun lien interne cassé, aucun nom d'utilisateur.
+
+Non mesuré : l'écriture sur le vrai Drive, et le passage pendant un vrai entraînement (les tests couvrent le cas, pas sa vitesse).
+
+Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), car deux programmes le réécrivent en même temps sans verrou. L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
+
+**À retenir pour l'étape 2** : un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).

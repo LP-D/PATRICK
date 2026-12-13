@@ -49,10 +49,10 @@ Trouvées en lisant le code, reportées dans la conception :
 - `REGISTERS: dict[str, tuple[str, str]]` = table → (clé, colonne témoin) : `trial_registry` (`registry_id`, `recorded_at`), `holdout_access` (`access_id`, `accessed_at`), `prediction_journal` (`journal_id`, `entry_hash`)
 - `table_class(name: str) -> str | None` : `"core"` (`snapshot`, `data_quality_issue`, `job`, `run`, `trial`), `"run"`, `"trial"`, `"register"`, `"champion"`, `"full_only"` (`watchlist`, `research_note`, `excluded_symbol`, `drift_feature_reference`), `"cache"`, `"local"`, `"personal"` (préfixes `wealth_`, `fund_`, et `simulation`) ; `None` si non classée.
 
-- [ ] Test `test_every_table_of_the_schema_is_classified` : sur une base neuve, `[t for t in tables if table_class(t) is None] == []`, et toute table avec une clé étrangère vers `run` ou `trial` est de classe `run`, `trial`, `core`, `champion`, `cache` ou `personal` (jamais `local`).
-- [ ] Test `test_brier_logloss_and_placebo_results_follow_their_run` : deux bases, un run distant avec une ligne dans chacune des trois tables ; après `merge_databases`, les trois lignes sont là.
-- [ ] Les voir échouer, écrire le code, les voir passer, puis `tests/sync` en entier.
-- [ ] Commit `fix(partage): trois tables de résultats suivent leur run, toute table est classée`.
+- [x] Test `test_every_table_of_the_schema_is_classified` : sur une base neuve, `[t for t in tables if table_class(t) is None] == []`, et toute table avec une clé étrangère vers `run` ou `trial` est de classe `run`, `trial`, `core`, `champion`, `cache` ou `personal` (jamais `local`).
+- [x] Test `test_brier_logloss_and_placebo_results_follow_their_run` : deux bases, un run distant avec une ligne dans chacune des trois tables ; après `merge_databases`, les trois lignes sont là.
+- [x] Les voir échouer, écrire le code, les voir passer, puis `tests/sync` en entier.
+- [x] Commit `fix(partage): trois tables de résultats suivent leur run, toute table est classée`.
 
 ### Tâche 2 : choisir et construire un paquet
 
@@ -75,7 +75,7 @@ Règles de `select` :
 - registre : clé au-delà du repère ; si la ligne du repère n'existe plus ou a un autre témoin, tout repart ; pour le journal, seulement `imported_from IS NULL` ;
 - registres seuls : un lot par 24 h au plus.
 
-- [ ] Tests, une base locale remplie par `_seed` :
+- [x] Tests, une base locale remplie par `_seed` :
   - `test_a_packet_holds_the_run_and_everything_attached_to_it` : mêmes lignes que la source pour chaque table des classes `run` et `trial`, aucune ligne dans les classes `personal`, `cache`, `local`, `PRAGMA foreign_key_check` vide ;
   - `test_a_run_waits_for_the_end_of_its_job` : `job` `running` → pas choisi ; `done` → choisi ;
   - `test_a_run_without_a_job_waits_one_hour` ;
@@ -86,8 +86,8 @@ Règles de `select` :
   - `test_the_journal_of_the_other_pc_is_not_sent_back` ;
   - `test_a_model_is_renamed_by_content_and_no_local_path_leaves` ;
   - `test_a_username_in_a_config_is_refused`.
-- [ ] Les voir échouer, écrire le code, les voir passer, puis `tests/sync` en entier (la publication complète ne change pas).
-- [ ] Commit `feat(partage): paquet de runs terminés`.
+- [x] Les voir échouer, écrire le code, les voir passer, puis `tests/sync` en entier (la publication complète ne change pas).
+- [x] Commit `feat(partage): paquet de runs terminés`.
 
 ### Tâche 3 : publier, et lire ce qui l'est déjà
 
@@ -103,7 +103,7 @@ Format du `.json` : `format` (1), `pc`, `number`, `created_at`, `schema_version`
 
 Un lot refusé pour un nom d'utilisateur est coupé en deux jusqu'à isoler le run fautif : les autres partent, le fautif est nommé dans `skipped`. Le 31/10, deux lignes avaient bloqué toute publication.
 
-- [ ] Tests :
+- [x] Tests :
   - `test_auto_sends_finished_runs_while_a_training_is_running` ;
   - `test_nothing_is_sent_when_the_setting_is_off` ;
   - `test_a_second_pass_sends_nothing` ;
@@ -115,8 +115,8 @@ Un lot refusé pour un nom d'utilisateur est coupé en deux jusqu'à isoler le r
   - `test_two_passes_at_once_do_not_write_the_same_packet` ;
   - `test_one_faulty_run_does_not_block_the_others` ;
   - `test_a_packet_merges_into_the_other_pc` : `merge_databases` sur le paquet décompressé donne les mêmes prédictions et métriques, avec des numéros d'essai qui se chevauchent.
-- [ ] Les voir échouer, écrire le code, les voir passer, puis `tests/sync`.
-- [ ] Commit `feat(partage): les runs terminés partent chaque heure sur le Drive`.
+- [x] Les voir échouer, écrire le code, les voir passer, puis `tests/sync`.
+- [x] Commit `feat(partage): les runs terminés partent chaque heure sur le Drive`.
 
 ### Tâche 4 : réglage, état, mode d'emploi
 
@@ -124,12 +124,12 @@ Un lot refusé pour un nom d'utilisateur est coupé en deux jusqu'à isoler le r
 
 **Produit :** `packets.status(folder, db_path) -> dict` : `enabled`, `pending_runs`, `last_number`, `last_at`. `sync setup --packets/--no-packets` (défaut : inchangé).
 
-- [ ] Test `test_setup_turns_the_packets_on_and_status_counts_the_waiting_runs`.
-- [ ] Code, documentation, commit `feat(partage): réglage et état de l'envoi au fil de l'eau`.
+- [x] Test `test_setup_turns_the_packets_on_and_status_counts_the_waiting_runs`.
+- [x] Code, documentation, commit `feat(partage): réglage et état de l'envoi au fil de l'eau`.
 
 ### Tâche 5 : essai sur les vraies données
 
-- [ ] Construire tous les paquets en attente depuis la vraie base (lecture seule) vers un dossier temporaire de `C:`, sans modèles ni cours. Relever nombre de lots, taille, durée, refus.
-- [ ] Contrôler : union des runs = runs en attente, mêmes totaux de prédictions par run que la source, aucune fuite de nom.
-- [ ] Un lot complet avec ses modèles et ses cours. Supprimer le dossier temporaire.
-- [ ] Reporter les chiffres dans la conception, lancer la suite de tests, ouvrir la PR.
+- [x] Construire tous les paquets en attente depuis la vraie base (lecture seule) vers un dossier temporaire de `C:`, sans modèles ni cours. Relever nombre de lots, taille, durée, refus.
+- [x] Contrôler : union des runs = runs en attente, mêmes totaux de prédictions par run que la source, aucune fuite de nom.
+- [x] Un lot complet avec ses modèles et ses cours. Supprimer le dossier temporaire.
+- [x] Reporter les chiffres dans la conception, lancer la suite de tests, ouvrir la PR.
