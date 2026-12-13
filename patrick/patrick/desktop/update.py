@@ -346,15 +346,14 @@ def apply(*, repo: Path | None = None, progress: Progress | None = None,
     options = {"worker_running": worker_running, "training_state": training_state, "stop_server": stop_server, "backup": backup,
                "backup_blocked": backup_blocked, "pip_install": pip_install, "stop_worker": stop_worker, "stop": stop}
     lock = runtime.data_dir() / LOCK_NAME
-    try:
-        with interprocess_lock.file_lock(lock):
-            return _remember_attempt(_apply(repo, say, **options))
-    except interprocess_lock.LockTimeout:
-        say("Une mise à jour est déjà en cours…")
-    try:
-        with interprocess_lock.file_lock(lock, timeout_s=lock_wait_s):
-            result = _remember_attempt(_apply(repo, say, **options))
-    except interprocess_lock.LockTimeout:
+    for wait_s in (0.0, lock_wait_s):
+        try:
+            with interprocess_lock.file_lock(lock, timeout_s=wait_s):
+                result = _remember_attempt(_apply(repo, say, **options))
+            break
+        except interprocess_lock.LockTimeout:
+            say("Une mise à jour est déjà en cours…")
+    else:
         return {"status": "skipped", "message": "Mise à jour reportée : une autre mise à jour est déjà en cours."}
     if result["status"] == "uptodate" and (done := _updated_since_start()):
         return {"status": "updated", "from": done["from"], "to": done["to"], "deps": False, "interrupted": False,
