@@ -71,8 +71,8 @@ FOLDER_MIN_FREE_BYTES = 5 << 30
 KEY_MIN_PUSH_HOURS = "sync_min_push_hours"
 DEFAULT_MIN_PUSH_HOURS = 24
 
-PERSONAL_PREFIXES = ("wealth_", "fund_")
-PERSONAL_EXACT = ("simulation",)
+PERSONAL_PREFIXES = sync_merge.PERSONAL_PREFIXES
+PERSONAL_EXACT = sync_merge.PERSONAL_EXACT
 
 _SNAPSHOT_REL_RE = re.compile(r"(snapshot=[^/\\]+)[/\\]([^/\\]+)$")
 
