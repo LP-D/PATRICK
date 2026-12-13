@@ -144,3 +144,43 @@ def test_the_command_keeps_a_copy_of_the_old_index_and_the_dry_run_writes_nothin
 
 def _backups(store):
     return [f for f in os.listdir(store.root) if f.startswith("_index.avant-reparation-")]
+
+
+# --------------------------------------------------------------------------
+# Versions venues d'un autre PC (`adopt`)
+# --------------------------------------------------------------------------
+
+def _received(store, day, name, key=KEY):
+    """Une version reçue : son fichier est déjà copié ici, sa ligne n'y est pas."""
+    path = Path(store._snapshot_path(key, day, name))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"parquet")
+    return {"snapshot_id": f"{day}__{path.stem}", "content_hash": name, "path": str(path), "created_at": f"{day}T12:00:00+00:00"}
+
+
+def _ids(store, key=KEY):
+    return [e["snapshot_id"] for e in store.info()[key]["snapshots"]]
+
+
+def test_a_received_version_never_becomes_the_last_one(tmp_path):
+    store = DataStore(str(tmp_path))
+    mine = [_version(store, 1, "2026-12-01"), _version(store, 2, "2026-12-05")]
+    old, between, newer = (_received(store, d, n) for d, n in (("2026-11-20", "a1"), ("2026-12-03", "b2"), ("2026-12-09", "c3")))
+    assert store_index.adopt(store, {KEY: {"snapshots": [newer, old, between]}}) == 3
+    assert _ids(store) == [old["snapshot_id"], mine[0], between["snapshot_id"], newer["snapshot_id"], mine[1]]
+    assert store.latest_snapshot_id(KEY) == mine[1]
+
+
+def test_a_key_unknown_here_keeps_the_received_order(tmp_path):
+    store = DataStore(str(tmp_path))
+    entries = [_received(store, d, n) for d, n in (("2026-11-20", "a1"), ("2026-12-09", "c3"), ("2026-12-03", "b2"))]
+    assert store_index.adopt(store, {KEY: {"snapshots": entries}}) == 3
+    assert _ids(store) == [e["snapshot_id"] for e in entries]
+
+
+def test_nothing_to_adopt_leaves_the_index_file_alone(tmp_path, monkeypatch):
+    store = DataStore(str(tmp_path))
+    _version(store, 1, "2026-12-01")
+    absent = {**_received(store, "2026-11-20", "a1"), "path": str(tmp_path / "jamais_copie.parquet")}
+    monkeypatch.setattr(store_index, "update_json", lambda *_a, **_k: pytest.fail("index réécrit pour rien"))
+    assert store_index.adopt(store, {KEY: {"snapshots": [*store.info()[KEY]["snapshots"], absent]}}) == 0

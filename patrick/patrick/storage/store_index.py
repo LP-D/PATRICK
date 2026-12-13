@@ -49,6 +49,35 @@ def _place(entries: list[dict], entry: dict) -> int:
     return max(0, min(later, len(entries) - 1))
 
 
+def adopt(store: DataStore, remote: dict[str, dict]) -> int:
+    """Ajoute à l'index les versions venues d'un autre PC (`{clé: {"snapshots": [...]}}`, chemins déjà locaux) dont le fichier est ici et la
+    ligne absente ; rend leur nombre. Une clé connue ici garde sa dernière ligne : `latest_entry` et `load` ne reculent pas sur une version
+    plus ancienne de l'autre PC. Une clé inconnue garde l'ordre reçu. Le verrou n'est pris que s'il y a une ligne à ajouter."""
+    def known(index: dict, key: str) -> set[str]:
+        return {e["snapshot_id"] for e in index.get(key, {}).get("snapshots", [])}
+
+    before = store.info()                                        # fichiers contrôlés avant de prendre le verrou
+    arrived = {key: [e for e in value["snapshots"] if e["snapshot_id"] not in known(before, key) and Path(e["path"]).exists()]
+               for key, value in remote.items()}
+    if not any(arrived.values()):
+        return 0
+    added = 0
+    with update_json(store._index_path()) as index:
+        for key, entries in arrived.items():
+            seen = known(index, key)
+            new = [e for e in entries if e["snapshot_id"] not in seen]
+            if not new:
+                continue
+            here = index.setdefault(key, {**remote[key], "snapshots": []})["snapshots"]
+            if here:
+                for entry in sorted(new, key=_when):
+                    here.insert(_place(here, entry), entry)
+            else:
+                here.extend(new)
+            added += len(new)
+    return added
+
+
 def _created_at(path: Path, day: str) -> str:
     """Date d'écriture du fichier ; à défaut (fichier recopié plus tard depuis l'autre PC) la fin du jour porté par son dossier."""
     written = datetime.fromtimestamp(path.stat().st_mtime, UTC)

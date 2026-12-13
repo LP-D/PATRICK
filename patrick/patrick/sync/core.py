@@ -375,21 +375,11 @@ def _merge_store_indexes(root: Path, remote_index: dict, remote_series: dict) ->
     """Fusionne l'index et les dates d'observation du partage dans ceux du magasin local (rien de local n'est perdu ; les chemins
     du partage deviennent des chemins locaux). Sous le même verrou que les enregistrements de cours (`update_json`)."""
     from patrick.data.store import DataStore, update_json  # ce module charge pandas
+    from patrick.storage import store_index
 
-    def known(index: dict, key: str) -> set[str]:
-        return {e["snapshot_id"] for e in index.get(key, {}).get("snapshots", [])}
-
-    before = DataStore(str(root)).info()                     # présence des fichiers contrôlée avant de prendre le verrou
-    arrived: dict[str, list[dict]] = {}
-    for key, value in remote_index.items():
-        seen = known(before, key)
-        files = ((e, root.joinpath(*e["path"].split("/"))) for e in value["snapshots"] if e["snapshot_id"] not in seen)
-        arrived[key] = [{**e, "path": str(path)} for e, path in files if path.exists()]
-    with update_json(str(root / "_index.json")) as index:
-        for key, entries in arrived.items():
-            seen = known(index, key)
-            local = index.setdefault(key, {**remote_index[key], "snapshots": []})
-            local["snapshots"].extend(e for e in entries if e["snapshot_id"] not in seen)
+    store_index.adopt(DataStore(str(root)), {
+        key: {**value, "snapshots": [{**e, "path": str(root.joinpath(*sync_tree.safe_rel(e["path"]).split("/")))} for e in value["snapshots"]]}
+        for key, value in remote_index.items()})
 
     with update_json(str(root / "_series_observations.json"), sort_keys=True) as series:
         for symbol, obs in remote_series.items():
