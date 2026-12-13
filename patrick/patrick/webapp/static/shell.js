@@ -648,7 +648,8 @@
 
     /* ---- Redémarrage du serveur (mise à jour automatique, Réglages) : la page le voit, prévient, et se recharge quand il est revenu.
        `boot_id` change à chaque démarrage du serveur. Une saisie en cours n'est jamais perdue : la page propose alors de recharger. ---- */
-    var bootId = null, restartNote = null, typed = false, bootMisses = 0;
+    var bootId = null, restartNote = null, typed = false, restarted = false, bootMisses = 0, missingSince = 0;
+    var GONE_AFTER_MS = 5 * 60000;                           // au-delà, ce n'est plus un redémarrage (une mise à jour prend moins)
     document.addEventListener("input", function (e) { if (e.isTrusted) typed = true; }, true);
     function showRestart(key, withButton) {
         if (!restartNote) {
@@ -657,6 +658,8 @@
             restartNote.setAttribute("role", "status");
             document.body.appendChild(restartNote);
         }
+        if (restartNote.dataset.key === key) return;          // déjà affiché : ne pas refaire le bouton sous le doigt
+        restartNote.dataset.key = key;
         restartNote.textContent = T(key, "PATRICK is restarting.");
         if (withButton) {
             var btn = document.createElement("button");
@@ -673,15 +676,17 @@
             bootMisses = 0;
             if (bootId === null || b.boot_id === bootId) {
                 bootId = b.boot_id;
-                if (restartNote) { restartNote.remove(); restartNote = null; }
+                if (restarted) showRestart("restart_done", true);
+                else if (restartNote) { restartNote.remove(); restartNote = null; }
                 return;
             }
             bootId = b.boot_id;
-            if (typed) { showRestart("restart_done", true); return; }
+            if (typed) { restarted = true; showRestart("restart_done", true); return; }
             window.location.reload();
         }).catch(function () {
             bootMisses += 1;
-            if (bootMisses >= 2 && bootId !== null) showRestart("restart_wait", false);
+            if (bootMisses === 1) missingSince = Date.now();
+            if (bootMisses >= 2 && bootId !== null) showRestart(Date.now() - missingSince > GONE_AFTER_MS ? "restart_gone" : "restart_wait", false);
             window.setTimeout(readBoot, 2000);              // serveur absent : surveillé de près jusqu'à son retour
         });
     }

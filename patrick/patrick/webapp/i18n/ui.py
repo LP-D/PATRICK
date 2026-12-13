@@ -41,6 +41,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "night_chip_title": _s("Dernière tâche de nuit commencée le {start} ; étapes en échec : {steps}", "Last night task started {start}; failed steps: {steps}"),
     "night_chip_none": _s("aucune", "none"),
     "restart_wait": _s("PATRICK redémarre. Cette page se rechargera toute seule.", "PATRICK is restarting. This page will reload by itself."),
+    "restart_gone": _s("PATRICK est arrêté. Rouvre-le depuis son icône : cette page se rechargera.",
+                       "PATRICK is stopped. Open it again from its icon: this page will reload."),
     "restart_done": _s("PATRICK a redémarré. Ta saisie est encore là : recharge la page quand tu as fini.",
                        "PATRICK has restarted. Your input is still here: reload the page when you are done."),
     "restart_reload": _s("Recharger", "Reload"),
@@ -137,4 +139,4 @@ UI_STRINGS: dict[str, dict[str, str]] = {
 
 UI_JS_KEYS: tuple[str, ...] = (*(k for k in UI_STRINGS if k.startswith("js_")), "day_suffix", "pin_add", "pin_remove", "pins_title", "recent_title",
                                "chip_queue", "chip_title", "night_chip_failed", "night_chip_partial", "night_chip_missed",
-                               "night_chip_title", "night_chip_none", "restart_wait", "restart_done", "restart_reload")
+                               "night_chip_title", "night_chip_none", "restart_wait", "restart_gone", "restart_done", "restart_reload")

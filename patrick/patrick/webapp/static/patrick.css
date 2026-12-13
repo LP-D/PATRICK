@@ -1038,7 +1038,7 @@ span.class-balance-warn, td .class-balance-warn { color: var(--warn); font-weigh
 /* Redémarrage du serveur (shell.js) : posé au-dessus de la page, qui reste lisible dessous. */
 .restart-note {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100;
-  display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100vw - 32px)); margin: 0;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(560px, calc(100vw - 32px)); margin: 0;
   background: var(--surface-3); color: var(--text);
 }
 
