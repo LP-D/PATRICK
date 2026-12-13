@@ -181,3 +181,26 @@ Non mesuré : l'écriture sur le vrai Drive, et le passage pendant un vrai entra
 Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), sans doute parce que deux programmes le réécrivent en même temps sans verrou (cause à confirmer par un test). L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
 
 **À retenir pour l'étape 2** : la marge sous 30 s (§5) a été mesurée sur des runs seuls. Les registres d'un lot s'écrivent dans leur propre transaction, courte, et la durée du verrou est à remesurer sur le lot de 58 Mo. Un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).
+
+## 12. Étape 2 : la réception
+
+### Premier envoi réel (13/12/2026, 16 h 34)
+
+2 341 runs en 56 lots, 4,5 Go, 11 min. Contrôle des lots relus sur le Drive contre la base : aucun run manquant ni différent, registres complets, 2 882 champions. Lire tous les `.json` prend 6,7 s la première fois, 0,3 s ensuite.
+
+### Ce qui change par rapport au §5
+
+- **Plusieurs petites transactions par lot**, et non une seule : 5 runs à la fois, puis les registres par 5 000 lignes, puis les champions et le reçu ensemble. Un run arrive entier ou pas du tout. Un lot coupé reprend aux runs manquants.
+- **Le reçu est dans la base** (`sync_received`, migration 0072), pas dans un fichier d'état : une base restaurée reçoit de nouveau ce qui lui manque, et un run supprimé ici ne revient pas.
+- **Les modèles sont copiés avant le run**, dans `models/<pc>-<lot>-<essai>/`. Un run visible a donc toujours son modèle, et supprimer un run n'efface que ses fichiers. Un modèle que l'autre PC avait perdu garde un chemin qui ne mène à rien.
+- **Les cours sont rangés dès la réception**, l'index ayant un verrou depuis la PR 154. Une version reçue n'est jamais la dernière d'une clé connue ici. La fusion complète suit maintenant la même règle : elle pouvait remettre en tête une version plus ancienne.
+- **Un champion dont le run n'est pas encore ici est mis de côté** (`sync_champion_pending`) et réessayé à chaque passage. Il n'est annoncé qu'une fois, et l'envoi tient pour connus les runs de la publication complète, que l'autre PC n'a peut-être pas fusionnée.
+- **La référence de dérive d'un champion remplacé est retirée** : elle décrit l'ancien modèle. Celle du nouveau arrive avec la publication complète, ou se recalcule à son prochain entraînement.
+- **Les lots d'un PC se rangent dans l'ordre**, car la chaîne du journal des prédictions se contrôle dans l'ordre d'arrivée. Chaque lot dit le numéro du précédent : un numéro absent est en retard (attendu) ou a été coupé à l'envoi (sauté). Un lot refusé retient son PC, pas les autres.
+- **Un seul échange à la fois sur un PC** : envoi, réception et fusion complète partagent un verrou. La fusion relève les runs d'ici avant d'écrire ; un run reçu entre-temps la ferait échouer.
+- **Le disque de données garde la place de la prochaine sauvegarde.** Sinon la sauvegarde est refusée, puis la mise à jour, qui en exige une de moins de 24 h.
+- **Pas de réception au lancement** de PATRICK : le rattrapage d'un PC longtemps éteint retiendrait l'ouverture.
+
+Les registres `trial_registry` et `holdout_access` n'ont pas de marque d'origine : l'autre PC renvoie une fois les lignes reçues, et la réception, qui les reconnaît à leur contenu, ne les ajoute pas.
+
+Corrigé en route dans l'envoi : un run dont le modèle a disparu du disque était refusé, parce que son ancien chemin portait le nom d'utilisateur du PC.
