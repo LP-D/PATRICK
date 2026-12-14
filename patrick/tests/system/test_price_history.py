@@ -293,6 +293,20 @@ def test_apply_refuses_while_something_works(store, conn, quiet, monkeypatch, bu
     assert res.exit_code == 2 and "Rien n'a été supprimé" in res.output and _state(store) == before
 
 
+def test_the_purge_waits_for_no_exchange_with_the_other_pc(store, conn, quiet):
+    """Un run reçu pendant la purge pourrait citer une version qu'elle vient de juger inutile."""
+    from patrick.sync import core as sync
+
+    _old_versions(store)
+    before = _state(store)
+    with sync.exchange_lock():
+        res = _call("--apply")
+        assert res.exit_code == 2 and "synchronisation est en cours" in res.output
+        _call("--nightly")
+        assert _call("--auto").exit_code == 0
+    assert _state(store) == before
+
+
 def test_the_nightly_call_does_nothing_until_turned_on(store, conn, quiet, monkeypatch):
     _old_versions(store)
     before = _state(store)

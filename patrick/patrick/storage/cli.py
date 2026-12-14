@@ -372,6 +372,7 @@ def prune_prices_cmd(
     seulement avec `--apply`, sans worker, hors de la tâche de nuit et hors d'un partage."""
     from patrick.data.store import DataStore
     from patrick.storage import price_history
+    from patrick.sync import core as sync
 
     if nightly is not None:
         settings.save({price_history.KEY_NIGHTLY: nightly or None})
@@ -404,7 +405,11 @@ def prune_prices_cmd(
             typer.echo(f"Rien n'a été supprimé : {why}.", err=not auto)
             raise typer.Exit(code=0 if auto else 2)
 
-        out = price_history.apply(store, conn, keep_days=days, progress=_show_files)
+        try:
+            out = price_history.apply(store, conn, keep_days=days, progress=_show_files)
+        except sync.SyncError as exc:
+            typer.echo(f"Rien n'a été supprimé : {exc}.", err=not auto)
+            raise typer.Exit(code=0 if auto else 2) from None
     finally:
         conn.close()
     _show_removed(out)

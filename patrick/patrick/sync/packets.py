@@ -26,7 +26,6 @@ from patrick.core import settings as settings_mod
 from patrick.sync import core
 from patrick.sync import merge as sync_merge
 from patrick.sync import tree as sync_tree
-from patrick.system import interprocess_lock
 
 FORMAT = 1
 DIR = "runs"
@@ -36,8 +35,7 @@ MAX_REGISTER_ROWS = 20_000               # par lot et par registre : le premier 
 REGISTERS_ALONE_HOURS = 24               # sans run ni champion nouveau, les registres (journal des prédictions...) partent une fois par jour
 NO_JOB_MARGIN_HOURS = 1                  # un run sans `job` (ligne de commande) : délai après sa fin, le duel des champions peut encore le supprimer
 CACHE_NAME = "sync_packets_cache.json"
-LOCK_NAME = "sync_packets.lock"
-_NAME_RE = re.compile(r"(\d{6})\.(?:json|db\.gz)")
+NAME_RE = re.compile(r"(\d{6})\.(?:json|db\.gz)")
 
 
 class PacketRefused(core.SyncError):
@@ -56,7 +54,8 @@ class Shared:
     champions: set[tuple] = field(default_factory=set)             # (cible, horizon, run, date de promotion)
     marks: dict[str, list] = field(default_factory=dict)           # registre -> [plus grande clé partie, témoin de cette ligne]
     last_at: str | None = None
-    last_number: int = 0
+    last_number: int = 0                                           # plus grand numéro pris, lots coupés compris
+    previous: int = 0                                              # dernier lot entier, celui que le suivant annonce
 
     def add(self, meta: dict) -> None:
         self.runs.update(meta["runs"])
@@ -323,7 +322,7 @@ def _brief(row: Iterable) -> dict:
     return dict(zip(("target", "horizon", "run_id", "promoted_at"), row, strict=True))
 
 
-def _summary(meta: dict) -> dict:
+def summary(meta: dict) -> dict:
     """Ce que le cache garde d'un `.json` de lot."""
     return {"runs": list(meta["runs"]), "jobs": list(meta["jobs"]), "marks": dict(meta["marks"]), "created_at": meta["created_at"],
             "champions": [{k: c[k] for k in ("target", "horizon", "run_id", "promoted_at")} for c in meta["champions"]]}
@@ -338,12 +337,12 @@ def _read_shared(folder: str) -> tuple[Shared, dict]:
         shared.add(cache["share"])
     root = Path(folder) / DIR
     for path in sorted(root.glob("*/*.json")) if root.is_dir() else []:
-        if not _NAME_RE.fullmatch(path.name):
+        if not NAME_RE.fullmatch(path.name):
             continue                                         # copie en conflit du service de partage : « 000001 (1).json »
         rel = f"{path.parent.name}/{path.name}"
         if rel not in cache["packets"]:
             try:
-                cache["packets"][rel] = _summary(json.loads(path.read_text(encoding="utf-8")))
+                cache["packets"][rel] = summary(json.loads(path.read_text(encoding="utf-8")))
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue                                     # coupé en pleine écriture : ce lot n'a jamais existé, ses runs repartent
             except OSError as exc:
@@ -353,11 +352,11 @@ def _read_shared(folder: str) -> tuple[Shared, dict]:
         info = cache["packets"][rel]
         shared.add(info)
         if path.parent.name == own:                          # trié par numéro : le dernier lu est le plus récent
-            shared.marks, shared.last_at = info["marks"], info["created_at"]
+            shared.marks, shared.last_at, shared.previous = info["marks"], info["created_at"], int(path.stem)
     # Un numéro n'est jamais repris : ni celui d'un lot coupé avant son `.json`, ni celui d'un lot que le dossier ne montre plus.
     names = [p.name for p in (root / own).iterdir()] if (root / own).is_dir() else []
     names += [rel.split("/", 1)[1] for rel in cache["packets"] if rel.startswith(own + "/")]
-    shared.last_number = max((int(m[1]) for m in map(_NAME_RE.fullmatch, names) if m), default=0)
+    shared.last_number = max((int(m[1]) for m in map(NAME_RE.fullmatch, names) if m), default=0)
     if json.dumps(cache, sort_keys=True) != before:
         _save_cache(cache)
     return shared, cache
@@ -372,8 +371,9 @@ def read_shared(folder: str) -> Shared:
 # Envoi
 # --------------------------------------------------------------------------
 
-def _publish(folder: str, packet: Packet, work: Path, number: int) -> dict:
-    """Écrit un lot sur le partage : modèles et cours manquants, base compressée, puis le `.json` qui l'annonce."""
+def _publish(folder: str, packet: Packet, work: Path, number: int, previous: int) -> dict:
+    """Écrit un lot sur le partage : modèles et cours manquants, base compressée, puis le `.json` qui l'annonce. `previous` dit au PC qui reçoit
+    si un numéro manquant est en retard (il l'attend) ou sauté (envoi coupé)."""
     root = Path(folder)
     space = {"free_bytes": core._free_bytes, "floor": core.FOLDER_MIN_FREE_BYTES, "low_space": lambda: core._disk_full_message(root)}
     pc, name = core.pc_name(), f"{number:06d}"
@@ -382,7 +382,7 @@ def _publish(folder: str, packet: Packet, work: Path, number: int) -> dict:
     tree, _files, written = sync_tree.copy_missing(root, packet.files, **space)
     sha = sync_tree.copy_file(gz, root / DIR / pc / gz.name, **space)
     size = gz.stat().st_size
-    meta = {"pc": pc, "number": number, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), "sha256": sha, "size": size,
+    meta = {"pc": pc, "number": number, "previous": previous, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), "sha256": sha, "size": size,
             **packet.meta, "tree": tree, "uploaded": written + size}
     (root / DIR / pc / f"{name}.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")          # en dernier
     return meta
@@ -413,11 +413,12 @@ def _send_all(folder: str, db_path: str, *, store_root: str, models_roots: list[
                 continue
             if packet is None:
                 return
-            meta = _publish(folder, packet, work, shared.last_number + 1)
+            meta = _publish(folder, packet, work, shared.last_number + 1, shared.previous)
         sent.append(meta)
         shared.add(meta)
-        shared.marks, shared.last_at, shared.last_number = meta["marks"], meta["created_at"], meta["number"]
-        cache["packets"][f"{meta['pc']}/{meta['number']:06d}.json"] = _summary(meta)
+        shared.marks, shared.last_at = meta["marks"], meta["created_at"]
+        shared.last_number = shared.previous = meta["number"]
+        cache["packets"][f"{meta['pc']}/{meta['number']:06d}.json"] = summary(meta)
         _save_cache(cache)
 
 
@@ -427,11 +428,9 @@ def send(folder: str, db_path: str, out: dict, *, store_root: str | None = None,
     sent: list[dict] = []
     refused: list[str] = []
     try:
-        with interprocess_lock.file_lock(core.state_path().with_name(LOCK_NAME)):
+        with core.exchange_lock():
             _send_all(folder, db_path, store_root=store_root or core._default_store_root(),
                       models_roots=models_roots if models_roots is not None else core._default_models_roots(), sent=sent, refused=refused)
-    except interprocess_lock.LockTimeout:
-        out["skipped"].append("envoi des runs : un autre passage est déjà en train d'envoyer")
     except (core.SyncError, sync_tree.TreeError, sqlite3.Error, OSError) as exc:
         out["skipped"].append(f"envoi des runs : {exc}")
     except Exception as exc:  # noqa: BLE001 -- un défaut d'ici ne doit retenir ni les fonds, ni le patrimoine, ni la publication complète

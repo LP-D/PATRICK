@@ -78,11 +78,11 @@ def plan(folder: str, conn: sqlite3.Connection, *, now: datetime | None = None) 
 def apply(folder: str, conn: sqlite3.Connection, *, now: datetime | None = None,
           progress: Callable[[int, int], None] | None = None) -> price_history.Done:
     """Retire du dossier partagé les fichiers de `plan`, refait juste avant. Reprenable : relancer continue."""
-    todo = plan(folder, conn, now=now)
-    if todo.announced:
-        raise core.SyncError(f"Le partage annonce encore {todo.announced} de ces fichiers : fais d'abord une publication complète "
-                             "(`patrick sync push`) avec cette version de PATRICK, sinon la fusion de l'autre PC échouerait.")
     done = price_history.Done()
-    store = Path(folder) / "store"
-    price_history.unlink_all(store, list(todo.drop), done, progress)
+    with core.exchange_lock():
+        todo = plan(folder, conn, now=now)
+        if todo.announced:
+            raise core.SyncError(f"Le partage annonce encore {todo.announced} de ces fichiers : fais d'abord une publication complète "
+                                 "(`patrick sync push`) avec cette version de PATRICK, sinon la fusion de l'autre PC échouerait.")
+        price_history.unlink_all(Path(folder) / "store", list(todo.drop), done, progress)
     return done

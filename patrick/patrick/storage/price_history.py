@@ -30,6 +30,7 @@ from patrick.core import settings
 from patrick.data.history_repair import MAX_GAP_DAYS
 from patrick.data.store import DataStore, earliest_covering, snapshot_rel, update_json
 from patrick.storage.store_index import _when
+from patrick.sync import core as sync
 from patrick.tracking import db as trackdb
 
 KEEP_DAYS = MAX_GAP_DAYS + 1
@@ -152,7 +153,14 @@ def apply(store: DataStore, conn: sqlite3.Connection, *, keep_days: int = KEEP_D
     """Retire les versions que la règle ne garde pas : leurs lignes d'index d'abord, les fichiers ensuite. Dans l'autre ordre, un
     enregistrement au même moment retrouverait la ligne d'un contenu identique et citerait un fichier déjà supprimé.
 
-    La liste des fichiers est écrite avant l'index : une purge coupée se termine au passage suivant."""
+    La liste des fichiers est écrite avant l'index : une purge coupée se termine au passage suivant. Lève `SyncError` si un échange avec
+    l'autre PC est en cours : un run reçu pendant la purge pourrait citer une version qu'elle vient de retirer."""
+    with sync.exchange_lock():
+        return _apply(store, conn, keep_days, now, progress)
+
+
+def _apply(store: DataStore, conn: sqlite3.Connection, keep_days: int, now: datetime | None,
+           progress: Callable[[int, int], None] | None) -> Done:
     done = Done()
     root = Path(store.root)
     _delete_listed(store, done, progress)                           # reste d'une purge coupée
