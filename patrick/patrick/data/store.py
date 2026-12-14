@@ -180,10 +180,10 @@ def snapshot_rel(snapshot_id: str) -> str:
     return f"snapshot={day}/{rest}.parquet"
 
 
-def earliest_covering(entries: list[dict], ts: pd.Timestamp) -> dict | None:
+def earliest_covering(entries: list[dict], ts: str | pd.Timestamp) -> dict | None:
     """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
     (`live.explain` la relit, `storage.price_history` la garde)."""
-    covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= ts]
+    covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= pd.Timestamp(ts)]
     return min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", ""))) if covering else None
 
 

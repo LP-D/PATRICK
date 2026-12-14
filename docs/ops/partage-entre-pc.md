@@ -75,7 +75,8 @@ Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-1
   chaque base) sont décalés à l'import et les modèles rangés sous le nouvel identifiant.
 - Champions : le plus récent (`promoted_at`) gagne pour une même (cible, horizon). Registre des essais (DSR) :
   union dédoublonnée. Caches SHAP/volatilité, snapshots, symboles exclus : union par clé.
-- Magasin de données (parquet) : on n'ajoute que les fichiers absents.
+- Magasin de données (parquet) : on n'ajoute que les fichiers absents **que cite un run du partage** (ADR 0041). Chaque PC garde pour lui ses
+  autres téléchargements.
 - **Patrimoine (`wealth_*`) : fusionné ligne par ligne, sans PC de référence** (depuis le 27/11/2026, ADR 0031 ;
   avant, un PC de référence le publiait et les autres le remplaçaient par le sien). On le modifie sur n'importe quel
   PC. Chacun publie le sien dans `wealth-<nom du PC>.db.gz` + `wealth-<nom du PC>.json` et fusionne ceux des autres
@@ -134,7 +135,7 @@ Deux mises en page, choisies par `patrick sync push` selon la destination (ADR 0
 - **Format 2, en clair (dossier : Google Drive, OneDrive, disque réseau)** : `manifest.json` (écrit en dernier), `db/patrick.db`
   (la recherche, SQLite lisible telle quelle, sans caches ni données perso, environ 3 Go), `models/index.json` et
   `models/<empreinte>/<modèle>` (un modèle et son `_meta.json`, rangés par empreinte de contenu), `store/snapshot=<date>/*.parquet`
-  avec `store/_index.json` et `store/_series_observations.json`. Les modèles et les parquet sont **immuables** : un fichier déjà
+  (les seuls cours cités par un run, ADR 0041) avec `store/_index.json` et `store/_series_observations.json`. Les modèles et les parquet sont **immuables** : un fichier déjà
   présent avec la même taille n'est jamais recopié, donc une publication ne copie que le neuf, et une copie interrompue reprend
   où elle s'est arrêtée. Aucun fichier temporaire `.part`. La base, elle, est réécrite en entier à chaque publication (d'où le
   délai de 24 h).
@@ -148,6 +149,28 @@ Deux mises en page, choisies par `patrick sync push` selon la destination (ADR 0
   dossier (une trentaine de Go) : le programme les **signale** mais ne les supprime jamais ; à supprimer à la main.
 - Une publication s'arrête (sans rien changer au partage) quand le disque du dossier a moins de 5 Go libres, et reprend à la
   suivante. Attention : avec Google Drive en mode « diffusion en continu » (lecteur `F:`), cet espace libre est celui de `C:`.
+
+## Place prise par l'historique des cours (ADR 0041)
+
+Chaque téléchargement écrit une version complète d'une série. Deux commandes retirent celles dont plus rien n'a besoin. Sans `--apply`, elles
+comptent et n'écrivent rien ; on peut donc les lancer à tout moment.
+
+```text
+cd <dossier du projet>\patrick
+.venv\Scripts\patrick.exe storage prune-prices
+.venv\Scripts\patrick.exe storage prune-share
+```
+
+Ordre à suivre la première fois, PATRICK fermé :
+
+1. Mettre **les deux PC** à jour. Un PC resté sur l'ancien code republierait tout son magasin dans le Drive.
+2. Sur chaque PC : `storage prune-prices --apply`.
+3. Sur un des deux : `sync auto` (fusionne ce que l'autre a publié), puis `sync push --to "<dossier partagé>"`, qui publie même sans rien de
+   neuf. Le partage n'annonce alors plus que les cours cités ; `prune-share` refuse de supprimer avant.
+4. Sur ce même PC : `storage prune-share --apply`, puis vider la corbeille de Google Drive (sinon le quota ne baisse pas pendant 30 jours).
+5. Sur chaque PC : `storage prune-prices --nightly`, pour que la tâche de nuit tienne la règle ensuite.
+
+`prune-share` garde les fichiers des onze derniers jours, même non cités. Le relancer deux semaines plus tard retire le reste.
 
 ## Google Drive pour ordinateur
 

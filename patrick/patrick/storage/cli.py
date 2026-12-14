@@ -428,14 +428,14 @@ def prune_share_cmd(
     from patrick.sync import core as sync
     from patrick.sync import price_share
 
-    folder = folder or sync.configured_folder()
-    if not folder:
+    share = folder or sync.configured_folder()
+    if not share:
         typer.echo("Aucun dossier de partage : indique --folder, ou lance d'abord `patrick sync setup --folder <dossier>`.", err=True)
         raise typer.Exit(code=1)
     conn = _read_only_db()
     try:
-        plan = price_share.plan(folder, conn)
-        typer.echo(f"Cours du dossier partagé : {folder}")
+        plan = price_share.plan(share, conn)
+        typer.echo(f"Cours du dossier partagé : {share}")
         typer.echo(f"  présents  : {_n(plan.files)} fichiers, {_gb(plan.bytes)}")
         typer.echo(f"  à garder  : {_n(plan.files - len(plan.drop))} fichiers, {_gb(plan.bytes - plan.drop_bytes)}")
         typer.echo(f"  à retirer : {_n(len(plan.drop))} fichiers, {_gb(plan.drop_bytes)}")
@@ -448,7 +448,7 @@ def prune_share_cmd(
         if why:
             typer.echo(f"Rien n'a été supprimé : {why}.", err=True)
             raise typer.Exit(code=2)
-        _show_removed(price_share.apply(folder, conn, progress=_show_files))
+        _show_removed(price_share.apply(share, conn, progress=_show_files))
     except sync.SyncError as exc:
         typer.echo(f"Refusé : {exc}", err=True)
         raise typer.Exit(code=1) from None

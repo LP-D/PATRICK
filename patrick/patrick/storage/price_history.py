@@ -24,8 +24,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import pandas as pd
-
 from patrick.core import settings
 from patrick.data.history_repair import MAX_GAP_DAYS
 from patrick.data.store import DataStore, earliest_covering, snapshot_rel, update_json
@@ -106,7 +104,7 @@ def _reasons(key: str, entries: list[dict], cited: set[str], signals: set[str], 
     for e in configs.values():
         keep(e, CONFIG)
     for ts in signals:
-        keep(earliest_covering(entries, pd.Timestamp(ts)), EXPLAIN)
+        keep(earliest_covering(entries, ts), EXPLAIN)
     for e in {_when(e).strftime("%Y-%m"): e for e in by_age}.values():
         keep(e, MONTH)
     return out
