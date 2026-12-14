@@ -213,12 +213,19 @@ Destinataire : une copie de la base du partage du 12/12, c'est-à-dire l'état d
 |---|---|
 | Runs reçus | 2 341 sur 2 341, 19 millions de lignes |
 | Durée du rattrapage | 15 min 36 |
-| Attente d'un programme qui écrit | 99 % sous 0,7 s, 8,1 s au pire (PATRICK abandonne à 30 s) |
+| Attente de la base par un programme qui écrit | 99 % sous 0,7 s, 8,1 s au pire (PATRICK abandonne à 30 s) |
+| Durée de son écriture elle-même | 99 % sous 2,1 s, 19,3 s au pire |
 | Second passage | rien à recevoir |
 | Modèles et cours | 2 249 modèles sur 2 255 (les 6 autres manquaient déjà à l'envoi), 862 fichiers de cours, échantillons relus |
 | PATRICK ouvert | le run et le champion reçus apparaissent sans redémarrage |
+
+Le programme d'essai écrit par `sqlite3` avec ses réglages d'office (chaque écriture attend le disque, 2 Mo de mémoire de travail), plus sévères que ceux de PATRICK. La seconde ligne ne compte pas dans le délai de 30 s : la base est déjà à lui, il attend le disque.
 
 Deux défauts trouvés par cet essai, corrigés avant ces mesures :
 
 - Les fichiers étaient copiés un par un depuis le Drive, 0,45 s chacun : 2 min par lot. Ils le sont maintenant par huit.
 - Cinq runs d'un coup ont gardé la base jusqu'à 37 s. Un run a en général 8 000 prédictions, mais un million quand sa validation croisée suit beaucoup de chemins. D'où la limite de 50 000 prédictions par transaction, et 64 Mo de mémoire de travail au lieu de 2. Un run d'un million passe seul, en une dizaine de secondes.
+
+### Lot abîmé sur le Drive
+
+Les lots se suivent : un lot illisible retient tous les suivants de son PC. La fusion complète apporte les mêmes runs, mais le lot resterait illisible. Donc, quand la base d'un lot est refusée (empreinte différente, contenu qui ne correspond pas, pas une base) et que tout ce que son `.json` annonce est déjà ici (runs, travaux, dernière ligne de chaque registre), son reçu est écrit et ses champions appliqués : ils sont dans le `.json`. S'il manque quoi que ce soit, rien n'est écrit et le refus est répété à chaque passage.
