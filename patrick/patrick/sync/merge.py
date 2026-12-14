@@ -226,6 +226,9 @@ def _insert_journal(conn: sqlite3.Connection, where: str = "") -> int:
                    override={"imported_from": "COALESCE(s.imported_from, 'import')"})
 
 
+_CACHE = "PRAGMA cache_size = -65536"      # 64 Mo, comme `tracking.db.connect` : trois fois plus vite qu'avec les 2 Mo d'office
+
+
 def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict:
     """Fusionne la recherche de `src_path` dans `dst_path` (modifiée en place, en UNE transaction :
     en cas d'erreur, rien n'est écrit). Les deux bases doivent être migrées à la même version.
@@ -242,6 +245,7 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
             conn.execute("PRAGMA journal_mode = DELETE")
             conn.execute("PRAGMA synchronous = OFF")
             conn.execute("PRAGMA journal_mode = OFF")
+        conn.execute(_CACHE)
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("ATTACH DATABASE ? AS src", (src_path,))
         for table in ("run", "trial", "prediction"):
@@ -370,7 +374,7 @@ def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iter
     try:
         conn.execute("PRAGMA foreign_keys = ON")            # chaque ligne est contrôlée à son insertion : pas de relecture de toute la base
         conn.execute("PRAGMA synchronous = NORMAL")
-        conn.execute("PRAGMA cache_size = -65536")          # 64 Mo, comme `tracking.db.connect` : trois fois plus vite qu'avec les 2 Mo d'office
+        conn.execute(_CACHE)
         conn.execute("ATTACH DATABASE ? AS src", (src_path,))
         for table in (*CORE, *TRIAL_KEYED, *RUN_KEYED, *RUN_SERIAL, *REGISTERS):
             _shared_columns(conn, table)
