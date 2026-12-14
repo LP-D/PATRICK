@@ -308,7 +308,7 @@ def _ahead_enough(record: dict) -> bool:
     return bs is None or bc is None or float(bs) <= float(bc) + BRIER_TOLERANCE
 
 
-def _shadow_symbol(conn: sqlite3.Connection, run_id: str) -> str | None:
+def target_symbol(conn: sqlite3.Connection, run_id: str) -> str | None:
     row = conn.execute("SELECT config_json FROM run WHERE run_id = ?", (run_id,)).fetchone()
     try:
         symbol = ((json.loads(row[0]) or {}).get("objective") or {}).get("target_symbol") if row and row[0] else None
@@ -350,7 +350,7 @@ def promote_ahead_shadows(conn: sqlite3.Connection) -> list[dict]:
                     "challenger": {"run_id": shadow["run_id"], "trial_id": shadow["trial_id"]},
                     "champion": {"run_id": champ["run_id"], "trial_id": champ["trial_id"]}}
             drift_rows = _drift_rows_of(conn, shadow["run_id"])
-            symbol = _shadow_symbol(conn, shadow["run_id"])
+            symbol = target_symbol(conn, shadow["run_id"])
             promote(conn, target, horizon, shadow["run_id"], shadow["trial_id"], reason="shadow_ahead_live")
             archive(conn, champ["run_id"], role="replaced_champion", duel=duel)
             prune_run(conn, champ["run_id"])

@@ -15,7 +15,7 @@ niveau par **union** : aucun run n'est jamais perdu ni écrasé, quel que soit l
 
 | Commande | Effet |
 |---|---|
-| `patrick sync setup --folder <dossier> [--schedule] [--packets]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--packets` : active l'envoi au fil de l'eau, voir plus bas; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
+| `patrick sync setup --folder <dossier> [--schedule] [--packets]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--packets` : active l'échange au fil de l'eau, voir plus bas; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
 | `patrick sync status` | dit ce que `auto` ferait, sans rien modifier |
 | `patrick sync auto [--only pull\|push] [--min-push-hours N]` | fusionne ce que l'autre PC a publié, puis publie ce que ce PC a de neuf (au plus toutes les N heures ; défaut : réglage `sync_min_push_hours`, sinon 24 ; `0` = sans délai) |
 | `patrick sync merge --from <dossier> [--dry-run-to f.db]` | fusion explicite (à blanc : écrit dans `f.db`, la base locale n'est pas touchée) |
@@ -32,7 +32,7 @@ absents du partage et le dépannage du message « Fichier corrompu (sha256 diff�
 La première fusion peut durer plusieurs minutes. (À la main, depuis la version
 stable, PATRICK fermé : `patrick sync setup --folder "<dossier OneDrive>" --schedule`.)
 
-### Envoi au fil de l'eau (`--packets`)
+### Échange au fil de l'eau (`--packets`)
 
 La publication complète réécrit toute la base (8 Go) et attend la fin de l'entraînement en cours. Avec
 `patrick sync setup --folder <dossier> --packets`, chaque passage de `sync auto` (donc la tâche horaire) envoie en plus les runs
@@ -49,9 +49,24 @@ runs/<nom du PC>/000001.json      écrit en dernier : liste des runs, champions,
   nouvelles lignes des registres (essais, accès au holdout, journal des prédictions de ce PC) et les champions promus depuis.
 - Ce qui est déjà parti se lit dans le dossier partagé. Un envoi coupé reprend au passage suivant, sous un nouveau numéro. Rien n'y
   est jamais réécrit ni supprimé.
-- `patrick sync status` dit combien de runs attendent. `--no-packets` coupe l'envoi : le partage complet continue comme avant.
-- **La réception n'est pas encore écrite** (étape 2) : l'autre PC ne lit pas encore ces lots, il reçoit les runs par la publication
-  complète. Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-12-envoi-par-run-design.md).
+- Chaque passage range aussi dans la base d'ici les lots des **autres** PC, même PATRICK ouvert ou pendant un entraînement : 5 runs par
+  écriture, pour ne faire attendre personne. Pas au lancement de PATRICK, qui n'attend que la fusion complète. Un run arrive entier, son
+  modèle et son cours déjà copiés, ou n'arrive pas.
+- Un run supprimé ici après avoir été reçu ne revient pas. Une base restaurée d'une sauvegarde reçoit de nouveau ce qui lui manque.
+- Champions : le plus récent gagne. Ceux d'ici qui ont été remplacés sont copiés dans `sync_undo/champion-*.json`, à côté de la base.
+- `patrick sync status` dit combien de runs attendent de partir et combien de lots attendent d'être rangés. `--no-packets` coupe les deux
+  sens : le partage complet continue comme avant.
+- **À activer sur chaque PC, une fois à jour** : mettre PATRICK à jour, relancer l'application, puis `patrick sync setup --folder
+  <dossier> --packets`.
+
+| Message « Reporté : réception des runs… » | Ce qu'il faut faire |
+|---|---|
+| `pas encore (entièrement) recopié par le dossier partagé`, `attend le n° …` | rien : le Drive n'a pas fini, nouvel essai à l'heure suivante |
+| `vient d'une version plus récente de PATRICK` | mettre ce PC à jour |
+| `Go à copier pour … Go libres` | libérer de la place sur le disque de données : la réception garde celle de la prochaine sauvegarde |
+| `sha256 différent`, `ne contient pas les runs qu'il annonce`, `lignes sans leur run` | si cela dure plus d'un jour, le lot est abîmé sur le Drive et retient les suivants de ce PC ; ouvrir PATRICK pour faire la fusion complète : une fois le contenu du lot arrivé par ce chemin, il est passé et la réception reprend |
+
+Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-12-envoi-par-run-design.md).
 
 ### Règles de la fusion
 

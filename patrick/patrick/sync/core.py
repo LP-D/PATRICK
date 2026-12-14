@@ -55,6 +55,7 @@ from patrick.core import settings as settings_mod
 from patrick.fund import share as fund_share
 from patrick.sync import merge as sync_merge
 from patrick.sync import tree as sync_tree
+from patrick.system import interprocess_lock
 from patrick.tracking import backup as backup_mod
 from patrick.tracking import db as trackdb
 from patrick.wealth import share as wealth_share
@@ -94,7 +95,7 @@ def personal_tables(conn: sqlite3.Connection) -> list[str]:
     return sorted(n for n in names if n.startswith(PERSONAL_PREFIXES) or n in PERSONAL_EXACT)
 
 
-def _latest_code_version() -> int:
+def latest_code_version() -> int:
     return max(int(p.name.split("_", 1)[0]) for p in trackdb.MIGRATIONS_DIR.glob("*.sql"))
 
 
@@ -271,6 +272,8 @@ def _collect_models(copy: sqlite3.Connection, roots: list[str], arc_for) -> tupl
         found = _resolve_model(art, roots)
         if found is None:
             missing.append(_anonymise(art))
+            # Sans cela, le nom d'utilisateur resterait dans le chemin et `_check_username` refuserait le run pour un modèle déjà perdu.
+            copy.execute("UPDATE trial SET artifact_path = ? WHERE trial_id = ?", (missing[-1], trial_id))
             continue
         arc = arc_for(trial_id, found)
         files.append((found, arc))
@@ -375,21 +378,11 @@ def _merge_store_indexes(root: Path, remote_index: dict, remote_series: dict) ->
     """Fusionne l'index et les dates d'observation du partage dans ceux du magasin local (rien de local n'est perdu ; les chemins
     du partage deviennent des chemins locaux). Sous le même verrou que les enregistrements de cours (`update_json`)."""
     from patrick.data.store import DataStore, update_json  # ce module charge pandas
+    from patrick.storage import store_index
 
-    def known(index: dict, key: str) -> set[str]:
-        return {e["snapshot_id"] for e in index.get(key, {}).get("snapshots", [])}
-
-    before = DataStore(str(root)).info()                     # présence des fichiers contrôlée avant de prendre le verrou
-    arrived: dict[str, list[dict]] = {}
-    for key, value in remote_index.items():
-        seen = known(before, key)
-        files = ((e, root.joinpath(*e["path"].split("/"))) for e in value["snapshots"] if e["snapshot_id"] not in seen)
-        arrived[key] = [{**e, "path": str(path)} for e, path in files if path.exists()]
-    with update_json(str(root / "_index.json")) as index:
-        for key, entries in arrived.items():
-            seen = known(index, key)
-            local = index.setdefault(key, {**remote_index[key], "snapshots": []})
-            local["snapshots"].extend(e for e in entries if e["snapshot_id"] not in seen)
+    store_index.adopt(DataStore(str(root)), {
+        key: {**value, "snapshots": [{**e, "path": str(root.joinpath(*sync_tree.safe_rel(e["path"]).split("/")))} for e in value["snapshots"]]}
+        for key, value in remote_index.items()})
 
     with update_json(str(root / "_series_observations.json"), sort_keys=True) as series:
         for symbol, obs in remote_series.items():
@@ -901,7 +894,7 @@ def _download_verified(transport, workdir: Path) -> tuple[dict[str, Path], dict]
                 raise SyncError(f"Fichier annoncé mais absent : {name}")
             if _sha256(files[name]) != meta["sha256"]:
                 raise SyncError(f"Fichier corrompu (sha256 différent) : {name}")
-    latest = _latest_code_version()
+    latest = latest_code_version()
     if manifest["schema_version"] > latest:
         raise SyncError(f"Le partage est en version de schéma {manifest['schema_version']}, ce code ne connaît "
                         f"que jusqu'à {latest} : mets le code à jour (git pull) avant de restaurer.")
@@ -971,6 +964,25 @@ def save_state(**fields) -> dict:
     tmp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     os.replace(tmp, path)
     return data
+
+
+EXCHANGE_LOCK = "sync_packets.lock"
+MERGE_WAIT_S = 300                       # une fusion complète attend la fin d'un envoi ou d'une réception en cours
+
+
+@contextlib.contextmanager
+def exchange_lock(wait_s: float = 0.0) -> Iterator[None]:
+    """Un seul échange de runs à la fois sur ce PC : envoi, réception ou fusion complète. Une fusion relève les runs d'ici avant d'écrire : un run
+    reçu entre-temps la ferait échouer tout entière."""
+    lock = interprocess_lock.file_lock(state_path().with_name(EXCHANGE_LOCK), timeout_s=wait_s)
+    try:
+        lock.__enter__()
+    except interprocess_lock.LockTimeout as exc:             # seulement l'attente de CE verrou, pas celle d'un autre pris dans le bloc
+        raise SyncError("une autre synchronisation est en cours sur ce PC") from exc
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def configured_folder() -> str | None:
@@ -1216,8 +1228,9 @@ def merge(source: str, *, db_path: str | None = None, store_root: str | None = N
                 result = _merge_into_copy(files, manifest, incoming, dry_run_to, db_path=db_path,
                                           adopt_personal=adopt_personal)
             else:
-                result = _merge_in_place(files, manifest, incoming, db_path=db_path, models_dir=models_dir,
-                                         backup_dir=backup_dir, adopt_personal=adopt_personal)
+                with exchange_lock(MERGE_WAIT_S):
+                    result = _merge_in_place(files, manifest, incoming, db_path=db_path, models_dir=models_dir,
+                                             backup_dir=backup_dir, adopt_personal=adopt_personal)
                 result["store_files"] = _restore_store_any(files, manifest, store_root or _default_store_root())
     except sync_tree.TreeError as exc:
         raise SyncError(str(exc)) from exc
@@ -1364,11 +1377,16 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
                 out["merge"] = res
 
     if only in (None, "push") and os.path.exists(db_path):
-        from patrick.sync import packets  # importé ici : `packets` se sert de ce module
+        from patrick.sync import (  # importés ici : ils se servent de ce module
+            packets,
+            reception,
+        )
 
-        # Avant la publication complète : elle attend la fin d'un entraînement et peut échouer, les runs terminés partent quand même.
+        # Avant la publication complète : elle attend la fin d'un entraînement et peut échouer, les runs terminés circulent quand même.
+        # Pas au lancement de PATRICK (`only="pull"`) : le rattrapage d'un PC longtemps éteint retiendrait l'ouverture.
         if packets.enabled():
             packets.send(folder, db_path, out, store_root=store_root, models_roots=models_roots)
+            reception.receive(folder, db_path, out, store_root=store_root, models_dir=models_dir, backup_dir=backup_dir)
 
     if only in (None, "push") and os.path.exists(db_path):
         state, stamp = load_state(), remote_stamp(folder)
