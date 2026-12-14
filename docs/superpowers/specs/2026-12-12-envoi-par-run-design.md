@@ -217,6 +217,8 @@ Destinataire : une copie de la base du partage du 12/12, c'est-à-dire l'état d
 | Durée de son écriture elle-même | 99 % sous 2,1 s, 19,3 s au pire |
 | Second passage | rien à recevoir |
 | Modèles et cours | 2 249 modèles sur 2 255 (les 6 autres manquaient déjà à l'envoi), 862 fichiers de cours, échantillons relus |
+| Comparé à une fusion complète | mêmes lignes pour chaque run dans les 18 tables comparées, dont essais, plis, registres et journal |
+| Champions | la réception garde le plus récent des deux PC dans toutes les cases ; la fusion complète garde l'ancien dans 198 cases, parce qu'elle n'applique pas un champion dont le run était déjà là |
 | PATRICK ouvert | le run et le champion reçus apparaissent sans redémarrage |
 
 Le programme d'essai écrit par `sqlite3` avec ses réglages d'office (chaque écriture attend le disque, 2 Mo de mémoire de travail), plus sévères que ceux de PATRICK. La seconde ligne ne compte pas dans le délai de 30 s : la base est déjà à lui, il attend le disque.

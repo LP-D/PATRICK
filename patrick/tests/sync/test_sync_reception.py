@@ -358,10 +358,10 @@ def test_a_damaged_lot_is_passed_once_the_full_merge_brought_its_content(three, 
     assert _q(three.db, "SELECT number, runs, champions FROM sync_received ORDER BY 1") == [(1, 1, 0), (2, 0, 1), (3, 0, 0)]
 
 
-@pytest.mark.parametrize(("number", "missing"), [(2, "DELETE FROM job WHERE job_id = 'rl'"), (1, "DELETE FROM trial_registry WHERE detail = 'y'")],
-                         ids=["travail sans run", "registre"])
+@pytest.mark.parametrize(("number", "missing"), [(1, "DELETE FROM run WHERE run_id = 'a'"), (2, "DELETE FROM job WHERE job_id = 'rl'"),
+                                                 (1, "DELETE FROM trial_registry WHERE detail = 'y'")], ids=["run", "travail sans run", "registre"])
 def test_a_damaged_lot_is_not_passed_while_something_is_missing(pc1, pc2, share, number, missing):  # noqa: F811
-    """Tous les runs sont ici, mais pas un travail sans run, ou pas des lignes de registre (elles comptent dans le Sharpe déflaté)."""
+    """Un run, un travail sans run, ou des lignes de registre (elles comptent dans le Sharpe déflaté) : il suffit que l'un manque."""
     pc1.seed(["a"]).train()
     _exec(pc1.db, "INSERT INTO job (job_id, config_json, status, result_json) VALUES ('rl', '{\"rl\": {}}', 'done', '{}')")
     _exec(pc1.db, "INSERT INTO trial_registry (recorded_at, target, horizon, source, n_trials, detail) VALUES ('2026-12-09', 'T', 5, 'scan', 9, 'y')")
