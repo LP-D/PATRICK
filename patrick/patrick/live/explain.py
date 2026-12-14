@@ -68,7 +68,7 @@ import shap
 from patrick.config.schema import RunConfig
 from patrick.data import alignment
 from patrick.data.ingest import ingest
-from patrick.data.store import DataStore
+from patrick.data.store import DataStore, earliest_covering
 from patrick.features.pool_cache import FEATURE_CODE_HASH
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.live import drift_measure
@@ -147,11 +147,9 @@ def _load_snapshot_for_prediction(store: DataStore, target: str, run_snapshot_id
         run_raw = None
     if run_raw is not None and ts in run_raw.index:
         return run_raw
-    covering = [e for e in store.list_snapshots(key)
-                if e.get("date_max") and pd.Timestamp(e["date_max"]) >= ts]
-    if not covering:
+    earliest = earliest_covering(store.list_snapshots(key), ts)
+    if earliest is None:
         return None
-    earliest = min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", "")))
     raw = store.load(key, snapshot_id=earliest["snapshot_id"])
     return raw if ts in raw.index else None
 

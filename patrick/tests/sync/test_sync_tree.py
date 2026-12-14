@@ -33,13 +33,28 @@ def _pull(source: Path, dst_db: Path, tmp_path: Path, **kw) -> dict:
     return sync.pull(str(source), db_path=str(dst_db), **kw)
 
 
+def _sid(rel: str) -> str:
+    return rel.removeprefix("snapshot=").removesuffix(".parquet").replace("/", "__")
+
+
+def _cite(db_path: Path, *rels: str) -> None:
+    """Un run cite chacune de ces versions de cours : seules les versions citées sont partagées."""
+    conn = trackdb.connect(str(db_path))
+    for rel in rels:
+        trackdb.upsert_snapshot(conn, _sid(rel), "h", 1, 1, "api")
+        trackdb.create_run(conn, f"run_{Path(rel).stem}", "^VIX", 5, _sid(rel), "{}", "cfg", "sha", 42)
+    conn.commit()
+    conn.close()
+
+
 def _write_store(root: Path, files: dict[str, bytes]) -> None:
+    """Magasin dont chaque fichier a sa propre clé."""
     index = {}
     for rel, data in files.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        entry = {"snapshot_id": Path(rel).stem, "content_hash": "h", "rows": 1, "cols": 1, "path": str(target)}
+        entry = {"snapshot_id": _sid(rel), "content_hash": "h", "rows": 1, "cols": 1, "path": str(target)}
         index[Path(rel).stem] = {"snapshots": [entry]}
     (root / "_index.json").write_text(json.dumps(index), encoding="utf-8")
 
@@ -92,6 +107,7 @@ def test_a_second_push_does_not_recopy_files_that_are_already_published(tmp_path
     _write_store(store, {"snapshot=2026-08-19/raw_VIX__abc.parquet": b"parquet-1"})
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    _cite(src, "snapshot=2026-08-19/raw_VIX__abc.parquet")
     dest = tmp_path / "share"
     first = _push(dest, src, tmp_path, store_root=str(store))
     published = dest / "store" / "snapshot=2026-08-19" / "raw_VIX__abc.parquet"
@@ -99,6 +115,7 @@ def test_a_second_push_does_not_recopy_files_that_are_already_published(tmp_path
 
     _write_store(store, {"snapshot=2026-08-19/raw_VIX__abc.parquet": b"parquet-1",
                          "snapshot=2026-08-20/raw_VIX__def.parquet": b"parquet-2"})
+    _cite(src, "snapshot=2026-08-20/raw_VIX__def.parquet")
     second = _push(dest, src, tmp_path, store_root=str(store))
 
     assert published.stat().st_mtime_ns == 10**18
@@ -112,6 +129,7 @@ def test_a_truncated_file_left_by_an_interrupted_push_is_copied_again(tmp_path):
     _write_store(store, {"snapshot=2026-08-19/raw_VIX__abc.parquet": b"parquet-complet"})
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    _cite(src, "snapshot=2026-08-19/raw_VIX__abc.parquet")
     dest = tmp_path / "share"
     _push(dest, src, tmp_path, store_root=str(store))
     published = dest / "store" / "snapshot=2026-08-19" / "raw_VIX__abc.parquet"
@@ -127,6 +145,7 @@ def test_pull_refuses_a_share_whose_files_were_not_fully_copied(tmp_path):
     _write_store(store, {"snapshot=2026-08-19/raw_VIX__abc.parquet": b"parquet-complet"})
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    _cite(src, "snapshot=2026-08-19/raw_VIX__abc.parquet")
     dest = tmp_path / "share"
     _push(dest, src, tmp_path, store_root=str(store))
     (dest / "store" / "snapshot=2026-08-19" / "raw_VIX__abc.parquet").write_bytes(b"parq")
@@ -201,6 +220,7 @@ def test_store_roundtrip_in_a_clear_tree_makes_index_paths_local_and_username_fr
         json.dumps({"BTC-USD": {"date_max": "2026-10-01", "source": "yahoo"}}), encoding="utf-8")
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    _cite(src, "snapshot=2026-08-19/raw_VIX__abc.parquet")
     dest = tmp_path / "share"
     _push(dest, src, tmp_path, store_root=str(store1))
 
@@ -252,6 +272,7 @@ def test_push_stops_cleanly_when_the_share_disk_is_nearly_full_then_resumes(tmp_
     _write_store(store, {f"snapshot=2026-08-{d:02d}/raw_VIX__{d}.parquet": b"p" * 1000 for d in range(1, 6)})
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    _cite(src, *(f"snapshot=2026-08-{d:02d}/raw_VIX__{d}.parquet" for d in range(1, 6)))
     dest = tmp_path / "share"
     real_free = sync._free_bytes
     monkeypatch.setattr(sync, "_free_bytes",

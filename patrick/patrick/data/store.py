@@ -127,7 +127,29 @@ def frame_span(df: pd.DataFrame) -> dict:
             "date_min": str(df.index.min()) if len(df) else None, "date_max": str(df.index.max()) if len(df) else None}
 
 
-READJUST_TOLERANCE = 1e-6
+# Écart relatif sous lequel deux cours sont le même. Mesuré sur 60 cibles du 05 au 14/12/2026 : d'un téléchargement à l'autre, Yahoo rend les
+# mêmes cours ajustés avec un bruit de 1e-7 à 3e-6 ; la plus petite vraie révision était de 1,8e-5 (PIB de la zone euro), un dividende 1e-3.
+NOISE_RTOL = 5e-6
+READJUST_TOLERANCE = NOISE_RTOL
+
+
+def only_noise_apart(stored: pd.DataFrame, fresh: pd.DataFrame) -> bool:
+    """Mêmes dates, mêmes colonnes dans le même ordre, mêmes types, mêmes cases vides, et aucun nombre à plus de `NOISE_RTOL` de l'autre."""
+    if not stored.index.equals(fresh.index) or list(stored.columns) != list(fresh.columns) or list(stored.dtypes) != list(fresh.dtypes):
+        return False
+    for i, dtype in enumerate(stored.dtypes):
+        a, b = stored.iloc[:, i], fresh.iloc[:, i]
+        if not pd.api.types.is_float_dtype(dtype):
+            if not a.equals(b):
+                return False
+            continue
+        x, y = a.to_numpy(dtype=float), b.to_numpy(dtype=float)
+        with np.errstate(invalid="ignore"):
+            gap = np.abs(x - y)
+            same = (x == y) | (np.isnan(x) & np.isnan(y)) | (np.isfinite(gap) & (gap <= NOISE_RTOL * np.minimum(np.abs(x), np.abs(y))))
+        if not same.all():
+            return False
+    return True
 
 
 def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
@@ -150,6 +172,19 @@ def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
         return None
     return {"column": column, "min": round(float(ratio.min()), 6), "max": round(float(ratio.max()), 6), "n": len(ratio),
             "previous": previous.get("snapshot_id")}
+
+
+def snapshot_rel(snapshot_id: str) -> str:
+    """Fichier d'une version, depuis la racine du magasin : `<jour>__<reste>` -> `snapshot=<jour>/<reste>.parquet`."""
+    day, _, rest = snapshot_id.partition("__")
+    return f"snapshot={day}/{rest}.parquet"
+
+
+def earliest_covering(entries: list[dict], ts: str | pd.Timestamp) -> dict | None:
+    """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
+    (`live.explain` la relit, `storage.price_history` la garde)."""
+    covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= pd.Timestamp(ts)]
+    return min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", ""))) if covering else None
 
 
 class DataStore:
@@ -201,7 +236,7 @@ class DataStore:
         fd, tmp_path = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
         os.close(fd)
         try:
-            df.to_parquet(tmp_path)
+            df.to_parquet(tmp_path, compression="zstd")       # sans perte ; 24 % plus petit que le réglage par défaut, aussi vite relu
             _retry_locked(lambda: os.replace(tmp_path, path))
         except BaseException:
             try:
@@ -267,24 +302,64 @@ class DataStore:
         ligne est ajoutée à une lecture fraîche, faite sous le verrou (`update_json`)."""
         content_hash = _content_hash(df)
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
-        entry = self._same_content(entries, content_hash)
-        if entry is None:
-            entry = self._write_snapshot(key, df, content_hash, entries[-1] if entries else None)
-        elif not meta:
-            return self._stamp(df, entry)
+        known = self._same_content(entries, content_hash)
+        if known is not None and not meta:
+            return self._stamp(df, known)
+        entry = known or self._write_snapshot(key, df, content_hash, entries[-1] if entries else None)
 
         with update_json(self._index_path()) as idx:
             entries = idx.setdefault(key, {}).setdefault("snapshots", [])
             existing = self._same_content(entries, content_hash)
-            if existing is None:
-                entries.append({**entry, **(meta or {})})
-            else:
+            if existing is not None:
                 entry = existing
                 if meta:
-                    existing.update(meta)
-                    entries.remove(existing)
-                    entries.append(existing)
+                    self._confirm(entries, existing, meta)
+            elif known is None:
+                entries.append({**entry, **(meta or {})})
+        if existing is None and known is not None:           # la purge vient de retirer la version retrouvée : on en écrit une neuve
+            return self.save(key, df, meta)
         return self._stamp(df, entry)
+
+    def save_or_reuse(self, key: str, df: pd.DataFrame, meta: dict | None = None) -> pd.DataFrame:
+        """Enregistre `df` et renvoie le tableau À UTILISER ensuite : `df`, ou celui de la version déjà là quand seul le bruit du fournisseur
+        les sépare (`only_noise_apart`). Rien n'est alors écrit, et l'appelant doit continuer avec le tableau rendu : un run entraîné sur
+        `df` citerait une version dont les valeurs ne sont pas tout à fait les siennes, et ne se rejouerait plus à l'identique."""
+        twin = self._noise_twin(key, df, meta)
+        if twin is not None:
+            entry, stored = twin
+            with update_json(self._index_path()) as idx:
+                entries = idx.get(key, {}).get("snapshots", [])
+                existing = next((e for e in entries if e["snapshot_id"] == entry["snapshot_id"]), None)
+                if existing is not None:
+                    self._confirm(entries, existing, meta or {})
+            if existing is not None:                         # sinon retirée entre-temps (purge) : `df` est enregistré
+                self._stamp(stored, existing)
+                return stored
+        self.save(key, df, meta)
+        return df
+
+    def _noise_twin(self, key: str, df: pd.DataFrame, meta: dict | None) -> tuple[dict, pd.DataFrame] | None:
+        """La dernière version de mêmes colonnes et de mêmes dates, construite sous la même règle, si seul le bruit la sépare de `df`. Une
+        cible est téléchargée sous plusieurs univers dans la même passe : ce n'est pas toujours la toute dernière."""
+        span, pit = frame_span(df), (meta or {}).get("pit_version")
+        for entry in reversed(self._read_index_shared().get(key, {}).get("snapshots", [])):
+            if entry.get("pit_version") != pit or any(entry.get(k) != v for k, v in span.items()):
+                continue
+            try:
+                stored = pd.read_parquet(entry["path"])
+            except (OSError, ValueError):                    # fichier absent ou coupé
+                continue
+            if list(stored.columns) == list(df.columns):
+                return (entry, stored) if only_noise_apart(stored, df) else None
+        return None
+
+    @staticmethod
+    def _confirm(entries: list[dict], entry: dict, meta: dict) -> None:
+        """Un contenu déjà là vient d'être produit de nouveau : il prend les champs du jour et redevient la dernière version. `confirmed_at`
+        dit à la purge qu'un run en cours va peut-être citer cette version, si ancienne soit-elle."""
+        entry.update(meta, confirmed_at=datetime.now(UTC).isoformat())
+        entries.remove(entry)
+        entries.append(entry)
 
     @staticmethod
     def _same_content(entries: list[dict], content_hash: str) -> dict | None:

@@ -212,19 +212,18 @@ def _cited_prices(store_root: str, snapshot_ids: set[str]) -> tuple[list[tuple[P
 
     Le fichier se trouve par son nom (`<jour>__<reste>` -> `snapshot=<jour>/<reste>.parquet`, `data/store.py`), pas par l'index : le
     13/12/2026, 27 des 862 fichiers cités n'y avaient plus de ligne, alors qu'ils étaient bien sur le disque."""
+    from patrick.data.store import DataStore, snapshot_rel  # ce module charge pandas
+
     root = Path(store_root)
     files: list[tuple[Path, str]] = []
     rels: dict[str, str] = {}
     for snapshot_id in sorted(snapshot_ids):
-        day, _, rest = snapshot_id.partition("__")
-        rel = f"snapshot={day}/{rest}.parquet"
-        if rest and (root / rel).is_file():
+        rel = snapshot_rel(snapshot_id)
+        if (root / rel).is_file():
             rels[snapshot_id] = rel
             files.append((root / rel, f"store/{rel}"))
     index: dict = {}
     if rels:
-        from patrick.data.store import DataStore
-
         for key, value in DataStore(str(root)).info().items():
             entries = [{**e, "path": rels[e["snapshot_id"]]} for e in value.get("snapshots", []) if e["snapshot_id"] in rels]
             if entries:

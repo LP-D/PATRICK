@@ -34,6 +34,20 @@ def _chunks(items: list, size: int = 500):
         yield items[start:start + size]
 
 
+def cited_snapshots(conn: sqlite3.Connection) -> set[str]:
+    """Versions de cours dont un run ou un modèle archivé a besoin : ni la purge ni le partage ne peuvent s'en passer."""
+    return {s for (s,) in conn.execute("SELECT snapshot_id FROM run UNION SELECT snapshot_id FROM model_archive") if s}
+
+
+def latest_live_signals(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    """`{cible: dates}` du dernier signal réel de chaque modèle exporté : celui que `live.explain` peut expliquer."""
+    out: dict[str, set[str]] = {}
+    for target, ts in conn.execute("SELECT r.target, MAX(p.ts) FROM prediction p JOIN trial t ON t.trial_id = p.trial_id "
+                                   "JOIN run r ON r.run_id = t.run_id WHERE p.split = 'live' AND t.is_best = 1 GROUP BY p.trial_id"):
+        out.setdefault(target, set()).add(ts)
+    return out
+
+
 def best_trials(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, int]:
     """`{run_id: trial_id}` du meilleur essai (`is_best = 1`, posé à l'export du modèle) des runs donnés."""
     out: dict[str, int] = {}
