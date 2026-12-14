@@ -38,6 +38,9 @@ L'essentiel se joue donc dans la durée de conservation et dans ce qui est parta
 | La dernière de chaque mois | comparer les révisions dans `/donnees` |
 | Les séries importées à la main, et tout fichier sans ligne d'index | introuvables ailleurs ; décision du 13/12 |
 
+   Les autres lecteurs du magasin ne demandent que la version du run (`simulate`, `resume`, niveaux d'une page de run) ou la dernière de la
+   série (profondeur d'historique, fraîcheur, courbes) : la règle les garde toutes.
+
 4. **Le partage ne porte que les versions citées**, à la publication comme à la fusion. Un PC à jour qui lit un ancien partage n'y reprend
    donc plus les autres. `patrick storage prune-share` (à blanc par défaut) retire du dossier partagé ce qui s'y est accumulé.
 5. **La tâche de nuit peut appliquer la règle** juste avant la sauvegarde. Éteint par défaut :

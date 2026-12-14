@@ -165,8 +165,9 @@ Ordre à suivre la première fois, PATRICK fermé :
 
 1. Mettre **les deux PC** à jour. Un PC resté sur l'ancien code republierait tout son magasin dans le Drive.
 2. Sur chaque PC : `storage prune-prices --apply`.
-3. Sur un des deux : `sync auto` (fusionne ce que l'autre a publié), puis `sync push --to "<dossier partagé>"`, qui publie même sans rien de
-   neuf. Le partage n'annonce alors plus que les cours cités ; `prune-share` refuse de supprimer avant.
+3. Sur un des deux : `sync auto --min-push-hours 0`, ou attendre la publication quotidienne. Le partage n'annonce alors plus que les cours
+   cités ; `prune-share` refuse de supprimer avant. Si la commande répond qu'il n'y a rien de neuf à publier :
+   `sync push --to "<dossier partagé>"`.
 4. Sur ce même PC : `storage prune-share --apply`, puis vider la corbeille de Google Drive (sinon le quota ne baisse pas pendant 30 jours).
 5. Sur chaque PC : `storage prune-prices --nightly`, pour que la tâche de nuit tienne la règle ensuite.
 
