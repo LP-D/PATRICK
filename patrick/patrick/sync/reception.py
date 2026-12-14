@@ -86,8 +86,6 @@ def waiting(folder: str, received: set[tuple[str, int]]) -> dict[str, list[Lot]]
 
 def _open(lot: Lot, folder: Path, tmp: Path) -> Path:
     """La base du lot, contrôlée, dans `tmp`, au schéma d'ici."""
-    if lot.meta["format"] > packets.FORMAT or lot.meta["schema_version"] > core.latest_code_version():
-        raise Waits("vient d'une version plus récente de PATRICK : il sera rangé après la mise à jour de ce PC")
     source = folder / packets.DIR / lot.pc / f"{lot.number:06d}.db.gz"
     if not source.is_file() or source.stat().st_size != lot.meta["size"]:
         raise Waits("pas encore entièrement recopié par le dossier partagé")
@@ -176,6 +174,8 @@ def _receive_lot(lot: Lot, folder: Path, db_path: str, *, store_root: str, model
     from patrick.data.store import DataStore  # ces modules chargent pandas
     from patrick.storage import store_index
 
+    if lot.meta["format"] > packets.FORMAT or lot.meta["schema_version"] > core.latest_code_version():
+        raise Waits("vient d'une version plus récente de PATRICK : il sera rangé après la mise à jour de ce PC")
     receipt = {"pc": lot.pc, "number": lot.number, "sha256": lot.meta["sha256"], "created_at": lot.meta["created_at"]}
     with tempfile.TemporaryDirectory() as tmp_s:
         core._require_space(tmp_s, 1 << 30, "recevoir les runs de l'autre PC")
