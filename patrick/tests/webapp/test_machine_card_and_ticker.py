@@ -51,6 +51,8 @@ def test_the_queue_follows_the_progress_panel_and_the_run_controls_live_in_it(cl
     assert 'id="pause-run-btn"' in progress and 'id="stop-run-btn"' in progress   # pause / arrêt : dans « Avancement »
     assert html.count('id="queue-panel"') == 1 and html.count('id="stop-run-btn"') == 1   # un seul exemplaire par page
     assert html.index('class="dash-panel dash-progress"') < html.index('class="dash-panel dash-machine"')
+    if path != "/rl":                                                # « Derniers résultats » vient après la file (demande du 14/12/2026)
+        assert html.index('class="dash-panel dash-machine"') < html.index('class="dash-panel dash-results"')
 
 
 @pytest.mark.parametrize("path", LAUNCH_PAGES)

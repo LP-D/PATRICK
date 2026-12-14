@@ -626,6 +626,9 @@
     </div>
 </section>
 
+{# File d'attente : la même carte sur /ml, /dl et /rl (une seule machine), juste sous « Avancement » sur les trois. #}
+{% include "_machine_card.html" %}
+
 {# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : s'ils ne sont pas en mémoire, la liste arrive
    après la page. `app.js` la recharge à la fin de chaque run. #}
 <section class="dash-panel dash-results" aria-labelledby="results-title">
@@ -639,9 +642,6 @@
     <p class="recent-results-foot"><a href="/runs">{{ t('lg_full_history') }} →</a></p>
     </div>
 </section>
-
-{# File d'attente : la même carte sur /ml, /dl et /rl (une seule machine). #}
-{% include "_machine_card.html" %}
 
 <section class="dash-panel dash-stock" aria-labelledby="stock-title">
     <h2 id="stock-title" class="dash-panel-title">{{ t('section_stock') }}</h2>
