@@ -190,7 +190,7 @@ Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans 
 
 ### Ce qui change par rapport au §5
 
-- **Plusieurs petites transactions par lot**, et non une seule : 5 runs à la fois, puis les registres par 5 000 lignes, puis les champions et le reçu ensemble. Un run arrive entier ou pas du tout. Un lot coupé reprend aux runs manquants.
+- **Plusieurs petites transactions par lot**, et non une seule : 5 runs ou 50 000 prédictions à la fois, puis les registres par 5 000 lignes, puis les champions et le reçu ensemble. Un run arrive entier ou pas du tout. Un lot coupé reprend aux runs manquants.
 - **Le reçu est dans la base** (`sync_received`, migration 0072), pas dans un fichier d'état : une base restaurée reçoit de nouveau ce qui lui manque, et un run supprimé ici ne revient pas.
 - **Les modèles sont copiés avant le run**, dans `models/<pc>-<lot>-<essai>/`. Un run visible a donc toujours son modèle, et supprimer un run n'efface que ses fichiers. Un modèle que l'autre PC avait perdu garde un chemin qui ne mène à rien.
 - **Les cours sont rangés dès la réception**, l'index ayant un verrou depuis la PR 154. Une version reçue n'est jamais la dernière d'une clé connue ici. La fusion complète suit maintenant la même règle : elle pouvait remettre en tête une version plus ancienne.
@@ -204,3 +204,21 @@ Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans 
 Les registres `trial_registry` et `holdout_access` n'ont pas de marque d'origine : l'autre PC renvoie une fois les lignes reçues, et la réception, qui les reconnaît à leur contenu, ne les ajoute pas.
 
 Corrigé en route dans l'envoi : un run dont le modèle a disparu du disque était refusé, parce que son ancien chemin portait le nom d'utilisateur du PC.
+
+### Essai sur de vraies données (14/12/2026)
+
+Destinataire : une copie de la base du partage du 12/12, c'est-à-dire l'état de l'autre PC (6 229 runs). Lots : les 58 du Drive, lus sur le Drive. Pendant ce temps, les prédictions de la nuit tournaient sur le PC et un autre programme écrivait sans arrêt dans la base de destination.
+
+| | |
+|---|---|
+| Runs reçus | 2 341 sur 2 341, 19 millions de lignes |
+| Durée du rattrapage | 15 min 36 |
+| Attente d'un programme qui écrit | 99 % sous 0,7 s, 8,1 s au pire (PATRICK abandonne à 30 s) |
+| Second passage | rien à recevoir |
+| Modèles et cours | 2 249 modèles sur 2 255 (les 6 autres manquaient déjà à l'envoi), 862 fichiers de cours, échantillons relus |
+| PATRICK ouvert | le run et le champion reçus apparaissent sans redémarrage |
+
+Deux défauts trouvés par cet essai, corrigés avant ces mesures :
+
+- Les fichiers étaient copiés un par un depuis le Drive, 0,45 s chacun : 2 min par lot. Ils le sont maintenant par huit.
+- Cinq runs d'un coup ont gardé la base jusqu'à 37 s. Un run a en général 8 000 prédictions, mais un million quand sa validation croisée suit beaucoup de chemins. D'où la limite de 50 000 prédictions par transaction, et 64 Mo de mémoire de travail au lieu de 2. Un run d'un million passe seul, en une dizaine de secondes.
