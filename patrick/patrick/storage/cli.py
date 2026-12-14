@@ -3,6 +3,7 @@ avec un worker vivant : une suppression en masse tient le verrou d'écriture et 
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from pathlib import Path
 
 import typer
@@ -327,6 +328,80 @@ def repair_store_index_cmd(dry_run: bool = typer.Option(False, "--dry-run", help
             typer.echo(f"  {label} : {len(ids)}\n    " + "\n    ".join(ids))
     if out.backup:
         typer.echo(f"index d'avant : {out.backup}")
+
+
+def _why_not_now(*, in_nightly: bool) -> str | None:
+    """Ce qui interdit de supprimer des cours à cet instant. `in_nightly` : l'appel vient de la tâche de nuit, dont les étapes se suivent."""
+    from patrick.desktop import runtime
+
+    conn = trackdb.connect(trackdb.default_db_path())
+    try:
+        busy = jobs_db.worker_is_alive(conn) or conn.execute("SELECT 1 FROM job WHERE status = 'running' LIMIT 1").fetchone()
+    finally:
+        conn.close()
+    if busy or runtime.worker_running():
+        return "un worker est vivant ou un job tourne"
+    if not in_nightly and runtime.nightly_running():
+        return "la tâche de nuit (Patrick-Nightly) tourne"
+    return "un partage entre les deux PC est en cours" if runtime.sync_running() else None
+
+
+@storage_app.command(name="prune-prices")
+def prune_prices_cmd(
+    apply: bool = typer.Option(False, "--apply", help="Supprime vraiment ; sans cette option, la commande montre et n'écrit rien"),
+    keep_days: int = typer.Option(None, "--keep-days", help="Garde toutes les versions des N derniers jours (défaut et minimum : 11)"),
+    nightly: bool = typer.Option(None, "--nightly/--no-nightly", help="Réglage de ce PC : la tâche de nuit applique la règle (éteint par défaut)"),
+    auto: bool = typer.Option(False, "--auto", help="Appel de la tâche de nuit : ne fait rien si le réglage est éteint ou si un worker travaille"),
+) -> None:
+    """Versions de l'historique des cours dont plus rien n'a besoin (ADR 0041). Montre ce qui partirait et la place gagnée ; supprime
+    seulement avec `--apply`, sans worker, hors de la tâche de nuit et hors d'un partage."""
+    from patrick.data.store import DataStore
+    from patrick.storage import price_history
+
+    if nightly is not None:
+        settings.save({price_history.KEY_NIGHTLY: nightly or None})
+        typer.echo(f"Purge de nuit {'allumée' if nightly else 'éteinte'} sur ce PC.")
+        return
+    if auto and not price_history.nightly_enabled():
+        typer.echo("Purge de nuit éteinte sur ce PC : rien à faire (`patrick storage prune-prices --nightly` pour l'allumer).")
+        return
+    days = price_history.KEEP_DAYS if keep_days is None else keep_days
+    store, db = DataStore(), trackdb.default_db_path()
+    conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    try:
+        try:
+            plan = price_history.plan(store, conn, keep_days=days)
+        except ValueError as exc:
+            typer.echo(f"Refusé : {exc}.", err=True)
+            raise typer.Exit(code=1) from None
+        kept_n, kept_size = plan.kept_total
+        typer.echo(f"Historique des cours : {store.root}")
+        typer.echo(f"À garder : {_n(kept_n)} versions, {_gb(kept_size)}")
+        for reason, (n, size) in plan.kept.items():
+            typer.echo(f"  {reason:<42} {_n(n):>9} {_gb(size):>12}")
+        if plan.unlisted[0]:
+            typer.echo(f"  {'sans ligne dans l index, jamais touchées':<42} {_n(plan.unlisted[0]):>9} {_gb(plan.unlisted[1]):>12}")
+        typer.echo(f"À retirer : {_n(len(plan.drop))} versions, {_gb(plan.drop_bytes)}")
+        if not (apply or auto):
+            typer.echo("Rien n'a été supprimé. Pour le faire : la même commande avec --apply.")
+            return
+        why = _why_not_now(in_nightly=auto)
+        if why:
+            typer.echo(f"Rien n'a été supprimé : {why}.", err=not auto)
+            raise typer.Exit(code=0 if auto else 2)
+
+        def show(done: int, total: int) -> None:
+            if done % 5000 == 0:
+                typer.echo(f"  {_n(done)} / {_n(total)} fichiers")
+
+        out = price_history.apply(store, conn, keep_days=days, progress=show)
+    finally:
+        conn.close()
+    typer.echo(f"Supprimé : {_n(out.removed)} fichiers, {_gb(out.bytes)} ; libre sur ce disque : {_gb(shutil.disk_usage(store.root).free)}.")
+    if out.failed:
+        typer.echo(f"  {_n(len(out.failed))} tenus par un autre programme : ils partiront au passage suivant.")
+    if out.backup:
+        typer.echo(f"  index d'avant : {out.backup}")
 
 
 @storage_app.command(name="vacuum")

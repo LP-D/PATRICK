@@ -174,6 +174,13 @@ def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
             "previous": previous.get("snapshot_id")}
 
 
+def earliest_covering(entries: list[dict], ts: pd.Timestamp) -> dict | None:
+    """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
+    (`live.explain` la relit, `storage.price_history` la garde)."""
+    covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= ts]
+    return min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", ""))) if covering else None
+
+
 class DataStore:
     def __init__(self, root: str | None = None):
         self.root = root or _default_store_dir()
@@ -289,21 +296,22 @@ class DataStore:
         ligne est ajoutée à une lecture fraîche, faite sous le verrou (`update_json`)."""
         content_hash = _content_hash(df)
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
-        entry = self._same_content(entries, content_hash)
-        if entry is None:
-            entry = self._write_snapshot(key, df, content_hash, entries[-1] if entries else None)
-        elif not meta:
-            return self._stamp(df, entry)
+        known = self._same_content(entries, content_hash)
+        if known is not None and not meta:
+            return self._stamp(df, known)
+        entry = known or self._write_snapshot(key, df, content_hash, entries[-1] if entries else None)
 
         with update_json(self._index_path()) as idx:
             entries = idx.setdefault(key, {}).setdefault("snapshots", [])
             existing = self._same_content(entries, content_hash)
-            if existing is None:
-                entries.append({**entry, **(meta or {})})
-            else:
+            if existing is not None:
                 entry = existing
                 if meta:
                     self._confirm(entries, existing, meta)
+            elif known is None:
+                entries.append({**entry, **(meta or {})})
+        if existing is None and known is not None:           # la purge vient de retirer la version retrouvée : on en écrit une neuve
+            return self.save(key, df, meta)
         return self._stamp(df, entry)
 
     def save_or_reuse(self, key: str, df: pd.DataFrame, meta: dict | None = None) -> pd.DataFrame:
@@ -341,8 +349,9 @@ class DataStore:
 
     @staticmethod
     def _confirm(entries: list[dict], entry: dict, meta: dict) -> None:
-        """Un contenu déjà là vient d'être produit de nouveau : il prend les champs du jour et redevient la dernière version."""
-        entry.update(meta)
+        """Un contenu déjà là vient d'être produit de nouveau : il prend les champs du jour et redevient la dernière version. `confirmed_at`
+        dit à la purge qu'un run en cours va peut-être citer cette version, si ancienne soit-elle."""
+        entry.update(meta, confirmed_at=datetime.now(UTC).isoformat())
         entries.remove(entry)
         entries.append(entry)
 

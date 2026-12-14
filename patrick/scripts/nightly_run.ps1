@@ -149,6 +149,9 @@ if (-not $DryRun -and -not (Funds-Cycle-Done)) {
     Log "   cycle des fonds non atteint : reprise unique de la phase"
     Step "predictions utiles aux fonds et pilote automatique (reprise)" $FundsArgs
 }
+# Historique des cours (ADR 0041) : retire les versions dont plus rien n'a besoin, avant la sauvegarde qui demande de la place. Eteint par
+# defaut : `patrick storage prune-prices --nightly` l'allume sur ce PC. Ne fait rien si un entrainement tourne.
+Step "historique des cours" @("-m", "patrick.cli", "storage", "prune-prices", "--auto")
 Step "sauvegarde"   @((Join-Path $RepoDir "scripts\backup_db.py"))
 Step "verification de la sauvegarde" @("-m", "patrick.cli", "storage", "verify-backup")
 Step "signaux regroupes" @("-m", "patrick.cli", "audit", "signal")
