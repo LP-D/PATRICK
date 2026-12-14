@@ -1,7 +1,7 @@
 /* Bandeau des plus fortes variations (5 jours), au-dessus de la barre du haut sur la Synthèse, les classes d'actifs et les pages de
-   lancement (`base_v2.html`). Immobile : les premières variations se lisent d'un coup d'œil, la suite se fait défiler de côté.
-   Données : `/api/movers` (calculées côté serveur toutes les 30 min). Le gabarit pose la liste ; ce script ne la reconstruit que si le
-   classement a changé, pour ne pas ramener au début quelqu'un qui la parcourt.
+   lancement (`base_v2.html`). Il défile en boucle de droite à gauche, comme un panneau de Bourse, et s'arrête sous la souris ou au clavier.
+   Données : `/api/movers` (calculées côté serveur toutes les 30 min). Le gabarit pose la liste ; ce script la répète pour une boucle sans
+   coupure, règle la durée sur la largeur réelle (vitesse constante) et ne reconstruit la liste que si le classement a changé.
 
    Un clic sur un symbole : sur /ml, /dl et /rl il AJOUTE la cible à la sélection en cours (on compose un lot depuis le bandeau) ;
    ailleurs le lien ouvre la fiche de la cible. */
@@ -18,6 +18,7 @@
         return str.replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; });
     }
 
+    var SPEED_PX_S = 45;            // vitesse de défilement (px par seconde) : lisible, sans fatigue
     var REFRESH_MS = 5 * 60 * 1000;
     var RETRY_MS = 30 * 1000;       // le classement peut ne pas être encore calculé au démarrage du serveur
     var signature = null;
@@ -47,7 +48,27 @@
         ul.className = "ticker-group";
         (data.gainers || []).forEach(function (r) { ul.appendChild(itemFor(r, 1)); });
         (data.losers || []).forEach(function (r) { ul.appendChild(itemFor(r, -1)); });
-        track.replaceChildren(ul);
+        loop(ul);
+    }
+
+    // La piste glisse de la moitié de sa largeur, puis recommence : il faut deux moitiés identiques, chacune au moins aussi large que
+    // l'écran (sinon un vide passerait). Seule la première liste est lue et atteignable au clavier, les autres sont des copies visuelles.
+    function loop(list) {
+        track.replaceChildren(list);
+        var width = list.getBoundingClientRect().width;
+        if (!width) return;
+        var half = Math.max(1, Math.ceil(viewport.clientWidth / width));
+        for (var i = 1; i < 2 * half; i++) {
+            var copy = list.cloneNode(true);
+            copy.setAttribute("aria-hidden", "true");
+            Array.prototype.forEach.call(copy.querySelectorAll("a"), function (a) { a.tabIndex = -1; });
+            track.appendChild(copy);
+        }
+        var duration = half * width / SPEED_PX_S;
+        bar.style.setProperty("--ticker-duration", duration.toFixed(2) + "s");
+        // Calé sur l'horloge : d'une page à l'autre, le bandeau reprend là où il en était au lieu de repartir du début.
+        bar.style.setProperty("--ticker-delay", "-" + (Date.now() / 1000 % duration).toFixed(2) + "s");
+        bar.dataset.looping = "true";
     }
 
     function apply(data) {
@@ -85,6 +106,29 @@
         select.focus({ preventScroll: false });
     });
 
-    // Le gabarit pose déjà la liste (premier affichage sans attente) ; l'API la tient à jour.
+    // Au clavier, le lien visé peut être hors du champ : la piste, arrêtée par le focus, se cale pour l'amener au bord gauche. Jamais à la
+    // souris : le lien se déroberait sous le pointeur au milieu du clic.
+    bar.addEventListener("focusin", function (event) {
+        if (!event.target.matches(":focus-visible")) return;
+        var anim = track.getAnimations ? track.getAnimations()[0] : null;
+        if (!anim) { event.target.scrollIntoView({ block: "nearest", inline: "nearest" }); return; }      // mouvement réduit : liste immobile
+        viewport.scrollLeft = 0;
+        var box = viewport.getBoundingClientRect(), link = event.target.getBoundingClientRect();
+        if (link.left >= box.left && link.right <= box.right) return;
+        var offset = link.left - track.getBoundingClientRect().left;
+        var timing = anim.effect.getComputedTiming();
+        anim.currentTime = timing.delay + timing.duration + offset / SPEED_PX_S * 1000;     // un tour de plus : un temps négatif serait ignoré
+    });
+
+    // Écran élargi (fenêtre agrandie, rotation) : une moitié doit toujours couvrir toute la largeur.
+    var seenWidth = viewport.clientWidth;
+    window.addEventListener("resize", function () {
+        if (viewport.clientWidth === seenWidth) return;
+        seenWidth = viewport.clientWidth;
+        if (track.firstElementChild && !bar.hidden) loop(track.firstElementChild);
+    });
+
+    // Le gabarit pose déjà la liste : elle défile tout de suite ; l'API la tient à jour.
+    if (!bar.hidden && track.firstElementChild) loop(track.firstElementChild);
     refresh();
 })();

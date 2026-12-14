@@ -276,23 +276,46 @@
 }
 .log-raw[open] > summary { margin-bottom: 8px; }
 
-.recent-runs { margin: 8px 0 0; }
-.recent-runs-list { margin: 0; padding: 0; list-style: none; }
-.recent-runs-list li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: var(--space-md);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--fs-base);
+/* Page d'un run : boutons espacés, dont le libellé long passe à la ligne au lieu de sortir d'un écran de 320 px. */
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.run-actions > *, .run-actions button { max-width: 100%; }
+.run-actions :is(button, .btn-secondary) { height: auto; min-height: 36px; white-space: normal; }
+.run-files { font-size: var(--fs-sm); color: var(--text-2); }
+/* Derniers résultats : la conclusion du dernier lancement, puis un chiffre par colonne, alignés d'un horizon et d'un lancement à l'autre.
+   La réussite d'un sens et son écart à la base tiennent sur une ligne, sur deux quand la colonne est étroite (téléphone, 1024 px). */
+.recent-results { container-type: inline-size; }
+.rr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rr-name { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.rr-table tbody th a:hover, a.rr-name:hover { text-decoration: underline; }
+.rr-where { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
+.rr-last p { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-2); }
+.rr-last .rr-verdict { margin: 8px 0; }
+.rr-last .rr-verdict .status-badge { height: auto; white-space: normal; }
+.rr-last .rr-meta { color: var(--text-3); }
+.rr-table { width: 100%; margin: 16px 0; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); line-height: 20px; }
+.rr-table :is(th, td) { padding: 4px 0; text-align: left; vertical-align: top; font-weight: 400; }
+.rr-table .n { width: 56px; padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-table .rr-wide { width: 112px; }
+.rr-table thead th { font-size: var(--fs-xs); color: var(--text-3); }
+.rr-table thead .rr-wide { padding-right: 52px; }                 /* l'en-tête au-dessus de la réussite, pas de l'écart */
+.rr-table tbody th { color: var(--text-2); }
+.rr-table tbody th a { color: var(--text-2); }
+.rr-table tbody .rr-name { color: var(--text); font-size: var(--fs-sm); }
+.rr-side { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; column-gap: 8px; }
+.rr-gap { min-width: 44px; font-size: var(--fs-xs); color: var(--text-3); }
+.rr-gap.is-over { color: var(--text-2); }
+.rr-before th { padding-top: 16px; font-size: var(--fs-xs); color: var(--text-3); }
+.rr-old tr:first-child th { padding-top: 8px; padding-bottom: 0; }
+.rr-old tr:last-child :is(th, td) { padding-top: 0; }
+@container (max-width: 400px) {
+  .rr-table :is(thead, tbody) .rr-wide { width: 60px; padding-right: 0; }
+  .rr-table .n { width: 52px; }
 }
-.recent-runs-list li:last-child { border-bottom: 0; }
-.recent-runs-list a { grid-column: 1; color: var(--text); font-weight: 500; }
-.recent-runs-list a:hover { color: var(--brand); }
-.recent-runs-value { grid-column: 2; grid-row: 1; text-align: right; font-family: var(--sans); font-variant-numeric: tabular-nums; }
-.recent-runs-meta { grid-column: 1; font-size: var(--fs-xs); color: var(--text-3); }
-.recent-runs-rel { grid-column: 2; text-align: right; font-size: var(--fs-xs); color: var(--text-3); }
-.recent-runs-foot { margin: 8px 0 0; font-size: var(--fs-sm); }
+.recent-results > .hint { margin: 4px 0 0; font-size: var(--fs-xs); }
+.recent-results-foot { margin: 12px 0 0; font-size: var(--fs-sm); }
+.results-arriving { animation: lazy-in 140ms linear; }           /* un résultat vient d'arriver : le même fondu que les blocs différés */
+@media (prefers-reduced-motion: reduce) { .results-arriving { animation: none; } }
+.dash-panel[hidden] { display: none; }
 
 /* Market preview (market.js) */
 .target-preview { margin: 0 0 var(--space-md); }
@@ -436,8 +459,9 @@
 .movers-down { color: var(--neg); }
 
 /* ============ Bandeau des plus fortes variations ============ */
-/* Au-dessus de la barre du haut, sur les pages qui regardent le marché (Synthèse et classes d'actifs), collé en haut de l'écran.
-   Immobile : on lit les premières variations d'un coup d'œil, la suite se fait défiler de côté. */
+/* Au-dessus de la barre du haut, sur la Synthèse, les classes d'actifs et les pages de lancement, collé en haut de l'écran. Il défile en
+   boucle de droite à gauche, comme un panneau de Bourse : ticker.js pose deux moitiés identiques, la piste glisse d'une moitié puis
+   recommence. Arrêté sous la souris et au clavier ; mouvement réduit : immobile, la liste se fait défiler à la main. */
 :root:has(.ticker:not([hidden])) { --ticker-h: 33px; }
 .ticker {
   position: sticky;
@@ -450,9 +474,18 @@
   font-size: var(--fs-sm);
 }
 .ticker[hidden] { display: none; }
-.ticker-viewport { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent); }
+.ticker-viewport { overflow: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 48px calc(100% - 48px), transparent); mask-image: linear-gradient(to right, transparent, #000 48px calc(100% - 48px), transparent); }
 .ticker-viewport::-webkit-scrollbar { display: none; }
-.ticker-track { display: flex; width: max-content; padding-right: 64px; }
+.ticker-track { display: flex; width: max-content; }
+.ticker[data-looping] .ticker-track { animation: ticker-scroll var(--ticker-duration, 60s) linear var(--ticker-delay, 0s) infinite; }
+.ticker:is(:hover, :has(:focus-visible)) .ticker-track { animation-play-state: paused; }
+.ticker:has(:focus-visible) .ticker-viewport { -webkit-mask-image: none; mask-image: none; }
+@keyframes ticker-scroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ticker[data-looping] .ticker-track { animation: none; }
+  .ticker-viewport { overflow-x: auto; }
+  .ticker-group[aria-hidden="true"] { display: none; }
+}
 .ticker-group { display: flex; flex: none; margin: 0; padding: 0; list-style: none; }
 .ticker-item {
   display: inline-flex;

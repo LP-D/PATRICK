@@ -68,6 +68,7 @@ from patrick.tracking import (
     method_tags,
     no_signal,
     pooled_signal,
+    recent_launches,
     retrain_advisor,
 )
 from patrick.tracking import db as trackdb
@@ -532,23 +533,29 @@ def set_lang(lang: str, next: str = "/"):
     return resp
 
 
-def _recent_runs(limit: int = 8) -> list[dict]:
-    """Most recent persisted runs, for the "progress" column of the home
-    page AT REST. Without them, this column stays empty across the whole
-    first-viewport height as long as no run is running -- even though the
-    database has exactly what's needed to fill it. Read-only, fails
-    silently: the home page must render even if the database does not exist
-    yet (first install)."""
+def _recent_launches(*, cached_only: bool = False) -> tuple[list[dict], bool]:
+    """Les derniers lancements terminés et leur conclusion (`tracking/recent_launches.py`) : `(lancements, prêts)`. Lecture seule, sans
+    bruit : la page de lancement doit s'afficher même si la base n'existe pas encore (première installation). `cached_only` : ne lit
+    jamais les prédictions, `prêts = False` s'il manque des chiffres (la page les demandera au fragment)."""
     try:
         conn = trackdb.connect()
     except (sqlite3.Error, OSError):
-        return []
+        return [], True
     try:
-        return trackhistory.list_runs(conn, limit=limit)
+        return recent_launches.recent(conn, cached_only=cached_only)
     except sqlite3.Error:
-        return []
+        return [], True
     finally:
         conn.close()
+
+
+@app.get("/fragments/recent-results")
+def recent_results_fragment(request: Request):
+    """Le cadre « Derniers résultats » : chargé après la page à froid, et redemandé par `app.js` à la fin de chaque run."""
+    launches, _ = _recent_launches()
+    if not launches:
+        return HTMLResponse(f'<p class="hint" data-keep>{i18n.translator(i18n.get_lang(request))("no_run_yet")}</p>')
+    return templates.TemplateResponse(request, "_recent_results.html", {"launches": launches, **_i18n_context(request)})
 
 
 def _target_groups_with_equity_badges() -> dict:
@@ -618,6 +625,7 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
         family_options = {"all_algos": forms.ALL_DL_ALGOS, "optuna_param_specs": D.DL_OPTUNA_PARAM_SPECS,
                           "deep_groups": _deep_field_groups()}
     torch_ok = family != "dl" or deep_models.torch_available()
+    launches, launches_ready = _recent_launches(cached_only=True)
     return templates.TemplateResponse(
         request,
         f"{family}.html",
@@ -631,7 +639,8 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
             "duplicated_run_id": duplicated_run_id,
             "applied": applied,
             "training_profiles": _profile_gallery(family),
-            "recent_runs": _recent_runs(),
+            "launches": launches,
+            "launches_ready": launches_ready,
             **FORM_OPTIONS,
             **family_options,
             "target_groups": _target_groups_with_equity_badges(),
@@ -1270,7 +1279,17 @@ def run_page(request: Request, run_id: str, dm_alpha: float = trackhistory.DM_SI
     calculation here, only the missing plumbing to the existing param."""
     if run_manager.get_run_kind(run_id) == "rl":
         return RedirectResponse(f"/rl?open={run_id}", status_code=303)
-    if run_manager.get_run(run_id) is not None:
+    job = run_manager.get_run(run_id)
+    if job is not None and job["status"] == "done":
+        # Lancement terminé (lien d'une notification) : sa page de détail, pas le formulaire avec une jauge à 100 %.
+        conn = trackdb.connect()
+        try:
+            kept = recent_launches.kept_run_id(conn, run_id)
+        finally:
+            conn.close()
+        if kept is not None:
+            return RedirectResponse(f"/runs/{kept}", status_code=303)
+    if job is not None:
         config = run_manager.get_run_config(run_id)
         view = forms.to_view(config.model_dump())
         return _render_launch(request, view, [], initial_run_id=run_id, family=config.family)
@@ -1282,13 +1301,14 @@ def run_page(request: Request, run_id: str, dm_alpha: float = trackhistory.DM_SI
         detail = trackhistory.run_detail(conn, run_id, fdr_alpha=fdr_alpha)
         kpi = trackkpi.summarize(conn, trackkpi.sibling_run_ids(conn, run_id))
         run_method = _run_method_context(conn, run_id, detail)
+        files = _run_files(conn, run_id, detail["run"]["horizon"]) if detail else []
     finally:
         conn.close()
     if detail is None:
         raise HTTPException(status_code=404, detail="Run introuvable (ni en mémoire, ni en base)")
     return templates.TemplateResponse(
         request, "run_detail.html",
-        {"detail": detail, "kpi": kpi, "dm_significance_alpha": dm_alpha, "stats_run_id": run_id, "run_method": run_method,
+        {"detail": detail, "files": files, "kpi": kpi, "dm_significance_alpha": dm_alpha, "stats_run_id": run_id, "run_method": run_method,
          **_i18n_context(request)},
     )
 
@@ -2892,15 +2912,28 @@ def run_detail_page(request: Request, run_id: str, dm_alpha: float = trackhistor
         # KPI of the WHOLE launch (all the horizons that share this run's job)
         kpi = trackkpi.summarize(conn, trackkpi.sibling_run_ids(conn, run_id))
         run_method = _run_method_context(conn, run_id, detail)
+        files = _run_files(conn, run_id, detail["run"]["horizon"]) if detail else []
     finally:
         conn.close()
     if detail is None:
         raise HTTPException(status_code=404, detail="Run introuvable")
     return templates.TemplateResponse(
         request, "run_detail.html",
-        {"detail": detail, "kpi": kpi, "dm_significance_alpha": dm_alpha, "stats_run_id": run_id, "run_method": run_method,
+        {"detail": detail, "files": files, "kpi": kpi, "dm_significance_alpha": dm_alpha, "stats_run_id": run_id, "run_method": run_method,
          **_i18n_context(request)},
     )
+
+
+def _run_files(conn, run_id: str, horizon: int) -> list[dict]:
+    """Fichiers du lancement de ce run encore sur le disque : tous les essais, et le modèle de CET horizon. `{key, job_id, label}`."""
+    row = conn.execute("SELECT job_id FROM run WHERE run_id = ?", (run_id,)).fetchone()
+    result = (run_manager.get_run_result(row[0]) if row and row[0] else None) or {}
+    artifacts = result.get("artifacts") or {}
+    own = {f"best_model_h{horizon}": "artifact_best_model", f"best_model_meta_h{horizon}": "artifact_best_model_meta"}
+    if (result.get("final_best") or {}).get("horizon") == horizon:                  # l'horizon retenu garde les noms sans suffixe
+        own.update(best_model="artifact_best_model", best_model_meta="artifact_best_model_meta")
+    labels = {"leaderboard_xlsx": "artifact_leaderboard_xlsx", "leaderboard_csv": "artifact_leaderboard_csv", "tuned_csv": "artifact_tuned_csv", **own}
+    return [{"key": key, "job_id": row[0], "label": label} for key, label in labels.items() if os.path.exists(artifacts.get(key) or "")]
 
 
 def _run_method_context(conn, run_id: str, detail: dict | None) -> dict:

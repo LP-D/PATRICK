@@ -204,31 +204,17 @@
     const errorsBanner = document.getElementById("run-errors");
     const errorsList = document.getElementById("run-errors-list");
     const launchBtn = document.getElementById("launch-btn");
-    const noRunMessage = document.getElementById("no-run-message");
-    // Liste des derniers runs : occupe la colonne « avancement » AU REPOS,
-    // s'efface des qu'un run reel prend sa place (le suivi en direct prime).
-    const recentRuns = document.getElementById("recent-runs");
-    const statusPanel = document.getElementById("status-panel");
-    const progressTitle = document.getElementById("progress-title");
-
-    /* Le titre du panneau suit son contenu : « Avancement » quand un run est
-       suivi, « Derniers runs » au repos. Un titre qui décrit autre chose que ce
-       qu'il surmonte est une erreur de copie, pas un détail. */
-    function setProgressTitle(active) {
-        if (!progressTitle) return;
-        const next = active ? progressTitle.dataset.titleActive : progressTitle.dataset.titleIdle;
-        if (next) progressTitle.textContent = next;
-    }
+    // « Avancement » n'existe que pendant le suivi d'un run ; « Derniers résultats » reste toujours à l'écran et se recharge à chaque fin.
+    const progressPanel = document.getElementById("progress-panel");
+    const recentResults = document.getElementById("recent-results");
     const runNameLine = document.getElementById("run-name-line");
     const fill = document.getElementById("progress-fill");
     const statusLine = document.getElementById("status-line");
     const logTail = document.getElementById("log-tail");
     const stepsList = document.getElementById("steps-list");
-    const resultsPanel = document.getElementById("results-panel");
 
     let trackedRunId = null;
     let activeJobId = null;
-    let resultsLoaded = false;
     let detailPollTimer = null;
     let detailStream = null;
     let runFinished = false;
@@ -357,15 +343,11 @@
 
     function startTracking(runId) {
         if (runId === trackedRunId && (detailPollTimer || detailStream)) return;
+        // La file passe au run suivant dans la seconde : la fin du précédent n'a pas toujours été vue, son résultat est demandé ici.
+        if (trackedRunId && trackedRunId !== runId && !runFinished) refreshResults();
         trackedRunId = runId;
-        resultsLoaded = false;
         runFinished = false;
-        noRunMessage.classList.add("hidden");
-        if (recentRuns) recentRuns.classList.add("hidden");
-        statusPanel.classList.remove("hidden");
-        setProgressTitle(true);
-        resultsPanel.classList.add("hidden");
-        resultsPanel.innerHTML = "";
+        if (progressPanel) progressPanel.hidden = false;
         setProgress(0, false);
         logTail.textContent = "";
         renderSteps([], false);
@@ -551,217 +533,31 @@
             statusLine.innerHTML = `<span class="error-text">${escapeHtml(fmtStr(tr("status_error", "Error: {error}"), { error: data.error }))}</span>`;
             runFinished = true;
             stopTracking();
+            refreshResults();
         } else if (data.status === "done") {
             statusLine.textContent = fmtStr(tr("status_done", "Done in {elapsed}."), { elapsed: fmtDuration(data.elapsed_s) });
             gauge.pct = 100;
             setProgress(100, false);
             runFinished = true;
             stopTracking();
-            if (!resultsLoaded) {
-                resultsLoaded = true;
-                loadResults(trackedRunId);
-            }
+            refreshResults();
         }
     }
 
-    async function loadResults(runId) {
-        const res = await fetch(`/runs/${runId}/results`);
-        if (!res.ok) return;
-        const data = await res.json();
-        resultsPanel.classList.remove("hidden");
-        resultsPanel.innerHTML = renderResults(data, runId);
-        // Fin de la même séquence que la pose de la jauge (le run se termine),
-        // pas un second effet indépendant.
-        resultsPanel.classList.add("results-arriving");
-        resultsPanel.addEventListener("animationend",
-            () => resultsPanel.classList.remove("results-arriving"), { once: true });
-        attachSort(data.top_rows);
-    }
-
-    function renderResults(data, runId) {
-        const best = data.final_best;
-        const bestHtml = best
-            ? `<div class="best-box">
-                 <strong>${tr("results_best_config", "Best config")}</strong> — h=${best.horizon ?? "?"}d
-                 ${best.regime ?? ""} N=${best.N ?? "?"} ${best.sampler ?? ""} ${best.algo ?? ""}
-                 &rarr; F1_dir=${fmt(best.F1_dir)}
-               </div>`
-            : "";
-
-        const downloads = Object.entries(data.artifacts || {})
-            .map(([key, _]) => `<a href="/runs/${runId}/download/${key}" download>${labelFor(key)}</a>`)
-            .join("");
-
-        const cols = data.leaderboard_columns || [];
-        const head = cols.map((c) => `<th data-col="${c}">${c}</th>`).join("");
-        // `data-k` = index d'origine, identité stable d'une ligne à travers
-        // n'importe quel tri (cf. le FLIP dans `attachSort`).
-        const rows = (data.top_rows || [])
-            .map((r, i) => `<tr data-k="${i}">${cols.map((c) => `<td>${fmt(r[c])}</td>`).join("")}</tr>`)
-            .join("");
-
-        const tunedPart = data.n_tuned_evaluations
-            ? fmtStr(tr("results_summary_tuned", " + {n} after tuning"), { n: data.n_tuned_evaluations })
-            : "";
-        const summary = fmtStr(tr("results_summary", "{n} evaluations{tuned}."), { n: data.n_evaluations, tuned: tunedPart });
-        const leaderboardTitle = fmtStr(tr("results_leaderboard", "Leaderboard (top {n}, sortable by column)"),
-            { n: (data.top_rows || []).length });
-
-        return `
-            <h3>${tr("results_title", "Results")}</h3>
-            <p>${summary}</p>
-            ${bestHtml}
-            ${renderStatsBox(data)}
-            <div class="downloads">${downloads}</div>
-            <h4>${leaderboardTitle}</h4>
-            <div style="overflow-x:auto">
-                <table class="leaderboard" id="leaderboard-table">
-                    <thead><tr>${head}</tr></thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>
-        `;
-    }
-
-    // Phase 2 (validité statistique) — holdout / Diebold-Mariano / essais
-    // cumulés / PBO, calculés une fois pour la config gagnante (cf.
-    // run_manager._summarize_result). Absents (null) si pas de config gagnante
-    // ou d'historique insuffisant (holdout désactivé, moins de 10 obs. pour DM...).
-    function renderStatsBox(data) {
-        const lines = [];
-
-        if (data.holdout && data.holdout.metrics) {
-            const h = data.holdout.metrics;
-            lines.push(fmtStr(tr("stat_holdout", "Terminal holdout ({n} unseen obs.): F1_dir={f1}"),
-                { n: data.holdout.n_test ?? "?", f1: fmt(h.F1_dir) }));
+    // Le résultat d'un run fini s'ajoute en tête de « Derniers résultats » (rendu par le serveur) et y reste quand le suivant démarre.
+    async function refreshResults() {
+        if (!recentResults) return;
+        const lang = new URLSearchParams(window.location.search).get("lang");
+        try {
+            const res = await fetch("/fragments/recent-results" + (lang ? `?lang=${encodeURIComponent(lang)}` : ""));
+            if (!res.ok) return;                                   // l'ancien contenu vaut mieux qu'un cadre vide
+            recentResults.innerHTML = await res.text();
+        } catch (e) {
+            return;
         }
-
-        // Phase X5 : deux comparaisons DM (class_specific + common), plutôt
-        // qu'une seule baseline "meilleure sur ce fold" toutes classes
-        // confondues -- cf. `validation.baseline_by_asset_class`.
-        const dm = data.diebold_mariano;
-        const renderDmEntry = (entry) => {
-            if (!entry || entry.p_value === null || entry.p_value === undefined) return null;
-            const significant = entry.p_value < 0.05;
-            const key = significant ? "stat_dm_significant" : "stat_dm_not_significant";
-            const fallback = significant
-                ? "Diebold-Mariano vs {baseline}: p={p} — significant"
-                : "Diebold-Mariano vs {baseline}: p={p} — not significant";
-            const cls = significant ? "" : ' class="hint"';
-            return `<span${cls}>${fmtStr(tr(key, fallback),
-                { baseline: entry.baseline || "?", p: fmt(entry.p_value) })}</span>`;
-        };
-        if (dm) {
-            const classLine = renderDmEntry(dm.class_specific);
-            if (classLine) lines.push(classLine);
-            const commonLine = renderDmEntry(dm.common);
-            if (commonLine) lines.push(commonLine);
-        }
-
-        if (data.cumulative_trials) {
-            lines.push(fmtStr(tr("stat_cumulative_trials", "{n} cumulative trials on this target/horizon (full history)"),
-                { n: data.cumulative_trials }));
-        }
-
-        const pbo = data.pbo;
-        if (pbo && pbo.pbo !== null && pbo.pbo !== undefined) {
-            lines.push(fmtStr(tr("stat_pbo", "PBO (backtest overfitting): {pbo} ({n} combinations)"),
-                { pbo: fmt(pbo.pbo), n: pbo.n_combinations ?? 0 }));
-        }
-        // Rapport de correction, C5 : un PBO ponctuel isolé n'est pas
-        // interprétable seul (audit : écart-type ~0.16 sur un tirage unique) --
-        // toujours afficher l'intervalle de confiance ou le refus explicite à
-        // côté, jamais le chiffre nu seul.
-        const rel = pbo && pbo.reliability;
-        if (rel && rel.ok) {
-            lines.push(`<span class="hint">${fmtStr(
-                tr("stat_pbo_reliability", "PBO 90% CI (bootstrap, {n} combinations): [{lo}, {hi}] — a single-run PBO is not interpretable in isolation"),
-                { n: rel.n_combinations, lo: fmt(rel.ci_low), hi: fmt(rel.ci_high) })}</span>`);
-        } else if (rel && !rel.ok) {
-            lines.push(`<span class="flag">${rel.message}</span>`);
-        }
-
-        if (!lines.length) return "";
-        return `<div class="stats-box">${lines.map((l) => `<p>${l}</p>`).join("")}</div>`;
-    }
-
-    function attachSort(rows) {
-        const table = document.getElementById("leaderboard-table");
-        if (!table) return;
-        const tbody = table.querySelector("tbody");
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-        table.querySelectorAll("th").forEach((th) => {
-            th.addEventListener("click", () => {
-                const col = th.dataset.col;
-                const asc = th.dataset.sortAsc !== "true";
-                th.dataset.sortAsc = asc;
-                const sorted = [...rows].sort((a, b) => {
-                    const va = a[col], vb = b[col];
-                    if (va === vb) return 0;
-                    if (va === null || va === undefined) return 1;
-                    if (vb === null || vb === undefined) return -1;
-                    return asc ? (va > vb ? 1 : -1) : (va < vb ? 1 : -1);
-                });
-                const cols = Array.from(table.querySelectorAll("thead th")).map((h) => h.dataset.col);
-
-                // FLIP : on relève la position de chaque ligne AVANT de
-                // re-rendre, puis on la replace à son ancienne place et on la
-                // laisse rejoindre la nouvelle. Sans ça les lignes se
-                // téléportent et on perd de vue où la sienne est partie.
-                // `data-k` est l'index d'origine : identité stable d'une ligne
-                // à travers n'importe quel tri.
-                const before = new Map();
-                tbody.querySelectorAll("tr[data-k]").forEach((tr) => {
-                    before.set(tr.dataset.k, tr.getBoundingClientRect().top);
-                });
-
-                tbody.innerHTML = sorted
-                    .map((r) => `<tr data-k="${rows.indexOf(r)}">${
-                        cols.map((c) => `<td>${fmt(r[c])}</td>`).join("")}</tr>`)
-                    .join("");
-
-                if (reduced.matches || !before.size) return;
-                tbody.querySelectorAll("tr[data-k]").forEach((tr) => {
-                    const prev = before.get(tr.dataset.k);
-                    if (prev === undefined) return;
-                    const delta = prev - tr.getBoundingClientRect().top;
-                    if (!delta) return;
-                    tr.style.transform = `translateY(${delta}px)`;
-                    requestAnimationFrame(() => {
-                        tr.classList.add("flip-move");
-                        tr.style.transform = "";
-                        tr.addEventListener("transitionend", () => tr.classList.remove("flip-move"),
-                                             { once: true });
-                    });
-                });
-            });
-        });
-    }
-
-    function fmt(v) {
-        if (v === null || v === undefined) return "";
-        if (typeof v === "number") return Number.isInteger(v) ? v : v.toFixed(4);
-        return escapeHtml(String(v));
-    }
-
-    function labelFor(key) {
-        const labels = {
-            leaderboard_csv: tr("artifact_leaderboard_csv", "Leaderboard (CSV)"),
-            leaderboard_xlsx: tr("artifact_leaderboard_xlsx", "Leaderboard (Excel)"),
-            tuned_csv: tr("artifact_tuned_csv", "Refined configs (CSV)"),
-            best_model: tr("artifact_best_model", "Best model (joblib)"),
-            best_model_meta: tr("artifact_best_model_meta", "Metadata (JSON)"),
-        };
-        if (labels[key]) return labels[key];
-        // Per-horizon export keys (`best_model_h5`, `best_model_meta_h5`,
-        // see worker.py::_summarize_result) -- not in the fixed map above
-        // since the horizon varies per run.
-        const meta = key.match(/^best_model_meta_h(\d+)$/);
-        if (meta) return fmtStr(tr("artifact_best_model_meta_h", "Metadata h={h}d (JSON)"), { h: meta[1] });
-        const model = key.match(/^best_model_h(\d+)$/);
-        if (model) return fmtStr(tr("artifact_best_model_h", "Model h={h}d (joblib)"), { h: model[1] });
-        return key;
+        recentResults.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
+        recentResults.classList.add("results-arriving");
+        recentResults.addEventListener("animationend", () => recentResults.classList.remove("results-arriving"), { once: true });
     }
 
     function escapeHtml(s) {
