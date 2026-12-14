@@ -58,6 +58,23 @@ def notify(text: str, *, error: bool = False) -> None:
         print(text, file=sys.stderr)
 
 
+def ask(text: str) -> bool | None:
+    """Question oui / non / annuler, dans les mêmes conditions que `notify`. None : annulé. Aucune fenêtre possible : oui."""
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            return messagebox.askyesnocancel("PATRICK", text, parent=root)
+        finally:
+            root.destroy()
+    except Exception:  # noqa: BLE001 -- comme `notify` : jamais d'exception depuis un raccourci
+        return True
+
+
 def pick_folder(initial: str | None = None, title: str = "Choisis le dossier partagé") -> str | None:
     """Sélecteur de dossier natif (bloquant). Renvoie le chemin choisi, ou None si annulé."""
     import tkinter as tk

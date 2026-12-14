@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -292,6 +294,168 @@ def test_after_run_request_is_stored_then_cleared():
     assert update.pending()["requested_at"]
     update.clear_pending()
     assert update.pending() is None
+
+
+# --------------------------------------------------------------------------- worker en pause ou sans travail (13/12/2026)
+
+@pytest.mark.parametrize("what", [update.training.PAUSED, update.training.WAITING])
+def test_a_worker_that_computes_nothing_never_blocks_the_update(world, what):
+    """Avant : un run en pause faisait refuser la mise à jour aussi longtemps que son worker vivait."""
+    world.publish("a.txt", "1", "feat: x")
+    order, alive = [], [True]
+
+    def stop():
+        order.append("worker")
+        alive[0] = False
+
+    result, _ = _apply(world, worker_running=lambda: alive[0], training_state=lambda: what, stop=stop, stop_server=lambda: order.append("server"))
+    assert result["status"] == "updated" and result["interrupted"] is True
+    assert order == ["server", "worker"]                             # le serveur d'abord : vivant, il relancerait un worker
+
+
+def test_no_worker_can_start_in_the_middle_of_an_installation(world):
+    """Mise à jour de nuit, PATRICK ouvert : le serveur surveille les workers disparus et en relancerait un."""
+    world.publish("patrick/pyproject.toml", "deps = 2\n", "chore: x")
+    held = []
+    result, _ = _apply(world, stop_server=lambda: held.append(update.handover_running()),
+                       pip_install=lambda _p: (held.append(update.handover_running()) or 0, ""))
+    assert result["status"] == "updated" and held == [True, True] and update.handover_running() is False
+
+
+def test_a_computing_run_is_left_alone_and_the_refusal_says_why(world):
+    world.publish("a.txt", "1", "feat: x")
+    result, calls = _apply(world, worker_running=lambda: True, training_state=lambda: update.training.RUNNING, stop=lambda: 1 / 0)
+    assert result["status"] == "skipped" and result["reason"] == "training" and calls["stop"] == 0
+    assert update.load_state().get("failed_to") is None              # simple report : la version sera reproposée
+
+
+def test_a_backup_that_cannot_run_interrupts_nothing(world):
+    world.publish(MIGRATION, "SELECT 1;", "feat: x")
+    result, calls = _apply(world, worker_running=lambda: True, training_state=lambda: update.training.PAUSED, stop=lambda: 1 / 0,
+                           backup_blocked=lambda: "une sauvegarde est déjà en cours")
+    assert result["status"] == "skipped" and result["reason"] == "postponed" and calls == {"pip": 0, "backup": 0, "stop": 0}
+
+
+def test_a_local_copy_ahead_of_the_validated_version_is_up_to_date(world):
+    """24 lancements du journal finissaient par « pas un ancêtre » parce que `main` avait été tiré avant la fin de la CI."""
+    commit(world.stable, "b.txt", "2", "feat: tiré avant la CI")
+    info = update.check(world.stable)
+    assert info["state"] == "uptodate" and info["ahead"] == 1 and "en avance" in info["message"]
+
+
+def test_components_left_uninstalled_are_installed_the_next_time(world):
+    """PC éteint entre l'avance du code et l'installation des composants."""
+    update._save_state(deps_pending="abc")
+    result, calls = _apply(world)
+    assert result["status"] == "uptodate" and calls["pip"] == 1 and update.load_state()["deps_pending"] is None
+    assert _apply(world)[1]["pip"] == 0
+
+
+def test_two_updates_at_once_install_it_once(world):
+    """Fenêtre fermée puis rouverte aussitôt : le lancement attend la mise à jour de la fermeture, et sait qu'il a l'ancien code."""
+    world.publish("patrick/pyproject.toml", "deps = 2\n", "chore: nouvelle dépendance")
+    installing, go_on = threading.Event(), threading.Event()
+    results, installs = [], []
+
+    def slow_pip(_project):
+        installs.append(1)
+        installing.set()
+        go_on.wait(20)
+        return 0, ""
+
+    first = threading.Thread(target=lambda: results.append(_apply(world, pip_install=slow_pip)[0]))
+    first.start()
+    assert installing.wait(20)
+    second = threading.Thread(target=lambda: results.append(_apply(world, pip_install=slow_pip)[0]))
+    second.start()
+    time.sleep(0.3)
+    assert len(results) == 0
+    go_on.set()
+    first.join(20)
+    second.join(20)
+    assert [r["status"] for r in results] == ["updated", "updated"] and len(installs) == 1
+
+
+def test_an_update_that_never_ends_does_not_hold_the_launch_forever(world):
+    world.publish("a.txt", "1", "feat: x")
+    with update.interprocess_lock.file_lock(update.runtime.data_dir() / update.LOCK_NAME):
+        result, _ = _apply(world, lock_wait_s=0.1)
+    assert result["status"] == "skipped" and "déjà en cours" in result["message"]
+
+
+# --------------------------------------------------------------------------- redémarrage automatique (13/12/2026)
+
+def _head(repo) -> str:
+    return git(repo, "rev-parse", "HEAD")
+
+
+def test_a_validated_version_asks_for_a_restart(world):
+    since = _head(world.stable)
+    assert update.restart_wanted(since, world.stable) is None
+    world.publish("a.txt", "1", "feat: poussé, pas validé", release=False)
+    assert update.restart_wanted(since, world.stable) is None
+    world.release()
+    assert update.restart_wanted(since, world.stable)["to"] == _head(world.author)
+
+
+def test_a_version_that_failed_to_install_is_not_retried_in_a_loop(world):
+    world.publish("patrick/pyproject.toml", "deps = 2\n", "chore: composant introuvable")
+    _apply(world, pip_install=lambda _p: (1, "boom"))
+    assert update.restart_wanted(_head(world.stable), world.stable) is None
+    world.publish("patrick/pyproject.toml", "deps = 3\n", "fix: composant corrigé")                # la suivante est proposée
+    assert update.restart_wanted(_head(world.stable), world.stable) is not None
+
+
+def test_a_version_installed_meanwhile_asks_for_a_restart_only_if_the_code_changed(world):
+    """Mise à jour de nuit pendant que PATRICK est ouvert : le serveur tourne encore avec l'ancien code."""
+    since = _head(world.stable)
+    world.publish("docs/lisez-moi.md", "x", "docs: rien à relancer")
+    _apply(world)
+    assert update.restart_wanted(since, world.stable) is None
+    world.publish("patrick/patrick/cli.py", "x = 1\n", "feat: code")
+    _apply(world)
+    assert update.restart_wanted(since, world.stable)["to"] == _head(world.stable)
+
+
+def test_a_copy_ahead_of_the_validated_version_never_restarts_by_itself(world):
+    since = _head(world.stable)
+    commit(world.stable, "patrick/patrick/cli.py", "x = 2\n", "wip: pas encore validé")
+    assert update.restart_wanted(since, world.stable) is None
+
+
+def test_a_migration_waits_for_a_possible_backup(world, monkeypatch):
+    world.publish(MIGRATION, "SELECT 1;", "feat: x")
+    monkeypatch.setattr(update, "backup_blocker", lambda: "une sauvegarde est déjà en cours")
+    assert update.restart_wanted(_head(world.stable), world.stable) is None
+    monkeypatch.setattr(update, "backup_blocker", lambda: None)
+    assert update.restart_wanted(_head(world.stable), world.stable) is not None
+
+
+def test_the_watch_asks_github_once_per_quarter_of_an_hour(world, monkeypatch):
+    monkeypatch.setenv("PATRICK_AUTO_UPDATE", "1")
+    asked = []
+    monkeypatch.setattr(update, "restart_wanted", lambda since, repo: asked.append(since) or {"to": "x"})
+    clock = [1000.0]
+    monkeypatch.setattr(update.time, "monotonic", lambda: clock[0])
+    watch = update.RestartWatch(repo=world.stable)
+    assert watch.due() == {"to": "x"} and watch.due() == {"to": "x"} and asked == [_head(world.stable)]
+    clock[0] += update.WATCH_EVERY_S
+    watch.due()
+    assert len(asked) == 2
+
+
+def test_automatic_restarts_follow_the_setting_and_never_touch_an_isolated_copy(monkeypatch):
+    for name in ("PATRICK_AUTO_UPDATE", "PATRICK_DB_PATH", "PATRICK_SETTINGS_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    preference = [True]
+    monkeypatch.setattr(update.prefs, "get_bool", lambda key: preference[0])
+    assert update.auto_enabled() is True
+    monkeypatch.setenv("PATRICK_DB_PATH", "ailleurs.db")             # aperçu : même code, autres données
+    assert update.auto_enabled() is False
+    monkeypatch.setenv("PATRICK_AUTO_UPDATE", "1")
+    assert update.auto_enabled() is True
+    preference[0] = False
+    assert update.auto_enabled() is False and update.RestartWatch().due() is None
 
 
 def test_a_version_needing_a_newer_python_is_refused_before_anything_changes(world):

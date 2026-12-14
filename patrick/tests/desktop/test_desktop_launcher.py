@@ -7,10 +7,11 @@ import json
 import sys
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from patrick.core import settings
-from patrick.desktop import launcher, prefs, runtime, share, update
+from patrick.desktop import launcher, prefs, runtime, share, training, update
 from patrick.desktop.ui import Reporter
 from patrick.sync import core as sync
 
@@ -59,11 +60,25 @@ class Env:
         mp.setattr(update, "apply", self._update)
         mp.setattr(launcher, "run_sync", self._sync)
         mp.setattr(launcher, "start_push_background", lambda: self.events.append("push"))
+        mp.setattr(launcher, "start_after_close", self._after_close)
+        mp.setattr(launcher, "resume_queue_detached", lambda: self.events.append("resume_queue"))
+        mp.setattr(launcher, "_notify_run_continues", lambda runs: self.events.append(f"notify:{','.join(runs)}"))
+        self.work = {"state": training.NONE, "runs": [], "queued": 0}
+        mp.setattr(training, "status", lambda: self.work)
+        mp.setattr(training, "stop", self._stop_training)
         self.nightly = False
         mp.setattr(runtime, "nightly_running", lambda: self.nightly)
         mp.setattr(launcher, "restart_launcher", lambda: self.events.append("restart_launcher"))
         self.counts = iter([])
         mp.setattr(runtime, "window_count", lambda: next(self.counts, 0))
+
+    def _after_close(self, *, do_update, do_push):
+        self.events.append("after_close:" + "+".join(n for n, on in (("update", do_update), ("push", do_push)) if on))
+
+    def _stop_training(self, wait_s=30.0):
+        self.events.append("stop_training")
+        runs, self.work = self.work["runs"], {"state": training.NONE, "runs": [], "queued": 1}
+        return runs
 
     def _stop(self, port):
         self.events.append("stop_server")
@@ -142,7 +157,7 @@ def test_normal_launch_runs_every_step_in_order(env, tmp_path):
     configure(tmp_path)
     rep = FakeReporter()
     assert launcher.run(rep) == 0
-    assert env.events == ["update", "sync:pull", "start_server", "open_window:app", "stop_server", "push"]
+    assert env.events == ["update", "sync:pull", "start_server", "open_window:app", "stop_server", "after_close:update+push"]
     assert rep.errors == []
 
 
@@ -151,9 +166,9 @@ def test_closing_the_window_during_the_night_leaves_the_publication_to_the_night
     configure(tmp_path)
     env.nightly = True
     assert launcher.run(FakeReporter()) == 0
-    assert "stop_server" in env.events and "push" not in env.events
+    assert "stop_server" in env.events and not any(e.startswith("after_close") for e in env.events)
     log = (runtime.log_dir() / "launcher.log").read_text(encoding="utf-8")
-    assert "publication laissée à la nuit" in log
+    assert "laissées à la nuit" in log
 
 
 def test_launch_records_what_happened_for_the_settings_page(env, tmp_path):
@@ -166,15 +181,117 @@ def test_launch_records_what_happened_for_the_settings_page(env, tmp_path):
 def test_without_a_shared_folder_nothing_is_synchronised(env, tmp_path):
     configure(tmp_path, folder=False)
     launcher.run(FakeReporter())
-    assert env.events == ["update", "start_server", "open_window:app", "stop_server"]
+    assert env.events == ["update", "start_server", "open_window:app", "stop_server", "after_close:update"]
 
 
-@pytest.mark.parametrize("pref, absent", [("auto_update", "update"), ("sync_on_start", "sync:pull"),
-                                          ("sync_on_close", "push")])
-def test_each_preference_switches_its_step_off(env, tmp_path, pref, absent):
+@pytest.mark.parametrize("pref, absent, closing", [("auto_update", "update", "after_close:push"), ("sync_on_start", "sync:pull", "after_close:update+push"),
+                                                   ("sync_on_close", "push", "after_close:update")])
+def test_each_preference_switches_its_step_off(env, tmp_path, pref, absent, closing):
     configure(tmp_path, **{pref: False})
     launcher.run(FakeReporter())
-    assert absent not in env.events and "start_server" in env.events
+    assert absent not in env.events and "start_server" in env.events and env.events[-1] == closing
+
+
+# --- fermeture : ce que devient l'entraînement ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("work", [{"state": training.PAUSED, "runs": ["GSPC_1"], "queued": 3}, {"state": training.WAITING, "runs": [], "queued": 0}])
+def test_closing_stops_a_worker_that_computes_nothing_then_updates(env, tmp_path, work):
+    """Demande du 13/12/2026 : fermer PATRICK avec un run en pause doit laisser passer la mise à jour."""
+    configure(tmp_path)
+    env.work = work
+    launcher.run(FakeReporter())
+    assert env.events[-3:] == ["stop_server", "stop_training", "after_close:update+push"]     # le serveur d'abord : il relancerait un worker
+
+
+def test_closing_lets_a_computing_run_finish_and_says_so(env, tmp_path):
+    configure(tmp_path)
+    env.work = {"state": training.RUNNING, "runs": ["GSPC_1"], "queued": 0}
+    launcher.run(FakeReporter())
+    assert "stop_training" not in env.events and "notify:GSPC_1" in env.events and env.events[-1] == "after_close:update+push"
+
+
+def test_closing_keeps_the_worker_of_a_queue_held_until_tonight(env, tmp_path):
+    configure(tmp_path)
+    env.work = {"state": training.WAITING, "runs": [], "queued": 4}
+    launcher.run(FakeReporter())
+    assert "stop_training" not in env.events
+
+
+def test_after_closing_the_update_comes_before_the_publication(env, tmp_path):
+    configure(tmp_path)
+    env.update_result = {"status": "updated", "message": "Mis à jour : a -> b", "interrupted": True}
+    assert launcher.after_close(do_update=True, do_push=True) == 0
+    assert env.events == ["update", "resume_queue", "push"]
+
+
+def test_a_launch_during_a_background_run_schedules_the_update_after_it(env, tmp_path):
+    configure(tmp_path)
+    env.update_result = {"status": "skipped", "reason": "training", "message": "Mise à jour reportée : un entraînement est en cours."}
+    update.clear_pending()
+    launcher.run(FakeReporter())
+    assert update.pending() is not None and "open_window:app" in env.events
+
+
+# --- « Arrêter PATRICK » --------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def stoppable(env, monkeypatch):
+    env.window, env.killed, env.servers = True, [], []
+
+    def close():
+        was, env.window = env.window, False
+        env.events.append("close_window")
+        return was
+
+    monkeypatch.setattr(runtime, "close_window", close)
+    monkeypatch.setattr(runtime, "server_processes", lambda: env.servers)
+    monkeypatch.setattr(runtime, "kill_process_tree", lambda pid, **k: env.killed.append(pid) or True)
+    monkeypatch.setattr(runtime, "stop_processes", lambda procs, **k: env.events.append("stop_guardian") or env.killed.extend(p.pid for p in procs))
+    monkeypatch.setattr(runtime, "sync_running", lambda: False)
+    return env
+
+
+def test_stop_ends_the_launcher_the_window_the_server_and_the_run(stoppable, monkeypatch):
+    """Avant : seul le port était visé. Le lanceur rouvrait PATRICK après sa synchronisation, et le worker bloquait les mises à jour."""
+    monkeypatch.setattr(launcher.SingleInstance, "owner", lambda self: psutil.Process().ppid())
+    stoppable.work = {"state": training.RUNNING, "runs": ["GSPC_1"], "queued": 2}
+    stoppable.servers = [SimpleNamespace(pid=77)]                        # serveur en plein démarrage : il n'écoute pas encore
+    out = launcher.stop()
+    assert stoppable.events == ["stop_guardian", "close_window", "stop_server", "stop_training"]
+    assert stoppable.killed == [psutil.Process().ppid(), 77]
+    assert out == {"stopped": True, "runs": ["GSPC_1"], "kept": [], "left": []}
+    assert "GSPC_1 reprendra où il en était" in launcher.stop_message(out)
+
+
+def test_a_step_that_fails_does_not_spare_the_next_ones(stoppable, monkeypatch):
+    def gone():
+        raise psutil.NoSuchProcess(1)
+
+    monkeypatch.setattr(runtime, "close_window", gone)
+    stoppable.work = {"state": training.PAUSED, "runs": ["dax"], "queued": 0}
+    assert launcher.stop()["runs"] == ["dax"]
+    assert "stop_server" in stoppable.events and stoppable.events[-1] == "stop_training"
+
+
+def test_stop_can_leave_a_computing_run_but_never_a_paused_one(stoppable):
+    stoppable.work = {"state": training.RUNNING, "runs": ["GSPC_1"], "queued": 0}
+    out = launcher.stop(stop_run=False)
+    assert out["kept"] == ["GSPC_1"] and "stop_training" not in stoppable.events
+    stoppable.work = {"state": training.PAUSED, "runs": ["GSPC_1"], "queued": 0}
+    assert launcher.stop(stop_run=False)["runs"] == ["GSPC_1"] and "stop_training" in stoppable.events
+
+
+def test_stop_says_when_nothing_was_running(stoppable, monkeypatch):
+    stoppable.window = False
+    monkeypatch.setattr(runtime, "stop_server", lambda port: 0)
+    out = launcher.stop()
+    assert out["stopped"] is False and launcher.stop_message(out) == "PATRICK ne tournait pas."
+
+
+def test_stop_names_what_finishes_by_itself(stoppable, monkeypatch):
+    monkeypatch.setattr(runtime, "sync_running", lambda: True)
+    out = launcher.stop()
+    assert out["left"] == ["une synchronisation"] and "Une synchronisation finit seule." in launcher.stop_message(out)
 
 
 def test_window_preference_opens_the_default_browser(env, tmp_path):
@@ -313,6 +430,7 @@ def _relaunch_state() -> dict:
 
 def test_relaunch_with_sync_stops_merges_restarts_then_publishes(env, tmp_path, monkeypatch):
     configure(tmp_path)
+    env.server_up = True
     monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
     assert launcher.relaunch(do_sync=True) == 0
     assert env.events == ["stop_server", "sync:pull", "start_server", "push"]
@@ -324,8 +442,62 @@ def test_relaunch_with_update_applies_the_update_before_restarting(env, tmp_path
     configure(tmp_path)
     monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
     env.update_result = {"status": "updated", "message": "Mis à jour : a -> b"}
+    env.server_up = True
     launcher.relaunch(do_update=True)
     assert env.events == ["stop_server", "update", "start_server"]
+
+
+def test_between_two_runs_with_patrick_closed_only_the_queue_restarts(env, tmp_path, monkeypatch):
+    """Le worker continue fenêtre fermée : rouvrir un serveur que personne n'arrêtera serait un fantôme de plus."""
+    configure(tmp_path)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    env.update_result = {"status": "updated", "message": "Mis à jour : a -> b"}
+    assert launcher.relaunch(do_update=True) == 0
+    assert env.events == ["stop_server", "update", "resume_queue"] and _relaunch_state()["state"] == "done"
+
+
+def test_the_queue_is_handed_back_before_the_server_restarts(env, tmp_path, monkeypatch):
+    """Le serveur relancé reprend la file dès son démarrage : l'assistant ne doit plus la retenir."""
+    configure(tmp_path, folder=False)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    monkeypatch.setattr(update, "end_handover", lambda: env.events.append("end_handover"))
+    env.server_up = True
+    assert launcher.relaunch(do_update=True) == 0
+    assert env.events == ["stop_server", "update", "end_handover", "start_server"]
+
+
+def test_a_window_closed_during_the_relaunch_stays_closed(env, tmp_path, monkeypatch):
+    configure(tmp_path)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    env.server_up = True
+    owners = iter([4242, None])                                # le lanceur surveillait la fenêtre, puis il est parti
+    monkeypatch.setattr(launcher.SingleInstance, "owner", lambda self: next(owners))
+    launcher.relaunch(do_update=True)
+    assert "start_server" not in env.events and env.events[-1] == "resume_queue"
+
+
+def test_stopping_patrick_during_the_relaunch_wins(env, tmp_path, monkeypatch):
+    configure(tmp_path)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    env.server_up = True
+
+    def stopped_meanwhile(**kw):
+        launcher._write_json(launcher.STOP_STATE, {"at": launcher.time.time() + 1})
+        return env.update_result
+
+    monkeypatch.setattr(update, "apply", stopped_meanwhile)
+    launcher.relaunch(do_update=True)
+    assert "start_server" not in env.events and "resume_queue" not in env.events
+
+
+def test_two_relaunches_never_overlap(env, tmp_path):
+    configure(tmp_path)
+    other = launcher.SingleInstance("relaunch")
+    assert other.acquire()
+    try:
+        assert launcher.relaunch(do_update=True) == 0 and env.events == []
+    finally:
+        other.release()
 
 
 def test_relaunch_kills_the_given_server_pid_and_survives_a_failed_step(env, tmp_path, monkeypatch):
@@ -342,7 +514,7 @@ def test_relaunch_kills_the_given_server_pid_and_survives_a_failed_step(env, tmp
 def test_relaunch_reports_a_server_that_does_not_come_back(env, tmp_path, monkeypatch):
     configure(tmp_path)
     monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
-    env.start_ok = False
+    env.start_ok, env.server_up = False, True
     assert launcher.relaunch() == 1
     state = _relaunch_state()
     assert state["state"] == "error" and "trace" in state["message"]

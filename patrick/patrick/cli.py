@@ -1349,16 +1349,16 @@ def sync_auto_cmd(
             lines += out["actions"] + [f"Reporté : {line}" for line in out["skipped"]]
             if not lines:
                 lines.append("Rien à faire : tout est à jour.")
-    for line in lines:
-        typer.echo(line)
+    # Le journal d'abord : si « Arrêter PATRICK » a arrêté le lanceur qui lisait cette sortie, l'écriture ci-dessous échoue.
     if log_file:
         from datetime import datetime
 
         os.makedirs(os.path.dirname(os.path.abspath(log_file)), exist_ok=True)
+        stamp = f"{datetime.now():%Y-%m-%d %H:%M:%S}"  # noqa: DTZ005 -- heure locale voulue : c'est celle que l'utilisateur lira
         with open(log_file, "a", encoding="utf-8") as f:
-            for line in lines:
-                # heure locale voulue : c'est celle que l'utilisateur lira dans le journal
-                f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} sync auto {only or ''}: {line}\n")  # noqa: DTZ005
+            f.writelines(f"{stamp} sync auto {only or ''}: {line}\n" for line in lines)
+    for line in lines:
+        typer.echo(line)
     if code:
         raise typer.Exit(code=code)
 

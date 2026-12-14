@@ -61,13 +61,13 @@ def claim_next_job(conn: sqlite3.Connection, worker_pid: int) -> dict | None:
     conn.execute("BEGIN IMMEDIATE")
     try:
         row = conn.execute(
-            "SELECT job_id, config_json, resume_count FROM job WHERE status = 'queued' "
+            "SELECT job_id, config_json, resume_count, pause_requested FROM job WHERE status = 'queued' "
             "ORDER BY created_at, rowid LIMIT 1"
         ).fetchone()
         if row is None:
             conn.execute("ROLLBACK")
             return None
-        job_id, config_json, resume_count = row
+        job_id, config_json, resume_count, paused = row
         conn.execute(
             "UPDATE job SET status = 'running', started_at = datetime('now'), "
             "worker_pid = ? WHERE job_id = ?",
@@ -77,7 +77,7 @@ def claim_next_job(conn: sqlite3.Connection, worker_pid: int) -> dict | None:
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    return {"job_id": job_id, "config_json": config_json, "resume_count": resume_count}
+    return {"job_id": job_id, "config_json": config_json, "resume_count": resume_count, "pause_requested": bool(paused)}
 
 
 def update_job_progress(conn: sqlite3.Connection, job_id: str, phase: str | None = None,
@@ -391,7 +391,8 @@ def dead_running_jobs(conn: sqlite3.Connection, max_age_s: float = 3600.0) -> li
             if (not worker_process_alive(worker_pid, started_at) if worker_pid else (age_s or 0) > max_age_s)]
 
 
-def recover_interrupted_jobs(conn: sqlite3.Connection, max_resumes: int = MAX_AUTO_RESUMES) -> dict[str, list[str]]:
+def recover_interrupted_jobs(conn: sqlite3.Connection, max_resumes: int = MAX_AUTO_RESUMES, *,
+                             voluntary: bool = False) -> dict[str, list[str]]:
     """Jobs laissés « running » par un worker disparu (PC éteint, plantage, kill -9) : REMIS EN FILE pour reprise, au lieu d'être marqués en
     erreur et abandonnés. `{"requeued": [ids], "failed": [ids]}`.
 
@@ -401,11 +402,23 @@ def recover_interrupted_jobs(conn: sqlite3.Connection, max_resumes: int = MAX_AU
     - ses lignes `run` encore « running » passent « failed » (`INTERRUPTED_RUN_ERROR`) : la reprise en crée de nouvelles ;
     - au-delà de `max_resumes` le job passe en erreur : un job qui tue le worker à chaque fois ne boucle pas.
     Un job dont le worker est vivant n'est jamais touché, quel que soit son âge. Idempotent : deux appels simultanés (serveur et worker) ne
-    reprennent pas deux fois le même job (chaque mise à jour exige encore `status = 'running'`)."""
+    reprennent pas deux fois le même job (chaque mise à jour exige encore `status = 'running'`).
+
+    `voluntary` : le worker a été arrêté exprès (« Arrêter PATRICK », mise à jour). Ce n'est pas un plantage : le quota `max_resumes` n'est pas
+    entamé (`resume_count` vaut au moins 1, pour que la reprise rejoue le même instantané), et un run mis en pause RESTE en pause : le
+    worker suivant le reprend et attend « Reprendre »."""
     out: dict[str, list[str]] = {"requeued": [], "failed": []}
     for job_id, resume_count in dead_running_jobs(conn):
         with conn:
-            if resume_count < max_resumes:
+            if voluntary:
+                note = json.dumps(["[REPRISE] run interrompu par l'arrêt ou la mise à jour de PATRICK : il reprend où il en était."])
+                changed = conn.execute(
+                    "UPDATE job SET status = 'queued', started_at = NULL, worker_pid = NULL, phase = 'queued', progress_done = 0, "
+                    "resume_count = MAX(resume_count, 1), error = NULL, log_tail = ? WHERE job_id = ? AND status = 'running'",
+                    (note, job_id),
+                ).rowcount
+                bucket = "requeued"
+            elif resume_count < max_resumes:
                 note = json.dumps([f"[REPRISE] le worker précédent a disparu (arrêt du PC ou plantage) : reprise automatique n°{resume_count + 1}."])
                 changed = conn.execute(
                     "UPDATE job SET status = 'queued', started_at = NULL, worker_pid = NULL, pause_requested = 0, phase = 'queued', "
@@ -479,8 +492,37 @@ def clear_heartbeat(conn: sqlite3.Connection, pid: int) -> bool:
 
 
 def worker_is_alive(conn: sqlite3.Connection) -> bool:
+    """Un worker tient-il la file ? C'est l'existence du processus qui tranche, pas l'âge du pouls : après une veille du PC, ou quand la base
+    reste verrouillée plus de 30 s, le pouls est périmé alors que le worker calcule. Le serveur en lançait alors un second (2 à 4 workers
+    en même temps chaque jour du 29/11 au 11/12/2026), invisible dans l'interface. L'âge ne sert que pour une place réservée (pid 0,
+    `reserve_worker`) : le worker qui démarre met quelques secondes à écrire son pouls."""
     row = conn.execute(
-        "SELECT (julianday('now') - julianday(updated_at)) * 86400 "
+        "SELECT pid, updated_at, (julianday('now') - julianday(updated_at)) * 86400 "
         "FROM worker_heartbeat WHERE id = 1"
     ).fetchone()
-    return row is not None and row[0] is not None and row[0] < HEARTBEAT_STALE_S
+    if row is None or row[2] is None:
+        return False
+    pid, updated_at, age_s = row
+    if not pid or pid <= 0:
+        return age_s < HEARTBEAT_STALE_S
+    if age_s < HEARTBEAT_STALE_S:
+        return pid_alive(pid)
+    return worker_process_alive(pid, str(updated_at)[:19])          # pouls ancien : le même numéro peut être passé à un autre programme
+
+
+def reserve_worker(conn: sqlite3.Connection) -> bool:
+    """Réserve la place du worker (pouls au pid 0) ; False si un worker vit déjà ou si un autre appel vient de la réserver. Lecture et
+    écriture dans la même transaction : plusieurs pages qui interrogent le serveur en même temps n'en lancent qu'un (le 02/12/2026, trois
+    workers étaient partis dans la même seconde)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        free = not worker_is_alive(conn)
+        if free:
+            conn.execute(
+                "INSERT INTO worker_heartbeat (id, pid, updated_at) VALUES (1, 0, strftime('%Y-%m-%d %H:%M:%f', 'now')) "
+                "ON CONFLICT(id) DO UPDATE SET pid = excluded.pid, updated_at = excluded.updated_at")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return free

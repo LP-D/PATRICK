@@ -1025,14 +1025,16 @@ def remote_stamp(folder: str) -> dict | None:
 
 
 def _job_running(db_path: str) -> bool:
+    """Un entraînement tient-il la base ? Un job resté « en cours » après la mort de son worker (PC éteint, processus tué) ne compte pas :
+    il reportait la fusion au lancement suivant alors que plus rien ne tournait (12/12/2026)."""
     from patrick.tracking import jobs as jobs_db
 
     if not os.path.exists(db_path):
         return False
     conn = trackdb.connect(db_path)
     try:
-        return bool(conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
-                    or jobs_db.worker_is_alive(conn))
+        running = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
+        return running > len(jobs_db.dead_running_jobs(conn)) or jobs_db.worker_is_alive(conn)
     finally:
         conn.close()
 

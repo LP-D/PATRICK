@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
 import subprocess
 import sys
@@ -77,15 +78,16 @@ def test_console_python_maps_pythonw_to_python(tmp_path, monkeypatch):
     assert runtime.console_python() == str(tmp_path / "python.exe")
 
 
-def _fake_processes(*procs):
-    return lambda attrs=None: [SimpleNamespace(info=p) for p in procs]
+def _fake_processes(*procs, env=None):
+    return lambda attrs=None: [SimpleNamespace(info=p, environ=lambda: dict(os.environ) if env is None else env) for p in procs]
 
 
 def test_window_count_only_counts_the_dedicated_profile(monkeypatch):
     monkeypatch.setattr(psutil, "process_iter", _fake_processes(
-        {"name": "chrome.exe", "cmdline": ["chrome.exe", f"--user-data-dir=C:/x/{runtime.APP_PROFILE_NAME}"]},
+        {"name": "chrome.exe", "cmdline": ["chrome.exe", f"--user-data-dir={runtime.profile_dir()}"]},
         {"name": "chrome.exe", "cmdline": ["chrome.exe", "--user-data-dir=C:/autre"]},
-        {"name": "msedge.exe", "cmdline": ["msedge.exe", f"--app=http://x --user-data-dir={runtime.APP_PROFILE_NAME}"]},
+        {"name": "chrome.exe", "cmdline": ["chrome.exe", f"--user-data-dir=C:/autre-installation/{runtime.APP_PROFILE_NAME}"]},
+        {"name": "msedge.exe", "cmdline": ["msedge.exe", f"--app=http://x --user-data-dir={runtime.profile_dir()}"]},
         {"name": "notepad.exe", "cmdline": [runtime.APP_PROFILE_NAME]},
     ))
     assert runtime.window_count() == 2
@@ -98,6 +100,16 @@ def test_worker_running_detects_the_training_process(monkeypatch):
     monkeypatch.setattr(psutil, "process_iter", _fake_processes(
         {"cmdline": ["python.exe", "-m", "patrick.cli", "worker", "--idle-timeout", "600"]}, {"cmdline": None}))
     assert runtime.worker_running() is True
+
+
+def test_processes_of_an_isolated_installation_are_not_ours(monkeypatch):
+    """Un aperçu ou une suite de tests travaille sur une autre base : « Arrêter PATRICK » ne doit pas l'emporter, ni l'inverse."""
+    worker = {"cmdline": ["python.exe", "-m", "patrick.cli", "worker"]}
+    server = {"cmdline": ["python.exe", "-m", "patrick.cli", "serve", "--port", "8000"]}
+    monkeypatch.setattr(psutil, "process_iter", _fake_processes(worker, server, env={"PATRICK_DB_PATH": "C:/ailleurs/patrick.db"}))
+    assert runtime.worker_processes() == [] and runtime.server_processes() == []
+    monkeypatch.setattr(psutil, "process_iter", _fake_processes(worker, server))
+    assert len(runtime.worker_processes()) == 1 and len(runtime.server_processes()) == 1
 
 
 def test_open_window_falls_back_to_the_default_browser(monkeypatch):
@@ -181,3 +193,64 @@ def test_nightly_running_detects_the_night_task_and_its_passes(monkeypatch):
     monkeypatch.setattr(psutil, "process_iter", _fake_processes(
         {"cmdline": ["powershell.exe", "-File", r"C:\x\scripts\nightly_run.ps1"]}))
     assert runtime.nightly_running() is True
+
+
+def test_the_relaunch_assistant_survives_the_server_that_started_it(tmp_path):
+    """Régression (10/11 au 13/12/2026) : l'assistant de relance, lancé par le serveur, mourait en l'arrêtant. Sous Windows, le `python.exe`
+    d'un environnement virtuel est un lanceur dont l'interpréteur est l'enfant : `kill_process_tree` n'épargnait que l'interpréteur, le
+    lanceur mourait et l'emportait. « Mettre à jour maintenant » n'a jamais abouti."""
+    trace = tmp_path / "trace.txt"
+    assistant, server = tmp_path / "assistant.py", tmp_path / "server.py"
+    assistant.write_text(textwrap.dedent(f"""
+        import sys
+        from patrick.desktop import runtime
+        runtime.kill_process_tree(int(sys.argv[1]))
+        open({str(trace)!r}, "w").write("survit")
+    """), encoding="utf-8")
+    server.write_text(textwrap.dedent(f"""
+        import os, time
+        from patrick.desktop import runtime
+        runtime.spawn_detached([runtime.console_python(), {str(assistant)!r}, str(os.getpid())], cwd={str(runtime.project_dir())!r})
+        time.sleep(60)
+    """), encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, str(server)], cwd=runtime.project_dir(),
+                            env={**os.environ, "PYTHONPATH": str(runtime.project_dir())})
+    try:
+        proc.wait(timeout=30)                                   # le serveur est bien arrêté
+        deadline = time.monotonic() + 15
+        while not trace.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert trace.exists()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_a_process_that_dies_while_being_read_does_not_break_the_stop(monkeypatch):
+    """13/12/2026, essai réel : le lanceur du serveur s'éteignait entre deux lectures, l'arrêt plantait et le worker survivait."""
+    def gone(self, recursive=False):
+        raise psutil.NoSuchProcess(self.pid)
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(psutil.Process, "children", gone)
+    assert runtime.kill_process_tree(proc.pid) is True
+    assert proc.wait(timeout=10) is not None
+
+
+def test_stop_processes_never_stops_the_caller_nor_what_launched_it():
+    me = psutil.Process()
+    runtime.stop_processes([me, *me.parents()[:1]], wait_s=0.1)
+    assert me.is_running()
+
+
+def test_closing_the_window_asks_first_then_insists(monkeypatch):
+    state, asked, forced = {"open": True}, [], []
+    main = SimpleNamespace(pid=11, info={"cmdline": ["chrome.exe", "--app=x"]})
+    helper = SimpleNamespace(pid=12, info={"cmdline": ["chrome.exe", "--type=renderer"]})
+    monkeypatch.setattr(runtime, "window_processes", lambda: [main, helper] if state["open"] else [])
+    monkeypatch.setattr(runtime, "run_hidden", lambda args, **kw: asked.append(args))
+    monkeypatch.setattr(runtime, "stop_processes", lambda procs, **kw: forced.extend(procs))
+    assert runtime.close_window(wait_s=0.3) is True
+    assert [a[2] for a in asked] == ["11"] and "/F" not in asked[0] and forced == [main, helper]      # elle ne se fermait pas
+    state["open"] = False
+    assert runtime.close_window() is False

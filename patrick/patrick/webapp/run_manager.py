@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.config.targets import refuse_non_target
+from patrick.desktop import update as app_update
 from patrick.tracking import db as trackdb
 from patrick.tracking import eta
 from patrick.tracking import jobs as jobs_db
@@ -568,23 +569,18 @@ def recover_interrupted_runs(force: bool = False) -> dict:
 
 
 def ensure_worker_running() -> None:
-    """Relaunches `patrick worker` as a separate, detached process if no
-    live worker is detected (heartbeat missing or stale). A slight overlap
-    between two concurrent calls is possible (no distributed lock) but
-    harmless: `claim_next_job` is atomic, two workers can never execute the
-    same job — at worst one of the two stops quickly, finding no jobs left
-    to claim."""
+    """Lance `patrick worker` (processus séparé, détaché) si aucun worker ne tient la file.
+
+    La place est réservée d'un seul geste (`jobs.reserve_worker`) avant de lancer le processus, qui met plusieurs secondes à importer ses
+    bibliothèques : deux appels simultanés n'en lancent qu'un. Si un second partait quand même (tâche planifiée, commande à la main), le
+    verrou tenu par le worker en place (`worker.worker_lock_path`) l'arrête aussitôt. Rien non plus pendant qu'une mise à jour s'installe
+    entre deux runs : l'assistant relance la file avec le nouveau code."""
+    if app_update.handover_running():
+        return
     conn = _connect()
     try:
-        if jobs_db.worker_is_alive(conn):
+        if not jobs_db.reserve_worker(conn):
             return
-        # Immediately reserves the active-worker role (heartbeat placeholder,
-        # pid=0) even before spawning the separate process: the latter takes
-        # several seconds to import its ML dependencies before writing its
-        # own heartbeat (see comment on HEARTBEAT_STALE_S) — without this
-        # marker, a second submission arriving in this window would still
-        # see "no live worker" and would relaunch a duplicate second one.
-        jobs_db.write_heartbeat(conn, pid=0)
     finally:
         conn.close()
     idle_timeout = float(os.environ.get(_IDLE_TIMEOUT_ENV, _DEFAULT_IDLE_TIMEOUT_S))

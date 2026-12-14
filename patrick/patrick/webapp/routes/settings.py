@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core import paths as data_paths
-from patrick.desktop import launcher, prefs, runtime, share, shortcuts, update
+from patrick.desktop import launcher, prefs, runtime, share, shortcuts, training, update
 from patrick.sync import core as sync
 
 BOOT_ID = uuid.uuid4().hex                      # change à chaque démarrage du serveur : la page sait qu'il a redémarré
@@ -216,13 +216,14 @@ def register(app: FastAPI, templates, context) -> None:
     @app.post("/api/app/update/apply")
     async def update_apply(request: Request):
         """Sans entraînement : mise à jour tout de suite. Pendant un entraînement (demande du 25/11) : 409 sans `mode` ;
-        `{"mode": "after_run"}` = à la fin du run en cours ; `{"mode": "now"}` = le worker est arrêté, le run reprend après la relance."""
+        `{"mode": "after_run"}` = à la fin du run en cours ; `{"mode": "now"}` = le worker est arrêté, le run reprend après la relance.
+        Un worker en pause ou sans travail n'est pas un entraînement : rien à demander, il repart tel quel après la mise à jour."""
         try:
             body = await request.json()
         except ValueError:
             body = None
         mode = body.get("mode") if isinstance(body, dict) else None
-        busy = await run_in_threadpool(lambda: runtime.worker_running())
+        busy = await run_in_threadpool(lambda: runtime.worker_running() and training.state() not in (training.PAUSED, training.WAITING))
         if busy and mode not in ("now", "after_run"):
             return JSONResponse({"error": "busy"}, status_code=409)
         if busy and mode == "after_run":

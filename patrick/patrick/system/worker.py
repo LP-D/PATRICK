@@ -30,7 +30,7 @@ from patrick.features import pool_cache
 from patrick.pipeline import pause
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage import cache_eviction
-from patrick.system import awake_clock, priority
+from patrick.system import awake_clock, interprocess_lock, priority
 from patrick.system.keep_awake import keep_awake
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
@@ -74,6 +74,15 @@ _WORKER_LOGS_KEPT = 20
 # (holdout diagnostic), the web server took the live worker for dead and
 # spawned a second one (2026-09-27, GSPC_62).
 _HEARTBEAT_INTERVAL_S = 5.0
+
+
+# Un seul worker par base : il tient ce verrou toute sa vie, et le système le libère s'il meurt. Le délai laisse à un worker qui s'arrête
+# (redémarrage entre deux runs) le temps de le rendre.
+_LOCK_WAIT_S = 10.0
+
+
+def worker_lock_path(db_path: str) -> str:
+    return db_path + ".worker.lock"
 
 
 class _HeartbeatThread(threading.Thread):
@@ -415,8 +424,12 @@ def _run_pipeline_for_job(config: RunConfig, job_id: str, snapshot_id: str | Non
 def _run_one_job(conn, job: dict, pid: int) -> None:
     job_id = job["job_id"]
     raw_config = json.loads(job["config_json"])
-    pause.set_hook(_pause_gate(conn, job_id))
+    gate = _pause_gate(conn, job_id)
+    pause.set_hook(gate)
     try:
+        if job.get("pause_requested"):                    # run en pause repris après un arrêt voulu : il attend « Reprendre » avant tout calcul
+            jobs_db.set_job_paused(conn, job_id, True)    # rouvre la période de pause : elle n'entre pas dans la durée du run
+            gate()
         _run_claimed_job(conn, job, pid, raw_config)
     except Exception as exc:  # noqa: BLE001 -- job boundary: a config that no longer validates fails THIS job, never the worker (it would die on it, again after each resumption)
         traceback.print_exc()
@@ -518,9 +531,19 @@ def run_worker_loop(poll_interval: float = 1.0, idle_timeout: float = 600.0) -> 
     Everything the worker prints -- and its traceback if it dies -- also goes
     to its own log file (`logs/` next to the DB, see `_open_worker_log`). An
     abrupt end of that file, without the final `[WORKER] exit` line, means
-    the process was killed from outside."""
-    pid = os.getpid()
+    the process was killed from outside.
+
+    Un seul worker par base (`worker_lock_path`) : un second s'arrête aussitôt, au lieu de prendre des jobs à côté du premier."""
     db_path = trackdb.default_db_path()
+    try:
+        with interprocess_lock.file_lock(worker_lock_path(db_path), timeout_s=_LOCK_WAIT_S):
+            _run_only_worker(db_path, poll_interval, idle_timeout)
+    except interprocess_lock.LockTimeout:
+        print("[WORKER] un autre worker tient déjà la file : arrêt.")
+
+
+def _run_only_worker(db_path: str, poll_interval: float, idle_timeout: float) -> None:
+    pid = os.getpid()
     # L'entraînement passe après la navigation dans l'app : priorité basse (processeur et disque), héritée par les processus de calcul qu'il lance.
     priority_set = priority.lower_for_training()
     log = _open_worker_log(db_path, pid)
@@ -538,6 +561,7 @@ def run_worker_loop(poll_interval: float = 1.0, idle_timeout: float = 600.0) -> 
         raise
     finally:
         heartbeat.stop()
+        _give_up_heartbeat(db_path, pid)
         log.write(f"[WORKER] exit (pid={pid}) {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
         sys.stdout, sys.stderr = old_stdout, old_stderr
         faulthandler.disable()
@@ -547,6 +571,44 @@ def run_worker_loop(poll_interval: float = 1.0, idle_timeout: float = 600.0) -> 
             except (AttributeError, OSError, ValueError):
                 pass
         log.close()
+
+
+def _give_up_heartbeat(db_path: str, pid: int) -> None:
+    """Le worker s'en va : son pouls ne doit pas retenir la file (best-effort, une base occupée n'empêche pas de partir)."""
+    try:
+        conn = trackdb.connect(db_path)
+        try:
+            jobs_db.clear_heartbeat(conn, pid)
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError) as exc:
+        print(f"[WORKER] heartbeat not cleared: {exc}")
+
+
+def _leaves_for_update(conn, pid: int, watch) -> bool:
+    """Entre deux runs : une nouvelle version attend-elle ? Alors l'assistant de relance est lancé et le worker doit s'arrêter : l'assistant
+    attend sa fin, met à jour et relance le serveur (ou un worker seul si PATRICK est fermé), et la file reprend avec le nouveau code.
+
+    Deux origines : une demande (« à la fin du run en cours », Réglages ou lancement de PATRICK pendant un run), ou `watch`, qui
+    surveille la version validée. Sans demande, une file vide avec PATRICK ouvert est laissée au serveur (`webapp/auto_update.py`) :
+    quelqu'un regarde peut-être le résultat du run qui vient de finir."""
+    from patrick.desktop import prefs, runtime
+    from patrick.desktop import update as app_update
+    try:
+        requested = app_update.pending() is not None
+        if not requested:
+            found = watch.due()
+            if found is None or app_update.auto_blocker():
+                return False
+            if not jobs_db.list_queued_job_ids(conn) and runtime.port_open(prefs.get_port()):
+                return False
+        app_update.clear_pending()
+        print(f"[WORKER] mise à jour {'demandée' if requested else 'disponible'} : arrêt du worker pour l'appliquer ; la file reprend ensuite.")
+        app_update.spawn_after_worker(pid)
+        return True
+    except (OSError, sqlite3.Error) as exc:
+        print(f"[WORKER] mise à jour non lancée : {exc}")
+        return False
 
 
 def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: float) -> None:
@@ -562,9 +624,13 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
     jobs_db.write_heartbeat(conn, pid)
     idle_since = time.monotonic()
     print(f"[WORKER] started (pid={pid}, db={db_path})")
+    from patrick.desktop import update as app_update
+    from patrick.system import queue_hold
+    watch = app_update.RestartWatch()
     while True:
-        from patrick.system import queue_hold
         if queue_hold.held():                         # FO26 : file retenue jusqu'à l'heure choisie ; l'inactivité ne compte pas
+            if _leaves_for_update(conn, pid, watch):
+                return
             jobs_db.write_heartbeat(conn, pid)
             idle_since = time.monotonic()
             time.sleep(max(poll_interval, 5.0))
@@ -582,14 +648,5 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
         _run_one_job(conn, job, pid)
         finished = jobs_db.get_job(conn, job["job_id"]) or {}
         print(f"[WORKER] job {job['job_id']} finished: {finished.get('status')}")
-        # Mise à jour demandée « à la fin du run en cours » (desktop/update.py) : ce run a fini sur l'ancienne version ; le worker s'arrête,
-        # l'assistant de relance attend sa fin, met à jour et relance le serveur, qui relance un worker pour la suite de la file.
-        try:
-            from patrick.desktop import update as app_update
-            if app_update.pending():
-                app_update.clear_pending()
-                print("[WORKER] mise à jour demandée : arrêt du worker pour l'appliquer ; la file reprend ensuite.")
-                app_update.spawn_after_worker(pid)
-                return
-        except (OSError, ImportError) as exc:
-            print(f"[WORKER] mise à jour demandée mais non lancée : {exc}")
+        if _leaves_for_update(conn, pid, watch):      # ce run a fini sur la version qui l'a commencé
+            return

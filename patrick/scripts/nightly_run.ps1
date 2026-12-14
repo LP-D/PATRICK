@@ -6,7 +6,7 @@ Chaque etape est independante : une etape en echec est journalisee et n'empeche 
 
 Etapes, dans l'ordre :
   1. reseau       : attend la connexion (au reveil, le Wi-Fi met parfois une minute).
-  2. mise a jour  : `python -m patrick.desktop update` (avance rapide sur la branche `stable`, sautee si un entrainement tourne).
+  2. mise a jour  : `python -m patrick.desktop update` (avance rapide sur la branche `stable`, sautee si un run se calcule).
   3. actualites   : `patrick news refresh` (une minute ou deux) ; AVANT les predictions, qui durent des heures (la tache etait coupee a 6 h,
                     sans limite depuis le 27/10) : placee apres, cette etape n'avait jamais tourne (journal du 26-27/10).
   3 bis. resultats : `patrick earnings snapshot` (instantane du jour du consensus des titres dont l'annonce approche) ; court.
