@@ -330,6 +330,21 @@ def repair_store_index_cmd(dry_run: bool = typer.Option(False, "--dry-run", help
         typer.echo(f"index d'avant : {out.backup}")
 
 
+def _read_only_db() -> sqlite3.Connection:
+    return sqlite3.connect(Path(trackdb.default_db_path()).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+
+
+def _show_files(done: int, total: int) -> None:
+    if done % 5000 == 0:
+        typer.echo(f"  {_n(done)} / {_n(total)} fichiers")
+
+
+def _show_removed(out) -> None:
+    typer.echo(f"Supprimé : {_n(out.removed)} fichiers, {_gb(out.bytes)}.")
+    if out.failed:
+        typer.echo(f"  {_n(len(out.failed))} tenus par un autre programme : ils partiront au passage suivant.")
+
+
 def _why_not_now(*, in_nightly: bool) -> str | None:
     """Ce qui interdit de supprimer des cours à cet instant. `in_nightly` : l'appel vient de la tâche de nuit, dont les étapes se suivent."""
     from patrick.desktop import runtime
@@ -366,8 +381,7 @@ def prune_prices_cmd(
         typer.echo("Purge de nuit éteinte sur ce PC : rien à faire (`patrick storage prune-prices --nightly` pour l'allumer).")
         return
     days = price_history.KEEP_DAYS if keep_days is None else keep_days
-    store, db = DataStore(), trackdb.default_db_path()
-    conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    store, conn = DataStore(), _read_only_db()
     try:
         try:
             plan = price_history.plan(store, conn, keep_days=days)
@@ -390,18 +404,51 @@ def prune_prices_cmd(
             typer.echo(f"Rien n'a été supprimé : {why}.", err=not auto)
             raise typer.Exit(code=0 if auto else 2)
 
-        def show(done: int, total: int) -> None:
-            if done % 5000 == 0:
-                typer.echo(f"  {_n(done)} / {_n(total)} fichiers")
-
-        out = price_history.apply(store, conn, keep_days=days, progress=show)
+        out = price_history.apply(store, conn, keep_days=days, progress=_show_files)
     finally:
         conn.close()
-    typer.echo(f"Supprimé : {_n(out.removed)} fichiers, {_gb(out.bytes)} ; libre sur ce disque : {_gb(shutil.disk_usage(store.root).free)}.")
-    if out.failed:
-        typer.echo(f"  {_n(len(out.failed))} tenus par un autre programme : ils partiront au passage suivant.")
+    _show_removed(out)
+    typer.echo(f"  libre sur ce disque : {_gb(shutil.disk_usage(store.root).free)}")
     if out.backup:
         typer.echo(f"  index d'avant : {out.backup}")
+
+
+@storage_app.command(name="prune-share")
+def prune_share_cmd(
+    apply: bool = typer.Option(False, "--apply", help="Supprime vraiment ; sans cette option, la commande montre et n'écrit rien"),
+    folder: str = typer.Option(None, "--folder", help="Dossier partagé (défaut : celui de `patrick sync setup`)"),
+) -> None:
+    """Cours du dossier partagé dont plus aucun run n'a besoin (ADR 0041). Montre, et supprime seulement avec `--apply`, une fois les deux PC à
+    jour et une publication complète faite avec cette version. Sur Google Drive, les fichiers vont à la corbeille du Drive."""
+    from patrick.sync import core as sync
+    from patrick.sync import price_share
+
+    folder = folder or sync.configured_folder()
+    if not folder:
+        typer.echo("Aucun dossier de partage : indique --folder, ou lance d'abord `patrick sync setup --folder <dossier>`.", err=True)
+        raise typer.Exit(code=1)
+    conn = _read_only_db()
+    try:
+        plan = price_share.plan(folder, conn)
+        typer.echo(f"Cours du dossier partagé : {folder}")
+        typer.echo(f"  présents  : {_n(plan.files)} fichiers, {_gb(plan.bytes)}")
+        typer.echo(f"  à garder  : {_n(plan.files - len(plan.drop))} fichiers, {_gb(plan.bytes - plan.drop_bytes)}")
+        typer.echo(f"  à retirer : {_n(len(plan.drop))} fichiers, {_gb(plan.drop_bytes)}")
+        if not apply:
+            if plan.announced:
+                typer.echo("Avant de supprimer : mettre les deux PC à jour, puis faire une publication complète (`patrick sync push`).")
+            typer.echo("Rien n'a été supprimé. Pour le faire : la même commande avec --apply.")
+            return
+        why = _why_not_now(in_nightly=False)
+        if why:
+            typer.echo(f"Rien n'a été supprimé : {why}.", err=True)
+            raise typer.Exit(code=2)
+        _show_removed(price_share.apply(folder, conn, progress=_show_files))
+    except sync.SyncError as exc:
+        typer.echo(f"Refusé : {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    finally:
+        conn.close()
 
 
 @storage_app.command(name="vacuum")

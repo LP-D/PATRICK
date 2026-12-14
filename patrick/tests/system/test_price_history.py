@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from patrick.core import settings
-from patrick.data.store import DataStore, update_json
+from patrick.data.store import DataStore, snapshot_rel, update_json
 from patrick.storage import cli, price_history
 from patrick.tracking import db as trackdb
 
@@ -74,7 +74,7 @@ def _state(store):
 
 def _consistent(store):
     """Chaque ligne a son fichier et chaque fichier sa ligne."""
-    rows = sorted(price_history.rel_path(e["snapshot_id"]) for v in store.info().values() for e in v["snapshots"])
+    rows = sorted(snapshot_rel(e["snapshot_id"]) for v in store.info().values() for e in v["snapshots"])
     return rows == _files(store)
 
 
@@ -84,7 +84,7 @@ def test_only_versions_nothing_needs_are_dropped(store, conn):
     cited, month, old, latest = _version(store, "2026-11-02"), _version(store, "2026-11-30"), _version(store, "2026-11-10"), _version(store, _day(1))
     _run(conn, "r1", cited)
     plan = price_history.plan(store, conn, now=NOW)
-    assert set(plan.drop) == {old} and plan.drop_bytes == os.path.getsize(store.root + "/" + price_history.rel_path(old))
+    assert set(plan.drop) == {old} and plan.drop_bytes == os.path.getsize(store.root + "/" + snapshot_rel(old))
     assert {r: n for r, (n, _) in plan.kept.items()} == {price_history.CITED: 1, price_history.LATEST: 1, price_history.MONTH: 1}
     assert month not in plan.drop and latest not in plan.drop
 
@@ -190,7 +190,7 @@ def test_a_purge_cut_after_the_index_is_finished_next_time(store, conn, monkeypa
     price_history.apply(store, conn, now=NOW)
     monkeypatch.undo()
     monkeypatch.setenv("PATRICK_STORE_ROOT", store.root)
-    assert price_history.rel_path(old) in _files(store) and old not in _ids(store)
+    assert snapshot_rel(old) in _files(store) and old not in _ids(store)
     assert price_history.apply(store, conn, now=NOW).removed == 1
     assert _consistent(store)
 
@@ -198,7 +198,7 @@ def test_a_purge_cut_after_the_index_is_finished_next_time(store, conn, monkeypa
 def test_a_purge_cut_before_the_index_deletes_nothing(store, conn):
     """Le journal est là mais l'index n'a pas été réécrit : les versions ont toujours leur ligne."""
     cited, _, latest = _seed(store, conn)
-    Path(store.root, price_history.JOURNAL).write_text(json.dumps([price_history.rel_path(s) for s in (cited, latest)]), encoding="utf-8")
+    Path(store.root, price_history.JOURNAL).write_text(json.dumps([snapshot_rel(s) for s in (cited, latest)]), encoding="utf-8")
     price_history.apply(store, conn, now=NOW)
     assert {cited, latest} <= set(_ids(store)) and _consistent(store)
 
@@ -213,7 +213,7 @@ def test_a_file_held_by_another_program_is_retried_later(store, conn, monkeypatc
         return real(self, *a, **k)
 
     monkeypatch.setattr(Path, "unlink", held)
-    assert price_history.apply(store, conn, now=NOW).failed == [price_history.rel_path(old)]
+    assert price_history.apply(store, conn, now=NOW).failed == [snapshot_rel(old)]
     monkeypatch.setattr(Path, "unlink", real)
     assert price_history.apply(store, conn, now=NOW).removed == 1
     assert _consistent(store)

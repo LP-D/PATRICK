@@ -295,41 +295,37 @@ def _build_models_bundle(copy: sqlite3.Connection, roots: list[str], dest: Path)
     return {"included": len(index), "missing": missing}
 
 
-def _store_selection(store_root: str) -> tuple[list[Path], dict]:
-    """Parquet du magasin à publier et `_index.json` aux chemins relatifs (le vrai contient des chemins absolus propres à
-    chaque PC)."""
-    root = Path(store_root)
-    parquets = sorted(root.glob("snapshot=*/*.parquet")) if root.is_dir() else []
-    if not parquets:
-        return [], {}
-    present = {f"{p.parent.name}/{p.name}" for p in parquets}
-    index_path = root / "_index.json"
-    index: dict = {}
-    if index_path.exists():
-        for key, value in json.loads(index_path.read_text(encoding="utf-8")).items():
-            kept = []
-            for entry in value.get("snapshots", []):
-                m = _SNAPSHOT_REL_RE.search(entry.get("path", ""))
-                if m and f"{m[1]}/{m[2]}" in present:
-                    kept.append({**entry, "path": f"{m[1]}/{m[2]}"})
-            if kept:
-                index[key] = {**value, "snapshots": kept}
-    return parquets, index
+def _cited_store(store_root: str, snapshot_ids: set[str]) -> tuple[list[tuple[Path, str]], dict, dict]:
+    """Cours à publier : seulement ceux que citent les runs publiés (ADR 0041), comme pour les lots (`packets`). Les autres ne servent qu'au
+    PC qui les a téléchargés : le 14/12/2026 le partage en portait 225 Go, recopiés en entier sur l'autre PC à chaque fusion.
+    Retourne (fichiers et leur nom dans le partage, index aux chemins relatifs, résumé pour le manifeste)."""
+    from patrick.sync import packets  # importé ici : `packets` se sert de ce module
+
+    files, index, missing = packets._cited_prices(store_root, snapshot_ids)
+    return files, index, {"files": len(files), "scope": "cited", "missing": missing}
 
 
-def _build_store_bundle(store_root: str, dest: Path) -> dict:
-    """Zippe les parquet du magasin et un `_index.json` aux chemins relatifs (format 1)."""
-    parquets, index = _store_selection(store_root)
-    if not parquets:
-        return {"files": 0}
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
-        for p in parquets:
-            zf.write(p, f"{p.parent.name}/{p.name}")
-        zf.writestr("_index.json", json.dumps(index, indent=1))
-        series = Path(store_root) / "_series_observations.json"
-        if series.exists():
-            zf.write(series, "_series_observations.json")
-    return {"files": len(parquets)}
+def _cited_by(db: Path) -> set[str]:
+    """Versions de cours que citent les runs de la base du partage (déjà copiée et migrée ici)."""
+    conn = sqlite3.connect(db)
+    try:
+        return trackdb.cited_snapshots(conn)
+    finally:
+        conn.close()
+
+
+def _build_store_bundle(store_root: str, dest: Path, snapshot_ids: set[str]) -> dict:
+    """Zippe les cours cités et un `_index.json` aux chemins relatifs (format 1)."""
+    files, index, info = _cited_store(store_root, snapshot_ids)
+    if files:
+        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path, arc in files:
+                zf.write(path, arc.removeprefix("store/"))
+            zf.writestr("_index.json", json.dumps(index, indent=1))
+            series = Path(store_root) / "_series_observations.json"
+            if series.exists():
+                zf.write(series, "_series_observations.json")
+    return info
 
 
 def _read_manifest(path: Path) -> dict:
@@ -355,13 +351,16 @@ def _safe_extract(zf: zipfile.ZipFile, member: str, dest_root: Path, target_rel:
     return target
 
 
-def _restore_store(archive: Path, store_root: str) -> int:
+def _restore_store(archive: Path, store_root: str, snapshot_ids: set[str]) -> int:
+    from patrick.data.store import snapshot_rel
+
+    wanted = {snapshot_rel(s) for s in snapshot_ids}
     root = Path(store_root)
     root.mkdir(parents=True, exist_ok=True)
     added = 0
     with zipfile.ZipFile(archive) as zf:
         for name in zf.namelist():
-            if name.endswith(".parquet") and not (root / name).exists():
+            if name in wanted and not (root / name).exists():
                 _safe_extract(zf, name, root, name)
                 added += 1
         remote_index = json.loads(zf.read("_index.json").decode("utf-8")) if "_index.json" in zf.namelist() else {}
@@ -416,12 +415,17 @@ def _local_target(root: Path, rel: str) -> Path:
     return target
 
 
-def _restore_store_tree(share: Path, manifest: dict, store_root: str) -> int:
+def _restore_store_tree(share: Path, manifest: dict, store_root: str, snapshot_ids: set[str]) -> int:
+    """Recopie les cours que citent les runs du partage. Un partage écrit avant l'ADR 0041 annonce aussi tous les autres : les reprendre
+    remettrait ici ce que `patrick storage prune-prices` a retiré."""
+    from patrick.data.store import snapshot_rel
+
+    wanted = {f"store/{snapshot_rel(s)}" for s in snapshot_ids}
     root = Path(store_root)
     root.mkdir(parents=True, exist_ok=True)
     added = 0
     for rel, meta in manifest.get("tree", {}).items():
-        if rel.startswith("store/") and rel.endswith(".parquet"):
+        if rel in wanted:
             added += _copy_from_share(share / sync_tree.safe_rel(rel), _local_target(root, rel[len("store/"):]), meta["size"])
     remote_index = (sync_tree.read_json(share, sync_tree.STORE_INDEX_REL)
                     if sync_tree.STORE_INDEX_REL in manifest["files"] else {})
@@ -500,11 +504,11 @@ def _restore_models_any(files: dict, manifest: dict, models_dir: str, db_path: s
     return _restore_models(files[MODELS_ASSET], models_dir, db_path) if MODELS_ASSET in files else 0
 
 
-def _restore_store_any(files: dict, manifest: dict, store_root: str) -> int:
+def _restore_store_any(files: dict, manifest: dict, store_root: str, snapshot_ids: set[str]) -> int:
     if sync_tree.is_tree(manifest):
-        return (_restore_store_tree(files[TREE_ROOT], manifest, store_root)
+        return (_restore_store_tree(files[TREE_ROOT], manifest, store_root, snapshot_ids)
                 if sync_tree.STORE_INDEX_REL in manifest["files"] else 0)
-    return _restore_store(files[STORE_ASSET], store_root) if STORE_ASSET in files else 0
+    return _restore_store(files[STORE_ASSET], store_root, snapshot_ids) if STORE_ASSET in files else 0
 
 
 def _restore_models_merged_any(files: dict, manifest: dict, models_dir: str, work_db: str, offset: int,
@@ -745,6 +749,7 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
                 _check_username(copy)
             version = copy.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
             runs = copy.execute("SELECT COUNT(*) FROM run").fetchone()[0]
+            cited = trackdb.cited_snapshots(copy)
             copy.execute("PRAGMA journal_mode = DELETE")
         finally:
             copy.close()
@@ -759,7 +764,8 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
         }
         if layout == "tree":
             try:
-                return _publish_tree(transport.folder, work, models_files, models_index, store_root or _default_store_root(), common)
+                return _publish_tree(transport.folder, work, models_files, models_index, store_root or _default_store_root(), cited,
+                                     common)
             except sync_tree.TreeError as exc:
                 raise SyncError(str(exc)) from exc
 
@@ -768,7 +774,7 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
         files[DB_ASSET] = tmp / DB_ASSET
         if models_info["included"]:
             files[MODELS_ASSET] = tmp / MODELS_ASSET
-        store_info = _build_store_bundle(store_root or _default_store_root(), tmp / STORE_ASSET)
+        store_info = _build_store_bundle(store_root or _default_store_root(), tmp / STORE_ASSET, cited)
         if store_info["files"]:
             files[STORE_ASSET] = tmp / STORE_ASSET
 
@@ -786,24 +792,23 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
 
 
 def _publish_tree(folder: Path, work: Path, models_files: list[tuple[Path, str]], models_index: dict[str, str],
-                  store_root: str, common: dict) -> dict:
-    """Publie en clair (format 2) : copie les modèles et parquet qui MANQUENT dans `folder`, les index, la base, puis écrit le
+                  store_root: str, snapshot_ids: set[str], common: dict) -> dict:
+    """Publie en clair (format 2) : copie les modèles et les cours cités qui MANQUENT dans `folder`, les index, la base, puis écrit le
     manifeste en dernier. Une copie interrompue (disque presque plein, coupure) ne change rien au partage : la suivante reprend."""
     sync_tree.remove_old_part_files(folder)
-    parquets, store_index = _store_selection(store_root)
-    immutable = list(models_files) + [(p, f"store/{p.parent.name}/{p.name}") for p in parquets]
+    prices, store_index, store_info = _cited_store(store_root, snapshot_ids)
     small: dict[str, str] = {}
     if models_index:
         small[sync_tree.MODELS_INDEX_REL] = json.dumps(models_index, indent=1)
-    if parquets:
+    if prices:
         small[sync_tree.STORE_INDEX_REL] = json.dumps(store_index, indent=1)
         series = Path(store_root) / "_series_observations.json"
         if series.exists():
             small[sync_tree.STORE_SERIES_REL] = series.read_text(encoding="utf-8")
     folder.mkdir(parents=True, exist_ok=True)
-    result = sync_tree.publish(folder, db_file=work, immutable=immutable, small=small, free_bytes=_free_bytes,
+    result = sync_tree.publish(folder, db_file=work, immutable=[*models_files, *prices], small=small, free_bytes=_free_bytes,
                                floor=FOLDER_MIN_FREE_BYTES, low_space=lambda: _disk_full_message(folder))
-    manifest = {"format": sync_tree.FORMAT, **common, "store": {"files": len(parquets)}, "files": result["files"],
+    manifest = {"format": sync_tree.FORMAT, **common, "store": store_info, "files": result["files"],
                 "tree": result["tree"], "uploaded": result["uploaded"]}
     (folder / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")        # en dernier
     left = [name for name in _ASSETS if (folder / name).exists()]
@@ -923,7 +928,7 @@ def pull(source: str, *, db_path: str | None = None, store_root: str | None = No
             _materialise_db(files, manifest, new_db)
             result = _restore_db(new_db, db_path, force=force, backup_dir=backup_dir)
             result["models"] = _restore_models_any(files, manifest, models_dir or str(paths.models_dir()), db_path)
-            result["store_files"] = _restore_store_any(files, manifest, store_root or _default_store_root())
+            result["store_files"] = _restore_store_any(files, manifest, store_root or _default_store_root(), _cited_by(new_db))
             result["created_at"] = manifest["created_at"]
     except sync_tree.TreeError as exc:
         raise SyncError(str(exc)) from exc
@@ -1218,7 +1223,7 @@ def merge(source: str, *, db_path: str | None = None, store_root: str | None = N
             else:
                 result = _merge_in_place(files, manifest, incoming, db_path=db_path, models_dir=models_dir,
                                          backup_dir=backup_dir, adopt_personal=adopt_personal)
-                result["store_files"] = _restore_store_any(files, manifest, store_root or _default_store_root())
+                result["store_files"] = _restore_store_any(files, manifest, store_root or _default_store_root(), _cited_by(incoming))
     except sync_tree.TreeError as exc:
         raise SyncError(str(exc)) from exc
     except sqlite3.OperationalError as exc:

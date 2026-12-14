@@ -14,6 +14,7 @@ Sont gardées :
 - toute série importée à la main. Un fichier sans ligne d'index n'est jamais touché."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -27,7 +28,7 @@ import pandas as pd
 
 from patrick.core import settings
 from patrick.data.history_repair import MAX_GAP_DAYS
-from patrick.data.store import DataStore, earliest_covering, update_json
+from patrick.data.store import DataStore, earliest_covering, snapshot_rel, update_json
 from patrick.storage.store_index import _when
 from patrick.tracking import db as trackdb
 
@@ -64,12 +65,6 @@ class Done:
     bytes: int = 0
     failed: list[str] = field(default_factory=list)                 # fichiers qu'un autre programme tenait : repris au passage suivant
     backup: str | None = None
-
-
-def rel_path(snapshot_id: str) -> str:
-    """`<jour>__<reste>` -> `snapshot=<jour>/<reste>.parquet`, le rangement de `DataStore`."""
-    day, _, rest = snapshot_id.partition("__")
-    return f"snapshot={day}/{rest}.parquet"
 
 
 def files_on_disk(root: str | Path) -> dict[str, int]:
@@ -134,7 +129,7 @@ def plan(store: DataStore, conn: sqlite3.Connection, *, keep_days: int = KEEP_DA
             continue
         reasons = _reasons(key, entries, cited, signals.get(key.removeprefix("raw_"), set()), keep_days, now)
         for e in entries:
-            rel = rel_path(e["snapshot_id"])
+            rel = snapshot_rel(e["snapshot_id"])
             listed.add(rel)
             reason = reasons.get(e["snapshot_id"])
             if reason is None:
@@ -176,7 +171,7 @@ def apply(store: DataStore, conn: sqlite3.Connection, *, keep_days: int = KEEP_D
         backup = index_path.with_name(f"_index.avant-purge-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json")
         shutil.copy2(index_path, backup)
         done.backup = str(backup)
-        waiting = [rel_path(s) for s in gone] + _journal(root)
+        waiting = [snapshot_rel(s) for s in gone] + _journal(root)
         (root / JOURNAL).write_text(json.dumps(waiting), encoding="utf-8")
     for old in sorted(root.glob("_index.avant-purge-*.json"))[:-BACKUPS]:
         old.unlink()
@@ -192,14 +187,9 @@ def _journal(root: Path) -> list[str]:
         return []
 
 
-def _delete_listed(store: DataStore, done: Done, progress: Callable[[int, int], None] | None) -> None:
-    """Supprime les fichiers du journal qui n'ont plus de ligne d'index. Ceux qu'un autre programme tient ouverts y restent."""
-    root = Path(store.root)
-    waiting = _journal(root)
-    if waiting:
-        listed = {rel_path(e["snapshot_id"]) for value in store.info().values() for e in value.get("snapshots", [])}
-        waiting = [rel for rel in waiting if rel not in listed]     # index jamais réécrit, ou version revenue entre-temps
-    for n, rel in enumerate(waiting, 1):
+def unlink_all(root: Path, rels: list[str], done: Done, progress: Callable[[int, int], None] | None = None) -> None:
+    """Supprime ces fichiers puis les dossiers de jour restés vides, et tient le compte dans `done`."""
+    for n, rel in enumerate(rels, 1):
         path = root / rel
         try:
             size = path.stat().st_size
@@ -212,10 +202,20 @@ def _delete_listed(store: DataStore, done: Done, progress: Callable[[int, int], 
         done.removed += 1
         done.bytes += size
         if progress:
-            progress(n, len(waiting))
-    for day in {(root / rel).parent for rel in waiting}:
-        if day.is_dir() and not any(day.iterdir()):
+            progress(n, len(rels))
+    for day in {(root / rel).parent for rel in rels}:
+        with contextlib.suppress(OSError):                          # pas vide, déjà parti, ou ouvert dans l'Explorateur
             day.rmdir()
+
+
+def _delete_listed(store: DataStore, done: Done, progress: Callable[[int, int], None] | None) -> None:
+    """Supprime les fichiers du journal qui n'ont plus de ligne d'index. Ceux qu'un autre programme tient ouverts y restent."""
+    root = Path(store.root)
+    waiting = _journal(root)
+    if waiting:
+        listed = {snapshot_rel(e["snapshot_id"]) for value in store.info().values() for e in value.get("snapshots", [])}
+        waiting = [rel for rel in waiting if rel not in listed]     # index jamais réécrit, ou version revenue entre-temps
+    unlink_all(root, waiting, done, progress)
     if done.failed:
         (root / JOURNAL).write_text(json.dumps(done.failed), encoding="utf-8")
     else:

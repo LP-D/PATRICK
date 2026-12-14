@@ -174,6 +174,12 @@ def readjustment(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
             "previous": previous.get("snapshot_id")}
 
 
+def snapshot_rel(snapshot_id: str) -> str:
+    """Fichier d'une version, depuis la racine du magasin : `<jour>__<reste>` -> `snapshot=<jour>/<reste>.parquet`."""
+    day, _, rest = snapshot_id.partition("__")
+    return f"snapshot={day}/{rest}.parquet"
+
+
 def earliest_covering(entries: list[dict], ts: pd.Timestamp) -> dict | None:
     """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
     (`live.explain` la relit, `storage.price_history` la garde)."""

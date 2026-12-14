@@ -295,6 +295,11 @@ def test_store_roundtrip_makes_index_paths_local_and_username_free(tmp_path):
         json.dumps({"BTC-USD": {"date_max": "2026-10-01", "source": "yahoo"}}), encoding="utf-8")
     src = tmp_path / "pc1.db"
     _make_db(src, personal=False)
+    conn = db.connect(str(src))
+    db.upsert_snapshot(conn, "2026-08-19__raw_VIX__abc", "abc", 5, 6, "api")
+    db.create_run(conn, "run_vix", "^VIX", 5, "2026-08-19__raw_VIX__abc", "{}", "cfg", "sha", 42)
+    conn.commit()
+    conn.close()
     dest = tmp_path / "share"
     _push(dest, src, tmp_path, store_root=str(store1))
 
