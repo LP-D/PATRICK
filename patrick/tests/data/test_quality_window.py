@@ -65,8 +65,8 @@ def _fake_download(tickers, start=None, auto_adjust=True, progress=False):
     return df
 
 
-def _ingest(tmp_path, monkeypatch, window_years, target="QWTARGET", tickers=("QWOLD", "QWLATE", "QWGAP", "QWSPIKE")):
-    monkeypatch.setattr(yfinance_source.yf, "download", _fake_download)
+def _ingest(tmp_path, monkeypatch, window_years, target="QWTARGET", tickers=("QWOLD", "QWLATE", "QWGAP", "QWSPIKE"), download=_fake_download):
+    monkeypatch.setattr(yfinance_source.yf, "download", download)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
     objective = ObjectiveConfig(target_symbol=target, target_source="yfinance", disable_session_lag=True)
     universe = UniverseConfig(yf_tickers=list(tickers), start_date="2000-01-01")
@@ -234,3 +234,20 @@ def test_a_quoted_series_starts_after_its_last_non_positive_price_in_version_one
     assert ingest_module.is_futures("CL=F") and not ingest_module.is_futures("AF.PA")   # contrat à terme : jamais coupé
     reasons = {(i["series"], i["reason"]) for i in df.attrs["quality_issues"]}
     assert {("QWTARGET", "prix_non_positif"), ("QWOLD", "prix_non_positif")} <= reasons
+
+
+def test_a_second_download_that_differs_only_by_noise_keeps_the_first_version(tmp_path, monkeypatch):
+    """Le run lit exactement la version que cite son `snapshot_id` : sinon `patrick resume` et `patrick reproduce` rejoueraient d'autres
+    nombres que ceux de l'entraînement."""
+    first = _ingest(tmp_path, monkeypatch, 10)
+    rng = np.random.default_rng(0)
+
+    def noisy(tickers, **kw):
+        out = _fake_download(tickers, **kw)
+        return out * (1 + 1e-6 * rng.uniform(-1, 1, out.shape))
+    again = _ingest(tmp_path, monkeypatch, 10, download=noisy)
+    store = DataStore(root=str(tmp_path / "store"))
+    assert len(store.list_snapshots("raw_QWTARGET")) == 1
+    assert again.attrs["snapshot_id"] == first.attrs["snapshot_id"] and again.attrs["data_hash"] == first.attrs["data_hash"]
+    assert again.attrs["quality_issues"] and again.attrs["target_last_obs"] == first.attrs["target_last_obs"]        # le contexte du jour suit
+    pd.testing.assert_frame_equal(again, store.load("raw_QWTARGET"), check_exact=True)

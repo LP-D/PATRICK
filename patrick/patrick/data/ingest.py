@@ -357,7 +357,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # Registered in the data lake (content-deduplicated): the run then
         # records a real snapshot_id that `/simulate` and `explain` can
         # reload, never an ad hoc one that exists nowhere on disk.
-        store.save(cache_key, df, meta={"pit_version": pit, **frozen_meta})
+        df = store.save_or_reuse(cache_key, df, meta={"pit_version": pit, **frozen_meta})
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         df.attrs.update(frozen_meta)
@@ -519,7 +519,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}
     if verdict is not None and verdict["issue"] is not None:
         print(f"  [QUALITY] target {objective.target_symbol}: prix_figes -- {verdict['issue']['detail']}")
-    store.save(cache_key, df, meta={"pit_version": pit, **frozen_meta})
+    df = store.save_or_reuse(cache_key, df, meta={"pit_version": pit, **frozen_meta})
     local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit, **frozen_meta})
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
