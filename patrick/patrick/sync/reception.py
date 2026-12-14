@@ -95,6 +95,8 @@ def _open(lot: Lot, folder: Path, tmp: Path) -> Path:
     sync_tree.copy_file(source, gz, free_bytes=core._free_bytes, floor=core.MIN_FREE_BYTES, low_space=lambda: core._disk_full_message(tmp),
                         expect_sha=lot.meta["sha256"])
     core._gunzip_file(gz, work)
+    with contextlib.closing(sqlite3.connect(work)) as conn:      # pas une base : refusée ici, sans garder le fichier ouvert
+        conn.execute("SELECT MAX(version) FROM schema_version")
     trackdb.connect(str(work)).close()                           # un lot écrit par une version plus ancienne passe au schéma d'ici
     conn = sqlite3.connect(work)
     try:
@@ -174,9 +176,20 @@ def _receive_lot(lot: Lot, folder: Path, db_path: str, *, store_root: str, model
     from patrick.data.store import DataStore  # ces modules chargent pandas
     from patrick.storage import store_index
 
+    receipt = {"pc": lot.pc, "number": lot.number, "sha256": lot.meta["sha256"], "created_at": lot.meta["created_at"]}
     with tempfile.TemporaryDirectory() as tmp_s:
         core._require_space(tmp_s, 1 << 30, "recevoir les runs de l'autre PC")
-        work = _open(lot, folder, Path(tmp_s))
+        try:
+            work = _open(lot, folder, Path(tmp_s))
+        except Exception:
+            # Un lot abîmé sur le Drive retiendrait tous les suivants de son PC, pour toujours. La publication complète apporte les mêmes runs :
+            # une fois fusionnée ici, il n'a plus rien à donner que ses champions, qui sont dans le `.json`.
+            known = sync_merge.close_known_packet(
+                db_path, receipt=receipt, champions=lot.meta["champions"], runs=lot.meta["runs"], jobs=lot.meta["jobs"],
+                marks={table: mark for table, mark in lot.meta["marks"].items() if lot.meta["rows"].get(table)})
+            if known is None:
+                raise
+            return known
         core._require_space(db_path, work.stat().st_size, "recevoir les runs de l'autre PC")
         conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
         try:
@@ -189,8 +202,7 @@ def _receive_lot(lot: Lot, folder: Path, db_path: str, *, store_root: str, model
         _copy_files([*models, *prices], folder, db_path, backup_dir)
         if any(value["snapshots"] for value in entries.values()):
             store_index.adopt(store, entries)
-        return sync_merge.merge_packet(db_path, str(work), champions=lot.meta["champions"], artifacts=artifacts, receipt={
-            "pc": lot.pc, "number": lot.number, "sha256": lot.meta["sha256"], "created_at": lot.meta["created_at"]})
+        return sync_merge.merge_packet(db_path, str(work), champions=lot.meta["champions"], artifacts=artifacts, receipt=receipt)
 
 
 # --------------------------------------------------------------------------

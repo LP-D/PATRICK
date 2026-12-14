@@ -64,7 +64,7 @@ runs/<nom du PC>/000001.json      écrit en dernier : liste des runs, champions,
 | `pas encore (entièrement) recopié par le dossier partagé`, `attend le n° …` | rien : le Drive n'a pas fini, nouvel essai à l'heure suivante |
 | `vient d'une version plus récente de PATRICK` | mettre ce PC à jour |
 | `Go à copier pour … Go libres` | libérer de la place sur le disque de données : la réception garde celle de la prochaine sauvegarde |
-| `sha256 différent`, `ne contient pas les runs qu'il annonce`, `lignes sans leur run` | si cela dure plus d'un jour, le lot est abîmé sur le Drive ; les runs arriveront par la fusion complète |
+| `sha256 différent`, `ne contient pas les runs qu'il annonce`, `lignes sans leur run` | si cela dure plus d'un jour, le lot est abîmé sur le Drive et retient les suivants de ce PC ; ouvrir PATRICK pour faire la fusion complète : une fois le contenu du lot arrivé par ce chemin, il est passé et la réception reprend |
 
 Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-12-envoi-par-run-design.md).
 

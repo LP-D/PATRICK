@@ -326,7 +326,7 @@ DEFECTS = {
     "schéma futur": (lambda s: _change(_json(s, 2), schema_version=9999), "version plus récente de PATRICK"),
     "run en moins": (lambda s: _change(_json(s, 2), runs=["b", "fantome"]), "ne contient pas les runs qu'il annonce"),
     "orphelins": (lambda s: _repack(s, 2, lambda w: _plain(w, "DELETE FROM snapshot")), "sans leur run ou leur essai"),
-    "pas une base": (lambda s: _repack(s, 2, lambda w: w.write_bytes(b"n'importe quoi" * 99)), "lot n° 2"),
+    "pas une base": (lambda s: _repack(s, 2, lambda w: w.write_bytes(b"n'importe quoi" * 99)), "file is not a database"),
     "chemin dangereux": (lambda s: _change(_json(s, 2), tree={"store/../../evade": {"size": 1}}), "chemin hors du dossier"),
 }
 
@@ -342,6 +342,38 @@ def test_a_refused_lot_holds_back_its_pc_and_no_other(three, share, tmp_path, mo
     assert _runs(three) == ["a", "y", "z"] and _said(out, reason), out["skipped"]
     assert _q(three.db, "SELECT pc, number FROM sync_received ORDER BY 1, 2") == [("pc1", 1), ("pc3", 1)]
     assert _q(three.db, "PRAGMA foreign_key_check") == []
+
+
+@pytest.mark.parametrize("name", ["tronqué", "abîmé", "orphelins", "pas une base"])
+def test_a_damaged_lot_is_passed_once_the_full_merge_brought_its_content(three, pc1, share, name):  # noqa: F811
+    """Sinon il retiendrait pour toujours les lots suivants de son PC. Ses champions, annoncés une seule fois, sont dans le `.json`."""
+    _change(_json(share, 2), champions=[{"target": "CELLULE", "horizon": 5, "run_id": "b", "promoted_at": "2026-12-01 00:00:00", "reason": "duel",
+                                        "holdout_f1_dir": None}])
+    DEFECTS[name][0](share)
+    _receive(three, share)
+    assert _runs(three) == ["a", "z"]                            # rien ne remplace encore son contenu
+    sync_merge.merge_databases(str(three.db), str(pc1.db))
+    out = _receive(three, share)
+    assert out["skipped"] == [] and _in_title(three.db) == [("b", "2026-12-01 00:00:00", 1)]
+    assert _q(three.db, "SELECT number, runs, champions FROM sync_received ORDER BY 1") == [(1, 1, 0), (2, 0, 1), (3, 0, 0)]
+
+
+@pytest.mark.parametrize(("number", "missing"), [(2, "DELETE FROM job WHERE job_id = 'rl'"), (1, "DELETE FROM trial_registry WHERE detail = 'y'")],
+                         ids=["travail sans run", "registre"])
+def test_a_damaged_lot_is_not_passed_while_something_is_missing(pc1, pc2, share, number, missing):  # noqa: F811
+    """Tous les runs sont ici, mais pas un travail sans run, ou pas des lignes de registre (elles comptent dans le Sharpe déflaté)."""
+    pc1.seed(["a"]).train()
+    _exec(pc1.db, "INSERT INTO job (job_id, config_json, status, result_json) VALUES ('rl', '{\"rl\": {}}', 'done', '{}')")
+    _exec(pc1.db, "INSERT INTO trial_registry (recorded_at, target, horizon, source, n_trials, detail) VALUES ('2026-12-09', 'T', 5, 'scan', 9, 'y')")
+    pc1.auto(share)
+    sent = _sent(share)
+    assert sent[1]["rows"]["trial_registry"] == 2 and sent[2]["jobs"] == ["rl"]
+    _change(_json(share, number), sha256="0" * 64)
+    pc2.seed(["z"])
+    sync_merge.merge_databases(str(pc2.db), str(pc1.db))
+    _exec(pc2.db, missing)
+    assert _said(_receive(pc2, share), "sha256 différent")
+    assert (number,) not in _q(pc2.db, "SELECT number FROM sync_received")
 
 
 def test_a_lot_written_by_an_older_version_is_migrated(three, share):  # noqa: F811

@@ -393,14 +393,34 @@ def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iter
                 _insert_runs(conn, added, artifacts=True)
         for table in REGISTERS:
             _add_register_rows(conn, table, added)
-        with _write(conn):
-            conn.executemany("INSERT OR REPLACE INTO main.sync_champion_pending (target, horizon, run_id, promoted_at, reason, holdout_f1_dir) "
-                             "VALUES (:target, :horizon, :run_id, :promoted_at, :reason, :holdout_f1_dir)", champions)
-            replaced, applied = _apply_pending(conn)
-            conn.execute("INSERT INTO main.sync_received (pc, number, sha256, created_at, runs, champions) "
-                         "VALUES (:pc, :number, :sha256, :created_at, :runs, :champions)",
-                         {**receipt, "runs": len(new_runs), "champions": applied})
-        return {"new_run_ids": new_runs, "champions": applied, "replaced": replaced, "added": added}
+        return {"new_run_ids": new_runs, "added": added, **_close_packet(conn, receipt, champions, len(new_runs))}
+    finally:
+        conn.close()
+
+
+def _close_packet(conn: sqlite3.Connection, receipt: dict, champions: Iterable[dict], runs: int) -> dict:
+    """Fin d'un lot : ses champions et son reçu, ensemble."""
+    with _write(conn):
+        conn.executemany("INSERT OR REPLACE INTO main.sync_champion_pending (target, horizon, run_id, promoted_at, reason, holdout_f1_dir) "
+                         "VALUES (:target, :horizon, :run_id, :promoted_at, :reason, :holdout_f1_dir)", champions)
+        replaced, applied = _apply_pending(conn)
+        conn.execute("INSERT INTO main.sync_received (pc, number, sha256, created_at, runs, champions) "
+                     "VALUES (:pc, :number, :sha256, :created_at, :runs, :champions)", {**receipt, "runs": runs, "champions": applied})
+    return {"champions": applied, "replaced": replaced}
+
+
+def close_known_packet(dst_path: str, *, receipt: dict, champions: Iterable[dict], runs: list[str], jobs: list[str],
+                       marks: dict[str, list]) -> dict | None:
+    """Reçu d'un lot dont la base est illisible mais dont tout le contenu est déjà ici, arrivé par une fusion complète : ses runs, ses travaux
+    et la dernière ligne de chacun de ses registres (`marks` : registre -> [clé là-bas, témoin]). Sinon `None`, et rien n'est écrit."""
+    conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
+    try:
+        wanted = [("run", "run_id", r) for r in runs] + [("job", "job_id", j) for j in jobs]
+        wanted += [(table, REGISTERS[table][1], witness) for table, (_key, witness) in marks.items()]
+        if not all(conn.execute(f"SELECT 1 FROM {table} WHERE {column} = ? LIMIT 1", (value,)).fetchone() for table, column, value in wanted):
+            return None
+        conn.execute("PRAGMA foreign_keys = ON")
+        return {"new_run_ids": [], "added": {}, **_close_packet(conn, receipt, champions, 0)}
     finally:
         conn.close()
 
