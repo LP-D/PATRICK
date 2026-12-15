@@ -17,6 +17,7 @@ from test_sync import _count, _make_db
 from test_sync_auto import PC
 
 from patrick.sync import core as sync
+from patrick.sync import tree as sync_tree
 from patrick.tracking import db as trackdb
 
 
@@ -285,6 +286,56 @@ def test_push_stops_cleanly_when_the_share_disk_is_nearly_full_then_resumes(tmp_
     monkeypatch.setattr(sync, "_free_bytes", real_free)                  # de la place est revenue : la reprise termine
     _push(dest, src, tmp_path, store_root=str(store))
     assert len(list(dest.glob("store/snapshot=*/*.parquet"))) == 5 and (dest / "manifest.json").exists()
+
+
+def test_a_push_refused_for_lack_of_space_leaves_the_share_readable_by_the_other_pc(tmp_path, monkeypatch):
+    """Le 14/12/2026, Drive à 4,87 Gio libres (seuil 5 Gio) et aucun fichier immuable à copier : les index étaient déjà réécrits quand la
+    copie de la base a refusé. L'ancien manifeste ne les décrivait plus, l'autre PC lisait « pas entièrement recopié : store/_index.json »."""
+    store = tmp_path / "pc1_store"
+    _write_store(store, {"snapshot=2026-08-19/raw_VIX__abc.parquet": b"parquet-1"})
+    series = store / "_series_observations.json"
+    series.write_text(json.dumps({"^VIX": {"date_max": "2026-12-13"}}), encoding="utf-8")
+    src = tmp_path / "pc1.db"
+    _make_db(src, personal=False)
+    _cite(src, "snapshot=2026-08-19/raw_VIX__abc.parquet")
+    dest = tmp_path / "share"
+    _push(dest, src, tmp_path, store_root=str(store))
+    published = {rel: (dest / rel).read_bytes() for rel in ("store/_index.json", "store/_series_observations.json", "db/patrick.db")}
+
+    series.write_text(json.dumps({"^VIX": {"date_max": "2026-12-14", "source": "yahoo"}}), encoding="utf-8")   # index changé, rien à copier
+    real_free = sync._free_bytes
+    monkeypatch.setattr(sync, "_free_bytes",
+                        lambda p: 1 << 30 if Path(p).resolve().is_relative_to(dest.resolve()) else real_free(p))
+    with pytest.raises(sync.SyncError, match="presque plein"):
+        _push(dest, src, tmp_path, store_root=str(store))
+    monkeypatch.setattr(sync, "_free_bytes", real_free)
+
+    assert {rel: (dest / rel).read_bytes() for rel in published} == published
+    _pull(dest, tmp_path / "pc2.db", tmp_path)                           # l'ancien état reste lisible
+    assert _count(tmp_path / "pc2.db", "run") == 3
+
+
+def test_space_used_up_by_the_new_immutable_files_stops_the_push_before_the_index_is_rewritten(tmp_path):
+    """`copy_file` ne recontrôle l'espace que tous les 256 Mo : il peut tomber sous le seuil après le dernier fichier immuable copié."""
+    share, db = tmp_path / "share", tmp_path / "work.db"
+    db.write_bytes(b"base-1")
+    old, new = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    old.write_bytes(b"parquet-1")
+    new.write_bytes(b"parquet-2")
+    first = sync_tree.publish(share, db_file=db, immutable=[(old, "store/a.parquet")], small={sync_tree.STORE_INDEX_REL: '{"a": 1}'},
+                              free_bytes=lambda _p: 10**12, floor=1, low_space=lambda: "presque plein")
+
+    def free_until_the_new_file_lands(_p: Path) -> int:
+        return 0 if (share / "store" / "b.parquet").exists() else 10**12
+
+    db.write_bytes(b"base-2, plus longue")
+    with pytest.raises(sync_tree.TreeError, match="presque plein"):
+        sync_tree.publish(share, db_file=db, immutable=[(old, "store/a.parquet"), (new, "store/b.parquet")],
+                          small={sync_tree.STORE_INDEX_REL: '{"a": 1, "b": 2}'}, free_bytes=free_until_the_new_file_lands, floor=1,
+                          low_space=lambda: "presque plein")
+
+    sync_tree.verify(share, first)                                       # l'ancien manifeste décrit encore le partage
+    assert (share / sync_tree.STORE_INDEX_REL).read_text(encoding="utf-8") == '{"a": 1}'
 
 
 def test_a_share_in_the_old_zip_layout_can_still_be_read(tmp_path):
