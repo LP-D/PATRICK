@@ -105,7 +105,7 @@ jinja2==3.1.6
     # via
     #   patrick (patrick/pyproject.toml)
     #   torch
-joblib==1.5.3
+joblib==1.6.0
     # via
     #   patrick (patrick/pyproject.toml)
     #   imbalanced-learn
