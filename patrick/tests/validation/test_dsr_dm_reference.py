@@ -88,7 +88,7 @@ def test_nan_returns_are_dropped_and_under_twenty_observations_nothing_is_comput
 
 def _ref_dm(d, h):
     n = len(d)
-    c = d - d.mean()
+    c = d                     # variance sous H0 (2026-12-15) : autocovariances autour de 0, la moyenne qu'impose l'hypothèse nulle
     gam = [c @ c / n] + [c[k:] @ c[:-k] / n for k in range(1, h) if k < n]
     var = gam[0] + 2 * sum(gam[1:])
     kernel = "rectangular"

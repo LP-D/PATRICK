@@ -328,6 +328,16 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   **Tranché le 2026-11-02** (`tests/validation/test_dm_equal_loss_world.py`, ADR 0014) : dans un monde à pertes égales par construction, le DM bilatéral rejette 4,3 à 5,8 % du temps à h <= 5
   (~8 % à 15 blocs, h = 30, ce que dit déjà le seuil de 15 blocs). La taille du test n'est donc pas en cause à h = 5 (lecture (b) écartée) ; reste la lecture (a) : le modèle
   choisi sur du bruit coûte de la variance face à sa baseline. Probabilité de >= 3 rejets sur 12 mondes à 5,5 % : ~2,7 %.
+  **Complété le 2026-12-15 (ADR 0042)** : la mesure de novembre ne regardait que le seuil de 5 %, avec des prédicteurs indépendants du
+  chemin. Dans les QUEUES, où BH décide, et avec des prédictions persistantes (« toujours hausse », momentum) face à la persistance, la
+  variance estimée autour de la moyenne était trop petite : sous H0 à h = 5 (257 lignes, 100 000 tirages), P(p unilatérale <= 0,00015)
+  = 0,0007 à 0,0023 (5 à 15 fois le nominal), et BH rejetait au moins un monde nul sur 50 dans 21 à 39 % des familles au lieu de 10 %
+  (42 à 83 % à 25 et 16 blocs). C'est l'échec du workflow `validity` du 2026-12-14 (`NULL_32`, p 0,00015 sur un holdout qui monte
+  63,8 % des semaines, modèle sans aucune capacité de discrimination : AUC 0,50 à 0,54, moins bon que « toujours hausse »). Variance
+  désormais estimée sous H0 (autour de 0) : 0,0000 à 0,0001, BH 6 à 16 % (0 à 5 % aux horizons longs). Reste : « toujours hausse contre
+  persistance » à h = 5 garde P(p1 <= 0,001) = 0,0015 et BH 16 %. Les p-values déjà enregistrées ne sont pas recalculées. Prix : moins
+  de puissance là où BH décide (signal faible simulé à h = 5, trouvé par BH dans une famille de 50 : 72 -> 40 % pour le 0/1, 21 -> 5 %
+  pour le Brier) ; dans le vrai pipeline, mêmes mondes à signal reconnus à 5 % qu'avant (0/1 : 1 sur 6 ; Brier : 3 sur 6).
 - **Faible puissance du DM** : sur les 3 mondes à signal, aucune p-value « meilleur » < 5 % malgré un Sharpe holdout de 2 à 9 (240
   lignes, perte 0/1 à 4 classes, baseline de persistance). Le DM seul ne reconnaîtrait pas un vrai signal modeste.
   **Mesuré le 2026-12-04 pour le DM sur score continu** (`dm_brier`, `dm_logloss`, diagnostics hors famille BH depuis l'ADR 0010),
@@ -344,6 +354,10 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   laissent la place au hasard (binomiale à 1 %, PBO moyen >= 0,40).
   **Mis à jour le 2026-12-08 (A47)** : le test hebdomadaire tire 50 mondes nuls (écart-type du PBO moyen ~0,04), plus 16 mondes nuls
   réalistes (GARCH-t, bootstrap par blocs) et 8 mondes à signal faible, en tranches parallèles.
+  **Mis à jour le 2026-12-15 (ADR 0042)** : la garde BH exigeait zéro rejet. Sous l'hypothèse nulle globale, avec des p-values exactes,
+  BH à 10 % rejette au moins une cible dans 10 % des familles quel que soit le nombre de mondes : les graines étant fixes, une version du
+  code sur dix aurait échoué chaque semaine sans défaut. La borne est maintenant calculée dans le test à 1 % (2 rejets pour m de 12 à 80 ;
+  P(>= 3) = 0,35 %), et elle porte sur la famille que l'application utilise (DM Brier, repli 0/1) comme sur le DM 0/1.
 
 ---
 

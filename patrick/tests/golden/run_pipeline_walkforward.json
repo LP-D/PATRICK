@@ -208,7 +208,7 @@
    "class_specific": {
     "baseline": "BASELINE_persistence",
     "correction": "HLN",
-    "dm_stat": -0.4476,
+    "dm_stat": -0.4466,
     "gw": {
      "gw_stat": 1.2494,
      "n_obs": 67,
@@ -219,13 +219,13 @@
     "loss": "direction",
     "mean_loss_diff": -0.026923,
     "n_obs": 260,
-    "p_value": 0.6548,
+    "p_value": 0.6556,
     "variance_kernel": "rectangular"
    },
    "common": {
     "baseline": "BASELINE_persistence",
     "correction": "HLN",
-    "dm_stat": -0.4476,
+    "dm_stat": -0.4466,
     "gw": {
      "gw_stat": 1.2494,
      "n_obs": 67,
@@ -236,7 +236,7 @@
     "loss": "direction",
     "mean_loss_diff": -0.026923,
     "n_obs": 260,
-    "p_value": 0.6548,
+    "p_value": 0.6556,
     "variance_kernel": "rectangular"
    },
    "sample": "holdout"
@@ -298,7 +298,7 @@
  },
  "tables": {
   "baseline_metric": "bcde6b45c919056286e7aa2c496074f6bcad7c5838e83c13c6e13b85ddffe129",
-  "dm_result": "d2373813afdbbfe512a77f878238ea272da8ad6acc7c4da241524de8b4bcc246",
+  "dm_result": "c30768afa5388d9eebe1441b758efc56076a477e2fb9d01d56a4c6246248c540",
   "feature_stability": "f7682bbf332b7cfea3e34422a0f58a49a9fbf3c4869b4f7599a1034f5c953176",
   "fold_metric": "79c3d5845baa5483da9f08758413001c041a099653a872ce510a96eb32bcbb76",
   "holdout_diagnostic": "7a3e8efec26959d617e863434294dcb39b508dc56946e51682ca6d5bf67925a2",
