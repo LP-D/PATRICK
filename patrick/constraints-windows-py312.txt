@@ -2,7 +2,7 @@
 #    uv pip compile --python-version 3.12 --python-platform x86_64-pc-windows-msvc --extra web --extra deep --extra rl --extra imports --extra backup patrick/pyproject.toml -o patrick/constraints-windows-py312.txt
 alembic==1.19.1
     # via optuna
-annotated-doc==0.0.5
+annotated-doc==0.0.7
     # via
     #   fastapi
     #   typer
