@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from test_sync_merge import _q
+from test_sync_merge import _dethrone, _q
 from test_sync_packets import _base, _exec, _finish, _rows
 
 from patrick.sync import merge as sync_merge
@@ -281,6 +281,46 @@ def test_a_waiting_champion_is_dropped_once_ours_is_newer(sender, tmp_path):
     assert sync_merge.apply_pending_champions(str(here)) == ([], 0) and len(_rows(here, "sync_champion_pending")) == 1
     _champion(here, "ici", "2026-12-03 00:00:00")
     assert sync_merge.apply_pending_champions(str(here)) == ([], 0) and _rows(here, "sync_champion_pending") == []
+
+
+def _dethroned_here(tmp_path: Path) -> Path:
+    """Ce PC avait reçu r1, l'avait mis en titre, puis « ici » le lui a pris le 06/12 (r1 archivé et élagué)."""
+    here = _base(tmp_path, ["ici", "r1", "r2"], name="pc2.db", snapshot="snap_pc2")
+    _champion(here, "r1", "2026-11-01 00:00:00")
+    _dethrone(here, "r1", "ici", "2026-12-06 00:00:00", target="CELLULE")
+    return here
+
+
+def test_a_champion_dethroned_here_does_not_come_back_with_a_packet(sender, tmp_path):
+    """Là-bas, r1 a regagné un duel le 10/12 : `champions.promote` a rafraîchi sa date de promotion. Ici, il a perdu son titre et ses lignes."""
+    here = _dethroned_here(tmp_path)
+    _champion(sender, "r1", "2026-12-10 00:00:00")
+    out = _receive(here, *_lot(sender))
+    assert _in_title(here) == [("ici", "2026-12-06 00:00:00", 1)] and out["champions"] == 0
+    assert "r1" not in out["new_run_ids"] and _q(here, "SELECT COUNT(*) FROM run WHERE run_id = 'r1'") == [(0,)]
+    assert _rows(here, "sync_champion_pending") == []
+
+
+def test_a_waiting_champion_dethroned_here_is_dropped(sender, tmp_path):
+    """Annoncé avant que son run n'arrive, il attendait la publication complète : elle ne le rapporte plus, et l'attente s'arrête."""
+    here = _dethroned_here(tmp_path)
+    _exec(here, "INSERT INTO sync_champion_pending (target, horizon, run_id, promoted_at, reason) "
+                "VALUES ('CELLULE', 5, 'r1', '2026-12-10 00:00:00', 'duel')")
+    _champion(sender, "r1", "2026-12-10 00:00:00")
+    sync_merge.merge_databases(str(here), str(sender))
+    assert sync_merge.apply_pending_champions(str(here)) == ([], 0)
+    assert _in_title(here) == [("ici", "2026-12-06 00:00:00", 1)] and _rows(here, "sync_champion_pending") == []
+    assert _q(here, "SELECT COUNT(*) FROM run WHERE run_id = 'r1'") == [(0,)]
+
+
+def test_an_unreadable_packet_naming_a_run_pruned_here_is_closed(tmp_path):
+    """Le run élagué ici ne reviendra plus : un lot illisible qui le cite n'attend pas son retour pour toujours."""
+    here = _dethroned_here(tmp_path)
+    champion = {"target": "CELLULE", "horizon": 5, "run_id": "r1", "promoted_at": "2026-12-10 00:00:00", "reason": "duel",
+                "holdout_f1_dir": 0.4}
+    out = sync_merge.close_known_packet(str(here), receipt=RECEIPT, champions=[champion], runs=["r1", "r2"], jobs=["job_r2"], marks={})
+    assert out is not None and out["champions"] == 0
+    assert _in_title(here) == [("ici", "2026-12-06 00:00:00", 1)] and _rows(here, "sync_champion_pending") == []
 
 
 def test_a_shadow_promoted_there_becomes_a_normal_run_here(sender, tmp_path):
