@@ -1471,10 +1471,6 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .an-chips .tag { margin: 2px 2px 0 0; }
 
 /* ---- Synthèse ----------------------------------------------------------------------------------------------------- */
-.home-trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gutter); }
-.home-trio > .card { margin: 0; }
-.home-card h2 { margin-top: 0; font-size: var(--fs-md); }
-.home-card p { margin: 8px 0; }
 .home-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: var(--fs-base); }
 .home-mini { width: 100%; }
 
@@ -1757,6 +1753,16 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .facts dt > span { display: block; color: var(--text-3); font-size: var(--fs-xs); line-height: 16px; }
 .facts dd { flex: none; margin: 0; font-size: var(--fs-md); font-weight: 500; line-height: 24px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .facts dd.status-warning { color: var(--warn); } .facts dd.status-error { color: var(--neg); }
+/* tuiles « au jour le jour » de la Synthèse (18/12/2026) : hausse en vert, baisse en rouge, pourcentage en second */
+.facts dd.up { color: var(--pos); } .facts dd.down { color: var(--neg); }
+.facts dd .facts-sub { margin-left: 4px; color: inherit; font-size: var(--fs-xs); font-weight: 400; }
+.home-journal-title { margin: 16px 0 8px; font-size: var(--fs-base); color: var(--text-2); font-weight: 500; }
+.home-journal, .home-advice { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-base); }
+.home-journal li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.home-journal li > .pk-mono { color: var(--text-3); font-size: var(--fs-xs); }
+.home-journal .status-error { color: var(--neg); } .home-journal .up { color: var(--pos); }
+.home-advice { margin-top: 12px; }
+.home-advice li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
 /* Carte des signaux : cases posées en pourcentages (home_board.py) ; 2 px de retrait de chaque côté font la gouttière. */
 .sig-map { position: relative; height: 420px; margin: 0 -2px; }
 .sig-group { position: absolute; padding: 0 2px 4px; display: flex; flex-direction: column; }
@@ -1776,7 +1782,7 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 @container (max-width: 40px) { .sig-val { display: none; } }
 @container (max-height: 44px) { .sig-box { padding: 4px 8px; } .sig-val { display: none; } }
 @container (max-width: 40px) or (max-height: 24px) { .sig-name { display: none; } }
-.home-trio .card, .mosaic .card { margin-bottom: 0; }
+.mosaic .card { margin-bottom: 0; }
 .sig-legend { margin: 8px 0 0; }
 .sig-empty { display: grid; place-items: center; min-height: 200px; margin: 0 auto; max-width: 44ch; color: var(--text-2); text-align: center; text-wrap: balance; }
 @media (max-width: 640px) { .sig-map { height: 560px; } }

@@ -182,6 +182,22 @@ def _fund_overview(db_path, key, progress: Progress) -> dict:
         conn.close()
 
 
+def _launch_advice(db_path, key, progress: Progress) -> dict:
+    """Le lot « runs conseillés » résumé pour la tuile « Conseils de lancement » de la Synthèse (`home_tiles.advice`) : l'analyse de chaque
+    cible (70 s à plusieurs minutes sur la vraie base), en tâche de fond ; elle remplit au passage la mémoire des conseils que le clic « Runs
+    conseillés » de /ml relit."""
+    from patrick.tracking import data_health
+    from patrick.tracking.db import connect
+    from patrick.webapp import home_tiles, launch_batches
+
+    conn = connect(db_path)
+    try:
+        ranked = launch_batches.recommended(conn, data_health.history_depths(), workers=2)
+    finally:
+        conn.close()
+    return home_tiles.advice(ranked, launch_batches.BATCH_SIZE)
+
+
 # ---------------------------------------------------------------------------------------------------------------------- les vues
 
 HOME_SUMMARY = CachedView("home-summary", _home_summary, max_age=timedelta(minutes=30), min_interval=timedelta(minutes=2),
@@ -202,7 +218,11 @@ FUND_MODELS = CachedView("fund-models", _fund_models, max_age=timedelta(minutes=
 FUND_OVERVIEW = CachedView("fund-overview", _fund_overview, max_age=timedelta(hours=1), min_interval=timedelta(minutes=15),
                            hard_marker=fund_state)
 
-ALL = (HOME_SUMMARY, HOME_OVERVIEW, CLASS_STATS, ANALYSIS_USAGE, PORTFOLIO, PORTFOLIO_BL, LIVE_BOARD, FUND_MODELS, FUND_OVERVIEW)
+# Conseils de lancement de la Synthèse (18/12/2026) : lourds, calculés seulement à la demande de la tuile (hors `DEFAULT_KEYS`).
+LAUNCH_ADVICE = CachedView("launch-advice", _launch_advice, max_age=timedelta(hours=2), min_interval=timedelta(minutes=30), marker=runs_marker)
+
+ALL = (HOME_SUMMARY, HOME_OVERVIEW, CLASS_STATS, ANALYSIS_USAGE, PORTFOLIO, PORTFOLIO_BL, LIVE_BOARD, FUND_MODELS, FUND_OVERVIEW,
+       LAUNCH_ADVICE)
 FIRST_BUILD_WAIT_S = view_cache.FIRST_BUILD_WAIT_S
 
 # Les clés que les pages demandent par défaut : ce sont elles qu'on prépare la nuit, à la fin d'une actualisation live et au démarrage ; une autre

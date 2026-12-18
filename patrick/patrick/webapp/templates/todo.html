@@ -17,6 +17,7 @@
 {{ metric(t('td_kpi_todo'), totals.get('todo', 0), t('td_kpi_todo_rel'), "warning" if totals.get('todo', 0) else "ok") }}
 {% if totals.get('pending') %}{{ metric(t('td_kpi_pending'), totals.pending, t('td_kpi_pending_rel'), "neutral") }}{% endif %}
 {% if totals.get('replaced') %}{{ metric(t('td_kpi_replaced'), totals.replaced, t('td_kpi_replaced_rel'), "neutral") }}{% endif %}
+{% if totals.get('redone') %}{{ metric(t('td_kpi_redone'), totals.redone, t('td_kpi_redone_rel'), "neutral") }}{% endif %}
 {% if totals.get('blocked') %}{{ metric(t('td_kpi_blocked'), totals.blocked, t('td_kpi_blocked_rel'), "warning") }}{% endif %}
 {% if totals.get('inspect') %}{{ metric(t('td_kpi_inspect'), totals.inspect, t('td_kpi_inspect_rel'), "neutral") }}{% endif %}
 {% endif %}
@@ -59,6 +60,7 @@
             <td>{% if i.state == 'todo' %}{{ status_badge(t('td_state_todo'), 'warning') }}
                 {% elif i.state == 'pending' %}{{ status_badge(t('td_state_pending'), 'neutral') }}
                 {% elif i.state == 'replaced' %}{{ status_badge(t('td_state_replaced'), 'ok') }}
+                {% elif i.state == 'redone' %}{{ status_badge(t('td_state_redone'), 'neutral') }} <span class="hint">{{ t('td_outcome_' ~ i.outcome) }}</span>
                 {% elif i.state == 'blocked' %}{{ status_badge(t('td_state_blocked'), 'error') }}
                 {% else %}{{ status_badge(t('td_state_inspect'), 'neutral') }}{% endif %}</td>
         </tr>

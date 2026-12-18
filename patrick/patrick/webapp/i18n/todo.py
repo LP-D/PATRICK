@@ -22,10 +22,11 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
                          "Runs with a score too good to be true, from before the currency alignment rule, or on a retired macro target: never a signal "
                          "to follow. The ones that can be redone cleanly are proposed below."),
     "td_sub_fx_legacy": _s("Champions entraînés avec un ancien alignement (devises, et cibles d'Asie qui voyaient les séries FRED du jour) : leur exactitude "
-                           "est un nowcast, pas une prévision. Les refaire avec l'alignement d'aujourd'hui ; le nouveau modèle remplace le champion dès qu'il "
-                           "gagne le duel.",
+                           "est un nowcast, pas une prévision. Les refaire avec l'alignement d'aujourd'hui : le nouveau modèle remplace le champion sans duel "
+                           "dès qu'il est sain (évaluable, pas pire que sa référence). Une relance déjà gardée en ombre le remplace à la passe de nuit.",
                            "Champions trained with an old alignment (currencies, and Asian targets that saw the day's FRED series): their accuracy is a "
-                           "nowcast, not a forecast. Redo them with today's alignment; the new model replaces the champion as soon as it wins the duel."),
+                           "nowcast, not a forecast. Redo them with today's alignment: the new model replaces the champion without a duel as soon as it is sound "
+                           "(scorable, not worse than its baseline). A relaunch already kept as a shadow replaces it at the nightly pass."),
     "td_sub_queue": _s("Les jobs en cours et ceux qui attendent un worker. Rien à relancer ici.",
                        "Running jobs and jobs waiting for a worker. Nothing to relaunch here."),
     "td_kpi_total": _s("Concernés", "Concerned"),
@@ -38,6 +39,8 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
     "td_kpi_replaced_rel": _s("un run plus récent les couvre", "a newer run covers them"),
     "td_kpi_blocked": _s("Non relançables", "Not relaunchable"),
     "td_kpi_blocked_rel": _s("cible retirée ou config illisible", "target retired or config unreadable"),
+    "td_kpi_redone": _s("Déjà relancés", "Already relaunched"),
+    "td_kpi_redone_rel": _s("une relance a été jugée depuis", "a relaunch has been judged since"),
     "td_kpi_inspect": _s("À lire", "To read"),
     "td_kpi_inspect_rel": _s("rien à relancer tel quel", "nothing to relaunch as is"),
     "td_see_also": _s("Pour aller plus loin :", "To go further:"),
@@ -63,6 +66,14 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
     "td_state_blocked": _s("Non relançable", "Not relaunchable"),
     "td_state_todo": _s("À relancer", "To relaunch"),
     "td_state_inspect": _s("À lire", "To read"),
+    "td_state_redone": _s("Relancé", "Relaunched"),
+    # issue du duel de la relance (`duel_outcome.decision`) : le run battu est élagué, seule cette issue reste
+    "td_outcome_champion_wins": _s("champion gardé", "champion kept"),
+    "td_outcome_challenger_wins": _s("nouveau champion", "new champion"),
+    "td_outcome_promoted_first": _s("premier modèle", "first model"),
+    "td_outcome_not_compared": _s("non comparé", "not compared"),
+    "td_outcome_suspect_not_promoted": _s("encore suspect", "still suspect"),
+    "td_outcome_worse_than_baseline_not_promoted": _s("pire que sa référence", "worse than its baseline"),
     "td_runs_n": _s("{n} run(s)", "{n} run(s)"),
     "td_open_form": _s("Formulaire", "Form"),
     "td_open_form_title": _s("Ouvrir ce lancement dans le formulaire, pour le modifier à la main", "Open this launch in the form to edit it by hand"),

@@ -334,8 +334,6 @@ def promote_ahead_shadows(conn: sqlite3.Connection) -> list[dict]:
     """Promeut chaque ombre nettement meilleure que son champion en réel (`_ahead_enough`) : le champion est archivé (`replaced_champion`,
     le bilan de l'ombre dans `duel_json`) puis élagué, comme après un duel perdu ; la référence de dérive de l'ombre lui est rendue (aucune
     si elle n'a pas été gardée). Une panne sur une cellule n'arrête pas les autres. Rend la liste des promotions."""
-    from patrick.tracking import db as trackdb
-
     if not auto_promote_enabled():
         return []
     promoted = []
@@ -349,19 +347,74 @@ def promote_ahead_shadows(conn: sqlite3.Connection) -> list[dict]:
             duel = {"rule": RULE_SHADOW_LIVE, "criterion": "live_mcnemar", "winner": "challenger", "shadow_record": record,
                     "challenger": {"run_id": shadow["run_id"], "trial_id": shadow["trial_id"]},
                     "champion": {"run_id": champ["run_id"], "trial_id": champ["trial_id"]}}
-            drift_rows = _drift_rows_of(conn, shadow["run_id"])
-            symbol = target_symbol(conn, shadow["run_id"])
-            promote(conn, target, horizon, shadow["run_id"], shadow["trial_id"], reason="shadow_ahead_live")
-            archive(conn, champ["run_id"], role="replaced_champion", duel=duel)
-            prune_run(conn, champ["run_id"])
-            if symbol:
-                trackdb.replace_drift_references(conn, symbol, horizon, drift_rows or [])
+            _crown_shadow(conn, shadow, champ, duel, reason="shadow_ahead_live")
             promoted.append({"target": target, "horizon": horizon, "run_id": shadow["run_id"], "replaced": champ["run_id"],
                              "n_independent": record["n_independent"], "p_value": record["p_value"],
                              "hit_shadow": record["hit_shadow"], "hit_champion": record["hit_champion"]})
         except (sqlite3.Error, ValueError, OSError):
             logger.exception("promotion de l'ombre %s h=%s impossible", target, horizon)
     return promoted
+
+
+def _crown_shadow(conn: sqlite3.Connection, shadow: dict, champ: dict, duel: dict, reason: str) -> None:
+    """L'ombre prend le titre de sa cellule : le champion est archivé (`replaced_champion`, `duel` dans `duel_json`) puis élagué, comme après
+    un duel perdu ; la référence de dérive gardée pour l'ombre lui est rendue (aucune si elle ne l'a pas été)."""
+    from patrick.tracking import db as trackdb
+
+    target, horizon = shadow["target"], int(shadow["horizon"])
+    drift_rows = _drift_rows_of(conn, shadow["run_id"])
+    symbol = target_symbol(conn, shadow["run_id"])
+    promote(conn, target, horizon, shadow["run_id"], shadow["trial_id"], reason=reason)
+    archive(conn, champ["run_id"], role="replaced_champion", duel=duel)
+    prune_run(conn, champ["run_id"])
+    if symbol:
+        trackdb.replace_drift_references(conn, symbol, horizon, drift_rows or [])
+
+
+RULE_LEGACY_SHADOW = ("champion trained before an alignment fix (validation/suspicion.py::alignment_reason): its aligned shadow "
+                      "challenger, already judged sane and evaluable on the holdout, takes the title")
+
+
+def alignment_reason_of(conn: sqlite3.Connection, run_id: str) -> str | None:
+    """`suspicion.alignment_reason` du run `run_id` (cible et configuration enregistrées), None s'il n'en a pas ou s'il est introuvable."""
+    from patrick.validation import suspicion
+
+    row = conn.execute("SELECT target, config_json FROM run WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    try:
+        cfg = json.loads(row[1]) if row[1] else {}
+    except (TypeError, ValueError):
+        return None
+    return suspicion.alignment_reason(row[0], cfg if isinstance(cfg, dict) else {})
+
+
+def replace_legacy_champions(conn: sqlite3.Connection) -> list[dict]:
+    """Rattrapage du 18/12/2026 : jusqu'ici un champion entraîné avant une correction d'alignement gagnait le duel contre sa relance (le duel
+    rejoue sa recette avec le nouvel alignement, la fuite n'y paraît plus) ; une relance battue de peu restait en ombre. Une ombre alignée
+    d'un tel champion prend maintenant le titre, comme le duel le fait désormais (`champion_duel.legacy_reason`) : elle a déjà été jugée
+    évaluable et saine sur le holdout. Indépendant du réglage `shadow_auto_promote`, qui porte sur la promotion par le réel. Une cible macro
+    retirée n'est pas concernée. Rend la liste des remplacements ; une panne sur une cellule n'arrête pas les autres."""
+    from patrick.validation import suspicion
+
+    replaced = []
+    for shadow in list_shadows(conn):
+        target, horizon = shadow["target"], int(shadow["horizon"])
+        try:
+            champ = current(conn, target, horizon)
+            if champ is None or champ["implicit"] or champ["run_id"] == shadow["run_id"]:
+                continue
+            why = alignment_reason_of(conn, champ["run_id"])
+            if not why or why == suspicion.MACRO_TARGET_REASON or alignment_reason_of(conn, shadow["run_id"]):
+                continue
+            duel = {"rule": RULE_LEGACY_SHADOW, "reason": why, "winner": "challenger",
+                    "challenger": {"run_id": shadow["run_id"], "trial_id": shadow["trial_id"]},
+                    "champion": {"run_id": champ["run_id"], "trial_id": champ["trial_id"]}}
+            _crown_shadow(conn, shadow, champ, duel, reason="replaced_legacy_champion")
+            replaced.append({"target": target, "horizon": horizon, "run_id": shadow["run_id"], "replaced": champ["run_id"], "reason": why})
+        except (sqlite3.Error, ValueError, OSError):
+            logger.exception("remplacement du champion d'avant correction %s h=%s impossible", target, horizon)
+    return replaced
 
 
 def delete_non_champion_run(conn: sqlite3.Connection, run_id: str) -> dict:

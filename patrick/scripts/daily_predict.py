@@ -63,6 +63,7 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     refresh_metric_panel,
     refresh_pooled_signal,
     refresh_predictions_snapshot,
+    replace_legacy_champions,
     run_autopilots,
     run_daily_predictions,
     run_shadow_predictions,
@@ -242,6 +243,9 @@ def main(argv: list[str] | None = None) -> int:
                 for p in promote_shadows(args.db_path):
                     print(f"Ombre promue : {p['target']} h={p['horizon']} ({p['hit_shadow']:.0%} contre {p['hit_champion']:.0%} sur "
                           f"{p['n_independent']} appels indépendants, McNemar p = {p['p_value']})")
+            # 18/12/2026 : l'ombre alignée d'un champion d'avant une correction d'alignement prend son titre (rattrapage des relances battues).
+            for p in replace_legacy_champions(args.db_path):
+                print(f"Champion d'avant correction remplacé par son ombre : {p['target']} h={p['horizon']} ({p['replaced']} -> {p['run_id']})")
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code

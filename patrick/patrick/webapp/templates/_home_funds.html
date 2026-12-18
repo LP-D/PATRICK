@@ -1,0 +1,12 @@
+{# Tuile « Fonds, dernière séance » de la Synthèse (`/fragments/home-funds`, `webapp/home_tiles.py::fund_day`) : une ligne par catégorie de
+   fonds, jamais un total qui mélangerait un capital virtuel et un fonds réel. Valeur nette (frais déduits), baisses en rouge. #}
+{% if not days %}
+<p class="hint">{{ t('hf_empty') }}</p>
+{% else %}
+<dl class="facts">
+{% for d in days %}
+<div><dt>{{ t('fund_cat_' ~ d.category) }}<span>{{ t('hf_day', day=d.day, n=d.n) }}{% if d.best %} · {{ t('hf_best_worst', best=d.best.name, bp=d.best.pct | num(1, signed=true, unit='%', scale=100), worst=d.worst.name, wp=d.worst.pct | num(1, signed=true, unit='%', scale=100)) }}{% endif %}</span></dt>
+<dd class="{{ 'up' if d.delta > 0 else ('down' if d.delta < 0 else '') }}">{{ d.delta | num(0, signed=true, unit='€') }} <span class="facts-sub">{{ d.pct | num(2, signed=true, unit='%', scale=100) }}</span></dd></div>
+{% endfor %}
+</dl>
+{% endif %}

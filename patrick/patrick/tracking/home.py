@@ -5,8 +5,10 @@ Tout est lu sans réseau et sans calcul de modèle ; aucun nombre n'est mis en c
 """
 from __future__ import annotations
 
+import html
 import json
 import sqlite3
+from collections.abc import Collection
 from datetime import timedelta
 
 from patrick.config import defaults as D
@@ -83,10 +85,41 @@ def _redone_after(conn: sqlite3.Connection, label: str, horizons, since: str) ->
         (label, h, since)).fetchone() for h in horizons)
 
 
-def unresolved_failures(conn: sqlite3.Connection, failures: list[dict], pending: dict | None = None) -> list[dict]:
-    """Les échecs qui attendent encore une action : ni refaits depuis (un run plus récent couvre la même cible et les mêmes horizons ; en
-    renforcement, un run RL de la même cible terminé depuis), ni déjà relancés (job en file ou en cours sur la même cible et les mêmes horizons)."""
+# -- une relance jugée compte comme faite (18/12/2026) --------------------------------------------------------------------------------------
+# Un challenger battu au duel est élagué (`pipeline/champion_duel.py`), battu de peu il devient une ombre au statut « failed » : la table `run`
+# ne le montre plus comme un run terminé. Les lignes « À faire » ne lisaient qu'elle, et une relance faite puis jugée laissait l'échec ou le run
+# suspect compté indéfiniment. L'issue de chaque duel reste dans `duel_outcome` (migration 0051) : on lit un lancement par son duel, jamais
+# par ses runs.
+
+def judged_duels(conn: sqlite3.Connection) -> dict[tuple[str, int], list[tuple[str, str, str]]]:
+    """`{(étiquette, horizon): [(jugé le, run, issue), ...]}` des duels joués jusqu'au bout (une panne de duel n'en est pas un)."""
+    try:
+        rows = conn.execute("SELECT target, horizon, decided_at, run_id, decision FROM duel_outcome WHERE decision != 'error'").fetchall()
+    except sqlite3.OperationalError:            # base pas encore migrée
+        return {}
+    out: dict[tuple[str, int], list[tuple[str, str, str]]] = {}
+    for target, horizon, at, run_id, decision in rows:
+        out.setdefault((target, int(horizon)), []).append((at or "", run_id, decision))
+    return out
+
+
+def relaunch_outcome(judged: dict, label: str, horizon, since: str | None, exclude_run: str | None = None) -> str | None:
+    """Issue du dernier duel joué sur (`label`, `horizon`) après `since` par un autre run que `exclude_run` (le run d'origine joue le sien à
+    la fin de son propre entraînement) ; None si aucune relance n'a été jugée depuis."""
+    best: tuple[str, str] | None = None
+    for at, run_id, decision in judged.get((label, int(horizon)), ()):
+        if at > (since or "") and run_id != exclude_run and (best is None or at > best[0]):
+            best = (at, decision)
+    return best[1] if best else None
+
+
+def unresolved_failures(conn: sqlite3.Connection, failures: list[dict], pending: dict | None = None,
+                        judged: dict | None = None) -> list[dict]:
+    """Les échecs qui attendent encore une action : ni refaits depuis (un run plus récent couvre la même cible et les mêmes horizons, ou une
+    relance a été jugée au duel sur chacun ; en renforcement, un run RL de la même cible terminé depuis), ni déjà relancés (job en file ou en
+    cours sur la même cible et les mêmes horizons)."""
     pending = pending if pending is not None else pending_work(conn)
+    judged = judged if judged is not None else judged_duels(conn)
     out = []
     for f in failures:
         run = conn.execute("SELECT target, horizon FROM run WHERE run_id = ?", (f["id"],)).fetchone()
@@ -106,15 +139,21 @@ def unresolved_failures(conn: sqlite3.Connection, failures: list[dict], pending:
             label, horizons = _job_label(cfg) or f["target"], (cfg.get("objective") or {}).get("horizons") or []
         if horizons and _redone_after(conn, label, horizons, f["at"]):
             continue
+        if horizons and all(relaunch_outcome(judged, label, h, f["at"], f["id"]) for h in horizons):
+            continue
         if horizons and all((label, int(h)) in pending["pairs"] for h in horizons):
             continue
         out.append(f)
     return out
 
 
-def actionable_suspects(runs: list[dict], pending: dict) -> list[dict]:
+def actionable_suspects(runs: list[dict], pending: dict, judged: dict | None = None, in_title: Collection[str] = ()) -> list[dict]:
     """Runs suspects qui attendent encore une action : pas sur une cible macro retirée (rien à relancer), pas remplacés depuis par un run sain
-    sur la même cible et le même horizon, pas déjà relancés."""
+    sur la même cible et le même horizon, pas déjà relancés. Un run suspect qui n'est pas en titre (`in_title` : les runs champions) et dont la
+    cellule a vu une relance jugée depuis (`judged`, `judged_duels`) est traité : la relance a eu lieu, même battue ou encore suspecte (alors
+    la relancer telle quelle ne changerait rien, sa page la range « à lire »). Un champion suspect, lui, reste compté tant qu'il est en titre."""
+    judged = judged or {}
+    in_title = set(in_title)
     sane_latest: dict[tuple[str, int], str] = {}
     for r in runs:
         if r["status"] == "done" and not r.get("suspect"):
@@ -128,6 +167,8 @@ def actionable_suspects(runs: list[dict], pending: dict) -> list[dict]:
             continue
         key = (r["target"], int(r["horizon"] or 0))
         if sane_latest.get(key, "") > (r.get("started_at") or "") or key in pending["pairs"]:
+            continue
+        if r["run_id"] not in in_title and relaunch_outcome(judged, html.unescape(r["target"]), key[1], r.get("started_at"), r["run_id"]):
             continue
         out.append(r)
     return out
@@ -183,8 +224,10 @@ def home_summary(conn: sqlite3.Connection, groups: dict[str, list[tuple[str, str
 
     failures = data_health.failures(conn)
     pending = pending_work(conn)
-    recent = unresolved_failures(conn, recent_failures(failures), pending)
-    actionable = actionable_suspects(runs, pending)
+    judged = judged_duels(conn)
+    recent = unresolved_failures(conn, recent_failures(failures), pending, judged)
+    in_title = {run_id for (run_id,) in conn.execute("SELECT run_id FROM champion")}
+    actionable = actionable_suspects(runs, pending, judged, in_title)
     classes = class_overview.all_classes_summary(conn, groups, min_years, store, runs=runs)
     n_champions = conn.execute("SELECT COUNT(*) FROM champion").fetchone()[0]
     from patrick.tracking import pooled_signal

@@ -1,0 +1,26 @@
+{# Tuile « Dernières 24 heures » de la Synthèse (`/fragments/home-journal`, `webapp/home_tiles.py::journal`) : ce que les lancements ont
+   donné, les erreurs, et la passe de prédictions. Un lancement arrêté à la main n'est pas une erreur. #}
+<dl class="facts facts-tight">
+<div><dt>{{ t('hj_done') }}</dt><dd>{{ log.n_done }}</dd></div>
+<div><dt>{{ t('hj_new_champions') }}</dt><dd>{{ log.n_new_champions }}</dd></div>
+<div><dt>{{ t('hj_errors') }}{% if log.n_error %}<span><a href="/a-faire/failures">{{ t('hj_errors_link') }} →</a></span>{% endif %}</dt><dd{% if log.n_error %} class="status-error"{% endif %}>{{ log.n_error }}</dd></div>
+{% if live_pass %}
+<div><dt>{{ t('hj_pass') }}<span>{% if live_pass.finished %}{{ t('hj_pass_last', at=live_pass.finished, done=live_pass.done or 0, failed=live_pass.failed or 0) }}{% else %}{{ t('hj_pass_never') }}{% endif %}</span></dt>
+<dd{% if live_pass.running %} class="status-warning"{% endif %}>{{ t('hj_pass_running', at=live_pass.since) if live_pass.running else t('hj_pass_idle') }}</dd></div>
+{% endif %}
+</dl>
+{% if log.events %}
+<h3 class="home-journal-title">{{ t('hj_events') }}</h3>
+<ul class="home-journal">
+{% for e in log.events %}
+<li class="home-journal-{{ e.kind }}"><span class="pk-mono">{{ e.at }}</span>
+<a href="{{ e.href }}">{{ e.target | iname_short }}</a>{% if e.horizons %} <span class="hint">{{ e.horizons | join(', ') }} {{ t('day_suffix') }}</span>{% endif %}
+{% if e.kind == 'error' %}<span class="status-error">{{ t('td_g_' ~ e.cause ~ '_title') }}</span>
+{% elif e.judged and e.won %}<span class="up">{{ t('hj_won', won=e.won, n=e.judged) }}</span>
+{% elif e.judged %}<span>{{ t('hj_none_won', n=e.judged) }}</span>
+{% else %}<span class="hint">{{ t('hj_no_duel') }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="hint">{{ t('hj_quiet', h=log.hours) }}</p>
+{% endif %}

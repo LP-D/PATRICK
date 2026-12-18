@@ -75,6 +75,16 @@
 </section>
 {% endif %}
 
+{# ---- Au jour le jour (18/12/2026, `webapp/home_tiles.py`) : ce qui s'est passé depuis hier, les fonds à la dernière séance ---- #}
+<section class="card span-6" data-home-block="journal" data-home-label="{{ t('hb_journal_title') }}">
+<h2><a href="/runs">{{ t('hb_journal_title') }}{{ icon('chevron-right', 16) }}</a></h2>
+{{ lazy_block('/fragments/home-journal', 4, t('sb_loading'), t('lazy_retry')) }}
+</section>
+<section class="card span-6" data-home-block="funds" data-home-label="{{ t('hb_funds_title') }}">
+<h2><a href="/fonds">{{ t('hb_funds_title') }}{{ icon('chevron-right', 16) }}</a></h2>
+{{ lazy_block('/fragments/home-funds', 4, t('sb_loading'), t('lazy_retry')) }}
+</section>
+
 {# L'alerte n'est répétée ici que si « À faire » ne la porte pas déjà. #}
 {% if home.n_suspect and not (home.actions | selectattr('key', 'equalto', 'suspect') | list) %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('home_suspect', n=home.n_suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
@@ -85,6 +95,10 @@
 <section class="card span-8" data-home-block="board" data-home-label="{{ t('hb_map_title') }}">
 <h2><a href="/predictions">{{ t('hb_map_title') }}{{ icon('chevron-right', 16) }}</a></h2>
 {{ lazy_block('/fragments/home-signals', 8, t('sb_loading'), t('lazy_retry')) }}
+</section>
+<section class="card span-4" data-home-block="advice" data-home-label="{{ t('hb_advice_title') }}">
+<h2><a href="/ml">{{ t('hb_advice_title') }}{{ icon('chevron-right', 16) }}</a></h2>
+{{ lazy_block('/fragments/home-advice', 6, t('sb_loading'), t('lazy_retry')) }}
 </section>
 {% endif %}
 
@@ -112,20 +126,10 @@
 </dl>
 </section>
 
-{# ---- D10 : où est le signal (AUC regroupée cible x horizon) ---- #}
-<section class="card" id="carte-signal" data-home-block="signal" data-home-label="{{ t('ph_title') }}">
-<h2>{{ t('ph_title') }}</h2>
-{{ lazy_block('/fragments/pooled-heatmap', 6, t('sb_loading'), t('lazy_retry')) }}
-</section>
-
-{# ---- Trois questions ---- #}
-<div class="home-trio" data-home-block="trio" data-home-label="{{ t('hl_block_trio') }}">
-<section class="card home-card">
-    <h2>{{ t('home_q_data') }}</h2>
-    <p>{{ t('home_q_data_body', f=home.n_recent_failures, d=home.recent_days, s=home.n_short, y=home.min_years) }}</p>
-    <p class="home-links"><a href="/data-quality">{{ t('nav_data_quality') }} →</a> <a href="/universe">{{ t('nav_universe') }} →</a></p>
-</section>
-<section class="card home-card">
+{# ---- Que valent les modèles, par type : seule page qui donne ces médianes côte à côte. Les deux autres questions de l'ancien trio
+   (données, signaux) répétaient « Chiffres clés » et les liens de la navigation : retirées le 18/12/2026. ---- #}
+{% if home.n_done %}
+<section class="card span-8" data-home-block="models" data-home-label="{{ t('home_q_models') }}">
     <h2>{{ t('home_q_models') }}</h2>
     <div class="table-scroll">
     <table class="data-table home-mini">
@@ -143,12 +147,13 @@
     <p class="hint">{{ t('home_q_models_hint') }}</p>
     <p class="home-links"><a href="/runs">{{ t('nav_runs') }} →</a> <a href="/analysis">{{ t('nav_analysis') }} →</a></p>
 </section>
-<section class="card home-card">
-    <h2>{{ t('home_q_signals') }}</h2>
-    <p class="hint">{{ t('home_q_signals_body') }}</p>
-    <p class="home-links"><a href="/predictions">{{ t('kind_directional') }} →</a> <a href="/predictions?kind=alpha">{{ t('kind_alpha') }} →</a> <a href="/simulate#ml">{{ t('home_q_signals_sim') }} →</a></p>
+{% endif %}
+
+{# ---- D10 : où est le signal (AUC regroupée cible x horizon) ---- #}
+<section class="card" id="carte-signal" data-home-block="signal" data-home-label="{{ t('ph_title') }}">
+<h2>{{ t('ph_title') }}</h2>
+{{ lazy_block('/fragments/pooled-heatmap', 6, t('sb_loading'), t('lazy_retry')) }}
 </section>
-</div>
 
 {# ---- Classes d'actifs ---- #}
 <section class="card span-7" data-home-block="classes" data-home-label="{{ t('home_classes') }}">
