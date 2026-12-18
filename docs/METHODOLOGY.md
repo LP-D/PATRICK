@@ -179,9 +179,14 @@ via quatre garde-fous dans `patrick/validation/` :
   `horizon_too_long`) : le moteur ne l'enregistre pas et la cible entre dans
   la famille BH avec p = 1. Avec un holdout de 15 mois (~315 lignes), cela
   rend le DM non testable dès h ≈ 21 (h=30 et au-delà, dont 252).
+  La variance de long terme est estimée **sous H0** (autocovariances autour
+  de 0, ADR 0042) : autour de la moyenne de l'échantillon, elle rétrécissait
+  quand le chemin du holdout dérive d'un côté, et le test rejetait 5 à 15 fois
+  trop dans les queues avec des prédictions persistantes (BH : 21 à 39 % de
+  familles nulles avec au moins un rejet au lieu de 10 %).
 
 **Preuve empirique du protocole** : `tests/pipeline/test_null_world_validity.py` fait tourner le pipeline complet sur des marches
-aléatoires (BH sans rejet, PBO élevé, DSR bas) et sur des mondes à signal (contrôle positif) ; limites mesurées dans
+aléatoires (BH pas plus de rejets que le hasard n'en produit à 1 %, PBO élevé, DSR bas) et sur des mondes à signal (contrôle positif) ; limites mesurées dans
 `KNOWN_ISSUES.md` (DM bilatéral à surveiller, faible puissance).
 
 Ces éléments apparaissent ensemble dans le leaderboard et dans

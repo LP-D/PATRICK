@@ -46,15 +46,16 @@ def test_dm_symmetry_flips_sign():
 
 def _reference_hln(d: np.ndarray, h: int) -> tuple[float, float]:
     """Independent reference: Diebold & Mariano (1995) statistic with the
-    standard autocovariance estimator gamma_k = (1/T) sum_{t>k} (d_t - dbar)
-    (d_{t-k} - dbar), rectangular window up to lag h-1, then the Harvey,
-    Leybourne & Newbold (1997) small-sample correction
-    DM* = DM * sqrt((T + 1 - 2h + h(h-1)/T) / T), referred to Student t(T-1)."""
+    autocovariance estimator under H0 (2026-12-15) gamma_k = (1/T) sum_{t>k}
+    d_t d_{t-k} -- around 0, the mean H0 imposes, not around dbar --
+    rectangular window up to lag h-1, then the Harvey, Leybourne & Newbold
+    (1997) small-sample correction DM* = DM * sqrt((T + 1 - 2h + h(h-1)/T) / T),
+    referred to Student t(T-1)."""
     from scipy import stats
 
     T = len(d)
     dbar = d.mean()
-    c = d - dbar
+    c = d
     var = c @ c / T + 2 * sum(c[k:] @ c[:-k] / T for k in range(1, h))
     dm = dbar / np.sqrt(var / T)
     dm_star = dm * np.sqrt((T + 1 - 2 * h + h * (h - 1) / T) / T)
@@ -84,7 +85,7 @@ def test_dm_hln_is_more_conservative_than_the_uncorrected_normal_test():
     loss_b = rng.binomial(1, 0.50, T).astype(float)
     d = loss_a - loss_b
     from scipy import stats
-    c = d - d.mean()
+    c = d                                   # même variance (sous H0) que le test : seule la correction HLN diffère
     var = c @ c / T + 2 * sum(c[k:] @ c[:-k] / T for k in range(1, h))
     p_normal = 2 * stats.norm.sf(abs(d.mean() / np.sqrt(var / T)))
     assert diebold_mariano(loss_a, loss_b, h=h)["p_value"] > p_normal
@@ -102,7 +103,7 @@ def test_dm_negative_rectangular_variance_falls_back_to_bartlett_not_a_clamp():
     nonzero mean difference into an astronomically large statistic --
     p=0.0, reported as highly significant. It now falls back to Bartlett
     (Newey-West) weights, non-negative by construction."""
-    c = _NEG_VAR_D - _NEG_VAR_D.mean()
+    c = _NEG_VAR_D                          # autocovariances sous H0 (autour de 0), comme le test
     T = len(c)
     rect = c @ c / T + 2 * sum(c[k:] @ c[:-k] / T for k in (1, 2))
     assert rect < 0
@@ -174,7 +175,7 @@ def test_dm_bartlett_fallback_uses_the_documented_weights():
 
     d, h = _NEG_VAR_D, 3
     T = len(d)
-    c = d - d.mean()
+    c = d                                   # autocovariances sous H0 (autour de 0)
     g = [c[k:] @ c[:T - k] / T for k in range(h)]
     var = g[0] + 2 * sum((1 - k / h) * g[k] for k in range(1, h))
     dm_star = d.mean() / np.sqrt(var / T) * np.sqrt((T + 1 - 2 * h + h * (h - 1) / T) / T)
@@ -285,7 +286,7 @@ def test_dm_student_degrees_of_freedom_are_n_minus_one_on_a_small_sample():
     out = diebold_mariano(a, b)
     d = a - b
     T = len(d)
-    dm_star = d.mean() / np.sqrt(d.var() / T) * np.sqrt((T - 1) / T)
+    dm_star = d.mean() / np.sqrt(np.mean(d ** 2) / T) * np.sqrt((T - 1) / T)     # variance sous H0 : moyenne des carrés
     assert out["p_value"] == round(2 * stats.t.sf(abs(dm_star), df=T - 1), 4)
     for wrong_df in (T - 2, T + 1):
         assert out["p_value"] != round(2 * stats.t.sf(abs(dm_star), df=wrong_df), 4)

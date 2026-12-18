@@ -22,13 +22,27 @@ errors), the 5 % test rejects ~7 % of the time with 15 blocks (n/h), ~10 % with
 `untestable_reason="horizon_too_long"`), never an optimistic p-value. h=1 has
 no overlap and keeps the plain 10-row minimum.
 
-Long-run variance: standard DM estimator (autocovariances around the full
-sample mean, divided by T, rectangular window up to lag h-1). That window
-can yield a NEGATIVE variance for h > 1; it then falls back to Bartlett
-weights (Newey-West, non-negative by construction). A variance still <= 0
-while the loss differential is not constant makes the test undefined:
-`dm_stat`/`p_value` are NaN ("untestable"), never a clamped denominator that
-turns any nonzero mean into p=0.
+Long-run variance UNDER H0 (2026-12-15, ADR 0042): autocovariances of the
+loss differential around ZERO -- the mean the null hypothesis imposes --
+not around the sample mean, divided by T, rectangular window up to lag h-1.
+The textbook estimator (around the sample mean, a Wald-type test) shrinks
+exactly when the sample mean moves away from 0: with 0/1 or Brier losses and
+persistent predictions, a holdout whose path drifts one way makes the mean
+large AND the variance small, the way the Wald interval of a proportion
+fails away from 1/2. Measured under H0 (Gaussian random walk, 257 holdout
+rows, h=5, 100 000 draws): P(one-sided p <= 0.00015) was 0.0007 to 0.0023
+(5 to 15 times nominal) and BH at 10 % rejected at least one of 50 null
+worlds 21 to 39 % of the time instead of 10 % (the validity failure of
+2026-12-14, NULL_32); with the variance under H0, 0.0000 to 0.0001 and 6 to
+16 %. Same fix at long horizons (25 and 16 blocks: 42-83 % -> 0-5 %); at
+h=1 both estimators keep their nominal size. Under H1 the variance grows by
+about (2h-1) x mean^2, a small loss of power (h=5, weak signal: 15.1 % ->
+13.4 % at 5 %). The rectangular window can still be NEGATIVE for h > 1; it
+then falls back to Bartlett weights (Newey-West, non-negative by
+construction). A variance still <= 0 while the loss differential is not
+constant makes the test undefined: `dm_stat`/`p_value` are NaN
+("untestable"), never a clamped denominator that turns any nonzero mean into
+p=0.
 """
 from __future__ import annotations
 
@@ -43,9 +57,9 @@ MIN_BLOCKS_PER_HORIZON = 15
 
 
 def _autocovariances(d: np.ndarray, max_lag: int) -> np.ndarray:
+    """Autocovariances of the loss differential around ZERO, the mean H0 imposes (2026-12-15, see the module docstring)."""
     n = len(d)
-    c = d - d.mean()
-    return np.array([c @ c / n] + [c[k:] @ c[:-k] / n for k in range(1, max_lag + 1) if k < n])
+    return np.array([d @ d / n] + [d[k:] @ d[:-k] / n for k in range(1, max_lag + 1) if k < n])
 
 
 def _long_run_variance(d: np.ndarray, h: int) -> tuple[float, str]:
