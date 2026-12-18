@@ -128,6 +128,4 @@ La question qui tranche : l'option peut-elle donner un jour un duel testable (15
 
 **h30, et h20 en partie, sont aussi sous le seuil.** 100 % des holdouts h30 et 22 % des holdouts h20 ont moins de 15 blocs.
 DeLong n'y est donc jamais (h30) ou pas toujours (h20) décisif, et le duel y retombe sur « AUC strictement plus haute ». Ces
-horizons ne sont pas descriptifs : le holdout y a les deux directions, et une ombre (I35) s'y juge sur le réel en quelques
-semaines. Étendre la règle D à « sous 15 blocs, le challenger devient une ombre au lieu de gagner » est une décision à part,
-à mesurer avant (combien de titres h20/h30 ont changé « dans le bruit »).
+horizons ne sont pas descriptifs : le holdout y a les deux directions. Mesures et options : ADR 0046 (proposée).
