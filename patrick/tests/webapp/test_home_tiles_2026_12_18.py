@@ -127,3 +127,47 @@ def test_the_three_tiles_render_from_their_caches(conn, tmp_path, lang):
     assert "Systematic" in pages["funds"].text
     assert "SI=F" in pages["journal"].text or "Silver" in pages["journal"].text or "Argent" in pages["journal"].text
     assert "/ml" in pages["advice"].text and "<li>" in pages["advice"].text
+
+
+# --------------------------------------------------------------------------- les tuiles lisent ce que les vrais calculs produisent
+
+
+def test_the_fund_tile_reads_the_real_fund_overview(conn, monkeypatch):
+    """Les tests ci-dessus construisent l'aperçu des fonds à la main : celui-ci passe par `service.overview`, le calcul de la vue en cache."""
+    from fund_support import freeze_today, install
+
+    from patrick.fund import service, store
+
+    install(monkeypatch)
+    freeze_today(monkeypatch)
+    store.create_strategy(conn, "Alpha", "PEA", 10000, "2025-06-02")
+
+    lines = home_tiles.fund_day(service.overview(conn, service.current_date()))
+
+    assert lines and all(line["delta"] is not None and line["n"] >= 1 and line["day"] for line in lines)
+
+
+def test_the_advice_tile_reads_the_real_advisor(conn):
+    """Le calcul de la vue `LAUNCH_ADVICE` (conseiller réel de /ml) sur une base avec un run terminé au score trop beau."""
+    from patrick.webapp import cached_views, forms, launch_batches
+    from patrick.webapp.i18n.core import STRINGS
+    from patrick.webapp.view_cache import Progress
+
+    db.upsert_snapshot(conn, "snap", "h", None, None, None)
+    cfg = forms.default_config_dict()
+    cfg["objective"].update(target_symbol="^VIX", horizons=[5])
+    db.create_run(conn, "r1", "^VIX", 5, "snap", json.dumps(cfg), "c", "s", 42)
+    trial = db.create_trial(conn, "r1", "GLOBAL", "XGBoost", "SMOTE", 8, "shap")
+    db.mark_best_trial(conn, trial)
+    for fold in (1, 2, 3):
+        db.add_fold_metrics(conn, trial, fold, "test", {"F1_dir": 0.95, "AUC_ovr_4cls": 0.97})
+    db.finish_run(conn, "r1", status="done", n_trials=1)
+    launch_batches._advice_cache.clear()
+    try:
+        out = cached_views._launch_advice(conn.execute("PRAGMA database_list").fetchone()[2], "", Progress({}, {}))
+    finally:
+        launch_batches._advice_cache.clear()
+
+    assert (out["total"], out["batch"]) == (1, 1)
+    assert set(out["items"][0]) >= {"target", "key", "worst"} and out["items"][0]["target"] == "^VIX"
+    assert f"adv_{out['items'][0]['key']}_title" in STRINGS
