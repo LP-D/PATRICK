@@ -14,6 +14,7 @@ les tables qui y renvoient (`fold_metric`, `holdout_diagnostic`, `prediction`,
 Règles :
 - un run déjà présent localement n'est jamais modifié ni complété (les
   prédictions « live » restent donc sur le PC qui les a produites);
+- un run écarté ici (élagué, ou champion détrôné : `discarded_here`) n'est jamais réimporté, ni remis en titre;
 - `champion` : le plus récent (`promoted_at`) gagne pour une même (cible, horizon);
 - `trial_registry` (compteur d'essais du DSR) : union dédoublonnée;
 - `holdout_access` (lectures du holdout terminal) : union dédoublonnée;
@@ -158,6 +159,19 @@ def _insert(conn: sqlite3.Connection, table: str, *, where: str = "", off: int =
     return conn.total_changes - before
 
 
+# Runs écartés ici : élagués par `champions.prune_run` (champion détrôné, challenger battu, run supprimé de l'historique), qui efface la ligne
+# `run` mais garde la fiche `model_archive` (`pruned = 1`), et champions détrônés ici (`replaced_champion`, élagués dans la foulée). Sans
+# cette liste, l'union croyait nouveau un run élagué : il revenait avec ses lignes et son modèle et, encore en titre sur l'autre PC avec une
+# date plus récente (`champions.promote` la rafraîchit quand un titulaire regagne un duel), il reprenait son titre. Quatre cellules le
+# 18/12/2026 (HDFCBANK.NS h20 et h30, ^BSESN h1, TCS.NS h3), après le remplacement sans duel des champions d'avant l'alignement (ADR 0043).
+_DISCARDED = "SELECT run_id FROM main.model_archive WHERE pruned = 1 OR role = 'replaced_champion'"
+
+
+def discarded_here(conn: sqlite3.Connection) -> set[str]:
+    """Runs écartés ici (`_DISCARDED`) : la fusion ne les reprend pas, et un lot qui les cite n'attend pas leur retour."""
+    return {r for (r,) in conn.execute(_DISCARDED)}
+
+
 def _trial_offset(conn: sqlite3.Connection) -> int:
     top = conn.execute("SELECT COALESCE(MAX(trial_id), 0) FROM main.trial").fetchone()[0]
     seq = conn.execute("SELECT COALESCE((SELECT seq FROM main.sqlite_sequence WHERE name = 'trial'), 0)").fetchone()[0]
@@ -235,8 +249,9 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
     `fast` : ni fsync ni journal, réservé à une COPIE de travail jetable (un échec ou une coupure en
     cours de route l'abîme : on la jette, jamais la base d'origine).
 
-    Renvoie : `new_runs` (nombre) et `new_run_ids` (liste), `local_only_runs` (runs de `dst` absents de `src`), `trial_offset`,
-    `new_trial_ids` (identifiants d'essai côté `src` des runs importés) et le détail des lignes ajoutées."""
+    Renvoie : `new_runs` (nombre) et `new_run_ids` (liste), `local_only_runs` (runs de `dst` absents de `src`), `discarded_runs` (runs de
+    `src` écartés ici, laissés de côté : `discarded_here`), `trial_offset`, `new_trial_ids` (identifiants d'essai côté `src` des runs
+    importés) et le détail des lignes ajoutées."""
     conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
     try:
         if fast:
@@ -253,9 +268,10 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
 
         dst_runs = {r[0] for r in conn.execute("SELECT run_id FROM main.run")}
         src_runs = {r[0] for r in conn.execute("SELECT run_id FROM src.run")}
-        new_runs = sorted(src_runs - dst_runs)
+        discarded = (src_runs - dst_runs) & discarded_here(conn)
+        new_runs = sorted(src_runs - dst_runs - discarded)
         report: dict = {"new_runs": len(new_runs), "new_run_ids": new_runs, "local_only_runs": len(dst_runs - src_runs),
-                        "trial_offset": 0, "new_trial_ids": [], "added": {}}
+                        "discarded_runs": len(discarded), "trial_offset": 0, "new_trial_ids": [], "added": {}}
 
         _temp_tables(conn)
         conn.executemany("INSERT INTO temp._new_runs VALUES (?)", [(r,) for r in new_runs])
@@ -306,7 +322,8 @@ def merge_databases(dst_path: str, src_path: str, *, fast: bool = False) -> dict
 def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
     """Le champion le plus récent gagne pour une même (cible, horizon). Seuls les champions dont le
     run est importé sont repris : leur `trial_id` est connu (décalé), alors que celui d'un run déjà
-    présent localement n'a pas de correspondance sûre entre les deux bases."""
+    présent localement n'a pas de correspondance sûre entre les deux bases. Un run écarté ici n'est
+    pas importé (`discarded_here`) : il ne reprend donc jamais son titre par ce chemin."""
     cols = _shared_columns(conn, "champion")
     exprs = [f"s.trial_id + {off}" if c == "trial_id" else f's."{c}"' for c in cols]
     before = conn.total_changes
@@ -365,7 +382,8 @@ def _chunks(items: list, size: int) -> Iterator[list]:
 
 def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iterable[dict], artifacts: dict[int, str]) -> dict:
     """Range dans `dst_path` le lot `src_path` d'un autre PC (base au schéma d'ici, liens internes déjà contrôlés). Un run arrive entier ou pas du
-    tout ; un lot coupé en route se reprend en rappelant cette fonction : ce qui est déjà là est reconnu. Le reçu (`receipt` : pc, number,
+    tout ; un lot coupé en route se reprend en rappelant cette fonction : ce qui est déjà là est reconnu. Un run écarté ici (`discarded_here`)
+    est laissé de côté. Le reçu (`receipt` : pc, number,
     sha256, created_at) n'est écrit qu'à la fin, dans la même transaction que les champions.
     `artifacts` : essai du lot -> chemin du modèle sur ce PC, déjà copié : un run visible a toujours son modèle.
 
@@ -381,7 +399,8 @@ def merge_packet(dst_path: str, src_path: str, *, receipt: dict, champions: Iter
         _temp_tables(conn)
         conn.execute("CREATE TEMP TABLE _artifacts (trial_id INTEGER PRIMARY KEY, path TEXT NOT NULL)")
         conn.executemany("INSERT INTO temp._artifacts VALUES (?, ?)", artifacts.items())
-        new_runs = [r for (r,) in conn.execute("SELECT run_id FROM src.run WHERE run_id NOT IN (SELECT run_id FROM main.run) ORDER BY rowid")]
+        new_runs = [r for (r,) in conn.execute("SELECT run_id FROM src.run WHERE run_id NOT IN (SELECT run_id FROM main.run) "
+                                               f"AND run_id NOT IN ({_DISCARDED}) ORDER BY rowid")]
         added: dict[str, int] = {}
 
         with _write(conn):
@@ -412,10 +431,12 @@ def _close_packet(conn: sqlite3.Connection, receipt: dict, champions: Iterable[d
 def close_known_packet(dst_path: str, *, receipt: dict, champions: Iterable[dict], runs: list[str], jobs: list[str],
                        marks: dict[str, list]) -> dict | None:
     """Reçu d'un lot dont la base est illisible mais dont tout le contenu est déjà ici, arrivé par une fusion complète : ses runs, ses travaux
-    et la dernière ligne de chacun de ses registres (`marks` : registre -> [clé là-bas, témoin]). Sinon `None`, et rien n'est écrit."""
+    et la dernière ligne de chacun de ses registres (`marks` : registre -> [clé là-bas, témoin]). Sinon `None`, et rien n'est écrit. Un run
+    écarté ici (`discarded_here`) ne reviendra pas : il ne manque pas."""
     conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
     try:
-        wanted = [("run", "run_id", r) for r in runs] + [("job", "job_id", j) for j in jobs]
+        discarded = discarded_here(conn)
+        wanted = [("run", "run_id", r) for r in runs if r not in discarded] + [("job", "job_id", j) for j in jobs]
         wanted += [(table, REGISTERS[table][1], witness) for table, (_key, witness) in marks.items()]
         if not all(conn.execute(f"SELECT 1 FROM {table} WHERE {column} = ? LIMIT 1", (value,)).fetchone() for table, column, value in wanted):
             return None
@@ -457,19 +478,21 @@ def apply_pending_champions(dst_path: str) -> tuple[list[dict], int]:
 
 def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
     """Le champion le plus récent gagne, avec sa date d'origine (une date neuve le ferait repartir vers le PC qui l'a annoncé). Son essai se
-    retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend. Rend les champions
-    d'ici remplacés et le nombre de champions appliqués."""
+    retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend. Celui dont le run est
+    écarté ici (`discarded_here`) est oublié : ce run ne reviendra pas, et ne reprend pas un titre perdu ici. Rend les champions d'ici
+    remplacés et le nombre de champions appliqués."""
     from patrick.tracking import champions
     from patrick.tracking.db import SHADOW_ERROR
 
     keys = ("target", "horizon", "run_id", "promoted_at", "reason", "holdout_f1_dir")
     replaced, applied = [], 0
+    discarded = discarded_here(conn)
     for row in conn.execute(f"SELECT {', '.join(keys)} FROM main.sync_champion_pending ORDER BY promoted_at").fetchall():
         target, horizon, run_id, promoted_at, reason, f1 = row
         cell = (target, horizon)
         here = conn.execute("SELECT run_id, trial_id, promoted_at, reason, holdout_f1_dir FROM main.champion "
                             "WHERE target = ? AND horizon = ?", cell).fetchone()
-        if here is None or here[2] < promoted_at:
+        if run_id not in discarded and (here is None or here[2] < promoted_at):
             trial = conn.execute("SELECT trial_id FROM main.trial WHERE run_id = ? AND is_best = 1 ORDER BY trial_id DESC LIMIT 1",
                                  (run_id,)).fetchone()
             if trial is None:

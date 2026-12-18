@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from patrick.sync import merge as sync_merge
-from patrick.tracking import db
+from patrick.tracking import champions, db
 
 
 def _seed(path: Path, runs: list[str], *, snapshot="snap_1", wealth: str | None = None,
@@ -139,6 +139,34 @@ def test_older_remote_champion_does_not_replace_the_local_one(tmp_path):
     sync_merge.merge_databases(str(local), str(remote))
 
     assert _q(local, "SELECT run_id, reason FROM champion WHERE target = 'SHARED_T'") == [("a1", "local")]
+
+
+def _dethrone(path: Path, old: str, new: str, at: str, *, target: str = "SHARED_T", horizon: int = 5) -> None:
+    """Sur ce PC, `new` prend à `old` le titre de la cellule à la date `at`, comme après un duel perdu : promu, `old` archivé puis élagué
+    (sa ligne `run` disparaît)."""
+    conn = db.connect(str(path))
+    trial = conn.execute("SELECT trial_id FROM trial WHERE run_id = ? AND is_best = 1", (new,)).fetchone()[0]
+    champions.promote(conn, target, horizon, new, trial, reason="won_duel")
+    champions.archive(conn, old, role="replaced_champion")
+    champions.prune_run(conn, old)
+    with conn:
+        conn.execute("UPDATE champion SET promoted_at = ? WHERE target = ? AND horizon = ?", (at, target, horizon))
+    conn.close()
+
+
+def test_a_champion_dethroned_and_pruned_here_does_not_come_back(tmp_path):
+    """18/12/2026 : quatre champions remplacés ici (HDFCBANK.NS h20...) étaient revenus en titre. Élagués, leurs runs semblaient nouveaux à
+    la fusion, et l'autre PC, où ils avaient regagné un duel, les annonçait avec une date de promotion plus récente."""
+    local, remote = _pair(tmp_path, ["ancien", "nouveau"], ["ancien"], champion_at="2026-12-10 10:00:00")
+    _dethrone(local, "ancien", "nouveau", "2026-12-06 10:00:00")
+
+    report = sync_merge.merge_databases(str(local), str(remote))
+
+    assert _q(local, "SELECT run_id, promoted_at FROM champion WHERE target = 'SHARED_T'") == [("nouveau", "2026-12-06 10:00:00")]
+    assert report["new_runs"] == 0 and _q(local, "SELECT COUNT(*) FROM run WHERE run_id = 'ancien'") == [(0,)]
+    assert _q(local, "SELECT COUNT(*) FROM trial WHERE run_id = 'ancien'") == [(0,)]
+    # Le registre des essais (DSR) garde, lui, la trace de toutes les configurations testées.
+    assert _q(local, "SELECT COUNT(*) FROM trial_registry WHERE run_id = 'ancien'") == [(1,)]
 
 
 def test_personal_tables_are_neither_imported_nor_modified(tmp_path):

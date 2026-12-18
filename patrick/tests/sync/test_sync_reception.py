@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from test_sync_merge import _q
+from test_sync_merge import _dethrone, _q
 from test_sync_merge_packet import _champion, _detail, _in_title
 from test_sync_packets import (  # noqa: F401 -- `pc1`, `pc2`, `share` : fixtures
     PC,
@@ -226,6 +226,22 @@ def test_a_model_lost_by_the_other_pc_leads_nowhere_here(pc1, pc2, share):  # no
     _receive(pc2, share)
     (path,) = (Path(p) for (p,) in _q(pc2.db, "SELECT artifact_path FROM trial WHERE run_id = 'a' AND artifact_path IS NOT NULL"))
     assert path.is_absolute() and path.is_relative_to(pc2.dir / "models") and not path.exists()
+
+
+def test_a_run_pruned_here_comes_back_neither_in_title_nor_on_disk(pc1, pc2, share):  # noqa: F811
+    """Arrivé ici par la publication complète, détrôné puis élagué : le premier lot de l'autre PC, où il a regagné un duel, le contient
+    encore. Ni son titre, ni ses lignes, ni son modèle ne reviennent."""
+    _with_files(pc1)
+    _champion(pc1.db, "a", "2026-12-10 00:00:00")
+    pc2.seed(["a", "c"])
+    _champion(pc2.db, "a", "2026-11-01 00:00:00")
+    _dethrone(pc2.db, "a", "c", "2026-12-06 00:00:00", target="CELLULE")
+    meta = _send_files(pc1.train(), share)
+    assert meta["runs"] == ["a"] and meta["models"]["included"] >= 1
+    out = _receive(pc2, share)
+    assert out["skipped"] == [] and _said(out, "0 run(s)")
+    assert _runs(pc2) == ["c"] and _in_title(pc2.db) == [("c", "2026-12-06 00:00:00", 1)]
+    assert not (pc2.dir / "models").exists()
 
 
 def test_a_file_not_copied_yet_holds_the_lot_back(pc1, pc2, share):  # noqa: F811

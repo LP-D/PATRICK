@@ -193,7 +193,8 @@ def _receive_lot(lot: Lot, folder: Path, db_path: str, *, store_root: str, model
         core._require_space(db_path, work.stat().st_size, "recevoir les runs de l'autre PC")
         conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
         try:
-            here = {r for (r,) in conn.execute("SELECT run_id FROM run")}
+            # Un run écarté ici n'est pas repris (`sync_merge.discarded_here`) : son modèle ne doit pas être recopié pour rien.
+            here = {r for (r,) in conn.execute("SELECT run_id FROM run")} | sync_merge.discarded_here(conn)
         finally:
             conn.close()
         models, artifacts = _models(lot, work, here, models_dir)
