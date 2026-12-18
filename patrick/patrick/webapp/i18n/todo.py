@@ -74,6 +74,7 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
     "td_outcome_not_compared": _s("non comparé", "not compared"),
     "td_outcome_suspect_not_promoted": _s("encore suspect", "still suspect"),
     "td_outcome_worse_than_baseline_not_promoted": _s("pire que sa référence", "worse than its baseline"),
+    "td_outcome_holdout_not_evaluable": _s("holdout à une seule direction", "single-direction holdout"),
     "td_runs_n": _s("{n} run(s)", "{n} run(s)"),
     "td_open_form": _s("Formulaire", "Form"),
     "td_open_form_title": _s("Ouvrir ce lancement dans le formulaire, pour le modifier à la main", "Open this launch in the form to edit it by hand"),

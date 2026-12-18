@@ -60,6 +60,38 @@ def _f1(evaluation: dict | None) -> float | None:
     return _metric(evaluation, "F1_dir")
 
 
+def _one_direction(evaluation: dict | None) -> bool:
+    """Holdout à une seule direction (ADR 0044) : `Acc_dir_p` sans `AUC_dir`. Copie locale de `suspicion.one_direction` : un worker démarré
+    avant la mise à jour garde l'ancien `suspicion` en mémoire mais charge ce module en fin de run."""
+    metrics = (evaluation or {}).get("metrics") or {}
+
+    def finite(v) -> bool:
+        try:
+            return math.isfinite(float(v))
+        except (TypeError, ValueError):
+            return False
+    return finite(metrics.get("Acc_dir_p")) and not finite(metrics.get("AUC_dir"))
+
+
+def _suspect(evaluation: dict | None) -> str | None:
+    """`suspicion.suspect_reason` sans le F1 de direction quand le holdout n'a qu'une direction (ADR 0044) : marche aussi avec l'ancien module."""
+    metrics = (evaluation or {}).get("metrics")
+    if metrics and _one_direction(evaluation):
+        metrics = {k: v for k, v in metrics.items() if k != "F1_dir"}
+    return suspicion.suspect_reason(metrics)
+
+
+def _kept_f1(evaluation: dict | None) -> float | None:
+    """F1 du holdout à enregistrer avec un champion : aucun sur un holdout à une seule direction, sinon le prochain duel le prendrait pour
+    une fuite (`suspicion.f1_suspect`) et l'éjecterait sans duel."""
+    return None if _one_direction(evaluation) else _f1(evaluation)
+
+
+def _ranks_by_ic(evaluation: dict | None) -> bool:
+    """Valeur exacte : le duel se joue sur l'IC, qu'un holdout à une seule direction n'empêche pas."""
+    return metric_panel.value((evaluation or {}).get("metrics"), "IC") is not None
+
+
 def _evaluable(evaluation: dict | None) -> bool:
     """Le holdout a produit au moins une mesure du panneau (AUC_dir, Brier_up, MCC_4cls, Acc_dir_p) : on peut comparer."""
     return evaluation is not None and metric_panel.has_any(metric_panel.panel(evaluation.get("metrics")))
@@ -365,8 +397,8 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
                 persist(st, trial_id, chal_eval)
             except Exception:  # noqa: BLE001 -- enregistrer le holdout est de l'archivage : il ne doit jamais empêcher le duel
                 traceback.print_exc()
-    chal_f1 = _f1(chal_eval)
-    chal_reason = suspicion.suspect_reason((chal_eval or {}).get("metrics"))
+    chal_f1 = _kept_f1(chal_eval)
+    chal_reason = _suspect(chal_eval)
     if chal_reason:
         # Un score pareil est une fuite de données, pas une performance : jamais de titre (data/alignment.py).
         return {"decision": "suspect_not_promoted", "why": chal_reason, "challenger_f1_dir": chal_f1}
@@ -399,18 +431,22 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     legacy = legacy_reason(st, champion)
     if legacy is not None:
         return _replace_legacy_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, legacy)
+    if _one_direction(chal_eval) and not _ranks_by_ic(chal_eval):
+        # ADR 0044 : un holdout sans les deux directions ne classe pas deux modèles de direction (AUC indéfinie, F1 trivial). Ni suspect ni
+        # promu : le titulaire garde le titre, sans relire le holdout pour lui.
+        return {"decision": "holdout_not_evaluable", "why": "holdout à une seule direction (AUC de direction indéfinie)", "champion": champion["run_id"], "challenger_f1_dir": None}
 
     champ_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode = _champion_setup(st, champion, horizon)
     champ_eval = _read_holdout(
         "champion_duel_champion", run_id,
         st.conn, st.snapshot_id, pool_builder, st.target_col, feature_pool, duel_config,
         st.all_dates_full, st.n_wf, champ_cfg, st.seed, universe=universe)
-    champ_f1 = _f1(champ_eval)
+    champ_f1 = _kept_f1(champ_eval)
     if not _evaluable(champ_eval):
         return {"decision": "not_compared", "why": "champion configuration not evaluable on this holdout",
                 "champion": champion["run_id"]}
     # Même règle que pour le challenger (`suspect_reason` : F1, AUC à 4 classes, AUC de direction), pas le seul F1.
-    champ_reason = suspicion.suspect_reason((champ_eval or {}).get("metrics"))
+    champ_reason = _suspect(champ_eval)
     if champ_reason:
         return _replace_suspect_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, champ_f1, champ_reason)
 

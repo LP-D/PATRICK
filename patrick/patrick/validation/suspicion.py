@@ -100,11 +100,26 @@ def alignment_reason(target: str | None, config: dict | None) -> str | None:
     return f"{ALIGNMENT_LABEL} : barres de change du début de journée (règle 1)"
 
 
+ONE_DIRECTION_LABEL = "holdout à une seule direction"
+
+
+def one_direction(metrics: dict | None) -> bool:
+    """Le holdout ne contient qu'une direction (toutes hausses ou toutes baisses) : `Acc_dir_p` calculée mais pas `AUC_dir`.
+    `validation/direction.direction_metrics` produit les deux ensemble et ne laisse l'AUC vide que s'il manque une direction (ADR 0044).
+    Mesuré le 18/12/2026 : 125 holdouts sur 125 avec cette signature n'avaient qu'une direction dans `prediction`, 119 à l'horizon 252.
+    `Brier_up` ne convient pas : il existait avant `AUC_dir`, un ancien run sans AUC serait pris à tort pour un holdout à une direction."""
+    if not metrics:
+        return False
+    return _finite(metrics.get("Acc_dir_p")) is not None and _finite(metrics.get("AUC_dir")) is None
+
+
 def suspect_reason(metrics: dict | None) -> str | None:
-    """Motif lisible si `metrics` (F1_dir, AUC_ovr_4cls, Acc_dir...) dépasse un seuil de plausibilité, sinon None."""
+    """Motif lisible si `metrics` (F1_dir, AUC_ovr_4cls, Acc_dir...) dépasse un seuil de plausibilité, sinon None.
+    Sur un holdout à une seule direction (`one_direction`), le F1 de direction n'est pas un indice de fuite : il vaut exactement 1,00 pour
+    un modèle qui annonce toujours le sens présent, au plus 0,50 sinon (ADR 0044). Seules les AUC y restent lues."""
     if not metrics:
         return None
-    f1 = _finite(metrics.get("F1_dir"))
+    f1 = None if one_direction(metrics) else _finite(metrics.get("F1_dir"))
     if f1 is not None and f1 >= SUSPECT_F1_DIR:
         return f"F1_dir {f1:.2f} ≥ {SUSPECT_F1_DIR:.2f}"
     auc = _finite(metrics.get("AUC_ovr_4cls"))

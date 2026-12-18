@@ -652,3 +652,69 @@ def test_a_shadow_kept_for_a_win_in_the_noise_keeps_its_own_drift_reference(setu
     assert _drift_rows(setup.conn) == drift.before
     (stored,) = setup.conn.execute("SELECT drift_reference_json FROM shadow_challenger WHERE run_id = 'chal_run'").fetchone()
     assert [tuple(r) for r in json.loads(stored)] == drift.after_export
+
+
+# -- holdout à une seule direction (ADR 0044) ----------------------------------------------------------------------------------------------
+
+def _one_direction(setup, algo: str, f1: float = 1.0) -> None:
+    """Holdout sans les deux directions : `Acc_dir_p` calculée, `AUC_dir` absente, F1 trivial."""
+    setup.f1s[algo] = f1
+    setup.aucs[algo] = None
+    real = engine._evaluate_holdout
+
+    def with_acc(*args, **kwargs):
+        out = real(*args, **kwargs)
+        if out is not None and args[8]["algo"] == algo:
+            out["metrics"]["Acc_dir_p"] = 1.0
+        return out
+    engine._evaluate_holdout = with_acc
+
+
+def test_suspect_reason_ignores_the_f1_of_a_one_direction_holdout():
+    from patrick.validation import suspicion
+    assert suspicion.one_direction({"F1_dir": 1.0, "Acc_dir_p": 1.0, "Brier_up": 0.0003})
+    assert suspicion.suspect_reason({"F1_dir": 1.0, "Acc_dir_p": 1.0, "Brier_up": 0.0003}) is None
+    # ancien run sans AUC_dir ni Acc_dir_p : toujours suspect ; F1 1,00 avec une AUC calculée : toujours suspect
+    assert suspicion.suspect_reason({"F1_dir": 0.9, "Brier_up": 0.1}) == "F1_dir 0.90 ≥ 0.80"
+    assert suspicion.suspect_reason({"F1_dir": 1.0, "Acc_dir_p": 1.0, "AUC_dir": 0.99}) is not None
+
+
+def test_a_one_direction_challenger_is_neither_suspect_nor_promoted_over_a_champion(setup, monkeypatch):
+    monkeypatch.setattr(engine, "_evaluate_holdout", engine._evaluate_holdout)
+    _one_direction(setup, "ChalAlgo")
+    d = _duel(setup)
+    assert d["decision"] == "holdout_not_evaluable" and d["challenger_f1_dir"] is None
+    assert champions.list_archive(setup.conn) == []
+    assert _run_exists(setup.conn, "chal_run") and _run_exists(setup.conn, "champ_run")
+    assert not [c for c in setup.calls if c["algo"] == "ChampAlgo"], "le titulaire n'est pas rejoué"
+
+
+def test_a_one_direction_challenger_in_an_empty_cell_is_promoted_without_its_f1(setup, monkeypatch):
+    """Précédent `first_no_holdout` : une cellule vide reçoit son premier modèle ; aucun F1 enregistré, sinon le duel suivant l'éjecterait."""
+    monkeypatch.setattr(engine, "_evaluate_holdout", engine._evaluate_holdout)
+    with setup.conn:
+        setup.conn.execute("UPDATE run SET status = 'failed' WHERE run_id = 'champ_run'")
+    _one_direction(setup, "ChalAlgo")
+    assert _duel(setup)["decision"] == "promoted_first"
+    cur = champions.current(setup.conn, "^TEST", H)
+    assert cur["run_id"] == "chal_run" and cur["holdout_f1_dir"] is None
+
+
+def test_a_one_direction_value_model_is_still_judged_on_its_ic(setup, monkeypatch):
+    """Valeur exacte (`__val`) : l'IC classe les rendements même quand ils ont tous le même signe ; le duel se joue normalement."""
+    monkeypatch.setattr(engine, "_evaluate_holdout", engine._evaluate_holdout)
+    real = engine._evaluate_holdout
+    ics = {"ChalAlgo": 0.10, "ChampAlgo": 0.05, "LogisticRegression": 0.0}
+
+    def with_ic(*args, **kwargs):
+        out = real(*args, **kwargs)
+        if out is not None:
+            algo = args[8]["algo"]
+            out["metrics"].update(IC=ics[algo], Acc_dir_p=1.0, F1_dir=1.0)
+            out["metrics"].pop("AUC_dir", None)
+        return out
+    monkeypatch.setattr(engine, "_evaluate_holdout", with_ic)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["criterion"] == metric_panel.CRITERION_IC
+    cur = champions.current(setup.conn, "^TEST", H)
+    assert cur["run_id"] == "chal_run" and cur["holdout_f1_dir"] is None

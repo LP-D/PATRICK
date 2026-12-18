@@ -25,6 +25,7 @@ from patrick.config import defaults as D
 from patrick.config import training_profiles as profiles
 from patrick.core.clock import utc_today
 from patrick.tracking import live_record, relaunch_stats
+from patrick.validation import suspicion
 
 # Seuils (AUC multiclasse un-contre-tous sur 4 classes : le hasard vaut 0,50).
 #
@@ -61,6 +62,9 @@ BRIER_OVERCONFIDENT = 0.265
 
 COST_LABEL = {0: "low", 1: "medium", 2: "high"}
 
+# Mesures du holdout qu'un holdout à une seule direction rend muettes (ADR 0044) : le diagnostic les tient pour absentes.
+ONE_DIRECTION_BLIND = ("F1_dir", "AUC_dir", "AUC_ovr_4cls", "Brier_up", "ECE_up")
+
 
 @dataclass
 class Diagnosis:
@@ -72,6 +76,7 @@ class Diagnosis:
     scheme: str = "walkforward"
     suspect: str | None = None
     guard_active: bool = False              # garde anti-fuite (`data/alignment.py`) appliquée à ce run
+    holdout_one_direction: bool = False     # holdout à une seule direction : ses mesures de direction sont ignorées (ADR 0044)
     auc_test: float | None = None
     f1_test: float | None = None
     auc_holdout: float | None = None
@@ -537,6 +542,11 @@ def diagnose_run(conn, run_id: str, *, detail: dict | None = None, history: dict
 
     headline = detail.get("headline") or {}
     test, holdout = headline.get("test") or {}, headline.get("holdout") or {}
+    one_direction = suspicion.one_direction(holdout)
+    if one_direction:
+        # ADR 0044 : holdout sans les deux directions. Son F1 (1,00 ou au plus 0,50), son Brier et son ECE ne disent rien du modèle ; lus
+        # tels quels, ils inventaient un sur-ajustement (écart de F1) ou des probabilités sur-confiantes.
+        holdout = {k: v for k, v in holdout.items() if k not in ONE_DIRECTION_BLIND}
     fold_auc: list[float] = []
     for block in _blocks(detail, "test", "test_path"):
         fold_auc += [f["vals"]["AUC_ovr_4cls"] for f in block["folds"] if "AUC_ovr_4cls" in f["vals"]]
@@ -582,7 +592,7 @@ def diagnose_run(conn, run_id: str, *, detail: dict | None = None, history: dict
     return Diagnosis(
         run_id=run_id, target=run["target"], horizon=int(run["horizon"]),
         asset_class=classify_asset_class(symbol, obj.get("target_source", "yfinance")), kind=obj.get("target_kind", "raw"),
-        scheme=detail.get("scheme", "walkforward"), suspect=detail.get("suspect"), guard_active=guard,
+        scheme=detail.get("scheme", "walkforward"), suspect=detail.get("suspect"), guard_active=guard, holdout_one_direction=one_direction,
         auc_test=test.get("AUC_ovr_4cls"), f1_test=test.get("F1_dir"), auc_holdout=holdout.get("AUC_ovr_4cls"),
         f1_holdout=holdout.get("F1_dir"), brier_holdout=holdout.get("Brier_up"), ece_holdout=holdout.get("ECE_up"), fold_auc=fold_auc, persistence_f1=persistence, dm_p=dm.get("p_value"),
         pbo=None if pbo.get("pbo") is None or pbo.get("pbo") != pbo.get("pbo") else pbo["pbo"],

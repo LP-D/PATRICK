@@ -275,6 +275,12 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
         "This score ({reason}) is impossible on a liquid market: the model saw information from the future. "
         "Do not use it; the fix applies to new runs."),
     "suspect_banner_link": _s("Voir la cause", "See the cause"),
+    "one_direction_banner_title": _s("Holdout non évaluable.", "Holdout not evaluable."),
+    "one_direction_banner_body": _s(
+        "Sur la période de contrôle, la cible n'a pris qu'une direction : l'AUC n'existe pas et le F1 ne dit rien. "
+        "Ce n'est pas une fuite ; le duel garde le modèle en titre.",
+        "Over the control period the target moved in one direction only: there is no AUC and the F1 says nothing. "
+        "This is not a leak; the duel keeps the model in title."),
     # ------------------------------------------------------------------ historique : directionnel / alpha
     "hist_subtitle": _s("Runs persistés en base, séparés par famille : machine learning, deep learning, reinforcement learning. Filtre-les, compare jusqu'à quatre runs ML ou DL, ou ouvre un run dans le panneau.",
                         "Runs persisted in the database, separated by family: machine learning, deep learning, reinforcement learning. Filter them, compare up to four ML or DL runs, or open a run in the panel."),
