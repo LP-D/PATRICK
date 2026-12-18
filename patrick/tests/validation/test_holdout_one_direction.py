@@ -8,9 +8,8 @@ import json
 
 import pytest
 
-from patrick.tracking import data_health, home, retrain_advisor
+from patrick.tracking import data_health, holdout_diagnostic, home, retrain_advisor
 from patrick.tracking import db as trackdb
-from patrick.tracking import holdout_diagnostic
 from patrick.validation import suspicion
 from patrick.webapp import forms
 
