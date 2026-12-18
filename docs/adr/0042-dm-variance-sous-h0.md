@@ -47,8 +47,23 @@ celui de NULL_32 paie sa variance (BH 0 à 2 %). Il protégeait par l'asymétrie
 1. **Variance sous H0** (`_autocovariances`) : autocovariances du différentiel autour de 0, la moyenne qu'impose l'hypothèse nulle, au lieu
    de la moyenne de l'échantillon (principe du test du score). Le reste est inchangé : fenêtre rectangulaire jusqu'au retard h-1, repli de
    Bartlett, HLN, Student t(n-1), refus sous 15 blocs, cas des différentiels constants. Sous H1 la variance grandit d'environ
-   (2h-1) x moyenne², une perte de puissance mesurée faible (h=5, signal faible : 15,1 % -> 13,4 % de rejets à 5 %, une part des 15,1 %
-   étant l'excès de taille).
+   (2h-1) x moyenne² : **la puissance baisse là où BH décide**, peu au seuil de 5 %. Signal faible simulé (facteur lent, h=5,
+   Monte Carlo ci-dessus) :
+
+   | Mesure de puissance | avant -> après |
+   |---|---|
+   | 0/1 contre persistance, P(p1 <= 0,05) | 15,1 % -> 13,4 % |
+   | 0/1 contre persistance, P(p1 <= 0,001) | 1,54 % -> 0,37 % |
+   | 0/1, BH le trouve dans une famille de 50 | 72 % -> 40 % |
+   | Brier contre le taux de base, P(p1 <= 0,05) | 6,3 % -> 5,4 % |
+   | Brier contre le taux de base, BH dans une famille de 50 | 21 % -> 5 % |
+   | h = 20 et 60, BH dans une famille de 50 | 65-94 % -> 0-17 % |
+
+   Une part de l'ancienne « puissance » était l'excès de taille lui-même : un cas NUL (P(hausse) proche de 1/2 contre le taux de base)
+   atteignait 25 % sur la même mesure BH. Aux horizons de 20 jours et plus, un holdout de 12 à 15 mois est de toute façon presque toujours
+   sous les 15 blocs. **Dans le vrai pipeline** (workflow `validity` sur la branche, mêmes modèles qu'avant au F1 près) : le DM 0/1
+   reconnaît 1 monde à signal sur 6 à 5 % avant comme après (SIGNAL_03 : p 0,008 -> 0,014), le DM Brier 3 sur 6 (l'ADR 0036 en mesurait
+   3), les mondes à signal faible 0 sur 8 avant comme après.
 2. **Test de validité, famille de l'application** : `_bh_family` lit la p-value que retient `fdr_across_targets` depuis l'ADR 0036 (DM
    Brier, repli sur le 0/1) ; `WorldResult` enregistre le DM Brier (`dm_brier_result`), avec des valeurs par défaut pour relire les JSON
    d'avant. La famille du DM 0/1, encore lue par le duel des champions et la sélection des fonds, reste contrôlée à côté.
@@ -72,7 +87,10 @@ sans corriger un DM qui rejetait 2 à 4 fois trop.
 - Reste mesuré : le cas « toujours hausse contre persistance » à h=5 garde un excès dans les queues (P(p1 <= 0,001) = 0,0015, BH 16 %
   au lieu de 10 %). Une variance à lissage fixe (EWC, Lazarus, Lewis, Stock et Watson 2018) ou un bootstrap par blocs le réduirait ;
   non fait.
-- La règle des 15 blocs (ADR 0003) reste : aux horizons longs la variance sous H0 rend le test prudent (BH 0 à 5 % à 16 et 25 blocs).
+- La règle des 15 blocs (ADR 0003) reste : aux horizons longs la variance sous H0 rend le test prudent (BH 0 à 5 % à 16 et 25 blocs ;
+  taille à 5 % sur un bruit chevauché : 1,1 % à 15 blocs, 0,2 % à 10, 0,1 % à 2,6, contre 8, 10 et 22 % avant).
+- Le choix à faire en fusionnant : moins de fausses découvertes dans les queues contre moins de vraies découvertes faibles au niveau où BH
+  décide, à puissance inchangée au seuil de 5 % dans le vrai pipeline.
 
 ## Écartés
 

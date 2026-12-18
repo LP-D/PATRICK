@@ -171,10 +171,12 @@ via quatre garde-fous dans `patrick/validation/` :
   systématique — un modèle non significativement meilleur qu'une baseline
   est signalé comme tel, pas caché. À l'horizon h > 1, les pertes de lignes
   voisines partagent h-1 barres : n lignes valent environ n/h observations
-  indépendantes. Mesuré par simulation sous H0 (test à 5 %), le test rejette
+  indépendantes. Mesuré par simulation sous H0 (test à 5 %), le test rejetait
   ~7 % du temps avec 15 blocs (n/h), ~10 % avec 10, ~22 % avec 2,6 (holdout de
   15 mois à h=120) et plus de 80 % à h=504 : la correction HLN et la fenêtre
-  d'autocovariance ne suffisent pas. Sous 15 blocs (`MIN_BLOCKS_PER_HORIZON`),
+  d'autocovariance ne suffisaient pas (variance autour de la moyenne, ADR 0003 ;
+  avec la variance sous H0 ci-dessous : 1,1 %, 0,2 % et 0,1 %, mais presque plus
+  aucune puissance avec si peu de blocs). Sous 15 blocs (`MIN_BLOCKS_PER_HORIZON`),
   le résultat est **non testable** (p-value absente, raison
   `horizon_too_long`) : le moteur ne l'enregistre pas et la cible entre dans
   la famille BH avec p = 1. Avec un holdout de 15 mois (~315 lignes), cela
@@ -183,7 +185,11 @@ via quatre garde-fous dans `patrick/validation/` :
   de 0, ADR 0042) : autour de la moyenne de l'échantillon, elle rétrécissait
   quand le chemin du holdout dérive d'un côté, et le test rejetait 5 à 15 fois
   trop dans les queues avec des prédictions persistantes (BH : 21 à 39 % de
-  familles nulles avec au moins un rejet au lieu de 10 %).
+  familles nulles avec au moins un rejet au lieu de 10 %). Le prix : moins de
+  puissance là où BH décide (signal faible simulé à h=5 : BH le trouve dans
+  une famille de 50 dans 40 % des cas au lieu de 72 % pour le 0/1, 5 % au lieu
+  de 21 % pour le Brier) ; dans le vrai pipeline, mêmes mondes à signal
+  reconnus à 5 % qu'avant (0/1 : 1 sur 6 ; Brier : 3 sur 6).
 
 **Preuve empirique du protocole** : `tests/pipeline/test_null_world_validity.py` fait tourner le pipeline complet sur des marches
 aléatoires (BH pas plus de rejets que le hasard n'en produit à 1 %, PBO élevé, DSR bas) et sur des mondes à signal (contrôle positif) ; limites mesurées dans

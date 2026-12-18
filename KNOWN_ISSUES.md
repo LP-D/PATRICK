@@ -335,7 +335,9 @@ signal (contrôle positif). Résultats du 2026-10-19 :
   (42 à 83 % à 25 et 16 blocs). C'est l'échec du workflow `validity` du 2026-12-14 (`NULL_32`, p 0,00015 sur un holdout qui monte
   63,8 % des semaines, modèle sans aucune capacité de discrimination : AUC 0,50 à 0,54, moins bon que « toujours hausse »). Variance
   désormais estimée sous H0 (autour de 0) : 0,0000 à 0,0001, BH 6 à 16 % (0 à 5 % aux horizons longs). Reste : « toujours hausse contre
-  persistance » à h = 5 garde P(p1 <= 0,001) = 0,0015 et BH 16 %. Les p-values déjà enregistrées ne sont pas recalculées.
+  persistance » à h = 5 garde P(p1 <= 0,001) = 0,0015 et BH 16 %. Les p-values déjà enregistrées ne sont pas recalculées. Prix : moins
+  de puissance là où BH décide (signal faible simulé à h = 5, trouvé par BH dans une famille de 50 : 72 -> 40 % pour le 0/1, 21 -> 5 %
+  pour le Brier) ; dans le vrai pipeline, mêmes mondes à signal reconnus à 5 % qu'avant (0/1 : 1 sur 6 ; Brier : 3 sur 6).
 - **Faible puissance du DM** : sur les 3 mondes à signal, aucune p-value « meilleur » < 5 % malgré un Sharpe holdout de 2 à 9 (240
   lignes, perte 0/1 à 4 classes, baseline de persistance). Le DM seul ne reconnaîtrait pas un vrai signal modeste.
   **Mesuré le 2026-12-04 pour le DM sur score continu** (`dm_brier`, `dm_logloss`, diagnostics hors famille BH depuis l'ADR 0010),

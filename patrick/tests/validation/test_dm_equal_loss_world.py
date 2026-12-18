@@ -6,7 +6,11 @@ Pourquoi ce test (KNOWN_ISSUES, « Validité statistique mesurée ») : sur 12 m
 du côté « le modèle fait PIRE que sa baseline ». Deux lectures : (a) le modèle choisi sur du bruit fait réellement moins bien (un vrai écart),
 (b) la taille du test est gonflée. Ici la perte espérée est la même par construction, donc seule (b) peut produire des rejets. Mesuré : 4,3 à
 5,8 % pour h <= 5 (n / h >= 50 blocs), ~8 % à 15 blocs (h = 30), ce que dit déjà le seuil de 15 blocs. Le 3/12 observé (probabilité de >= 3 rejets
-sur 12 à 5,5 % : ~2,7 %) relève donc de (a) et pas d'un défaut du test à h = 5."""
+sur 12 à 5,5 % : ~2,7 %) relève donc de (a) et pas d'un défaut du test à h = 5.
+
+Complété le 2026-12-15 (ADR 0042) : vrai au seuil de 5 % seulement. Dans les QUEUES (p <= 0,001, là où BH décide) et avec des prédictions
+persistantes qui suivent le chemin, le test rejetait 5 à 15 fois trop ; la variance est désormais estimée sous H0, voir
+`test_dm_tail_size.py`."""
 from __future__ import annotations
 
 import numpy as np

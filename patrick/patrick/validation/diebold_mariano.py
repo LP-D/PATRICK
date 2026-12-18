@@ -16,11 +16,14 @@ Testability by horizon (audit 2026-10-19): at horizon h > 1 the losses of
 neighbouring rows share h-1 bars, so n rows are worth only about n/h
 independent observations. HLN and the autocovariance window do not repair
 that: simulated under H0 (loss differential = moving average of h independent
-errors), the 5 % test rejects ~7 % of the time with 15 blocks (n/h), ~10 % with
-10, ~22 % with 2.6 (15-month holdout, h=120) and more than 80 % at h=504. Below
-`MIN_BLOCKS_PER_HORIZON` blocks the result is untestable (NaN,
-`untestable_reason="horizon_too_long"`), never an optimistic p-value. h=1 has
-no overlap and keeps the plain 10-row minimum.
+errors), the 5 % test rejected ~7 % of the time with 15 blocks (n/h), ~10 % with
+10, ~22 % with 2.6 (15-month holdout, h=120) and more than 80 % at h=504 --
+measured with the variance around the sample mean (ADR 0003). With the variance
+under H0 below (ADR 0042) the same simulation gives 1.1 % with 15 blocks,
+0.2 % with 10 and 0.1 % with 2.6: no longer optimistic, but with so few blocks
+the test has almost no power left either. Below `MIN_BLOCKS_PER_HORIZON` blocks
+the result is untestable (NaN, `untestable_reason="horizon_too_long"`), never
+an optimistic p-value. h=1 has no overlap and keeps the plain 10-row minimum.
 
 Long-run variance UNDER H0 (2026-12-15, ADR 0042): autocovariances of the
 loss differential around ZERO -- the mean the null hypothesis imposes --
@@ -36,8 +39,14 @@ worlds 21 to 39 % of the time instead of 10 % (the validity failure of
 2026-12-14, NULL_32); with the variance under H0, 0.0000 to 0.0001 and 6 to
 16 %. Same fix at long horizons (25 and 16 blocks: 42-83 % -> 0-5 %); at
 h=1 both estimators keep their nominal size. Under H1 the variance grows by
-about (2h-1) x mean^2, a small loss of power (h=5, weak signal: 15.1 % ->
-13.4 % at 5 %). The rectangular window can still be NEGATIVE for h > 1; it
+about (2h-1) x mean^2, and power falls where BH decides (simulated weak
+signal, h=5: P(p1 <= 0.001) 0.0154 -> 0.0037 for the 0/1 loss; BH finding it
+in a family of 50, 72 % -> 40 % for the 0/1, 21 % -> 5 % for the Brier against
+the train up-rate), much less at 5 % (15.1 % -> 13.4 %). Part of the old power
+was the size excess itself: a NULL case reached 25 % on the same BH measure.
+In the real pipeline (validity run of 2026-12-15, same models): 0/1 finds 1
+signal world of 6 at 5 % before and after, Brier 3 of 6 (ADR 0036 measured 3).
+The rectangular window can still be NEGATIVE for h > 1; it
 then falls back to Bartlett weights (Newey-West, non-negative by
 construction). A variance still <= 0 while the loss differential is not
 constant makes the test undefined: `dm_stat`/`p_value` are NaN
