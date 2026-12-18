@@ -787,7 +787,9 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
 def _publish_tree(folder: Path, work: Path, models_files: list[tuple[Path, str]], models_index: dict[str, str],
                   store_root: str, snapshot_ids: set[str], common: dict) -> dict:
     """Publie en clair (format 2) : copie les modèles et les cours cités qui MANQUENT dans `folder`, les index, la base, puis écrit le
-    manifeste en dernier. Une copie interrompue (disque presque plein, coupure) ne change rien au partage : la suivante reprend."""
+    manifeste en dernier. Un partage déjà presque plein, ou rempli par les modèles et les cours copiés, arrête la publication avant les
+    index et la base : l'ancien manifeste décrit toujours le partage, la suivante reprend. Une copie de la base interrompue (place qui
+    manque en route, coupure) laisse la base du partage incomplète jusqu'à la publication suivante (`sync_tree.publish`)."""
     sync_tree.remove_old_part_files(folder)
     prices, store_index, store_info = _cited_store(store_root, snapshot_ids)
     small: dict[str, str] = {}

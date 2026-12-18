@@ -124,8 +124,18 @@ def publish(folder: Path, *, db_file: Path, immutable: list[tuple[Path, str]], s
             free_bytes: Callable[[Path], int], floor: int, low_space: Callable[[], str]) -> dict:
     """Copie vers `folder`, dans cet ordre : les fichiers immuables MANQUANTS (modèles, parquet), les petits JSON (index), puis la
     base (seul gros fichier réécrit). Le manifeste est écrit par l'appelant, en dernier. Retourne les empreintes à y inscrire :
-    `files` (base et petits fichiers : taille, sha256), `tree` (fichiers immuables : taille) et `uploaded` (fichiers et octets écrits)."""
+    `files` (base et petits fichiers : taille, sha256), `tree` (fichiers immuables : taille) et `uploaded` (fichiers et octets écrits).
+
+    Les petits JSON et la base sont RÉÉCRITS sous des noms que l'ancien manifeste annonce : l'espace libre est contrôlé avant toute
+    écriture, puis de nouveau juste avant eux (les fichiers immuables copiés ont pu le faire passer sous `floor` après le dernier contrôle
+    de `copy_file`). Sous `floor` à l'un de ces deux moments, rien de ce que l'ancien manifeste annonce n'a changé. Reste un cas : la
+    place qui manque PENDANT la copie de la base (8 Go, recontrôlés tous les 256 Mo). La base du partage est alors coupée, et l'autre PC
+    lit « pas entièrement recopié » jusqu'à la publication suivante, jamais une donnée fausse (la taille est contrôlée)."""
+    if free_bytes(folder) < floor:
+        raise TreeError(low_space())
     tree, uploaded_files, uploaded_bytes = copy_missing(folder, immutable, free_bytes=free_bytes, floor=floor, low_space=low_space)
+    if free_bytes(folder) < floor:
+        raise TreeError(low_space())
 
     files: dict[str, dict] = {}
     for rel, text in small.items():
