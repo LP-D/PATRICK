@@ -77,6 +77,20 @@ DEFAULT_SEED = 42
 # validation.holdout_months in the YAML (range: 12-24, default: 15).
 DEFAULT_HOLDOUT_MONTHS = 15
 
+# ADR 0046 (décision de Léon du 2026-12-18) : durée minimale du holdout, en mois, selon l'horizon non descriptif le plus long du lot,
+# pour que le holdout compte au moins `forecast_tests.MIN_BLOCKS` (15) blocs indépendants de h séances (environ 20 séances par mois).
+# 15 mois en donnent 15,3 à h20 (24 % des holdouts sous le seuil) et 9,8 à h30 (tous sous le seuil) ; 18 mois en donnent 18,6 à h20,
+# 24 mois environ 16,5 à h30. Jusqu'à h15, la valeur de la configuration est gardée. Au-delà de h30, 24 mois est le maximum du schéma.
+# Paires (horizon minimal, mois), de la plus exigeante à la moins exigeante.
+HOLDOUT_MONTHS_BY_HORIZON = ((30, 24), (20, 18))
+
+
+def required_holdout_months(horizons) -> int | None:
+    """ADR 0046 : mois de holdout requis par l'horizon non descriptif le plus long de `horizons` ; `None` quand aucun minimum ne
+    s'applique (horizons jusqu'à h15, ou seulement descriptifs)."""
+    longest = max((int(h) for h in horizons if int(h) not in DESCRIPTIVE_HORIZONS), default=0)
+    return next((months for h_min, months in HOLDOUT_MONTHS_BY_HORIZON if longest >= h_min), None)
+
 # Phase X5 -- mapping from asset class (`data/session_calendar.classify_asset_class`)
 # -> "class-specific" baseline candidates for the Diebold-Mariano test (Phase 2.5).
 # When several candidates are listed, the best one (highest F1_dir on the

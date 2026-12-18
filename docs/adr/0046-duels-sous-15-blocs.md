@@ -1,8 +1,10 @@
 # ADR 0046 — Duels sous 15 blocs (h20, h30) : pas de victoire à l'AUC seule, holdout allongé
 
-Date : 2026-12-18. Statut : **proposée** (aucun code de sélection changé : Léon choisit d'abord). Mesures :
-`patrick/scripts/mesure_holdout_horizons.py` (lecture seule, sections 4 et 5). Suite de l'ADR 0045, qui définit les termes
-holdout, plis, bloc indépendant et seuil de 15 blocs.
+Date : 2026-12-18. Statut : acceptée (Léon, 18/12/2026 : oui aux trois décisions). Code : `pipeline/champion_duel.py`
+(`untestable_gate`, `RULE_UNTESTABLE`), `config/defaults.py` (`HOLDOUT_MONTHS_BY_HORIZON`, `required_holdout_months`),
+`pipeline/engine.py` (`_effective_holdout_months`, `_apply_effective_holdout`). Tests : `tests/pipeline/test_champion_duel.py`,
+`tests/pipeline/test_effective_holdout.py`. Mesures : `patrick/scripts/mesure_holdout_horizons.py` (lecture seule, sections 4 et 5).
+Suite de l'ADR 0045, qui définit les termes holdout, plis, bloc indépendant et seuil de 15 blocs.
 
 ## Contexte
 
@@ -89,42 +91,66 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
 
    Une valeur de profil plus haute est gardée. Une valeur plus basse (profils à 12 mois) est relevée pour ces lots.
    - **Implémentation.** La valeur effective est
-     `max(validation.holdout_months, mois requis par l'horizon le plus long)`. Elle s'applique une seule fois, en tout début de
-     lot, en réécrivant `config.validation.holdout_months`.
-     - Elle doit précéder `alignment.decide` (`engine.py`, ligne 1728) et la création des runs, qui enregistre `config_json`
-       (ligne 1752). Sinon, l'alignement serait décidé avec une autre frontière que le vrai holdout, et la configuration
-       enregistrée ne dirait pas la vérité.
-     - Un message dans le journal du run l'indique.
-   - **Historique court.** Avec 24 mois et `min_train_frac = 0,4`, une cible de moins d'environ 3,3 ans d'historique (environ
-     840 séances) tomberait dans la branche « holdout désactivé » de `_walk_forward_span`, et ses duels ne seraient plus joués.
-     Il faut garder la plus longue durée possible (au moins 15 mois) plutôt que de désactiver le holdout. Le nombre de cibles
-     concernées est à mesurer avant de coder.
+     `max(validation.holdout_months, mois requis par l'horizon le plus long)` (`engine._effective_holdout_months`). Elle
+     s'applique une seule fois, en tout début de lot, en réécrivant `config.validation.holdout_months`
+     (`engine._apply_effective_holdout`), pour un run neuf en walk-forward seulement : une reprise rejoue la durée enregistrée, et
+     la CPCV n'a pas de holdout terminal.
+     - Elle précède `alignment.decide` et la création des runs, qui enregistre `config_json`. L'alignement est donc décidé avec la
+       vraie frontière du holdout, et la configuration enregistrée dit la durée réellement utilisée.
+     - Le journal du run l'indique : `[HOLDOUT] 15 -> 24 months ...`.
+   - **Historique court.** Avec 24 mois et `min_train_frac = 0,4`, une cible de moins d'environ 3,3 ans d'historique tomberait
+     dans la branche « holdout désactivé » de `_walk_forward_span`, et ses duels ne seraient plus joués. Le code garde donc la
+     plus longue durée qui laisse un holdout, sans descendre sous la valeur configurée. Mesuré le 18/12 sur l'index du cache
+     (historique de la cible, l'ingestion coupant avant sa première valeur) : seules trois séries FRED (BAMLC0A0CM, BAMLC0A4CBBB,
+     BAMLH0A0HYM2, 3,0 ans) sont concernées, et aucune n'a de run h20 ou h30.
    - **Lien avec l'ADR 0045.** « Descriptifs exclus » suppose que h252 devient descriptif. Sinon, un lot qui contient h252 reste
      plafonné à 24 mois, le maximum du schéma, ce qui ne suffit pas à h252 (1 bloc). La règle 1 gèle alors ses titres : c'est
      l'option D de l'ADR 0045 sous un autre nom.
 3. **Les champions en place ne changent pas.** Les 45 titres h30 changés à pile ou face restent, car leurs prédécesseurs sont
    élagués. Le prochain duel de chaque cellule se joue sous la nouvelle règle.
 
-## Décisions attendues de Léon
+## Décisions de Léon (18/12/2026)
 
-1. Règle « pas de victoire à l'AUC seule sous 15 blocs » : oui (recommandé) ou non.
-2. Holdout de 18 mois pour un lot qui contient h20 : oui (recommandé) ou non.
-3. Holdout de 24 mois pour un lot qui contient h30 : oui (recommandé) ou non. Si non, h30 reste gelé par la règle 1, et ses
-   relances conseillées ne servent plus à rien : il faudrait alors les arrêter.
+1. Règle « pas de victoire à l'AUC seule sous 15 blocs » : oui.
+2. Holdout de 18 mois pour un lot qui contient h20 : oui.
+3. Holdout de 24 mois pour un lot qui contient h30 : oui.
 
-## Conséquences si la proposition est acceptée
+## Ce que fait le code
+
+- **Règle 1.** Quand le challenger gagne sur l'AUC et que le holdout commun compte moins de `MIN_BLOCKS` blocs (lignes communes
+  de `delong_record` divisées par h), `untestable_gate` rend une porte non significative (`testable: False`, nombre de blocs).
+  Le titulaire garde le titre (décision `champion_wins`, drapeau `untestable`, règle `RULE_UNTESTABLE` dans l'archive), et le
+  challenger est gardé en ombre s'il y est éligible, comme pour une victoire dans le bruit (C27).
+  - Restent inchangés : la règle « nettement sous le hasard en réel », les remplacements sans comparaison, et la règle d'avant
+    quand aucun test n'est enregistré (pas de P(hausse) ou de dates) ou quand le test n'a pas de p-value avec 15 blocs ou plus
+    (variance nulle).
+  - Le réglage machine `duel_delong_alpha` à 0 lève aussi cette règle.
+- **Règles 2 et 3.** `HOLDOUT_MONTHS_BY_HORIZON = ((30, 24), (20, 18))`, appliquée par `_apply_effective_holdout` (voir plus
+  haut). Un lot qui contient h252, non descriptif tant que l'ADR 0045 n'est pas décidée, prend aussi 24 mois. Si h252 devient
+  descriptif (`DESCRIPTIVE_HORIZONS`), il sort du calcul sans autre changement.
+
+## Conséquences
 
 - À h20 et h30, un titre ne change plus que sur un écart significatif (DeLong sur 15 blocs ou plus) ou par une règle sans
-  comparaison.
-- Les lots qui contiennent h20 ou h30 réservent 3 ou 9 mois de plus au holdout. Le golden master est à régénérer, puisque le
-  holdout par défaut de ces lots change.
+  comparaison. À h252, tous les titres sont gelés par la règle 1 (2 blocs au plus avec 24 mois), en attendant l'ADR 0045.
+- Les lots qui contiennent h20 ou h30 réservent 3 ou 9 mois de plus au holdout, pour tous leurs horizons. Le golden master ne
+  change pas : son lot n'a que h3 et h5.
+- **Avantage au titulaire.** Quand un lot à 24 mois juge une cellule dont le champion vient d'un lot à 15 mois, les 9 premiers
+  mois du holdout étaient dans le walk-forward du champion : sa configuration a été choisie en partie sur eux. Le biais joue pour
+  le titulaire (les titres changent moins), jamais pour le challenger. Il touche le premier duel de chaque cellule h20 ou h30
+  après le changement, et les cellules h1 à h15 jugées tantôt dans un lot à 15 mois, tantôt dans un lot avec h30.
 - h30 obtient des p-values de Diebold-Mariano et entre dans la famille BH. Pour les cibles qui ont un run h30, le k effectif de
   la correction de Šidák augmente un peu, ce qui rend leur p minimale un peu plus prudente.
 
 ## Reste ouvert
 
+- **Une configuration reprise d'un run garde la durée relevée.** Le formulaire prérempli depuis un run et le conseiller de
+  relance (`retrain_advisor`, `max(durée du run, 18)`) partent de `config_json`, qui enregistre la durée réellement utilisée. Un
+  nouveau lot sans h20 ni h30 repris d'un lot à 24 mois garde donc 24 mois. Le titre n'en dépend pas ; le lot a seulement moins
+  de walk-forward.
+
 - **Les ombres mûrissent rarement, même aux horizons courts.** Une cellule est rejugée tous les 3,5 à 6 jours en médiane, et une
   seule ombre est gardée par cellule. Les ombres actuelles datent toutes du 14 au 18/12. À mesurer : combien d'ombres
   atteignent leurs 30 appels indépendants avant d'être remplacées.
 - **La garde réelle (`live_record.failing`) met 2 à 3 ans à écarter un mauvais champion h30.** Elle reste la seule sortie d'un
-  titre gelé si l'option b2 est refusée.
+  titre gelé à h252, et d'un titre h20 ou h30 dont le lot n'a pas l'historique pour 18 ou 24 mois.

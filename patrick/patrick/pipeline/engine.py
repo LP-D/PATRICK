@@ -153,6 +153,7 @@ from patrick.validation import cpcv as cpcv_module
 from patrick.validation import direction as direction_lib
 from patrick.validation.baselines import compute_baselines
 from patrick.validation.embargo import embargo_mask
+from patrick.validation.forecast_tests import MIN_BLOCKS
 from patrick.validation.metrics import align_proba, metrics
 from patrick.validation.placebo import placebo_verdict
 from patrick.validation.purge import purge_mask
@@ -1202,7 +1203,7 @@ def _parse_params(raw_params) -> dict:
     return raw_params
 
 
-def _walk_forward_span(all_dates: pd.DatetimeIndex, holdout_months: int, min_train_frac: float) -> int:
+def _walk_forward_span(all_dates: pd.DatetimeIndex, holdout_months: int, min_train_frac: float, *, warn: bool = True) -> int:
     """(Excluded) position where the walk-forward domain stops: the last
     `holdout_months` months of history are reserved (Phase 2.1), never seen
     by feature selection, tuning, or leaderboard ranking — only by a single
@@ -1217,10 +1218,36 @@ def _walk_forward_span(all_dates: pd.DatetimeIndex, holdout_months: int, min_tra
     holdout_start_date = all_dates[-1] - pd.DateOffset(months=holdout_months)
     n_wf = int((all_dates < holdout_start_date).sum())
     if n_wf < max(int(n * min_train_frac) + 1, 100):
-        print(f"  [WARN] history too short for a {holdout_months}-month holdout "
-              f"on top of walk-forward training — holdout disabled for this run.")
+        if warn:
+            print(f"  [WARN] history too short for a {holdout_months}-month holdout "
+                  f"on top of walk-forward training — holdout disabled for this run.")
         return n
     return n_wf
+
+
+def _effective_holdout_months(all_dates: pd.DatetimeIndex, horizons, configured: int, min_train_frac: float) -> int:
+    """ADR 0046 : durée du holdout d'un lot. Au moins `D.required_holdout_months(horizons)` (horizon non descriptif le plus long), sans
+    jamais descendre sous la valeur configurée. Quand l'historique est trop court pour la durée requise, la plus longue durée qui garde un
+    holdout (`_walk_forward_span`) ; si même la valeur configurée n'en garde pas, elle reste (holdout désactivé comme avant)."""
+    required = D.required_holdout_months(horizons)
+    if configured <= 0 or required is None or required <= configured:
+        return configured
+    n = len(all_dates)
+    return next((months for months in range(required, configured, -1)
+                 if _walk_forward_span(all_dates, months, min_train_frac, warn=False) < n), configured)
+
+
+def _apply_effective_holdout(raw: pd.DataFrame, config: RunConfig) -> None:
+    """ADR 0046 : relève `config.validation.holdout_months` pour un run neuf en walk-forward, une seule fois et avant l'alignement
+    (`alignment.decide` lit cette frontière) et l'enregistrement des runs (`config_json` garde la durée réellement utilisée)."""
+    validation = config.validation
+    if validation.scheme != "walkforward":
+        return
+    months = _effective_holdout_months(raw.index, config.objective.horizons, validation.holdout_months, validation.min_train_frac)
+    if months != validation.holdout_months:
+        print(f"[HOLDOUT] {validation.holdout_months} -> {months} months: the longest horizon of this batch needs at least "
+              f"{MIN_BLOCKS} independent blocks on the holdout (ADR 0046).")
+        validation.holdout_months = months
 
 
 def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, target_col: str,
@@ -2647,6 +2674,8 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
                                        reingest=lambda: ingest(config.objective, config.universe, store, force=True,
                                                                data_quality=config.data_quality))
     _require_alpha_columns(raw, config)
+    if snapshot_id is None:
+        _apply_effective_holdout(raw, config)          # ADR 0046 : une reprise rejoue la durée enregistrée dans sa configuration
     raw = _align_raw(raw, config, resumed=snapshot_id is not None)
     t_ingest_end = time.time()
 
