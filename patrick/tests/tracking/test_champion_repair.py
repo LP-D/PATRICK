@@ -158,6 +158,8 @@ def test_returned_runs_leave_again_but_the_registers_stay(tmp_path):
     assert {r for (r,) in _q(db_path, "SELECT run_id FROM run")} == {"heritier"}
     assert {t: _q(db_path, f"SELECT * FROM {t}") for t in registers} == registers
     assert len(registers["prediction_journal"]) == 2
+    # Ce que `prune_run` ne supprime pas lui-même part en cascade : une ligne orpheline ferait échouer toute fusion complète suivante.
+    assert _q(db_path, "SELECT * FROM run_placebo") == [] and _q(db_path, "PRAGMA foreign_key_check") == []
 
 
 def test_a_second_repair_changes_nothing(tmp_path):
