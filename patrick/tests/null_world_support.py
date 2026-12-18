@@ -19,6 +19,7 @@ from patrick.data.store import DataStore
 from patrick.pipeline import engine
 from patrick.simulate import engine as simulate
 from patrick.tracking import db as trackdb
+from patrick.validation.diebold_mariano import one_sided_better_p
 
 FEATURES = ["WORLD_A", "WORLD_B", "WORLD_C"]
 N_BARS = 1000
@@ -141,6 +142,10 @@ class WorldResult:
     pbo_blocks: int | None
     sharpe: float | None
     dsr: float | None
+    # DM sur le Brier de P(hausse) contre le taux de hausse de l'entraînement (`dm_brier_result`) : la p-value que la famille BH de
+    # l'application retient depuis l'ADR 0036. Valeurs par défaut : un JSON de monde écrit avant leur ajout se relit (repli sur le 0/1).
+    dm_brier_p_two_sided: float | None = None
+    dm_brier_stat: float | None = None
 
 
 def run_world(kind: str, k: int, tmp_dir: Path, db_path: str, store: DataStore) -> WorldResult:
@@ -158,6 +163,8 @@ def run_world(kind: str, k: int, tmp_dir: Path, db_path: str, store: DataStore) 
     try:
         row = conn.execute("SELECT t.trial_id FROM trial t JOIN run r ON r.run_id = t.run_id "
                            "WHERE r.target = ? AND t.is_best = 1 ORDER BY t.trial_id DESC LIMIT 1", (target,)).fetchone()
+        brier = conn.execute("SELECT b.dm_stat, b.p_value FROM dm_brier_result b JOIN run r ON r.run_id = b.run_id "
+                             "WHERE r.target = ? ORDER BY b.computed_at DESC LIMIT 1", (target,)).fetchone()
     finally:
         conn.close()
     if row:
@@ -166,7 +173,19 @@ def run_world(kind: str, k: int, tmp_dir: Path, db_path: str, store: DataStore) 
             sharpe, dsr = sim["strategy"].get("sharpe"), sim["strategy"].get("deflated_sharpe")
     return WorldResult(target=target, kind=kind, dm_p_two_sided=dm.get("p_value"), dm_stat=dm.get("dm_stat"),
                        holdout_f1=(result.get("holdout") or {}).get("F1_dir"), pbo=pbo.get("pbo"),
-                       pbo_blocks=pbo.get("n_blocks"), sharpe=sharpe, dsr=dsr)
+                       pbo_blocks=pbo.get("n_blocks"), sharpe=sharpe, dsr=dsr,
+                       dm_brier_stat=brier[0] if brier else None, dm_brier_p_two_sided=brier[1] if brier else None)
+
+
+def app_family_p(world: WorldResult) -> float:
+    """p unilatérale « le modèle fait mieux » que la famille BH de l'application retient pour ce monde (`tracking/stats.py::
+    fdr_across_targets`, ADR 0036) : celle du DM sur le Brier quand le run en a une, sinon celle du DM 0/1 (repli). NaN : non
+    testable (hors famille)."""
+    brier = one_sided_better_p(world.dm_brier_p_two_sided, world.dm_brier_stat)
+    if brier is not None:
+        return brier
+    zero_one = one_sided_better_p(world.dm_p_two_sided, world.dm_stat)
+    return float("nan") if zero_one is None else zero_one
 
 
 def one_sided_p(world: WorldResult) -> float:
