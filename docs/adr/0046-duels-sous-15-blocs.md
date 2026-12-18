@@ -1,0 +1,115 @@
+# ADR 0046 — Duels sous 15 blocs (h20, h30) : pas de victoire à l'AUC seule, holdout allongé
+
+Date : 2026-12-18. Statut : **proposée** (aucun code de sélection changé : Léon choisit d'abord). Mesures :
+`patrick/scripts/mesure_holdout_horizons.py` (lecture seule, sections 4 et 5). Suite de l'ADR 0045, qui définit les termes
+holdout, plis, bloc indépendant et seuil de 15 blocs.
+
+## Contexte
+
+Depuis le 11/12/2026 (C27, ADR 0038), un challenger plus haut sur l'AUC ne prend le titre que si le test de DeLong dit que
+l'écart dépasse le hasard. Mais sous 15 blocs indépendants, DeLong n'est pas calculé (`forecast_tests.MIN_BLOCKS`), et
+`champion_duel.delong_gate` renvoie alors la règle d'avant : une AUC strictement plus haute suffit. Le perdant est archivé puis
+élagué (`champions.prune_run`) : ses essais et ses prédictions sont supprimés, seule une fiche descriptive reste. **Un titre perdu
+à pile ou face est une suppression irréversible.**
+
+### Mesures du 18/12/2026
+
+Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés par la taille du holdout du challenger (registre
+`holdout_access`).
+
+| Horizon | Holdouts sous 15 blocs (15 mois) | Blocs (médiane) | Challenger gagne à l'AUC : sous / au-dessus | Champion garde : sous / au-dessus | Diebold-Mariano avec p-value |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 24 % | 15,3 | 3 / 46 | 7 / 96 | 316 |
+| 30 | **100 %** | 9,8 | **45 / 0** | 97 / 0 | 1 (DM 0/1), 0 sur 81 (Brier) |
+
+- **h20 est juste au bord.** Il faut 300 lignes (15 × 20) ; un holdout de 15 mois en a 296 à 306. Les 10 duels sous le seuil
+  avaient 14,2 à 14,8 blocs.
+- **h30 n'atteint jamais le seuil** : il faudrait 450 lignes, le holdout en a environ 294. Diebold-Mariano n'y est pas calculé
+  non plus : h30 n'apporte presque rien à la famille BH, comme h252.
+- **Victoires à l'AUC seule depuis C27 (11/12).** C27 n'a rien changé sous le seuil. Neuf titres ont changé ainsi, et à chaque
+  fois l'ancien champion a été élagué :
+
+  | Date | Cible | h | Blocs | AUC challenger | AUC champion |
+  |---|---|---:|---:|---:|---:|
+  | 14/12 | RXL.PA | 30 | 9,6 | 0,48 | 0,44 |
+  | 15/12 | FXI | 30 | 9,5 | 0,80 | 0,57 |
+  | 15/12 | HE=F | 30 | 9,5 | 0,70 | 0,36 |
+  | 15/12 | EURJPY=X | 30 | 9,8 | 0,72 | 0,50 |
+  | 15/12 | HE=F | 20 | 14,8 | 0,56 | 0,40 |
+  | 15/12 | XLE | 20 | 14,8 | 0,62 | 0,50 |
+  | 16/12 | SGD=X | 30 | 9,8 | 0,68 | 0,47 |
+  | 16/12 | CC=F | 30 | 9,5 | 0,71 | 0,51 |
+  | 16/12 | CC=F | 20 | 14,8 | 0,69 | 0,46 |
+
+  Les deux autres victoires du challenger depuis le 11/12 (000660.KS à h20 et à h30) sont des remplacements sans comparaison :
+  le champion datait d'avant une correction d'alignement (ADR 0043).
+- **Ces écarts sont dans le bruit.** Simulation de deux modèles de même talent, avec le tirage de la mesure A24
+  (`validation/duel_noise.py`) :
+
+  | Lignes indépendantes | Challenger devant | Écart gagnant médian | 95e centile |
+  |---:|---:|---:|---:|
+  | 10 (≈ holdout h30) | 48 % | 0,16 | 0,44 |
+  | 15 (≈ holdout h20) | 48 % | 0,11 | 0,34 |
+  | 30 | 50 % | 0,07 | 0,22 |
+
+  Écarts gagnants observés sous le seuil : 0,22 en médiane à h30 (0,04 à 0,34), 0,16 à h20 (0,12 à 0,22). Tous restent
+  sous le 95e centile du hasard. Là où DeLong est calculable (h1 à h15), seules 4 des 90 avances d'AUC du challenger étaient
+  significatives (4 %), soit le taux attendu à talent égal (A24 : 4 à 5 %).
+- **Une ombre ne mûrit pas à ces horizons.** Une ombre (I35) ne prend le titre qu'après 30 appels réels indépendants, un tous
+  les h jours (`champions.SHADOW_MIN_INDEPENDENT`), plus h jours pour que le dernier soit jugé : environ 620 séances (2,5 ans)
+  à h20, 930 (3,7 ans) à h30. Or il n'y a qu'une ombre par cellule : la précédente est élaguée dès qu'un nouveau duel en
+  garde une, et une cellule h20 ou h30 est rejugée tous les 6 jours en médiane.
+- **La garde réelle est lente.** `live_record.failing` demande au moins 20 jugements et un écart au hasard sous -1,645, avec
+  une variance multipliée par h. Un champion h30 qui ne trouve la bonne direction qu'une fois sur trois n'est écarté qu'après
+  environ 730 jugements quotidiens, soit environ 2,9 ans (environ 490 jugements, soit 1,9 an, à h20).
+- **Usage.** 466 champions h20 et 353 champions h30. Les règles de fonds qui ont suivi ces horizons (75 à h20, 30 à h30) sont
+  toutes retirées : aucune n'est active. h20 compte dans la famille BH (316 p-values), h30 presque pas.
+
+## Options chiffrées
+
+| Option | Effet | Coût |
+|---|---|---|
+| a. Pas de victoire à l'AUC seule sous 15 blocs | Quand le duel se joue sur l'AUC et que le holdout a moins de 15 blocs, l'avance du challenger compte comme « dans le bruit » (chemin C27) : le titulaire garde le titre, le challenger reste en ombre s'il y est éligible. Les 9 victoires listées plus haut auraient laissé le titre ; depuis le 21/11, 45 victoires à h30 et 3 à h20. Plus aucun élagage décidé à pile ou face. | Quelques lignes dans `champion_duel` (`delong_gate` ou `_judge`) : distinguer « trop peu de blocs » de « pas de P(hausse) ou de dates », plus un test. Revers : à h30, le titre est gelé, car une ombre n'y mûrit pas et la garde réelle met 2 à 3 ans. Un profil à 12 mois de holdout (environ 12 blocs à h20) ne peut plus gagner à h20. |
+| b1. Holdout de 18 mois pour h20 | Mesuré sur les 67 runs h20 à 18 mois : 18,6 blocs en médiane, 1 % sous le seuil, DM calculable à 99 %. La projection depuis les runs à 15 mois (21,7 lignes par mois) donne la même chose. Le conseiller relance déjà certains runs à 18 mois (`retrain_advisor`). | `n_wf` est calculé une fois par lot, et les lots mêlent les horizons : tous les horizons d'un lot qui contient h20 perdent 3 mois de walk-forward (environ 1 % d'un historique depuis 2000). Sinon, il faut un `n_wf` par horizon dans le moteur. |
+| b2. Holdout de 24 mois pour h30 | 18 mois ne suffisent pas : 12,0 blocs, 100 % sous le seuil (mesuré sur 60 runs). 21 mois : 14,3 blocs. 24 mois (le maximum du schéma) : 16,5 blocs en médiane, 1 % sous le seuil, DM calculable à 99 % (projection, 22,3 lignes par mois). DeLong redevient décisif. Avec un taux de 4 %, la plupart des avances restent « dans le bruit », mais un modèle vraiment meilleur peut gagner, et h30 entre dans la famille BH. | Même mécanique de lot : tous les horizons d'un lot qui contient h30 perdent 9 mois de walk-forward (environ 195 séances, 3 % depuis 2000), et la sélection s'arrête 2 ans avant la fin des données. Les horizons courts du lot gagnent un holdout plus long, donc plus de puissance. |
+| c. h30 descriptif (grille de l'ADR 0045) | Famille BH, fonds et `/portfolio` inchangés (1 p-value, aucune règle active, horizons 1 à 10 par défaut). | Écartée : h30 a 127 blocs dans les plis et environ 210 sur tout l'historique. Il est testable, seul son holdout est trop court. |
+| d. Statu quo | Pile ou face avec élagage : 45 titres h30 changés en 4 semaines. | Rien à coder. |
+
+## Proposition
+
+1. **Pas de victoire à l'AUC seule sous 15 blocs** (option a), à tous les horizons. C'est la suite logique de C27 : une victoire
+   qu'on ne peut pas montrer significative ne prend pas le titre. Les règles qui ne comparent pas restent : champion suspect,
+   muet, d'avant une correction d'alignement, ou nettement sous le hasard en réel.
+2. **Holdout choisi d'après l'horizon le plus long du lot**, descriptifs exclus (options b1 et b2) :
+   - 15 mois jusqu'à h15, comme aujourd'hui ;
+   - 18 mois si le lot contient h20 ;
+   - 24 mois s'il contient h30.
+
+   Une valeur de profil plus haute est gardée. Une valeur plus basse (profils à 12 mois) est relevée pour ces lots.
+   Implémentation : `effective_holdout_months = max(validation.holdout_months, mois requis par l'horizon le plus long)`, au
+   moment de `_walk_forward_span`, avec un message dans le journal du run.
+3. **Les champions en place ne changent pas.** Les 45 titres h30 changés à pile ou face restent, car leurs prédécesseurs sont
+   élagués. Le prochain duel de chaque cellule se joue sous la nouvelle règle.
+
+## Décisions attendues de Léon
+
+1. Règle « pas de victoire à l'AUC seule sous 15 blocs » : oui (recommandé) ou non.
+2. Holdout de 18 mois pour un lot qui contient h20 : oui (recommandé) ou non.
+3. Holdout de 24 mois pour un lot qui contient h30 : oui (recommandé) ou non. Si non, h30 reste gelé par la règle 1, et ses
+   relances conseillées ne servent plus à rien : il faudrait alors les arrêter.
+
+## Conséquences si la proposition est acceptée
+
+- À h20 et h30, un titre ne change plus que sur un écart significatif (DeLong sur 15 blocs ou plus) ou par une règle sans
+  comparaison.
+- Les lots qui contiennent h20 ou h30 réservent 3 ou 9 mois de plus au holdout. Le golden master est à régénérer, puisque le
+  holdout par défaut de ces lots change.
+- h30 obtient des p-values de Diebold-Mariano et entre dans la famille BH.
+
+## Reste ouvert
+
+- **Les ombres mûrissent rarement, même aux horizons courts.** Une cellule est rejugée tous les 3,5 à 6 jours en médiane, et une
+  seule ombre est gardée par cellule. Les ombres actuelles datent toutes du 14 au 18/12. À mesurer : combien d'ombres
+  atteignent leurs 30 appels indépendants avant d'être remplacées.
+- **La garde réelle (`live_record.failing`) met 2 à 3 ans à écarter un mauvais champion h30.** Elle reste la seule sortie d'un
+  titre gelé si l'option b2 est refusée.

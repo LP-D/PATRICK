@@ -1,4 +1,4 @@
-"""Taille et contenu du holdout et des plis de test, par horizon : les mesures de l'ADR 0045 (juger les modèles aux horizons longs).
+"""Taille et contenu du holdout et des plis de test, par horizon : les mesures des ADR 0045 (horizons longs) et 0046 (duels sous 15 blocs).
 
 LECTURE SEULE (`mode=ro`) : sans risque pendant qu'un worker tourne. Quelques minutes sur la base réelle.
 
@@ -10,6 +10,8 @@ LECTURE SEULE (`mode=ro`) : sans risque pendant qu'un worker tourne. Quelques mi
 2. À l'horizon long, sur les étiquettes des plis de test (dernier run de direction de chaque cible) : part des fenêtres de L lignes
    consécutives qui n'ont qu'une direction, et accord entre la dernière étiquette du dernier pli et celles du holdout.
 3. À l'horizon long : issues des duels, champions, règles de fonds et p-values de Diebold-Mariano.
+4. Par horizon : duels jugés sur l'AUC, selon que le holdout du challenger est sous le seuil ou non.
+5. Simulation : écart d'AUC entre deux modèles de même talent sur 10, 15 et 30 lignes indépendantes.
 """
 from __future__ import annotations
 
@@ -125,14 +127,65 @@ def usage(conn: sqlite3.Connection, horizon: int) -> None:
         print(f"   {table} : {n} lignes, {with_p or 0} avec une p-value")
 
 
-def main(db_path: str, horizon: int = 252) -> int:
+def duels_by_blocks(conn: sqlite3.Connection) -> None:
+    """Duels à deux côtés classés par la taille du holdout du challenger (`holdout_access.n_rows`, migration 0038). Sous le seuil, DeLong
+    n'est pas calculable et une AUC strictement plus haute suffit (la règle d'avant C27, `champion_duel.delong_gate`)."""
+    n_rows: dict[str, int] = {}
+    for run_id, purpose, n in conn.execute(
+            "SELECT run_id, purpose, n_rows FROM holdout_access WHERE n_rows IS NOT NULL "
+            "AND purpose IN ('champion_duel_challenger', 'champion_duel_reuse', 'final_eval')"):
+        if purpose != "final_eval" or run_id not in n_rows:
+            n_rows[run_id] = int(n)
+    counts: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
+    for run_id, horizon, decision, criterion in conn.execute(
+            "SELECT run_id, horizon, decision, criterion FROM duel_outcome WHERE decision IN ('challenger_wins', 'champion_wins')"):
+        n = n_rows.get(run_id)
+        size = "?" if n is None else ("sous" if n / horizon < MIN_BLOCKS else "dessus")
+        counts[int(horizon)][(decision, size, bool(criterion and criterion.startswith("AUC")))] += 1
+    print(f"\n4. Duels à deux côtés, jugés sur l'AUC, selon le holdout du challenger (sous / au-dessus de {MIN_BLOCKS} blocs, ? inconnu)")
+    print("   h | challenger gagne sous/dessus/? | champion garde sous/dessus/? | remplacements sans comparaison")
+    for h in sorted(counts):
+        c = counts[h]
+        wins = "/".join(str(c[("challenger_wins", s, True)]) for s in ("sous", "dessus", "?"))
+        keeps = "/".join(str(c[("champion_wins", s, True)]) for s in ("sous", "dessus", "?"))
+        other = sum(v for (decision, _, on_auc), v in c.items() if not on_auc)
+        print(f"   {h} | {wins} | {keeps} | {other}")
+
+
+def equal_talent_gaps(rows: tuple[int, ...] = (10, 15, 30), n_sims: int = 2000, seed: int = 0) -> None:
+    """Écart d'AUC entre deux modèles de MÊME talent sur `n` lignes indépendantes, avec le tirage de
+    `validation/duel_noise.false_replacement_rate` (signal 0,3, pente 0,5). Lignes indépendantes = blocs du holdout."""
+    import numpy as np
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(seed)
+    print("\n5. Écart d'AUC à talent égal (simulation) : part des duels où le challenger est devant, écart gagnant médian et 95e centile")
+    for n in rows:
+        gaps = []
+        for _ in range(n_sims):
+            z = rng.normal(size=n)
+            y = (0.3 * z + np.sqrt(1 - 0.09) * rng.normal(size=n) > 0).astype(int)
+            if y.min() == y.max():
+                continue
+            p_champ = 1 / (1 + np.exp(-0.5 * (z + rng.normal(size=n))))
+            p_chal = 1 / (1 + np.exp(-0.5 * (z + rng.normal(size=n))))
+            gaps.append(roc_auc_score(y, p_chal) - roc_auc_score(y, p_champ))
+        g = np.asarray(gaps)
+        ahead = g[g > 0]
+        print(f"   {n} lignes : challenger devant {100 * np.mean(g > 0):.0f} %, écart gagnant médian {np.median(ahead):.2f}, "
+              f"95e centile {np.quantile(ahead, 0.95):.2f}")
+
+
+def main(db_path: str, horizon: int = 252, n_sims: int = 2000) -> int:
     conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
     try:
         by_horizon(conn)
         long_horizon(conn, horizon)
         usage(conn, horizon)
+        duels_by_blocks(conn)
     finally:
         conn.close()
+    equal_talent_gaps(n_sims=n_sims)
     return 0
 
 
