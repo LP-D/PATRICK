@@ -57,6 +57,7 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     RunSummary,
     describe_pass,
     find_predictable_candidates,
+    order_stalest_first,
     promote_shadows,
     recent_pass,
     refresh_metric_panel,
@@ -191,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--funds-stamp", default=None,
                         help="Fichier écrit quand le cycle des fonds est allé au bout (jour du cycle, en JSON). La tâche de nuit le lit pour "
                              "relancer une fois une phase `--funds-only` interrompue avant le cycle.")
+    parser.add_argument("--stop-at", type=_parse_stop_at, default=None,
+                        help="Heure limite des prédictions qui suivent le cycle des fonds et des challengers en ombre (date ISO, ex. "
+                             "2026-12-19T21:30:00+01:00 ; sans fuseau : heure locale). Atteinte, la passe s'arrête proprement ; les modèles les "
+                             "plus en retard passent en premier, donc ce qui reste passe en tête la fois suivante. La tâche de nuit la pose.")
     args = parser.parse_args(argv)
 
     _configure_logging(args.log_file)
@@ -229,9 +234,10 @@ def main(argv: list[str] | None = None) -> int:
         code = _predict_and_report(args, candidates)
         if code != EXIT_DISK_FULL and not args.funds_only:
             # I35 : les challengers en ombre prédisent après les champions (jamais avant les fonds) ; une erreur n'est que journalisée.
-            shadows = run_shadow_predictions(args.db_path)
+            shadows = run_shadow_predictions(args.db_path, **({"stop_at": args.stop_at} if args.stop_at else {}))
             if shadows["n"]:
-                logger.info("Challengers en ombre : %d signal(aux), %d échec(s)", shadows["ok"], shadows["failed"])
+                logger.info("Challengers en ombre : %d signal(aux), %d échec(s), %d reporté(s)", shadows["ok"], shadows["failed"],
+                            shadows.get("deferred", 0))
                 # Décision du 2026-12-11 (ADR 0038) : une ombre nettement meilleure en réel prend le titre.
                 for p in promote_shadows(args.db_path):
                     print(f"Ombre promue : {p['target']} h={p['horizon']} ({p['hit_shadow']:.0%} contre {p['hit_champion']:.0%} sur "
@@ -239,6 +245,11 @@ def main(argv: list[str] | None = None) -> int:
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code
+
+
+def _parse_stop_at(text: str) -> dt.datetime:
+    moment = dt.datetime.fromisoformat(text)
+    return moment if moment.tzinfo is not None else moment.astimezone()        # sans fuseau : heure locale
 
 
 def _write_funds_stamp(path: str | None) -> None:
@@ -253,7 +264,7 @@ def _write_funds_stamp(path: str | None) -> None:
 def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandidate]) -> int:
     """Prédictions (fonds d'abord), cycle du pilote automatique, dérive, AUC regroupée, rapport ; renvoie le code de sortie. Un disque plein
     arrête tout ce qui suit les prédictions (un cycle du pilote lirait des signaux périmés) : `EXIT_DISK_FULL`, raison déjà dans le journal."""
-    # Les modèles dont les fonds ont besoin d'abord, puis leur cycle, puis le reste (~2 000 prédictions, une douzaine d'heures) : une nuit
+    # Les modèles dont les fonds ont besoin d'abord, puis leur cycle, puis le reste (plus de 4 000 prédictions au 18/12/2026, plus d'une journée) : une nuit
     # interrompue ne laisse plus les fonds sans cycle. Aucun fonds concerné : tout, puis le cycle (l'ordre d'avant).
     first, rest = split_for_funds(candidates, args.db_path)
     if not first:
@@ -288,13 +299,21 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
                 _write_funds_stamp(args.funds_stamp)
         if args.funds_only:
             return 1 if summary.failures else 0
+        stopped = None
         if other is None and (rest or args.skip_funds):
-            later = run_daily_predictions(rest, db_path=args.db_path)
+            bounded = {}
+            if args.stop_at is not None:
+                # Plus de 4 000 modèles ne tiennent plus dans une nuit (18/12/2026) : heure limite, les plus en retard d'abord.
+                rest, bounded = order_stalest_first(rest, args.db_path), {"stop_at": args.stop_at}
+            later = run_daily_predictions(rest, db_path=args.db_path, **bounded)
             print_summary(later)
             summary.outcomes.extend(later.outcomes)
             if later.aborted:
                 return EXIT_DISK_FULL
-        figures.update(summary_figures(summary, len(candidates)), completed=True)
+            stopped = later.stopped
+            if stopped:
+                print(stopped)
+        figures.update(summary_figures(summary, len(candidates)), completed=stopped is None)
     if not args.no_drift:
         drift_report = remeasure_stale_drift(candidates, db_path=args.db_path, limit=args.drift_limit)
         print(f"Dérive (PSI) : {drift_report['measured']} re-mesurée(s), {drift_report['failed']} échec(s), "

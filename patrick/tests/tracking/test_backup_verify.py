@@ -95,3 +95,38 @@ def test_an_old_backup_restores_then_migrates_to_the_latest_schema_with_its_rows
     finally:
         conn.close()
     assert backup_verify.verify(restored, full=True)["ok"]                       # la base migrée passe les contrôles d'une sauvegarde
+
+
+def test_a_backup_with_more_runs_than_the_live_base_is_fine(tmp_path):
+    """15/12/2026 : le duel a supprimé 3 runs perdants après la copie ; la vérification criait « PROBLÈME »."""
+    live = _live(tmp_path)
+    trackdb.create_run(live, "r2", target="MSFT", horizon=1, snapshot_id="s", config_json="{}", config_hash="c", git_sha="g", seed=1)
+    path = _backup(live, tmp_path / "backups")
+    live.execute("DELETE FROM run WHERE run_id = 'r2'")
+    live.commit()
+    report = backup_verify.verify(path, live)
+    assert report["ok"], report["checks"]
+
+
+def test_the_prediction_table_is_not_counted_row_by_row(tmp_path, monkeypatch):
+    """`COUNT(*)` sur des dizaines de millions de prédictions durait 22 min sur le disque D: ; seule sa dernière ligne est lue."""
+    live = _live(tmp_path)
+    path = _backup(live, tmp_path / "backups")
+    seen: list[str] = []
+    real = backup_verify._ro
+
+    class Spy:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, sql, *args):
+            seen.append(sql)
+            return self.conn.execute(sql, *args)
+
+        def close(self):
+            self.conn.close()
+
+    monkeypatch.setattr(backup_verify, "_ro", lambda p: Spy(real(p)))
+    report = backup_verify.verify(path, live)
+    assert report["ok"], report["checks"]
+    assert not [sql for sql in seen if "COUNT(*)" in sql and "prediction" in sql]

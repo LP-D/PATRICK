@@ -14,8 +14,11 @@ Etapes, dans l'ordre :
                     ou suivis par une regle) puis le cycle du pilote automatique (positions, ordres). Environ 3 h.
   5. sauvegarde   : `scripts/backup_db.py` (copie de la base).
   6. synchro      : `patrick sync auto` (fusionne et publie vers le dossier OneDrive).
-  7. autres predictions : `daily_predict.py --skip-funds` = les ~1 800 autres modeles + jugement + derive (une douzaine d'heures) ;
-                    en dernier : les etapes 4 a 6 avaient toutes ete empechees par cette longue etape (journaux des 26-29/10).
+  7. autres predictions : `daily_predict.py --skip-funds` = les autres modeles (plus de 4 000 au 18/12, plus d'une journee) + jugement +
+                    derive ; en dernier : les etapes 4 a 6 avaient toutes ete empechees par cette longue etape (journaux des 26-29/10).
+                    Heure limite `--stop-at` (21 h 30, voir $StopAt) : la passe du 14/12 a dure jusqu'au 18/12 et Windows a refuse
+                    les nuits des 15, 16 et 17/12 (instance deja en cours) : ni sauvegarde ni cycle des fonds. Les modeles les plus
+                    en retard passent en premier, donc ce qui n'a pas ete fait passe en tete la nuit suivante.
   8. extinction   : voir ci-dessous.
 
 Extinction (`-End`) : `hibernate` (defaut : le PC se rallumera tout seul a la prochaine echeance), `sleep`, `shutdown`
@@ -122,6 +125,12 @@ function Patrick-Busy {
     return [bool]$busy
 }
 
+# Heure limite des "autres predictions" : 21 h 30, au moins 12 h apres le debut (lancee a 23 h, la nuit finit le lendemain a 21 h 30 ; lancee a
+# la main a 2 h, le jour meme). La tache suivante (23 h) n'est plus refusee par Windows parce que celle-ci tourne encore.
+$StopAt = (Get-Date).Date.AddHours(21.5)
+if ($StopAt -lt (Get-Date).AddHours(12)) { $StopAt = $StopAt.AddDays(1) }
+$StopAtIso = $StopAt.ToString("yyyy-MM-dd'T'HH':'mm':'sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+
 Log "===== passage de nuit (fin : $End, inactivite requise : $IdleMinutes min)$(if ($DryRun) { ' [SIMULATION]' })"
 Wait-Network
 Step "mise a jour"  @("-m", "patrick.desktop", "update")
@@ -130,7 +139,7 @@ Step "actualites"   @("-m", "patrick.cli", "news", "refresh")
 # Instantane du jour du consensus, des vendeurs a decouvert et des options des titres dont l'annonce approche : le seul moyen d'avoir un historique
 # date avec des sources gratuites (page /resultats). Court ; sans titre suivi, il ne fait rien.
 Step "resultats instantanes" @("-m", "patrick.cli", "earnings", "snapshot")
-# Les ~2 000 predictions de tous les modeles durent une douzaine d'heures : d'abord celles dont les fonds ont besoin et leur cycle,
+# Les predictions de tous les modeles durent plus d'une journee (plus de 4 900 au 18/12) : d'abord celles dont les fonds ont besoin et leur cycle,
 # puis sauvegarde et synchro, et seulement apres le reste (une nuit interrompue ne laisse plus les fonds sans cycle).
 $Predict = Join-Path $RepoDir "scripts\daily_predict.py"
 $PredictLog = Join-Path $RepoDir "runs\daily_predict.log"
@@ -156,7 +165,7 @@ Step "sauvegarde"   @((Join-Path $RepoDir "scripts\backup_db.py"))
 Step "verification de la sauvegarde" @("-m", "patrick.cli", "storage", "verify-backup")
 Step "signaux regroupes" @("-m", "patrick.cli", "audit", "signal")
 Step "synchronisation" @("-m", "patrick.cli", "sync", "auto")
-Step "autres predictions" @($Predict, "--base-dir", $RepoDir, "--log-file", $PredictLog, "--skip-funds")
+Step "autres predictions" @($Predict, "--base-dir", $RepoDir, "--log-file", $PredictLog, "--skip-funds", "--stop-at", $StopAtIso)
 # Releves de courtier deposes dans le dossier surveille (FO20 du 25/11, reglages import_folder et import_account ; sinon ne fait rien).
 Step "import des releves" @("-m", "patrick.cli", "wealth", "import-folder")
 # Alertes de prix et de changement de signal (FO16 du 25/11) : `patrick alerts add ...` ; sans alerte, ne fait rien.

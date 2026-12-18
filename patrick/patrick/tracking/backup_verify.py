@@ -4,8 +4,10 @@ La plus récente sauvegarde complète (`patrick_backup_*.db`, `tracking/backup.p
 ne crée ni `-wal` ni `-shm` à côté et n'écrit rien). Contrôles légers, en quelques secondes sur des dizaines de Go :
 - l'en-tête annonce exactement les pages du fichier (sauvegarde non tronquée) ;
 - la version de schéma est celle d'une base connue ;
-- chaque table clé se lit, et compte au plus autant de lignes que la base vivante (une sauvegarde est un instantané du passé) mais pas zéro
-  quand la base vivante en a ;
+- chaque table clé se lit, et n'est pas vide quand la base vivante a des lignes. Une sauvegarde peut en avoir PLUS que la base vivante : le
+  duel de fin d'entraînement supprime le run perdant après la copie (15/12/2026 : 8 590 runs sauvegardés, 8 587 en base, faux « PROBLÈME ») ;
+- `prediction` (des dizaines de millions de lignes) n'est pas comptée : `COUNT(*)` relisait tout son index sur le disque D:, la vérification
+  durait 22 min (15/12/2026). Le numéro de sa dernière ligne (`MAX(rowid)`, immédiat) dit qu'elle n'est pas vide ;
 - les derniers enregistrements de `prediction` se relisent (les pages de la fin du fichier sont saines).
 `full=True` ajoute `PRAGMA quick_check`, qui relit tout le fichier (plusieurs minutes sur la vraie base).
 """
@@ -36,9 +38,14 @@ def _ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{path.as_posix()}?mode=ro&immutable=1", uri=True)
 
 
+BIG_TABLES = ("prediction",)                    # mesurées par leur dernière ligne, pas comptées (voir l'en-tête)
+
+
 def _count(conn: sqlite3.Connection, table: str) -> int | None:
+    """Lignes de `table` ; pour une table de `BIG_TABLES`, le numéro de sa dernière ligne (0 si vide). `None` si illisible."""
+    sql = f"SELECT COALESCE(MAX(rowid), 0) FROM {table}" if table in BIG_TABLES else f"SELECT COUNT(*) FROM {table}"
     try:
-        return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])          # `table` vient de KEY_TABLES
+        return int(conn.execute(sql).fetchone()[0])          # `table` vient de KEY_TABLES
     except sqlite3.Error:
         return None
 
@@ -67,10 +74,10 @@ def verify(path: Path, live: sqlite3.Connection | None = None, full: bool = Fals
             live_n = _count(live, table) if live is not None else None
             if n is None:
                 check(f"table:{table}", False, "illisible")
-            elif live_n is not None:
-                check(f"table:{table}", n <= live_n and (n > 0 or live_n == 0), f"{n} lignes (base vivante : {live_n})")
             else:
-                check(f"table:{table}", True, f"{n} lignes")
+                unit = "dernière ligne n°" if table in BIG_TABLES else "lignes :"
+                detail = f"{unit} {n}" + (f" (base vivante : {live_n})" if live_n is not None else "")
+                check(f"table:{table}", n > 0 or not live_n, detail)
         try:
             rows = conn.execute("SELECT trial_id, ts, split FROM prediction ORDER BY rowid DESC LIMIT 50").fetchall()
             check("tail", True, f"{len(rows)} dernières prédictions relues")

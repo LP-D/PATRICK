@@ -38,6 +38,7 @@ from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 
+from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
@@ -77,9 +78,11 @@ class PredictOutcome:
 @dataclass
 class RunSummary:
     """Agrégat succès/échecs d'une exécution complète (tous les candidats). `aborted` : raison (déjà journalisée) d'un arrêt avant la fin,
-    disque plein ; les candidats restants n'ont alors pas été tentés."""
+    disque plein ; les candidats restants n'ont alors pas été tentés. `stopped` : l'heure limite est atteinte (`stop_at`), ce n'est pas une
+    erreur ; les candidats restants passeront en tête de la passe suivante (`order_stalest_first`)."""
     outcomes: list[PredictOutcome] = field(default_factory=list)
     aborted: str | None = None
+    stopped: str | None = None
 
     @property
     def successes(self) -> list[PredictOutcome]:
@@ -132,9 +135,37 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
     return list(latest_per_pair.values())
 
 
-def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None) -> dict:
+def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None = None) -> list[PredictCandidate]:
+    """Rotation de la passe bornée par une heure limite (18/12/2026). Les quelque 4 000 autres modèles ne tiennent plus dans une nuit : la passe du
+    14/12 a tourné jusqu'au 18/12, et Windows a refusé trois nuits de suite (ni sauvegarde, ni cycle des fonds). Les séries dont le dernier signal
+    réel (`split='live'`) est le plus ancien passent d'abord, un modèle jamais prédit avant tout ; ce que la passe n'a pas atteint passe donc en
+    tête la nuit suivante. Les modèles d'une même série (horizons, `__val`, alpha) restent ensemble : la passe réutilise ses données et ses
+    variables d'un horizon à l'autre (`RawCache`, `column_memo`), un tri modèle par modèle perdrait ce gain. Base illisible : l'ordre reçu."""
+    try:
+        conn = trackdb.connect(db_path)
+        try:
+            last = {c.trial_id: (conn.execute("SELECT MAX(ts) FROM prediction WHERE trial_id = ? AND split = 'live'",
+                                              (c.trial_id,)).fetchone()[0] or "")[:10] for c in candidates}
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("ordre de la passe : base illisible, ordre d'origine conservé")
+        return list(candidates)
+    families: dict[str, list[PredictCandidate]] = {}
+    for c in candidates:
+        families.setdefault(split_run_label(c.target)[0], []).append(c)
+    ordered = sorted(families.items(), key=lambda item: (min(last[m.trial_id] for m in item[1]), item[0]))
+    return [c for _, members in ordered for c in members]
+
+
+def _past(stop_at: datetime | None, clock) -> bool:
+    return stop_at is not None and (clock or utc_now)() >= stop_at
+
+
+def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None, stop_at: datetime | None = None, clock=None) -> dict:
     """I35 : signal du jour de chaque challenger en ombre (`split='shadow'`), après ceux des champions. Une erreur sur une ombre est
-    journalisée et n'arrête pas les autres. `{"n", "ok", "failed"}`."""
+    journalisée et n'arrête pas les autres. Passé `stop_at`, les ombres restantes sont reportées (une centaine d'ombres = plusieurs heures).
+    `{"n", "ok", "failed", "deferred"}`."""
     from patrick.tracking import champions
 
     conn = trackdb.connect(db_path)
@@ -147,15 +178,19 @@ def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None) -> 
     if predict_live_fn is None:
         from patrick.live import predict as predict_module
         predict_live_fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache())
-    ok = failed = 0
-    for shadow in shadows:
+    ok = failed = deferred = 0
+    for index, shadow in enumerate(shadows):
+        if _past(stop_at, clock):
+            deferred = len(shadows) - index
+            logger.warning("Heure limite atteinte : %d challenger(s) en ombre reporté(s) à la prochaine passe", deferred)
+            break
         try:
             predict_live_fn(shadow["run_id"], db_path=db_path, split="shadow")
             ok += 1
         except Exception:
             failed += 1
             logger.exception("shadow prediction failed for %s h=%s (run %s)", shadow["target"], shadow["horizon"], shadow["run_id"])
-    return {"n": len(shadows), "ok": ok, "failed": failed}
+    return {"n": len(shadows), "ok": ok, "failed": failed, "deferred": deferred}
 
 
 def promote_shadows(db_path: str | None = None) -> list[dict]:
@@ -292,7 +327,8 @@ def _vanished(exc: BaseException) -> bool:
 
 def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=None,
                            db_path: str | None = None, on_item=None, track_failures: bool | None = None,
-                           free_bytes_fn=None, check_every: int = DISK_CHECK_EVERY, pace=None) -> RunSummary:
+                           free_bytes_fn=None, check_every: int = DISK_CHECK_EVERY, pace=None, stop_at: datetime | None = None,
+                           clock=None) -> RunSummary:
     """Appelle `predict_live_fn(candidate.run_id, db_path=db_path)` pour
     chaque candidat, un par un. Une exception sur UN item ne doit JAMAIS
     interrompre le traitement des suivants -- try/except par item, erreur
@@ -300,6 +336,10 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
 
     `pace()` (facultatif) est appelée avant chaque modèle : l'app y met `priority.wait_for_idle`, pour que la navigation passe avant une passe de
     plusieurs heures ; la tâche de nuit n'en met pas.
+
+    `stop_at` (date avec fuseau, facultative) : heure limite. Elle est regardée avant chaque modèle ; atteinte, la boucle s'arrête proprement
+    (`RunSummary.stopped`) et les modèles restants attendent la passe suivante. La tâche de nuit la pose pour finir avant sa prochaine
+    exécution (sinon Windows refuse de la relancer). `clock()` : l'heure, injectable dans les tests.
 
     `predict_live_fn` est injectable (mocké dans les tests) ; par défaut,
     `patrick.live.predict.predict_live` avec un cache de téléchargement partagé
@@ -334,7 +374,7 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
 
     with column_memo.activate() as memo:
         summary = _predict_candidates(candidates, predict_live_fn, db_path, on_item, track_failures, guard, free_bytes_fn,
-                                      floor, check_every, pace)
+                                      floor, check_every, pace, stop_at, clock)
     if memo.hits or memo.misses:
         logger.info("variables par série : %d relues, %d calculées (%d gardées, %.0f Mo)", memo.hits, memo.misses, len(memo),
                     memo.bytes / 1e6)
@@ -342,11 +382,17 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
 
 
 def _predict_candidates(candidates: list[PredictCandidate], predict_live_fn, db_path: str | None, on_item, track_failures: bool,
-                        guard: bool, free_bytes_fn, floor: int, check_every: int, pace) -> RunSummary:
+                        guard: bool, free_bytes_fn, floor: int, check_every: int, pace, stop_at: datetime | None = None,
+                        clock=None) -> RunSummary:
     """La boucle de `run_daily_predictions`, un candidat après l'autre."""
     summary = RunSummary()
     tracker = _open_failure_tracker(db_path) if track_failures else None
     for index, candidate in enumerate(candidates):
+        if stop_at is not None and _past(stop_at, clock):
+            summary.stopped = (f"Heure limite atteinte ({stop_at.astimezone():%d/%m %H:%M}) : {len(candidates) - index} prédiction(s) reportée(s) "
+                               "à la prochaine passe, où les plus en retard passent en premier.")
+            logger.warning(summary.stopped)
+            break
         if pace is not None:
             pace()                      # passe lancée dans l'app : la navigation passe d'abord (`priority.wait_for_idle`)
         if guard and index % check_every == 0:
