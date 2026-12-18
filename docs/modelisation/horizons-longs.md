@@ -52,3 +52,7 @@ Script de mesure : rendement `s.shift(-h) / s - 1`, taux de hausse, N_eff = T / 
 - Les taux zone euro étaient absents : ECBDFR (facilité de dépôt BCE, quotidien depuis 1999) est désormais
   dans l'univers de features (pas comme cible) et donne au carry EUR/USD sa jambe euro. Niveau biaisé vers le
   bas avant 2009 (plancher du corridor BCE) ; les variations sont l'information utile.
+
+## Suite (18/12/2026)
+
+À h252, le holdout de 15 mois ne compte que 0,29 bloc indépendant et n'a qu'une direction dans 60 % des runs. Mesures, options chiffrées et proposition (h252 descriptif) : [ADR 0045](../adr/0045-juger-les-horizons-longs.md), proposée.
