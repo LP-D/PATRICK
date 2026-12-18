@@ -1,6 +1,6 @@
 # ADR 0044 — Holdout à une seule direction : ni suspect, ni comparé au duel
 
-Date : 2026-12-18. Statut : acceptée. Code : `validation/suspicion.py` (`one_direction`, `suspect_reason`), `pipeline/champion_duel.py`
+Date : 2026-12-18. Statut : acceptée, sauf la cellule vide (proposée, à confirmer par Léon). Code : `validation/suspicion.py` (`one_direction`, `suspect_reason`), `pipeline/champion_duel.py`
 (`_one_direction`, `_suspect`, `_kept_f1`, décision `holdout_not_evaluable`), `tracking/data_health.py` (`suspect_runs`),
 `tracking/retrain_advisor.py` (`ONE_DIRECTION_BLIND`, `Diagnosis.holdout_one_direction`), `webapp/launch_batches.py` (`LOST_DUELS`), `tracking/history.py` et `templates/run_detail.html`
 (bandeau), `webapp/i18n/todo.py` et `webapp/progress_steps.py` (libellés). Tests : `tests/validation/test_holdout_one_direction.py`,
@@ -40,9 +40,13 @@ fonds, signal agrégé. La page « Qualité des données » (`data_health.suspec
 - **Cellule déjà tenue :** décision `holdout_not_evaluable`. Le titulaire garde le titre ; le challenger n'est ni promu, ni archivé, ni
   élagué. Le holdout n'est pas relu pour le champion. La règle se place après celles qui ne comparent pas : champion suspect, muet ou d'avant
   une correction d'alignement, remplacé sans duel.
-- **Cellule vide :** le premier modèle est promu, comme sans holdout (`first_no_holdout`) et comme pour les 42 champions déjà en place. La
-  consigne proposait « ni promu » ; nous suivons le précédent pour garder une règle unique. Basculer vers « ni promu » ne change qu'une
-  ligne.
+- **Cellule vide : décision à confirmer par Léon.** Choix retenu en attendant : le premier modèle est promu (`promoted_first`, sans F1
+  enregistré). C'est déjà la règle sans holdout (`first_no_holdout`), et 42 champions sont déjà dans ce cas. La prédiction à cet horizon
+  continue d'exister ; un modèle jamais jugé sur le holdout prend le titre.
+  Autre option, « ni promu » : la cellule reste vide tant que le holdout n'a qu'une direction. Aucun modèle non jugé n'entre dans les
+  prédictions ni dans les fonds, mais la cible n'a pas de prédiction à cet horizon (60 % des runs h252 aujourd'hui). Pour la choisir, dans
+  `pipeline/champion_duel.py::_judge`, placer le test `if _one_direction(chal_eval) and not _ranks_by_ic(chal_eval):` (qui renvoie
+  `holdout_not_evaluable`) avant le bloc `if champion is None:`, et lire `champion` avec prudence dans son message (il vaut alors None).
 - **Valeur exacte (`__val`) :** l'IC classe encore les rendements quand ils ont tous le même signe. Le duel se joue normalement sur l'IC.
 - **Aucun F1 enregistré** (`champion.holdout_f1_dir = None`) pour un champion promu ou gardé sur un tel holdout. Sinon le duel suivant le
   prendrait pour une fuite (`f1_suspect`) et l'éjecterait sans duel : une nouvelle boucle.
