@@ -212,6 +212,25 @@ def promote_shadows(db_path: str | None = None) -> list[dict]:
         conn.close()
 
 
+def replace_legacy_champions(db_path: str | None = None) -> list[dict]:
+    """18/12/2026 : l'ombre alignée d'un champion entraîné avant une correction d'alignement prend son titre
+    (`champions.replace_legacy_champions`). Une panne est journalisée, jamais propagée."""
+    from patrick.tracking import champions
+
+    try:
+        conn = trackdb.connect(db_path)
+    except Exception:
+        logger.exception("champions d'avant correction : base illisible")
+        return []
+    try:
+        return champions.replace_legacy_champions(conn)
+    except Exception:
+        logger.exception("remplacement des champions d'avant correction impossible")
+        return []
+    finally:
+        conn.close()
+
+
 # --- Disque plein : le 15/11/2026, D: pleine, 2 984 prédictions tentées pour 2 985 échecs « [Errno 28] » sans alerte ------------------
 
 KEY_MIN_FREE_GB = "predict_min_free_gb"

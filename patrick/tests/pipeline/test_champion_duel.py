@@ -438,6 +438,53 @@ def test_a_champion_that_cannot_predict_anymore_gives_way_to_a_sane_challenger(s
     assert not _run_exists(setup.conn, "champ_run")
 
 
+def _as_fx(s, champ_rule: int, chal_rule: int) -> None:
+    """La cellule devient EURUSD=X : le champion entraîné sous la règle des séances `champ_rule`, le challenger sous `chal_rule`."""
+    def cfg(name: str, rule: int) -> RunConfig:
+        return RunConfig.model_validate({"name": name, "objective": {"target_symbol": "EURUSD=X", "horizons": [H], "regimes": ["GLOBAL"],
+                                                                     "session_rule": rule}, "validation": {"holdout_months": 15}})
+    champ, chal = cfg("old", champ_rule), cfg("new", chal_rule)
+    with s.conn:
+        s.conn.execute("UPDATE run SET target = 'EURUSD=X', config_json = ? WHERE run_id = 'champ_run'", (champ.model_dump_json(),))
+        s.conn.execute("UPDATE run SET target = 'EURUSD=X', config_json = ? WHERE run_id = 'chal_run'", (chal.model_dump_json(),))
+    s.st.config = chal
+
+
+def test_a_champion_trained_before_an_alignment_fix_gives_way_to_an_aligned_challenger(setup):
+    """18/12/2026 : le duel rejoue la RECETTE du champion avec l'alignement du challenger, la fuite n'y paraît plus et le champion gardait
+    son titre (120 duels sur 124 pour les 27 champions d'avant correction), son modèle enregistré restant celui d'avant. Un challenger
+    aligné, évaluable et sain lui succède sans duel, même moins bien noté."""
+    _as_fx(setup, champ_rule=1, chal_rule=2)
+    setup.scores["ChalAlgo"] = 0.50
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["why"] == "legacy champion"
+    cur = champions.current(setup.conn, "EURUSD=X", H)
+    assert (cur["run_id"], cur["reason"]) == ("chal_run", "replaced_legacy_champion")
+    archived = champions.list_archive(setup.conn)
+    assert [(a["run_id"], a["role"]) for a in archived] == [("champ_run", "replaced_champion")]
+    assert "alignement" in json.loads(archived[0]["duel_json"])["reason"]
+    assert not _run_exists(setup.conn, "champ_run")
+    assert [c["algo"] for c in setup.calls if c["algo"] == "ChampAlgo"] == []       # rien à rejouer : la recette n'est pas en cause
+
+
+def test_a_challenger_under_the_same_old_rule_does_not_profit_from_it(setup):
+    _as_fx(setup, champ_rule=1, chal_rule=1)
+    setup.scores["ChalAlgo"] = 0.50
+    assert _duel(setup)["decision"] == "champion_wins"
+
+
+def test_an_aligned_champion_is_judged_on_the_holdout_as_usual(setup):
+    _as_fx(setup, champ_rule=2, chal_rule=2)
+    setup.scores["ChalAlgo"] = 0.50
+    assert _duel(setup)["decision"] == "champion_wins"
+
+
+def test_a_challenger_worse_than_its_baseline_does_not_replace_a_legacy_champion(setup):
+    _as_fx(setup, champ_rule=1, chal_rule=2)
+    _dm(setup.conn, "chal_run", 2.4, 0.01)
+    assert _duel(setup)["decision"] == "worse_than_baseline_not_promoted"
+
+
 def test_a_single_day_without_prediction_does_not_cost_the_title(setup):
     from patrick.tracking import relaunch_stats
 

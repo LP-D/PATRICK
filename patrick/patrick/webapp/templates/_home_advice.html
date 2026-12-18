@@ -1,0 +1,16 @@
+{# Tuile « Conseils de lancement » de la Synthèse (`/fragments/home-advice`, `webapp/home_tiles.py::advice`) : le prochain lot « runs
+   conseillés » de /ml, résumé ; rien n'est lancé d'ici, le lot part de /ml après confirmation. #}
+{% if not advice.total %}
+<p class="hint">{{ t('ha_empty') }}</p>
+{% else %}
+<dl class="facts facts-tight">
+<div><dt>{{ t('ha_next', n=advice.batch) }}<span>{{ t('ha_next_rel', total=advice.total, never=advice.never, worst=advice.worst) }}</span></dt>
+<dd>{{ t('ha_minutes', h=((advice.minutes or 0) / 60) | num(0)) if advice.minutes else '—' }}</dd></div>
+</dl>
+<ol class="home-advice">
+{% for i in advice['items'] %}
+<li><span>{{ i.target | iname_short }}</span> <span class="hint">{{ t('adv_' ~ i.key ~ '_title') }}{% if i.worst %} · {{ t('ha_worst') }}{% endif %}</span></li>
+{% endfor %}
+</ol>
+{% endif %}
+<p class="home-links"><a href="/ml">{{ t('ha_go') }} →</a></p>

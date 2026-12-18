@@ -227,3 +227,55 @@ def test_a_shadow_without_a_kept_reference_leaves_its_cell_without_one(cell):
     _ahead(conn, champ_tid, chal_tid)
     assert len(champions.promote_ahead_shadows(conn)) == 1
     assert trackdb.get_drift_references(conn, "^TEST", 5) == []
+
+
+# -- 18/12/2026 : rattrapage des champions entraînés avant une correction d'alignement ---------------------------------------------------
+
+def _fx_cell(conn, tmp_path, champ_rule: int, shadow_rule: int):
+    """EURUSD=X h5 : un champion explicite entraîné sous la règle des séances `champ_rule`, une relance battue de peu gardée en ombre."""
+    def cfg(rule):
+        return json.dumps({"objective": {"target_symbol": "EURUSD=X", "session_rule": rule}})
+    _run(conn, "champ", target="EURUSD=X", started="-3 days")
+    champ_tid = _best(conn, tmp_path, "champ")
+    _run(conn, "chal", target="EURUSD=X", started="-1 day")
+    chal_tid = _best(conn, tmp_path, "chal", algo="LightGBM")
+    with conn:
+        conn.execute("UPDATE run SET config_json = ? WHERE run_id = 'champ'", (cfg(champ_rule),))
+        conn.execute("UPDATE run SET config_json = ? WHERE run_id = 'chal'", (cfg(shadow_rule),))
+    champions.promote(conn, "EURUSD=X", 5, "champ", champ_tid, reason="won_duel")
+    champions.keep_as_shadow(conn, "EURUSD=X", 5, "chal", chal_tid, "champ")
+    return champ_tid, chal_tid
+
+
+def test_an_aligned_shadow_replaces_a_champion_trained_before_the_fix(conn, tmp_path):
+    _fx_cell(conn, tmp_path, champ_rule=1, shadow_rule=2)
+
+    (done,) = champions.replace_legacy_champions(conn)
+
+    assert (done["run_id"], done["replaced"]) == ("chal", "champ") and "alignement" in done["reason"]
+    cur = champions.current(conn, "EURUSD=X", 5)
+    assert (cur["run_id"], cur["reason"]) == ("chal", "replaced_legacy_champion")
+    assert champions.list_shadows(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM run WHERE run_id = 'champ'").fetchone()[0] == 0
+    (archived,) = champions.list_archive(conn)
+    assert archived["role"] == "replaced_champion" and json.loads(archived["duel_json"])["rule"] == champions.RULE_LEGACY_SHADOW
+
+
+def test_a_shadow_under_the_same_old_rule_does_not_replace_it(conn, tmp_path):
+    _fx_cell(conn, tmp_path, champ_rule=1, shadow_rule=1)
+    assert champions.replace_legacy_champions(conn) == []
+    assert champions.current(conn, "EURUSD=X", 5)["run_id"] == "champ"
+
+
+def test_an_aligned_champion_keeps_its_title_and_its_shadow(conn, tmp_path):
+    _fx_cell(conn, tmp_path, champ_rule=2, shadow_rule=2)
+    assert champions.replace_legacy_champions(conn) == []
+    assert [s["run_id"] for s in champions.list_shadows(conn)] == ["chal"]
+
+
+def test_the_catch_up_does_not_depend_on_the_live_promotion_setting(conn, tmp_path):
+    from patrick.core import settings
+
+    _fx_cell(conn, tmp_path, champ_rule=1, shadow_rule=2)
+    settings.save({champions.KEY_SHADOW_AUTO_PROMOTE: False})
+    assert len(champions.replace_legacy_champions(conn)) == 1

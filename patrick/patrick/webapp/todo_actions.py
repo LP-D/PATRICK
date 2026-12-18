@@ -7,7 +7,8 @@ est un groupe (`id`) dont chaque ligne (`source` : le run ou le job d'origine) e
 dit jamais que « ce groupe, ces sources » : `launch` relit tout côté serveur, patch compris.
 
 Une ligne a un état : `todo` (à relancer), `pending` (déjà en file ou en cours), `replaced` (un run plus récent couvre déjà sa cible et
-ses horizons), `blocked` (non relançable ici, `problem` dit pourquoi), `inspect` (rien à relancer automatiquement : à lire).
+ses horizons), `redone` (une relance a été jugée au duel depuis, `outcome` dit son issue : le run qui l'a jouée a pu être élagué),
+`blocked` (non relançable ici, `problem` dit pourquoi), `inspect` (rien à relancer automatiquement : à lire).
 Seules les lignes `todo` se lancent.
 """
 from __future__ import annotations
@@ -44,6 +45,14 @@ class _Ctx:
         self.conn = conn
         self.history = history if history is not None else data_health.history_depths()
         self.pending = launch_batches.pending_pairs(conn)
+        self.judged = trackhome.judged_duels(conn)
+        self.in_title = {run_id for (run_id,) in conn.execute("SELECT run_id FROM champion")}
+
+    def relaunched(self, cells, since: str | None) -> str | None:
+        """Issue d'une relance jugée au duel après `since` sur CHAQUE cellule de `cells` (`(étiquette, horizon, run d'origine)` : le duel
+        que le run d'origine a joué à la fin de son propre entraînement ne compte pas), sinon None."""
+        outcomes = [trackhome.relaunch_outcome(self.judged, label, h, since, origin) for label, h, origin in cells]
+        return outcomes[0] if outcomes and all(outcomes) else None
 
 
 def _factor(config, patch: dict) -> float:
@@ -55,13 +64,15 @@ def _factor(config, patch: dict) -> float:
 
 
 def _item(source: str, *, state: str, at: str = "", detail: str = "", target: str = "", horizons=(), name: str = "", patch=None,
-          factor: float | None = None, problem: str | None = None, n_runs: int = 1, family: str = "ml") -> dict:
+          factor: float | None = None, problem: str | None = None, n_runs: int = 1, family: str = "ml", outcome: str | None = None) -> dict:
     return {"source": source, "state": state, "at": at, "detail": detail, "target": target, "horizons": sorted(horizons), "name": name,
-            "patch": patch or {}, "factor": factor, "problem": problem, "n_runs": n_runs, "family": family}
+            "patch": patch or {}, "factor": factor, "problem": problem, "n_runs": n_runs, "family": family, "outcome": outcome}
 
 
-def _resolve(ctx: _Ctx, source: str, patch: dict, *, at: str, detail: str, is_replaced: Callable) -> dict:
-    """La ligne d'un réentraînement : l'état de `source` (config lisible ? déjà en file ? déjà remplacé ? cible encore proposée ?). Le reste
+def _resolve(ctx: _Ctx, source: str, patch: dict, *, at: str, detail: str, is_replaced: Callable,
+             relaunched: Callable | None = None) -> dict:
+    """La ligne d'un réentraînement : l'état de `source` (config lisible ? déjà en file ? déjà remplacé ? déjà relancé et jugé, `relaunched`
+    rend alors l'issue du duel ? cible encore proposée ?). Le reste
     (historique assez long, réglages acceptés par le formulaire) se valide à la mise en file : `launch_batches.refit` coûte ~0,2 s par ligne."""
     config, errors = launch_batches.source_config(ctx.conn, source)
     if config is None:
@@ -72,6 +83,9 @@ def _resolve(ctx: _Ctx, source: str, patch: dict, *, at: str, detail: str, is_re
         return _item(source, state="pending", **fields)
     if is_replaced(config):
         return _item(source, state="replaced", **fields)
+    outcome = relaunched(config) if relaunched is not None else None
+    if outcome:
+        return _item(source, state="redone", outcome=outcome, **fields)
     if obj.target_symbol not in forms.TARGET_SOURCE_BY_SYMBOL or not is_launchable(obj.target_symbol):
         return _item(source, state="blocked", problem=f"{obj.target_symbol} : cible retirée de l'univers (série macro, variable seulement ou hors univers).", **fields)
     return _item(source, state="todo", patch=patch, factor=_factor(config, patch), **fields)
@@ -132,8 +146,10 @@ def _failures(ctx: _Ctx) -> tuple[int, list[dict]]:
             by_kind.setdefault(f["kind"], []).append(_item(f["id"], state="inspect", at=f["at"], detail=f["error"], target=f["target"],
                                                           name=f["name"]))
             continue
-        by_kind.setdefault(f["kind"], []).append(_resolve(ctx, f["id"], patch, at=f["at"], detail=f["error"],
-                                                          is_replaced=_replaced_after(ctx.conn, f["at"])))
+        by_kind.setdefault(f["kind"], []).append(_resolve(
+            ctx, f["id"], patch, at=f["at"], detail=f["error"], is_replaced=_replaced_after(ctx.conn, f["at"]),
+            relaunched=lambda config, f=f: ctx.relaunched([(config.objective.run_label(), h, f["id"]) for h in config.objective.horizons],
+                                                          f["at"])))
     groups = [_group(kind, items, kind in FAILURE_PATCH) for kind, items in by_kind.items()]
     return len(recent), _order(groups)
 
@@ -191,10 +207,14 @@ def _suspect(ctx: _Ctx) -> tuple[int, list[dict]]:
     for rows in launches.values():
         newest = max(r["started_at"] or "" for r in rows)
         replaced = _sane_after(sane_latest, [(html.unescape(r["target"]), r["horizon"]) for r in rows], newest)
+        # Une relance jugée depuis règle les runs suspects hors titre ; un champion suspect reste à relancer tant qu'il est en titre.
+        relaunched = None if any(r["run_id"] in ctx.in_title for r in rows) else (
+            lambda config, rows=rows, newest=newest: ctx.relaunched([(html.unescape(r["target"]), r["horizon"], r["run_id"]) for r in rows],
+                                                                    newest))
         rep = rows[0]
         at, detail = (rep["started_at"] or "")[:16], rep["suspect"]
         if _suspect_category(rep) == "fx":
-            item = _resolve(ctx, rep["run_id"], {}, at=at, detail=detail, is_replaced=replaced)
+            item = _resolve(ctx, rep["run_id"], {}, at=at, detail=detail, is_replaced=replaced, relaunched=relaunched)
             by_group["fx_rule1"].append({**item, "n_runs": len(rows)})
             continue
         leak = _leak_patch(ctx, rep["run_id"], detail)
@@ -203,7 +223,8 @@ def _suspect(ctx: _Ctx) -> tuple[int, list[dict]]:
                                             name=rep.get("name") or "", n_runs=len(rows)))
             continue
         key, patch = leak
-        by_group[key].append({**_resolve(ctx, rep["run_id"], patch, at=at, detail=detail, is_replaced=replaced), "n_runs": len(rows)})
+        by_group[key].append({**_resolve(ctx, rep["run_id"], patch, at=at, detail=detail, is_replaced=replaced, relaunched=relaunched),
+                              "n_runs": len(rows)})
 
     groups = [_group(gid, items, gid != "manual") for gid, items in by_group.items() if items]
     if macro:

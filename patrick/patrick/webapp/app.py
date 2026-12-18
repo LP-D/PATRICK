@@ -90,6 +90,7 @@ from patrick.webapp import (
     forms_rl,
     fund_visuals,
     home_board,
+    home_tiles,
     icons,
     instruments,
     launch_batches,
@@ -954,6 +955,36 @@ def home_signals_fragment(request: Request):
     return templates.TemplateResponse(
         request, "_home_signals.html", {"map": home_board.signal_map(snap.value["consensus"], proven), **_i18n_context(request)},
     )
+
+
+@app.get("/fragments/home-funds")
+def home_funds_fragment(request: Request):
+    """Tuile « Fonds, dernière séance » de la Synthèse : lue dans la vue des fonds (`FUND_OVERVIEW`), jamais calculée ici."""
+    snap = cached_views.FUND_OVERVIEW.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_fragment(request, (cached_views.FUND_OVERVIEW, None, None))
+    return templates.TemplateResponse(request, "_home_funds.html", {"days": home_tiles.fund_day(snap.value), **_i18n_context(request)})
+
+
+@app.get("/fragments/home-journal")
+def home_journal_fragment(request: Request):
+    """Tuile « Dernières 24 heures » : lancements terminés, nouveaux champions, erreurs, et la passe de prédictions (quelques lignes de la base)."""
+    conn = trackdb.connect()
+    try:
+        log = home_tiles.journal(conn)
+    finally:
+        conn.close()
+    return templates.TemplateResponse(request, "_home_journal.html", {
+        "log": log, "live_pass": home_tiles.predictions_pass(live_refresh.read_pass_state()), **_i18n_context(request)})
+
+
+@app.get("/fragments/home-advice")
+def home_advice_fragment(request: Request):
+    """Tuile « Conseils de lancement » : le lot « runs conseillés » résumé (`LAUNCH_ADVICE`, calculé en tâche de fond à la première demande)."""
+    snap = cached_views.LAUNCH_ADVICE.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_fragment(request, (cached_views.LAUNCH_ADVICE, None, None))
+    return templates.TemplateResponse(request, "_home_advice.html", {"advice": snap.value, **_i18n_context(request)})
 
 
 @app.get("/api/preview/{symbol}")
