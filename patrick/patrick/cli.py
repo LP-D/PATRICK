@@ -1162,6 +1162,68 @@ def champions_init_cmd(
         conn.close()
 
 
+@champions_app.command(name="repair-sync")
+def champions_repair_sync_cmd(
+    apply: bool = typer.Option(False, "--apply", help="Appliquer (défaut : simulation en lecture seule, rien n'est modifié)"),
+) -> None:
+    """Rend leur titre aux champions écrasés par un run revenu de l'autre PC (avant la PR 167, un champion détrôné et élagué ici
+    revenait par la synchronisation), puis élague à nouveau les runs élagués revenus. Voir `tracking/champion_repair.py`.
+    La simulation ouvre la base en lecture seule. L'application est refusée tant qu'un worker tourne ou qu'un échange avec
+    l'autre PC est en cours : les suppressions ne doivent jamais concurrencer un run."""
+    import sqlite3
+    from pathlib import Path
+
+    from patrick.sync import core as sync_core
+    from patrick.tracking import champion_repair
+    from patrick.tracking import jobs as jobs_db
+
+    db_path = paths.db_path()
+    if not apply:
+        conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        try:
+            plan = champion_repair.plan(conn)
+            n_predictions = champion_repair.count_predictions(conn, plan["returned"] + [c["zombie"] for c in plan["cells"]])
+        finally:
+            conn.close()
+        _echo_repair_plan(plan)
+        typer.echo(f"Simulation : {len(plan['cells'])} titre(s) rendu(s), {len(plan['kept'])} cellule(s) laissée(s) telle(s) quelle(s), "
+                   f"{len(plan['cells']) + len(plan['returned'])} run(s) à élaguer ({n_predictions} prédiction(s)). Rien n'a été modifié -- "
+                   "relance avec --apply pour appliquer, worker arrêté.")
+        return
+    conn = trackdb.connect()
+    try:
+        running = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
+        if running or jobs_db.worker_is_alive(conn):
+            typer.echo("Un run est en cours : réparation refusée, relance-la quand plus aucun run ne tourne.")
+            raise typer.Exit(code=1)
+        try:
+            with sync_core.exchange_lock():
+                plan = champion_repair.plan(conn)
+                _echo_repair_plan(plan)
+                undo = champion_repair.save_champions(conn, db_path)
+                summary = champion_repair.apply(conn)
+        except sync_core.SyncError as exc:
+            typer.echo(f"Réparation refusée : {exc}. Relance-la quand l'échange est fini.")
+            raise typer.Exit(code=1) from exc
+        for failure in summary["failed"]:
+            typer.echo(f"Échec sur {failure['run_id']} : {failure['error']}")
+        typer.echo(f"Fait : {len(summary['restored'])} titre(s) rendu(s), {len(summary['restored']) + len(summary['pruned'])} run(s) "
+                   f"élagué(s), {len(summary['failed'])} échec(s). Champions d'avant : {undo}")
+        if summary["failed"]:
+            raise typer.Exit(code=1)
+    finally:
+        conn.close()
+
+
+def _echo_repair_plan(plan: dict) -> None:
+    for c in plan["cells"]:
+        depth = f", en remontant {c['depth']} remplacement(s) de plus" if c["depth"] else ""
+        drift = "" if c["drift_reference"] else ", sans référence de dérive"
+        typer.echo(f"{c['target']:<12} h={c['horizon']:<4} {c['zombie']} -> {c['heir']}{depth}{drift}")
+    for c in plan["kept"]:
+        typer.echo(f"{c['target']:<12} h={c['horizon']:<4} {c['zombie']} reste en titre : {c['problem']}")
+
+
 @sync_app.command(name="push")
 def sync_push_cmd(
     to: str = typer.Option("github", "--to", help="'github' (release data-latest du dépôt) ou un dossier "
