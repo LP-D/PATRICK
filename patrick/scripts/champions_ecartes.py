@@ -2,13 +2,15 @@
 
 LECTURE SEULE (`mode=ro`) : sans risque pendant qu'un worker tourne. Voir `patrick.sync.merge.discarded_here` (18/12/2026).
 
-    python scripts/champions_ecartes.py [chemin de patrick.db]
+    python scripts/champions_ecartes.py [chemin de patrick.db, par défaut celle de `paths.db_path()`]
 """
 from __future__ import annotations
 
 import sqlite3
 import sys
 from pathlib import Path
+
+from patrick.core import paths
 
 DISCARDED = "SELECT run_id FROM model_archive WHERE pruned = 1 OR role = 'replaced_champion'"
 
@@ -35,4 +37,4 @@ def main(db_path: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else str(Path.home() / ".patrick" / "patrick.db")))
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else paths.db_path()))
