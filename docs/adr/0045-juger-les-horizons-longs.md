@@ -62,12 +62,12 @@ Base réelle, lecture seule, meilleur essai de chaque run terminé.
   - Aux horizons courts, le recouvrement touche h - 1 lignes (9 à h10) : négligeable, mais présent.
 - **Usage actuel de h252.**
   - Duels : 101 au total. 47 « suspect non promu » (avant l'ADR 0044), 28 premiers modèles promus, 15 victoires du
-    challenger et 11 du champion. Seuls 18 duels ont été jugés sur l'AUC.
+    challenger et 11 du champion. Seuls 18 duels ont enregistré le critère « AUC + Brier ».
   - Champions : 109, dont 71 de direction et 38 de valeur exacte. 86 sont des premiers modèles, 15 ont gagné un duel et
     8 ont remplacé un champion suspect.
   - Fonds : aucune des 3 521 règles de fonds n'a jamais suivi un modèle h252. Aucun signal regroupé (`pooled_signal`) à
     h252. `/portfolio` ne lit que les horizons 1 à 10 par défaut.
-  - Calcul : 207 runs h252 depuis novembre (93 en novembre, 114 du 1er au 18 décembre). Les 9 lots qui ne contiennent
+  - Calcul : 207 runs h252 lancés depuis novembre (93 en novembre, 114 du 1er au 18 décembre). Les 9 lots qui ne contiennent
     que h252 ont duré 55 min en médiane. Les autres lots mêlent h252 aux horizons courts, par exemple (15, 20, 30, 252).
 
 ## Options chiffrées
