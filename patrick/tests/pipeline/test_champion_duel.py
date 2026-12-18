@@ -771,3 +771,47 @@ def test_a_one_direction_value_model_is_still_judged_on_its_ic(setup, monkeypatc
     assert d["decision"] == "challenger_wins" and d["criterion"] == metric_panel.CRITERION_IC
     cur = champions.current(setup.conn, "^TEST", H)
     assert cur["run_id"] == "chal_run" and cur["holdout_f1_dir"] is None
+
+
+# -- horizon descriptif (ADR 0045) ---------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def descriptive(monkeypatch):
+    """L'horizon des tests (H) devient descriptif, comme h252 depuis l'ADR 0045."""
+    from patrick.config import defaults as D
+
+    monkeypatch.setattr(D, "DESCRIPTIVE_HORIZONS", frozenset({H}))
+
+
+def test_at_a_descriptive_horizon_the_champion_keeps_the_title_without_a_holdout_replay(setup, descriptive):
+    d = _duel(setup)                                                           # le challenger est mieux noté (0,60 contre 0,55)
+    assert d["decision"] == "descriptive_not_compared" and d["champion"] == "champ_run"
+    assert champions.current(setup.conn, "^TEST", H)["run_id"] == "champ_run"
+    assert champions.list_archive(setup.conn) == []
+    assert _run_exists(setup.conn, "chal_run") and _run_exists(setup.conn, "champ_run")
+    assert not [c for c in setup.calls if c["algo"] == "ChampAlgo"], "le titulaire n'est pas rejoué"
+
+
+def test_at_a_descriptive_horizon_an_empty_cell_takes_its_first_model(setup, descriptive):
+    with setup.conn:
+        setup.conn.execute("UPDATE run SET status = 'failed' WHERE run_id = 'champ_run'")
+    assert _duel(setup)["decision"] == "promoted_first"
+
+
+def test_at_a_descriptive_horizon_a_legacy_champion_is_still_replaced(setup, descriptive):
+    _as_fx(setup, champ_rule=1, chal_rule=2)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["why"] == "legacy champion"
+
+
+def test_at_a_descriptive_horizon_a_champion_failing_in_live_use_still_loses_the_title(setup, descriptive):
+    setup.scores["ChalAlgo"] = 0.50
+    _champion_live_rows(setup.conn, setup.champ_tid, 40, 5)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["live_override"] is True
+
+
+def test_a_descriptive_duel_counts_as_a_lost_relaunch():
+    from patrick.webapp import launch_batches
+
+    assert "descriptive_not_compared" in launch_batches.LOST_DUELS

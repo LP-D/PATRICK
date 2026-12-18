@@ -356,6 +356,21 @@ def test_the_recommended_lot_takes_the_best_proposal_for_each_target(conn):
     assert launch_batches.summarize(items)["by_key"] == {"fix_leak": 1}
 
 
+def test_the_recommended_lot_skips_runs_at_a_descriptive_horizon(conn):
+    """ADR 0045 : la cible garde ses relances, tirées de son dernier run à un horizon non descriptif, et le lot relancé perd h252."""
+    _suspect_run(conn, "r5", "^VIX", 5)
+    _suspect_run(conn, "r252", "^VIX", 252)                                   # plus récent, mais descriptif
+    launch_batches._advice_cache.clear()
+    items = launch_batches.recommended(conn, {})
+    assert [(i["run_id"], i["target"]) for i in items] == [("r5", "^VIX")]
+    with conn:
+        conn.execute("UPDATE run SET config_json = ? WHERE run_id = 'r5'", (json.dumps({**_cfg("^VIX", (5, 252)), "name": "r5"}),))
+    launch_batches._advice_cache.clear()
+    config, errors = launch_batches.build_recommended_config(conn, "r5", items[0]["key"], {})
+    assert not errors and config.objective.horizons == [5]
+    launch_batches._advice_cache.clear()
+
+
 def test_the_parallel_analysis_gives_the_same_lot_and_reports_its_progress(conn):
     """Le lot analyse chaque cible (plusieurs minutes sur la vraie base) : en plusieurs fils, avec un avancement lisible par la page."""
     for i, target in enumerate(("^VIX", "GC=F", "^GSPC", "CL=F")):

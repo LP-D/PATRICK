@@ -14,7 +14,8 @@ def test_required_months_follow_the_longest_non_descriptive_horizon():
     assert D.required_holdout_months([1, 5, 10, 15]) is None
     assert D.required_holdout_months([5, 20]) == 18
     assert D.required_holdout_months([20, 30]) == 24
-    assert D.required_holdout_months([1, 252]) == 24                 # au-delà de h30 : maximum du schéma
+    assert D.required_holdout_months([1, 60]) == 24                  # au-delà de h30 : maximum du schéma
+    assert D.required_holdout_months([1, 252]) is None               # h252 descriptif (ADR 0045)
     assert D.required_holdout_months([5, *D.DESCRIPTIVE_HORIZONS]) is None
     assert D.required_holdout_months([]) is None
 

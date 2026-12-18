@@ -46,7 +46,10 @@ SELECTABLE_HORIZONS = sorted(set(DEFAULT_HORIZONS) | set(MODERATE_HORIZONS) | se
 # (/portfolio, patrimoine signal replay), labelled "descriptif" everywhere.
 # On real prices, beating "always up" significantly at these horizons would
 # need ~98-100 % accuracy on the S&P 500 over its whole history.
-DESCRIPTIVE_HORIZONS = frozenset({504, 756})
+# ADR 0045 (décision de Léon du 2026-12-18) : h252 aussi. Son holdout de 15 mois ne compte que 0,29 bloc indépendant et n'a
+# qu'une direction dans 60 % des runs ; ses plis walk-forward restent sous 15 blocs. Aux horizons descriptifs, le duel ne compare
+# plus les modèles (`champion_duel`, décision `descriptive_not_compared`) et le conseiller ne propose plus de relance.
+DESCRIPTIVE_HORIZONS = frozenset({252, 504, 756})
 DEFAULT_FEATURE_FAMILIES = ["technical", "interactions", "spike", "vol_models", "macro"]
 
 # Phase 2 (feature/guida-features-full) -- the 14 lookback windows (trading

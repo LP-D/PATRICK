@@ -232,7 +232,7 @@ def _open_horizons(d: Diagnosis) -> list[int]:
     """Les horizons plus longs que cette cible n'a PAS encore : relancer un horizon qui a déjà son champion refait le même modèle
     avec les mêmes réglages et joue son remplacement à pile ou face. Le 2026-11-12, 152 des 198 relances « signal absent » d'un lot
     visaient au moins un horizon déjà couvert, 86 ne visaient que cela."""
-    return [h for h in _next_horizons(d.horizon) if h not in d.covered_horizons]
+    return [h for h in _next_horizons(d.horizon) if h not in d.covered_horizons and h not in D.DESCRIPTIVE_HORIZONS]
 
 
 def _rule_fix_leak(d: Diagnosis) -> Suggestion | None:
@@ -448,13 +448,14 @@ def _rule_try_alpha(d: Diagnosis) -> Suggestion | None:
 
 
 def _rule_best_horizon(d: Diagnosis) -> Suggestion | None:
-    if d.suspect or len(d.horizon_auc) < 3:
+    aucs = {h: auc for h, auc in d.horizon_auc.items() if h not in D.DESCRIPTIVE_HORIZONS}      # ADR 0045 : jamais un horizon descriptif
+    if d.suspect or len(aucs) < 3:
         return None
-    best_h, best = max(d.horizon_auc.items(), key=lambda kv: kv[1])
-    worst = min(d.horizon_auc.values())
+    best_h, best = max(aucs.items(), key=lambda kv: kv[1])
+    worst = min(aucs.values())
     if best - worst < 0.03 or best < CHANCE_AUC:
         return None
-    ladder = sorted(d.horizon_auc)
+    ladder = sorted(aucs)
     i = ladder.index(best_h)
     around = ladder[max(0, i - 1): i + 2]
     return Suggestion("best_horizon", _clip(40 + (best - worst) * 400, 0, 70), {"horizons": around},
@@ -481,9 +482,25 @@ RULES = (_rule_fix_leak, _rule_signal_absent, _rule_no_edge, _rule_overfit, _rul
          _rule_try_alpha, _rule_best_horizon, _rule_faster_iteration, _rule_robustness_seed)
 
 
+def _without_descriptive(patch: dict, view: dict) -> dict | None:
+    """ADR 0045 : `patch` avec les horizons du lot relancé privés des horizons descriptifs (une relance ne peut plus y prendre le titre) ;
+    `None` quand il n'en reste aucun."""
+    horizons = patch.get("horizons", view.get("horizons"))
+    if not horizons:
+        return patch
+    kept = [h for h in horizons if int(h) not in D.DESCRIPTIVE_HORIZONS]
+    if not kept:
+        return None
+    return {**patch, "horizons": kept} if len(kept) != len(horizons) else patch
+
+
 def advise(diag: Diagnosis, *, limit: int = 6, stats: dict | None = None) -> list[Suggestion]:
     """Les propositions de réentraînement, de la plus pertinente à la moins pertinente (à score égal : la moins chère d'abord). `stats` : le bilan des duels par
-    suggestion (`relaunch_stats.suggestion_stats`), qui nuance le score d'une clé une fois assez de duels observés (sans effet avant)."""
+    suggestion (`relaunch_stats.suggestion_stats`), qui nuance le score d'une clé une fois assez de duels observés (sans effet avant).
+
+    ADR 0045 : aucune proposition pour un run à un horizon descriptif, et les horizons descriptifs sortent du lot de toute relance proposée."""
+    if diag.horizon in D.DESCRIPTIVE_HORIZONS:
+        return []
     out: list[Suggestion] = []
     seen: set[str] = set()
     for rule in RULES:
@@ -491,6 +508,10 @@ def advise(diag: Diagnosis, *, limit: int = 6, stats: dict | None = None) -> lis
         if s is None or s.key in seen:
             continue
         seen.add(s.key)
+        patch = _without_descriptive(s.patch, diag.view)
+        if patch is None:
+            continue
+        s.patch = patch
         if s.patch:
             after = {**diag.view, **{k: v for k, v in s.patch.items() if k in diag.view}}
             s.changes = [{"field": k, "before": diag.view.get(k), "after": v} for k, v in s.patch.items()

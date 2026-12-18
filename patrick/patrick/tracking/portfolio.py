@@ -303,7 +303,7 @@ def portfolio_overview(
                       for g, v in D.DEFAULT_TARGET_GROUPS.items() if g not in D.NON_TARGET_GROUPS}
                      if target_groups is None else target_groups)
     horizons = list(D.DEFAULT_HORIZONS) if horizons is None else horizons
-    # 504/756 days are descriptive (decision of 2026-09-26): never a signal here.
+    # Descriptive horizons (252/504/756 days, decisions of 2026-09-26 and ADR 0045): never a signal here.
     horizons = [h for h in horizons if h not in D.DESCRIPTIVE_HORIZONS]
     all_symbols = [sym for items in target_groups.values() for sym, _ in items]
 

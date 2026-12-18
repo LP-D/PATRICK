@@ -16,6 +16,9 @@ data snapshot and pre-holdout bars, with this run's target definition
 scores the challenger (`engine._evaluate_holdout`). Its feature pool is
 rebuilt only if its feature settings differ from this run's.
 
+At a descriptive horizon (`D.DESCRIPTIVE_HORIZONS`, ADR 0045) the holdout never decides: the champion keeps the title
+(`descriptive_not_compared`) unless a rule that does not compare replaces it.
+
 When a duel cannot compare both on the same holdout (no holdout: CPCV or a
 history too short; one side below the minimum row counts), nothing changes:
 no promotion, nothing archived or pruned. A duel that fails keeps the status
@@ -37,6 +40,7 @@ import traceback
 import numpy as np
 import pandas as pd
 
+from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.core import settings
 from patrick.pipeline import engine
@@ -453,6 +457,18 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     legacy = legacy_reason(st, champion)
     if legacy is not None:
         return _replace_legacy_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, legacy)
+    if horizon in D.DESCRIPTIVE_HORIZONS:
+        # ADR 0045 (décision de Léon du 2026-12-18) : à un horizon descriptif, le holdout ne départage pas deux modèles (h252 : 0,29 bloc
+        # indépendant, une seule direction dans 60 % des runs). Le titulaire garde le titre, sans relire le holdout pour lui ; ni archive ni
+        # élagage, comme `holdout_not_evaluable`. Seul un champion nettement sous le hasard en réel suit encore la règle d'avant.
+        live = _champion_live(st.conn, champion, horizon)
+        if not (live and live["failing"]):
+            if champion.get("implicit"):
+                # Titulaire implicite (dernier run terminé, sans ligne `champion`) : inscrit, sinon le run qui vient de finir le deviendrait.
+                champions.promote(st.conn, target, horizon, champion["run_id"], champion["trial_id"], reason="kept_descriptive",
+                                  holdout_f1_dir=champion.get("holdout_f1_dir"))
+            return {"decision": "descriptive_not_compared", "why": f"horizon descriptif ({horizon} j) : le holdout ne départage pas",
+                    "champion": champion["run_id"], "challenger_f1_dir": chal_f1, **({"champion_live": live} if live else {})}
     if _one_direction(chal_eval) and not _ranks_by_ic(chal_eval):
         # ADR 0044 : un holdout sans les deux directions ne classe pas deux modèles de direction (AUC indéfinie, F1 trivial). Ni suspect ni
         # promu : le titulaire garde le titre, sans relire le holdout pour lui.

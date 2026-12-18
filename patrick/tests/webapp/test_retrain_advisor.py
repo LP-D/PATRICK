@@ -208,6 +208,19 @@ def test_the_best_horizon_of_a_multi_horizon_launch_is_singled_out():
     assert "best_horizon" not in keys(diag(horizon_auc={1: 0.55, 2: 0.56, 3: 0.55}))
 
 
+def test_nothing_is_proposed_for_a_run_at_a_descriptive_horizon():
+    """ADR 0045 : à h252 (descriptif), une relance ne peut plus prendre le titre."""
+    assert advise(diag(horizon=252, auc_test=0.505, auc_holdout=0.50), limit=20) == []
+
+
+def test_descriptive_horizons_leave_the_relaunched_lot():
+    out = advise(diag(view={**VIEW, "horizons": [5, 252]}, horizon=5), limit=20)
+    assert out and all(s.patch["horizons"] == [5] for s in out)
+    assert next(s for s in out if s.key == "seed_check").changes[-1] == {"field": "horizons", "before": [5, 252], "after": [5]}
+    best = next(s for s in advise(diag(horizon_auc={1: 0.50, 2: 0.52, 3: 0.55, 5: 0.60, 252: 0.70})) if s.key == "best_horizon")
+    assert best.patch["horizons"] == [3, 5]                                    # 252 ne compte pas parmi les horizons d'un lancement
+
+
 def test_every_suggestion_gives_its_texts_all_the_figures_they_name():
     """Un texte « pourquoi / à essayer » qui cite une variable absente des chiffres de sa règle faisait échouer toute la page du run
     (`KeyError: 'best_h'`, règle du meilleur horizon)."""

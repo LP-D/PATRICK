@@ -299,7 +299,7 @@ templates.env.globals["instrument_names"] = instruments.names_for_browser
 templates.env.globals["instr_name"] = instruments.display_instrument
 templates.env.globals["asset"] = asset
 templates.env.globals["nav_icon"] = icons.nav_icon
-# 504/756-day horizons are descriptive (decision of 2026-09-26): labelled everywhere.
+# 252/504/756-day horizons are descriptive (decisions of 2026-09-26 and ADR 0045): labelled everywhere.
 templates.env.globals["descriptive_horizons"] = D.DESCRIPTIVE_HORIZONS
 # Bandeau « disque de données introuvable » (base_v2.html, sur toutes les pages) : relu à chaque affichage.
 templates.env.globals["data_root_missing"] = paths.data_root_missing
@@ -2512,7 +2512,7 @@ BL_DEFAULT_HORIZON = 5
 
 
 def _bl_horizons() -> list[int]:
-    """Horizons proposés à Black-Litterman : les horizons sélectionnables hors horizons descriptifs (504/756 j)."""
+    """Horizons proposés à Black-Litterman : les horizons sélectionnables hors horizons descriptifs (252/504/756 j)."""
     return [h for h in D.SELECTABLE_HORIZONS if h not in D.DESCRIPTIVE_HORIZONS]
 
 
