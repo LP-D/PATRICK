@@ -1,5 +1,5 @@
-"""`scripts/mesure_holdout_horizons.py` (ADR 0045) : blocs du holdout, holdouts à une seule direction, fenêtres et accord à l'horizon long,
-sur une base de test construite par `tracking/db.py` (migrations comprises)."""
+"""`scripts/mesure_holdout_horizons.py` (ADR 0045, 0046) : blocs du holdout, holdouts à une seule direction, fenêtres et accord à l'horizon
+long, duels classés par taille du holdout, sur une base de test construite par `tracking/db.py` (migrations comprises)."""
 from __future__ import annotations
 
 import importlib.util
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from patrick.tracking import db
+from patrick.tracking import db, relaunch_stats
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "mesure_holdout_horizons.py"
 UP, DOWN = 3, 0
@@ -36,6 +36,11 @@ def _run(conn, run_id: str, horizon: int, folds: list[list[int]], holdout: list[
         db.add_predictions(conn, trial_id, k, "test", _dates(start, len(labels)), labels, labels)
         start += len(labels)
     db.add_predictions(conn, trial_id, 0, "holdout", _dates(start, len(holdout)), holdout, holdout)
+    # Le duel de fin de run : lecture du holdout par le challenger (registre, migration 0038), puis son issue.
+    db.record_holdout_access(conn, "^GSPC", horizon, "champion_duel_challenger", run_id=run_id, n_rows=len(holdout))
+    relaunch_stats.record_duel(conn, job_id=None, run_id=run_id, target="^GSPC", horizon=horizon,
+                               decision={"decision": "challenger_wins", "criterion": "AUC_dir+Brier_up",
+                                         "challenger_score": 0.6, "champion_score": 0.5})
 
 
 @pytest.fixture
@@ -51,7 +56,7 @@ def db_path(tmp_path) -> str:
 
 
 def test_report_counts_blocks_one_direction_windows_and_agreement(script, db_path, capsys):
-    assert script.main(db_path, 252) == 0
+    assert script.main(db_path, 252, n_sims=50) == 0
     out = capsys.readouterr().out
     # h10 : 300 lignes / 10 = 30 blocs, deux directions, au-dessus du seuil.
     assert "   10 | 1 | 1 | 300/300/300 | 30.00 | 0 % | 0 % | 80.0 | 0 %" in out
@@ -63,9 +68,20 @@ def test_report_counts_blocks_one_direction_windows_and_agreement(script, db_pat
     assert "dernière étiquette du dernier pli = étiquette du holdout : 100 % des lignes en moyenne (1 cibles)" in out
     assert "règles de fonds sur un modèle h252 : 0 sur 0 (actives : 0)" in out
     assert "dm_result : 0 lignes, 0 avec une p-value" in out
+    # Duels : 300 lignes à h10 = 30 blocs (au-dessus du seuil), 70 lignes à h252 = 0,28 bloc (sous le seuil).
+    assert "   10 | 0/1/0 | 0/0/0 | 0" in out
+    assert "   252 | 1/0/0 | 0/0/0 | 0" in out
+    assert "5. Écart d'AUC à talent égal" in out and "   10 lignes : challenger devant" in out
+
+
+def test_equal_talent_gap_shrinks_with_the_number_of_independent_rows(script, capsys):
+    script.equal_talent_gaps(rows=(10, 300), n_sims=300)
+    lines = {int(line.split()[0]): line for line in capsys.readouterr().out.splitlines() if " lignes : " in line}
+    median = {n: float(line.split("écart gagnant médian ")[1].split(",")[0]) for n, line in lines.items()}
+    assert median[10] > 0.1 and median[300] < 0.05
 
 
 def test_report_reads_the_database_without_writing(script, db_path):
     before = Path(db_path).read_bytes()
-    script.main(db_path, 252)
+    script.main(db_path, 252, n_sims=50)
     assert Path(db_path).read_bytes() == before

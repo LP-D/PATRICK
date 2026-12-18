@@ -646,6 +646,59 @@ def test_a_champion_failing_in_live_use_still_loses_to_a_win_in_the_noise(setup,
     assert d["decision"] == "challenger_wins" and d.get("live_override") and "in_noise" not in d
 
 
+# -- ADR 0046 : victoire sur l'AUC sous 15 blocs indépendants, non testable ---------------------------------------------------------
+
+def _untestable(n_rows: int):
+    """DeLong enregistré mais non calculé (moins de `MIN_BLOCKS` blocs) : p et z NaN, `n` lignes communes."""
+    nan = float("nan")
+    return lambda chal_eval, champ_eval, horizon: {"auc_challenger": 0.6, "auc_champion": 0.55, "z": nan, "p_value": nan, "n": n_rows}
+
+
+def test_untestable_gate_only_judges_auc_duels_under_the_block_minimum():
+    from patrick.validation.forecast_tests import MIN_BLOCKS
+
+    gate = champion_duel.untestable_gate(metric_panel.CRITERION_AUC_BRIER, {"n": 290}, 30, 0.05)
+    assert gate == {"alpha": 0.05, "p_one_sided": None, "significant": False, "testable": False, "blocks": 9.67, "min_blocks": MIN_BLOCKS}
+    assert champion_duel.untestable_gate(metric_panel.CRITERION_AUC, {"n": 300}, 20, 0.05) is None          # 15 blocs : testable
+    assert champion_duel.untestable_gate(metric_panel.CRITERION_AUC, {"n": 299}, 20, 0.05)["blocks"] == 14.95
+    assert champion_duel.untestable_gate(metric_panel.CRITERION_MCC, {"n": 10}, 30, 0.05) is None          # pas d'AUC : règle d'avant
+    assert champion_duel.untestable_gate(metric_panel.CRITERION_AUC, None, 30, 0.05) is None               # rien d'enregistré
+    assert champion_duel.untestable_gate(metric_panel.CRITERION_AUC, {"n": 10}, 30, 0.0) is None           # réglage à 0
+
+
+def test_an_auc_win_under_fifteen_blocks_keeps_the_champion_and_shadows_the_challenger(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _untestable(14 * H))
+    d = _duel(setup)
+    assert d["decision"] == "champion_wins" and d["untestable"] and "in_noise" not in d and d["shadow"] == "chal_run"
+    assert d["delong_gate"]["testable"] is False and d["delong_gate"]["blocks"] == 14.0
+    assert champions.current(setup.conn, "^TEST", H)["run_id"] == "champ_run"
+    assert _run_exists(setup.conn, "champ_run")
+    (archived,) = champions.list_archive(setup.conn)
+    duel = json.loads(archived["duel_json"])
+    assert duel["rule"] == champion_duel.RULE_UNTESTABLE and duel["winner"] == "champion"
+
+
+def test_an_auc_win_with_enough_blocks_but_no_p_value_keeps_the_rule_of_before(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _untestable(15 * H))      # variance nulle, par exemple
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and "delong_gate" not in d
+
+
+def test_the_machine_setting_at_zero_also_lifts_the_block_minimum(setup, monkeypatch):
+    from patrick.core import settings
+
+    settings.save({champion_duel.KEY_DELONG_ALPHA: 0})
+    monkeypatch.setattr(champion_duel, "delong_record", _untestable(10 * H))
+    assert _duel(setup)["decision"] == "challenger_wins"
+
+
+def test_a_champion_failing_in_live_use_still_loses_to_an_untestable_win(setup, monkeypatch):
+    monkeypatch.setattr(champion_duel, "delong_record", _untestable(10 * H))
+    _champion_live_rows(setup.conn, setup.champ_tid, 120, 30)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d.get("live_override") and "untestable" not in d
+
+
 def test_a_shadow_kept_for_a_win_in_the_noise_keeps_its_own_drift_reference(setup, drift, monkeypatch):
     monkeypatch.setattr(champion_duel, "delong_record", _delong(0.8, 0.42))
     _duel(setup)

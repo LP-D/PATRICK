@@ -4,7 +4,9 @@ walk-forward run, once per exported horizon.
 Rule (ADR 0023, `validation/metric_panel.py`): the new run's model (challenger) replaces the model in title
 (champion) only if it RANKS better -- `AUC_dir` strictly greater -- WITHOUT less reliable probabilities -- `Brier_up` at most
 `BRIER_TOLERANCE` above the champion's -- on the SAME holdout (the AUC alone when a side has no Brier, `MCC_4cls` when a side has
-no P(up) at all; F1 no longer takes part), both configurations being retrained on the SAME pre-holdout data. The
+no P(up) at all; F1 no longer takes part), both configurations being retrained on the SAME pre-holdout data. A win on the AUC
+must also be significant (one-sided DeLong test, C27 / ADR 0038) and testable: under `forecast_tests.MIN_BLOCKS` independent
+blocks the champion keeps the title (ADR 0046). The
 champion's exported model cannot be scored as-is: it was retrained on its
 whole history (`tracking/export.py`), which may overlap this holdout. Its
 CONFIGURATION is replayed instead -- feature families and settings,
@@ -257,14 +259,19 @@ WORSE_THAN_BASELINE_ALPHA = 0.05
 # au test de DeLong unilatéral à `DELONG_ALPHA` (dates de holdout communes, variance multipliée par l'horizon). Mesuré (A24,
 # `validation/duel_noise.py`) : à talent égal, le challenger gagnait 48 à 51 % des duels ; avec DeLong décisif, 4 à 5 %. Une victoire
 # « dans le bruit » laisse le titre au champion et garde le challenger en OMBRE (I35) : il se juge alors sur l'avenir, et une ombre
-# nettement meilleure en réel est promue (`champions.promote_ahead_shadows`). Quand DeLong n'est pas calculable (pas de P(hausse) ou de
-# dates, moins de `forecast_tests.MIN_BLOCKS` blocs indépendants : horizons longs), la règle d'avant s'applique. Réglage machine
-# `duel_delong_alpha` (0 = règle d'avant partout).
+# nettement meilleure en réel est promue (`champions.promote_ahead_shadows`). Sous `forecast_tests.MIN_BLOCKS` blocs indépendants,
+# voir `untestable_gate` (ADR 0046). Quand DeLong n'est pas calculable pour une autre raison (pas de P(hausse) ou de dates, variance
+# nulle), la règle d'avant s'applique. Réglage machine `duel_delong_alpha` (0 = règle d'avant partout, ADR 0046 compris).
 DELONG_ALPHA = 0.05
 KEY_DELONG_ALPHA = "duel_delong_alpha"
 DELONG_CRITERIA = (metric_panel.CRITERION_AUC_BRIER, metric_panel.CRITERION_AUC)
 RULE_DELONG = ("challenger ahead on AUC_dir but not significantly (one-sided DeLong test, C27): the champion keeps the title, the "
                "challenger is judged on live data as a shadow")
+# ADR 0046 (décision de Léon du 2026-12-18) : sous `forecast_tests.MIN_BLOCKS` blocs indépendants communs (lignes / h), DeLong n'est pas
+# calculé et l'écart d'AUC ne peut pas être montré significatif. Mesuré à h20 et h30, ces victoires étaient dans le bruit (aucune sous
+# 5 % à talent égal) et chacune élaguait l'ancien champion. Le titulaire garde donc le titre, comme pour une victoire dans le bruit.
+RULE_UNTESTABLE = ("challenger ahead on AUC_dir but the common holdout has fewer than MIN_BLOCKS independent blocks: the gap cannot be "
+                   "tested (ADR 0046), the champion keeps the title, the challenger is judged on live data as a shadow")
 
 
 def delong_alpha() -> float:
@@ -288,6 +295,21 @@ def delong_gate(criterion: str | None, delong: dict | None, alpha: float) -> dic
         return None
     p_one = float(p) / 2.0 if float(z) > 0 else 1.0 - float(p) / 2.0
     return {"alpha": alpha, "p_one_sided": round(p_one, 6), "significant": p_one < alpha}
+
+
+def untestable_gate(criterion: str | None, delong: dict | None, horizon: int, alpha: float) -> dict | None:
+    """ADR 0046 : `{"alpha", "p_one_sided": None, "significant": False, "testable": False, "blocks", "min_blocks"}` quand le duel se
+    joue sur l'AUC et que le holdout commun (`delong["n"]` lignes) compte moins de `MIN_BLOCKS` blocs indépendants ; `None` sinon (pas de
+    test enregistré, réglage à 0, autre critère, ou assez de blocs)."""
+    from patrick.validation.forecast_tests import MIN_BLOCKS
+
+    if alpha <= 0 or criterion not in DELONG_CRITERIA or not delong:
+        return None
+    blocks = float(delong.get("n") or 0) / max(int(horizon), 1)
+    if blocks >= MIN_BLOCKS:
+        return None
+    return {"alpha": alpha, "p_one_sided": None, "significant": False, "testable": False, "blocks": round(blocks, 2),
+            "min_blocks": MIN_BLOCKS}
 
 
 def delong_record(chal_eval: dict | None, champ_eval: dict | None, horizon: int) -> dict | None:
@@ -455,8 +477,12 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
         return {"decision": "not_compared", "why": "no common metric on this holdout", "champion": champion["run_id"]}
     chal_score, champ_score = verdict["challenger_score"], verdict["champion_score"]
     delong = delong_record(chal_eval, champ_eval, horizon)
-    gate = delong_gate(verdict["criterion"], delong, delong_alpha()) if verdict["winner"] == "challenger" else None
-    in_noise = gate is not None and not gate["significant"]          # C27 : victoire sur l'AUC dans le bruit
+    gate = None
+    if verdict["winner"] == "challenger":
+        alpha = delong_alpha()
+        gate = delong_gate(verdict["criterion"], delong, alpha) or untestable_gate(verdict["criterion"], delong, horizon, alpha)
+    in_noise = gate is not None and not gate["significant"]          # C27 : victoire sur l'AUC dans le bruit, ou non testable (ADR 0046)
+    untestable = in_noise and gate.get("testable") is False
     holdout_wins = verdict["winner"] == "challenger" and not in_noise
     # Le holdout date de l'entraînement du champion ; son résultat RÉEL, lui, continue de s'écrire. Un champion nettement sous le hasard en
     # réel (`live_record.failing`) cède le titre à un challenger évaluable et non suspect, même mieux noté que lui sur le holdout.
@@ -465,7 +491,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     challenger_wins = holdout_wins or live_override
     shadow_kept = False
     duel = {
-        "rule": RULE_LIVE if live_override else (RULE_DELONG if in_noise else verdict["rule"]),
+        "rule": RULE_LIVE if live_override else (RULE_UNTESTABLE if untestable else RULE_DELONG if in_noise else verdict["rule"]),
         "champion_live": live,
         "criterion": verdict["criterion"],
         "reason": verdict["reason"],
@@ -507,7 +533,8 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
             "challenger_panel": verdict["challenger"], "champion_panel": verdict["champion"], "pruned_run": None if shadow_kept else loser,
             **({"live_override": True, "champion_live": live} if live_override else {}),
             **({"delong_gate": gate} if gate is not None else {}),
-            **({"in_noise": True} if in_noise and not live_override else {})}
+            **({"in_noise": True} if in_noise and not untestable and not live_override else {}),
+            **({"untestable": True} if untestable and not live_override else {})}
 
 
 def _restore_drift_reference(st, horizon: int) -> None:
