@@ -68,10 +68,10 @@ def test_the_advisor_no_longer_sees_a_leak_and_ignores_the_blind_holdout(runs):
     diag = advice["diagnosis"]
     assert diag.holdout_one_direction and diag.suspect is None
     assert (diag.f1_holdout, diag.auc_holdout, diag.brier_holdout, diag.ece_holdout) == (None, None, None, None)
-    keys = {s.key for s in advice["suggestions"]}
-    assert not keys & {"fix_leak", "derived_target"}, keys
     leak = retrain_advisor.advise_run(runs, "BSX_10_h252_b", limit=20)
-    assert {s.key for s in leak["suggestions"]} & {"fix_leak", "derived_target"}
+    assert leak["diagnosis"].suspect                                          # une vraie fuite reste diagnostiquée
+    # ADR 0045 : h252 est descriptif, le conseiller n'y propose plus aucune relance.
+    assert advice["suggestions"] == [] and leak["suggestions"] == []
 
 
 def test_the_run_page_says_the_holdout_cannot_judge_without_calling_it_suspect(tmp_path, monkeypatch):
