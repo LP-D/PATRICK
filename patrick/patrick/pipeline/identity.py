@@ -116,6 +116,8 @@ def _config_hash(config: RunConfig) -> str:
     # Idem pour l'exclusion des cours figés : hors du hachage tant qu'elle est fausse (tout run d'avant le champ).
     if not config.validation.drop_stale_returns:
         validation_exclude.add("drop_stale_returns")
+    if not config.validation.holdout_boundary_purge:              # ADR 0045, décision 4
+        validation_exclude.add("holdout_boundary_purge")
     if not config.validation.cpcv_thresholds_per_combo:
         validation_exclude.add("cpcv_thresholds_per_combo")
     if not config.validation.sign_first_classes:

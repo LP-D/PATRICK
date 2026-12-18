@@ -100,6 +100,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "mt_criterion": _s("classé par F1", "ranked by F1"),
     "mt_sign_first_classes": _s("classes par bornes", "classes by bounds"),
     "mt_drop_stale_returns": _s("jours figés évalués", "frozen days evaluated"),
+    "mt_holdout_boundary_purge": _s("frontière du holdout ouverte", "holdout boundary open"),
     "mt_kalman": _s("Kalman d'origine", "original Kalman"),
     "mt_metric_digits": _s("mesures arrondies", "rounded metrics"),
     "mt_hint": _s("Ce run a été fait avec des règles plus anciennes que celles d'un run neuf ; une reprise les garde, une relance prend celles d'aujourd'hui.",

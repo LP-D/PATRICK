@@ -712,8 +712,11 @@ class _FoldContext:
 
     def __init__(self, pool_builder: _FoldPoolBuilder, target_col: str, feature_pool: list[str],
                  config: RunConfig, all_dates: pd.DatetimeIndex, fold_cuts: list[int],
-                 universe: _FoldUniverse | None = None, max_bytes: int | None = None):
+                 universe: _FoldUniverse | None = None, max_bytes: int | None = None, holdout_follows: bool = False):
         self.pool_builder = pool_builder
+        # ADR 0045 : un holdout terminal suit `all_dates` (domaine walk-forward tronqué à `n_wf`) ; aucun pli ne teste alors les h dernières
+        # lignes avant lui quand `validation.holdout_boundary_purge` est vrai.
+        self.holdout_follows = holdout_follows
         self.target_col = target_col
         self.feature_pool = feature_pool
         self.config = config
@@ -786,6 +789,11 @@ class _FoldContext:
         if cfg.validation.embargo_enabled:
             e = cfg.validation.embargo_bars if cfg.validation.embargo_bars is not None else horizon
             te_mask = embargo_mask(idx, te_mask, cut_date, e)
+        bound = len(self.all_dates) - int(horizon)
+        if cfg.validation.holdout_boundary_purge and self.holdout_follows and nxt > bound:
+            # ADR 0045 : l'étiquette d'une ligne de test à moins de h séances du holdout est faite de ses cours (la sélection les voyait).
+            # Le dernier pli en perd h lignes ; à h252, plus long qu'un pli, il disparaît et l'avant-dernier est raccourci.
+            te_mask = te_mask & np.asarray(idx < self.all_dates[max(bound, cut)])
 
         y_tr = target_series.values[tr_mask].astype(int)
         y_te = target_series.values[te_mask].astype(int)
@@ -1287,6 +1295,9 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     reg_al = reg_r.reindex(idx).fillna("NORMAL").values
     sel = (reg_al == regime) if regime != "GLOBAL" else np.ones(len(idx), dtype=bool)
     tr_mask, te_mask = tr_mask & sel & non_flat_mask(target_series), te_mask & sel
+    if config.validation.holdout_boundary_purge:
+        # ADR 0045 : hors de l'entraînement, les lignes dont l'étiquette (h séances plus loin) atteint le holdout.
+        tr_mask = purge_mask(idx, tr_mask, all_dates_full, horizon, holdout_start_date)
 
     y_tr = target_series.values[tr_mask].astype(int)
     y_te = target_series.values[te_mask].astype(int)
@@ -1816,7 +1827,7 @@ def _prepare_walkforward(st: _RunState, t_pool_start: float) -> None:
     st.record_phase_all_runs("pool_construction", t_pool_start, time.time())
     print(f"[FEATURES] full pool (fold 1, base+parametric+interactions): {len(st.feature_pool)} columns")
     st.ctx = _FoldContext(st.pool_builder, st.target_col, st.feature_pool, config, all_dates, fold_cuts,
-                          universe=st.universe)
+                          universe=st.universe, holdout_follows=st.has_holdout)
     if config.selection.screening_mode == "total_window":
         # One window: train on the first fold's training bars, test on EVERYTHING after them up to the holdout.
         # Same causal mechanics as a fold (thresholds, scaler, parametric fits on the training bars only).
@@ -1825,7 +1836,7 @@ def _prepare_walkforward(st: _RunState, t_pool_start: float) -> None:
                                           conn=st.conn, snapshot_id=st.snapshot_id,
                                           interaction_formulas=st.pool_builder.interaction_formulas)
         st.screen_ctx = _FoldContext(screen_builder, st.target_col, st.feature_pool, config, all_dates,
-                                     screen_cuts, universe=st.universe)
+                                     screen_cuts, universe=st.universe, holdout_follows=st.has_holdout)
     st.n_trials_per_run = {h: 0 for h in st.run_ids.values()}
     st.last_fold = config.validation.n_wf_folds - 1
 
@@ -2639,6 +2650,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         # Au moins la méthode courante ; une méthode plus récente demandée explicitement (la 3, codée non activée, ADR 0011) est gardée.
         config.validation.method_version = max(config.validation.method_version, D.CURRENT_METHOD_VERSION)
         config.validation.drop_stale_returns = True
+        config.validation.holdout_boundary_purge = True       # ADR 0045 : aucune étiquette d'entraînement ou de pli n'atteint le holdout
         config.validation.cpcv_thresholds_per_combo = True
         config.validation.sign_first_classes = True
         config.output.dir_in_hash = False                      # C18 : hachage indépendant du dossier de sortie

@@ -248,6 +248,11 @@ class ValidationConfig(BaseModel):
     # (`live/predict._realised_outcome`) ; avec `drop_stale_returns`, l'évaluation non plus (même population que le réel, ADR 0008).
     # Faux pour tout run enregistré avant le champ (relu tel quel, hachage inchangé) ; vrai pour un run neuf (`run_pipeline`).
     drop_stale_returns: bool = False
+    # ADR 0045, décision 4 (2026-12-18) : frontière du holdout fermée. L'entraînement du holdout perd les h lignes dont l'étiquette
+    # atteint le holdout (purge, `engine._evaluate_holdout`), et le dernier pli de test s'arrête h lignes avant lui
+    # (`engine._FoldContext`). Faux pour tout run enregistré avant le champ (relu tel quel, hachage inchangé) ; vrai pour un run
+    # neuf (`run_pipeline`).
+    holdout_boundary_purge: bool = False
     # CPCV : seuils de classe et régimes ajustés sur l'entraînement de CHAQUE combinaison (complément purgé de ses groupes de test),
     # au lieu du seul groupe 0, groupe de test de 6 combinaisons sur 21 (ADR 0004, approximation documentée jusqu'au 24/11).
     # Faux pour tout run enregistré (relu tel quel, hors hachage), vrai pour un run neuf.

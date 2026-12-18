@@ -6,6 +6,7 @@ from patrick.config.schema import RunConfig
 from patrick.tracking import method_tags as mt
 
 FRESH = {"validation": {"method_version": D.CURRENT_METHOD_VERSION, "sign_first_classes": True, "drop_stale_returns": True,
+                        "holdout_boundary_purge": True,
                         "metric_digits": None},
          "selection": {"one_se_rule": True, "criterion": "AUC_dir"}, "features": {"vol_models": ["egarch", "kalman_mm"]}}
 
@@ -13,8 +14,8 @@ FRESH = {"validation": {"method_version": D.CURRENT_METHOD_VERSION, "sign_first_
 def test_a_fresh_run_has_no_tag_and_an_old_stored_run_lists_every_older_rule():
     assert mt.tags(FRESH) == []
     old = {"validation": {}, "selection": {}, "features": {"vol_models": ["egarch", "kalman"]}}     # champs absents : règles d'alors
-    assert mt.tags(old) == ["method_version", "one_se_rule", "criterion", "sign_first_classes", "drop_stale_returns", "kalman",
-                            "metric_digits"]
+    assert mt.tags(old) == ["method_version", "one_se_rule", "criterion", "sign_first_classes", "drop_stale_returns",
+                            "holdout_boundary_purge", "kalman", "metric_digits"]
 
 
 def test_stored_reading_matches_the_config_loader():
