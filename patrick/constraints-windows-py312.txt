@@ -92,7 +92,7 @@ httptools==0.8.0
     # via uvicorn
 httpx==0.28.1
     # via patrick (patrick/pyproject.toml)
-idna==3.19
+idna==3.22
     # via
     #   anyio
     #   httpx
