@@ -698,3 +698,23 @@ def test_a_one_direction_challenger_in_an_empty_cell_is_promoted_without_its_f1(
     assert _duel(setup)["decision"] == "promoted_first"
     cur = champions.current(setup.conn, "^TEST", H)
     assert cur["run_id"] == "chal_run" and cur["holdout_f1_dir"] is None
+
+
+def test_a_one_direction_value_model_is_still_judged_on_its_ic(setup, monkeypatch):
+    """Valeur exacte (`__val`) : l'IC classe les rendements même quand ils ont tous le même signe ; le duel se joue normalement."""
+    monkeypatch.setattr(engine, "_evaluate_holdout", engine._evaluate_holdout)
+    real = engine._evaluate_holdout
+    ics = {"ChalAlgo": 0.10, "ChampAlgo": 0.05, "LogisticRegression": 0.0}
+
+    def with_ic(*args, **kwargs):
+        out = real(*args, **kwargs)
+        if out is not None:
+            algo = args[8]["algo"]
+            out["metrics"].update(IC=ics[algo], Acc_dir_p=1.0, F1_dir=1.0)
+            out["metrics"].pop("AUC_dir", None)
+        return out
+    monkeypatch.setattr(engine, "_evaluate_holdout", with_ic)
+    d = _duel(setup)
+    assert d["decision"] == "challenger_wins" and d["criterion"] == metric_panel.CRITERION_IC
+    cur = champions.current(setup.conn, "^TEST", H)
+    assert cur["run_id"] == "chal_run" and cur["holdout_f1_dir"] is None

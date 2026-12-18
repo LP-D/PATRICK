@@ -636,6 +636,7 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         "class_balance": (class_balance.for_trials(conn, [best_trial["trial_id"]]).get(best_trial["trial_id"])
                           if best_trial and not lite else None),
         "suspect": (suspicion.suspect_reason(headline.get("holdout")) or suspicion.suspect_reason(headline.get("test"))),
+        "holdout_one_direction": suspicion.one_direction(headline.get("holdout")),      # ADR 0044 : holdout non évaluable en direction
         "conformal": conformal_for_trial(conn, best_trial["trial_id"]) if best_trial and not lite else None,
         "meta_labeling": (meta_labeling_for_trial(conn, best_trial["trial_id"], int(run["horizon"]))
                           if best_trial and with_meta_labeling else None),

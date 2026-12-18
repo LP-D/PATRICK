@@ -214,7 +214,10 @@ def suspect_runs(conn: sqlite3.Connection) -> list[dict]:
         "WHERE (h.metric = 'F1_dir' AND h.value >= ?) OR (h.metric = 'AUC_ovr_4cls' AND h.value >= ?) "
         "ORDER BY r.started_at DESC",
         (suspicion.SUSPECT_F1_DIR, suspicion.SUSPECT_AUC)).fetchall()
+    one_direction = _one_direction_trials(conn, {r[4] for r in rows if r[5] == "F1_dir"})
     for run_id, target, horizon, status, trial_id, metric, value in rows:
+        if metric == "F1_dir" and trial_id in one_direction:
+            continue                    # ADR 0044 : F1 trivial d'un holdout à une seule direction, pas une fuite
         item = out.setdefault(run_id, {"run_id": run_id, "target": target, "horizon": horizon, "status": status,
                                        "F1_dir": None, "AUC": None, "trial_id": trial_id})
         if metric == "F1_dir":
@@ -226,6 +229,20 @@ def suspect_runs(conn: sqlite3.Connection) -> list[dict]:
                          if item["target"] in _fred_targets() else
                          "Horodatage décalé entre deux séries de marché")
     return list(out.values())
+
+
+def _one_direction_trials(conn: sqlite3.Connection, trial_ids: set[int]) -> set[int]:
+    """Parmi `trial_ids`, les essais dont le holdout n'a qu'une direction (`suspicion.one_direction`, ADR 0044)."""
+    metrics: dict[int, dict[str, float]] = {}
+    ids = sorted(trial_ids)
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        marks = ",".join("?" for _ in chunk)
+        for trial_id, metric, value in conn.execute(
+                f"SELECT trial_id, metric, value FROM holdout_diagnostic WHERE trial_id IN ({marks}) AND metric IN ('Acc_dir_p', 'AUC_dir')",
+                chunk):
+            metrics.setdefault(trial_id, {})[metric] = value
+    return {trial_id for trial_id, m in metrics.items() if suspicion.one_direction(m)}
 
 
 def _fred_targets() -> set[str]:

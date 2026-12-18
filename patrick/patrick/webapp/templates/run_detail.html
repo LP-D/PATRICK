@@ -51,6 +51,8 @@
 {% if detail.suspect %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('suspect_banner_body', reason=detail.suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
 {{ glossary_terms(['suspect_result', 'data_leak'], t) }}
+{% elif detail.holdout_one_direction %}
+<p class="banner banner-info" role="status" data-one-direction><b>{{ t('one_direction_banner_title') }}</b> {{ t('one_direction_banner_body') }}</p>
 {% endif %}
 {# N_eff et plis à côté des métriques : n lignes d'étiquettes qui se recouvrent valent ~ n / horizon observations indépendantes (`history.evaluation_sizes`). #}
 {% set sz = detail.sizes or {} %}
