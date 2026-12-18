@@ -29,32 +29,34 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
 - **Victoires à l'AUC seule depuis C27 (11/12).** C27 n'a rien changé sous le seuil. Neuf titres ont changé ainsi, et à chaque
   fois l'ancien champion a été élagué :
 
-  | Date | Cible | h | Blocs | AUC challenger | AUC champion |
-  |---|---|---:|---:|---:|---:|
-  | 14/12 | RXL.PA | 30 | 9,6 | 0,48 | 0,44 |
-  | 15/12 | FXI | 30 | 9,5 | 0,80 | 0,57 |
-  | 15/12 | HE=F | 30 | 9,5 | 0,70 | 0,36 |
-  | 15/12 | EURJPY=X | 30 | 9,8 | 0,72 | 0,50 |
-  | 15/12 | HE=F | 20 | 14,8 | 0,56 | 0,40 |
-  | 15/12 | XLE | 20 | 14,8 | 0,62 | 0,50 |
-  | 16/12 | SGD=X | 30 | 9,8 | 0,68 | 0,47 |
-  | 16/12 | CC=F | 30 | 9,5 | 0,71 | 0,51 |
-  | 16/12 | CC=F | 20 | 14,8 | 0,69 | 0,46 |
+  | Date | Cible | h | Blocs | AUC challenger | AUC champion | Même écart ou plus à talent égal |
+  |---|---|---:|---:|---:|---:|---:|
+  | 14/12 | RXL.PA | 30 | 9,6 | 0,48 | 0,44 | 44 % |
+  | 15/12 | FXI | 30 | 9,5 | 0,80 | 0,57 | 15 % |
+  | 15/12 | HE=F | 30 | 9,5 | 0,70 | 0,36 | 5,1 % |
+  | 15/12 | EURJPY=X | 30 | 9,8 | 0,72 | 0,50 | 15 % |
+  | 15/12 | HE=F | 20 | 14,8 | 0,56 | 0,40 | 15 % |
+  | 15/12 | XLE | 20 | 14,8 | 0,62 | 0,50 | 23 % |
+  | 16/12 | SGD=X | 30 | 9,8 | 0,68 | 0,47 | 17 % |
+  | 16/12 | CC=F | 30 | 9,5 | 0,71 | 0,51 | 17 % |
+  | 16/12 | CC=F | 20 | 14,8 | 0,69 | 0,46 | 8,3 % |
 
   Les deux autres victoires du challenger depuis le 11/12 (000660.KS à h20 et à h30) sont des remplacements sans comparaison :
   le champion datait d'avant une correction d'alignement (ADR 0043).
-- **Ces écarts sont dans le bruit.** Simulation de deux modèles de même talent, avec le tirage de la mesure A24
-  (`validation/duel_noise.py`) :
+- **Aucun de ces écarts ne dépasse le hasard.** Simulation de deux modèles de même talent, avec le tirage de la mesure A24
+  (`validation/duel_noise.py`). Elle suppose des lignes indépendantes, alors que le bruit réel est plus grand : ces seuils sont
+  des bornes basses.
 
-  | Lignes indépendantes | Challenger devant | Écart gagnant médian | 95e centile |
+  | Lignes indépendantes | Challenger devant | Écart gagnant médian | Seuil unilatéral à 5 % |
   |---:|---:|---:|---:|
-  | 10 (≈ holdout h30) | 48 % | 0,16 | 0,44 |
-  | 15 (≈ holdout h20) | 48 % | 0,11 | 0,34 |
-  | 30 | 50 % | 0,07 | 0,22 |
+  | 10 (≈ holdout h30) | 48 % | 0,16 | 0,37 |
+  | 15 (≈ holdout h20) | 48 % | 0,11 | 0,28 |
+  | 30 | 50 % | 0,07 | 0,19 |
 
-  Écarts gagnants observés sous le seuil : 0,22 en médiane à h30 (0,04 à 0,34), 0,16 à h20 (0,12 à 0,22). Tous restent
-  sous le 95e centile du hasard. Là où DeLong est calculable (h1 à h15), seules 4 des 90 avances d'AUC du challenger étaient
-  significatives (4 %), soit le taux attendu à talent égal (A24 : 4 à 5 %).
+  La dernière colonne du tableau des victoires donne la part des tirages (20 000, 10 lignes à h30, 15 à h20) où l'écart est
+  au moins aussi grand. Aucune victoire ne passe sous 5 %, la plus proche étant HE=F à h30 (5,1 %). Là où DeLong est calculable
+  (h1 à h15), 4 avances du challenger seulement étaient significatives sur environ 178 duels enregistrés avec DeLong, soit environ 2 %.
+  C'est moins que les 4 à 5 % attendus à talent égal (A24).
 - **Une ombre ne mûrit pas à ces horizons.** Une ombre (I35) ne prend le titre qu'après 30 appels réels indépendants, un tous
   les h jours (`champions.SHADOW_MIN_INDEPENDENT`), plus h jours pour que le dernier soit jugé : environ 620 séances (2,5 ans)
   à h20, 930 (3,7 ans) à h30. Or il n'y a qu'une ombre par cellule : la précédente est élaguée dès qu'un nouveau duel en
@@ -86,8 +88,20 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
    - 24 mois s'il contient h30.
 
    Une valeur de profil plus haute est gardée. Une valeur plus basse (profils à 12 mois) est relevée pour ces lots.
-   Implémentation : `effective_holdout_months = max(validation.holdout_months, mois requis par l'horizon le plus long)`, au
-   moment de `_walk_forward_span`, avec un message dans le journal du run.
+   - **Implémentation.** La valeur effective est
+     `max(validation.holdout_months, mois requis par l'horizon le plus long)`. Elle s'applique une seule fois, en tout début de
+     lot, en réécrivant `config.validation.holdout_months`.
+     - Elle doit précéder `alignment.decide` (`engine.py`, ligne 1728) et la création des runs, qui enregistre `config_json`
+       (ligne 1752). Sinon, l'alignement serait décidé avec une autre frontière que le vrai holdout, et la configuration
+       enregistrée ne dirait pas la vérité.
+     - Un message dans le journal du run l'indique.
+   - **Historique court.** Avec 24 mois et `min_train_frac = 0,4`, une cible de moins d'environ 3,3 ans d'historique (environ
+     840 séances) tomberait dans la branche « holdout désactivé » de `_walk_forward_span`, et ses duels ne seraient plus joués.
+     Il faut garder la plus longue durée possible (au moins 15 mois) plutôt que de désactiver le holdout. Le nombre de cibles
+     concernées est à mesurer avant de coder.
+   - **Lien avec l'ADR 0045.** « Descriptifs exclus » suppose que h252 devient descriptif. Sinon, un lot qui contient h252 reste
+     plafonné à 24 mois, le maximum du schéma, ce qui ne suffit pas à h252 (1 bloc). La règle 1 gèle alors ses titres : c'est
+     l'option D de l'ADR 0045 sous un autre nom.
 3. **Les champions en place ne changent pas.** Les 45 titres h30 changés à pile ou face restent, car leurs prédécesseurs sont
    élagués. Le prochain duel de chaque cellule se joue sous la nouvelle règle.
 
@@ -104,7 +118,8 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
   comparaison.
 - Les lots qui contiennent h20 ou h30 réservent 3 ou 9 mois de plus au holdout. Le golden master est à régénérer, puisque le
   holdout par défaut de ces lots change.
-- h30 obtient des p-values de Diebold-Mariano et entre dans la famille BH.
+- h30 obtient des p-values de Diebold-Mariano et entre dans la famille BH. Pour les cibles qui ont un run h30, le k effectif de
+  la correction de Šidák augmente un peu, ce qui rend leur p minimale un peu plus prudente.
 
 ## Reste ouvert
 

@@ -159,7 +159,8 @@ def equal_talent_gaps(rows: tuple[int, ...] = (10, 15, 30), n_sims: int = 2000, 
     from sklearn.metrics import roc_auc_score
 
     rng = np.random.default_rng(seed)
-    print("\n5. Écart d'AUC à talent égal (simulation) : part des duels où le challenger est devant, écart gagnant médian et 95e centile")
+    print("\n5. Écart d'AUC à talent égal (simulation, lignes indépendantes : le bruit réel est plus grand) : part des duels où le challenger "
+          "est devant, écart gagnant médian, seuil unilatéral à 5 % (95e centile de l'écart)")
     for n in rows:
         gaps = []
         for _ in range(n_sims):
@@ -173,7 +174,7 @@ def equal_talent_gaps(rows: tuple[int, ...] = (10, 15, 30), n_sims: int = 2000, 
         g = np.asarray(gaps)
         ahead = g[g > 0]
         print(f"   {n} lignes : challenger devant {100 * np.mean(g > 0):.0f} %, écart gagnant médian {np.median(ahead):.2f}, "
-              f"95e centile {np.quantile(ahead, 0.95):.2f}")
+              f"seuil à 5 % {np.quantile(g, 0.95):.2f}")
 
 
 def main(db_path: str, horizon: int = 252, n_sims: int = 2000) -> int:
