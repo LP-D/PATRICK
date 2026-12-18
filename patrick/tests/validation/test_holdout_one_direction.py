@@ -88,3 +88,21 @@ def test_the_run_page_says_the_holdout_cannot_judge_without_calling_it_suspect(t
     html = TestClient(app).get("/runs/SYK_29_h252_a/detail").text
     assert "data-one-direction" in html and "Holdout non évaluable." in html
     assert "Résultat suspect." not in html
+
+
+def test_a_relaunch_that_only_met_one_direction_holdouts_counts_as_lost(conn):
+    """Le lot conseillé ne reprend pas telle quelle une proposition qui n'a pu être jugée nulle part : elle retomberait sur le même holdout."""
+    from patrick.webapp import launch_batches
+
+    _run(conn, "SYK_29_h252_a", "SYK", ONE_DIRECTION)
+    _run(conn, "BSX_10_h252_b", "BSX", LEAK)
+    for job, parent, at in (("j1", "SYK_29_h252_a", "2026-12-18 10:00:00"), ("j2", "BSX_10_h252_b", "2026-12-18 11:00:00")):
+        conn.execute("INSERT INTO relaunch_log(job_id, parent_run_id, suggestion_key, source, created_at) VALUES (?, ?, 'overfit', 'batch', ?)",
+                     (job, parent, at))
+    conn.execute("INSERT INTO duel_outcome(job_id, run_id, target, horizon, decision) VALUES ('j1', 'x', 'SYK', 252, 'holdout_not_evaluable')")
+    conn.execute("INSERT INTO duel_outcome(job_id, run_id, target, horizon, decision) VALUES ('j2', 'y', 'BSX', 252, 'holdout_not_evaluable')")
+    conn.execute("INSERT INTO duel_outcome(job_id, run_id, target, horizon, decision) VALUES ('j2', 'z', 'BSX', 5, 'challenger_wins')")
+    conn.commit()
+    past = launch_batches.relaunch_history(conn)
+    assert past["SYK"]["last_lost"] is True
+    assert past["BSX"]["last_lost"] is False          # un horizon a donné un nouveau champion

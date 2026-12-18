@@ -327,6 +327,11 @@ WORST_SHARE = 0.20              # part des cibles aux pires résultats (AUC hold
 WORST_MAX_AUC = 0.53            # … seulement sous ce seuil (le hasard vaut 0,50) : quand tout le lot a un signal, personne n'est « pire »
 
 
+# Une relance a « perdu » quand aucun de ses duels n'a donné le titre : le champion est resté, ou le holdout n'avait qu'une direction et ne pouvait
+# pas départager (ADR 0044 : la relancer telle quelle retomberait sur le même holdout).
+LOST_DUELS = frozenset({"champion_wins", "holdout_not_evaluable"})
+
+
 def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
     """`{cible: {"n", "last_key", "last_lost", "last_at"}}` des relances déjà faites depuis une proposition du conseiller (lot ou page du run,
     table `relaunch_log`) : `n` relances, la proposition de la dernière, et si celle-ci a perdu tous ses duels tranchés (le champion est resté)."""
@@ -336,7 +341,7 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
             "FROM relaunch_log l LEFT JOIN run r ON r.run_id = l.parent_run_id LEFT JOIN job j ON j.job_id = l.job_id "
             "ORDER BY l.created_at, l.rowid").fetchall()
         duels = conn.execute("SELECT job_id, decision FROM duel_outcome WHERE job_id IS NOT NULL "
-                             "AND decision IN ('challenger_wins', 'champion_wins')").fetchall()
+                             "AND decision IN ('challenger_wins', 'champion_wins', 'holdout_not_evaluable')").fetchall()
     except sqlite3.Error:
         return {}
     decided: dict[str, set[str]] = {}
@@ -348,7 +353,7 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
             continue
         entry = out.setdefault(target, {"n": 0, "last_key": None, "last_lost": False, "last_at": None})
         entry["n"] += 1
-        entry.update(last_key=key, last_at=created_at, last_lost=decided.get(job_id) == {"champion_wins"})
+        entry.update(last_key=key, last_at=created_at, last_lost=bool(decided.get(job_id)) and decided[job_id] <= LOST_DUELS)
     return out
 
 

@@ -2,7 +2,7 @@
 
 Date : 2026-12-18. Statut : acceptée. Code : `validation/suspicion.py` (`one_direction`, `suspect_reason`), `pipeline/champion_duel.py`
 (`_one_direction`, `_suspect`, `_kept_f1`, décision `holdout_not_evaluable`), `tracking/data_health.py` (`suspect_runs`),
-`tracking/retrain_advisor.py` (`ONE_DIRECTION_BLIND`, `Diagnosis.holdout_one_direction`), `tracking/history.py` et `templates/run_detail.html`
+`tracking/retrain_advisor.py` (`ONE_DIRECTION_BLIND`, `Diagnosis.holdout_one_direction`), `webapp/launch_batches.py` (`LOST_DUELS`), `tracking/history.py` et `templates/run_detail.html`
 (bandeau), `webapp/i18n/todo.py` et `webapp/progress_steps.py` (libellés). Tests : `tests/validation/test_holdout_one_direction.py`,
 `tests/pipeline/test_champion_duel.py`.
 
@@ -51,7 +51,9 @@ fonds, signal agrégé. La page « Qualité des données » (`data_health.suspec
 
 **Conseiller.** La boucle disparaît à la source : sans le drapeau suspect, la règle « fuite » (score 100) ne propose plus de relance. Sur un tel
 holdout, le diagnostic ignore aussi le F1, les AUC, le Brier et l'ECE du holdout (`ONE_DIRECTION_BLIND`) : lus tels quels, ils inventaient un
-sur-ajustement (écart de F1) ou des probabilités sur-confiantes.
+sur-ajustement (écart de F1) ou des probabilités sur-confiantes. Une relance dont aucun duel n'a donné le titre, que le champion soit resté ou
+que le holdout n'ait eu qu'une direction, compte comme perdue (`launch_batches.LOST_DUELS`) : le lot conseillé ne reprend pas la même
+proposition, qui retomberait sur le même holdout.
 
 **Affichage.** La page d'un run montre un bandeau neutre « Holdout non évaluable ». L'issue du duel s'affiche « holdout à une seule direction »
 dans « À faire » et dans le journal du run.
