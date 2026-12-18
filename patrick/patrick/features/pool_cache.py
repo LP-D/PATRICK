@@ -158,7 +158,17 @@ def save(key: str, df: pd.DataFrame, compute_s: float | None = None) -> None:
         # zstd + byte_stream_split : sans perte (float64 conservés : une valeur relue est celle qui a été calculée, le déterminisme
         # ne change pas), nettement plus petit que snappy sur des colonnes de flottants. Les fichiers déjà écrits restent lisibles.
         df.to_parquet(tmp, compression="zstd", use_byte_stream_split=True)
-        os.replace(tmp, path)
+        try:
+            os.replace(tmp, path)
+        except PermissionError:
+            # Windows (WinError 5) : un autre processus écrit ou lit la même clé à cet instant (la passe du jour et le worker, 17/12/2026 :
+            # la prédiction de DGE.L h15 a échoué pour cela). Même clé = même contenu : le fichier en place suffit, le nôtre est jeté.
+            # Sans fichier en place, l'erreur est réelle.
+            if not path.exists():
+                raise
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+            return
     except BaseException:
         try:
             os.remove(tmp)

@@ -104,3 +104,21 @@ def test_cache_can_be_disabled(counting, monkeypatch):
     n_calls = counting["technical"]
     engine_module.build_base_feature_pool(raw, config, "IDX_T")
     assert counting["technical"] == 2 * n_calls
+
+
+def test_a_key_written_at_the_same_moment_by_another_process_is_not_an_error(monkeypatch):
+    """17/12/2026 : WinError 5 sur `os.replace` (la passe du jour et le worker écrivaient la même clé) a fait échouer une prédiction."""
+    df = pd.DataFrame({"a": [1.0, 2.0]})
+    pool_cache.save("ab" + "0" * 62, df)                                  # la copie de l'autre processus est déjà en place
+    target = pool_cache._path("ab" + "0" * 62)
+
+    def busy(src, dst):
+        raise PermissionError(5, "Accès refusé", str(dst))
+    monkeypatch.setattr(pool_cache.os, "replace", busy)
+
+    pool_cache.save("ab" + "0" * 62, df)                                  # aucune exception
+    assert target.exists() and not list(target.parent.glob(".*.tmp"))     # le fichier temporaire est jeté
+
+    with pytest.raises(PermissionError):                                  # sans fichier en place, l'erreur est réelle
+        pool_cache.save("cd" + "0" * 62, df)
+    assert not list(pool_cache._path("cd" + "0" * 62).parent.glob(".*.tmp"))

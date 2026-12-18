@@ -463,3 +463,64 @@ def test_a_disk_full_night_is_not_marked_as_a_complete_pass(tmp_path, monkeypatc
     assert mod.main(["--db-path", db_path]) == mod.EXIT_DISK_FULL
 
     assert "finished_at" not in live_refresh.read_pass_state() and live_refresh.read_pass_state()["running"] is False
+
+
+# ------------------------------------------------------------------
+# 18/12/2026 : la passe du 14/12 a duré jusqu'au 18/12 et Windows a refusé trois nuits (ni sauvegarde ni cycle des fonds). Heure limite,
+# et les modèles les plus en retard d'abord : ce qui n'a pas été fait passe en tête la nuit suivante.
+# ------------------------------------------------------------------
+
+def test_the_pass_stops_cleanly_at_the_time_limit():
+    import datetime as dt
+    limit = dt.datetime(2026, 12, 19, 21, 30, tzinfo=dt.UTC)
+    times = iter([limit - dt.timedelta(minutes=2), limit - dt.timedelta(minutes=1), limit])
+    calls = []
+
+    def fake(run_id, db_path=None):
+        calls.append(run_id)
+        return {"y_pred": 1}
+
+    summary = daily_predict.run_daily_predictions([_candidate("^A", 1, "a"), _candidate("^B", 1, "b"), _candidate("^C", 1, "c")],
+                                                    predict_live_fn=fake, stop_at=limit, clock=lambda: next(times))
+    assert calls == ["a", "b"] and len(summary.successes) == 2 and not summary.failures
+    assert summary.stopped and "1 prédiction(s) reportée(s)" in summary.stopped and summary.aborted is None
+
+
+def test_the_stalest_series_go_first_and_a_series_keeps_its_models_together(tmp_path):
+    db_path = str(tmp_path / "p.db")
+    conn = trackdb.connect(db_path)
+    trials = {}
+    for run_id, target, horizon in (("a1", "AAA", 1), ("a5", "AAA", 5), ("av", "AAA__val", 1), ("b1", "BBB", 1), ("c1", "CCC", 1)):
+        trials[run_id] = _make_run_with_trial(conn, run_id, target, horizon)
+    for run_id, ts in (("a1", "2026-12-17"), ("a5", "2026-12-17"), ("av", "2026-12-17"), ("b1", "2026-12-14")):   # CCC : jamais prédit
+        conn.execute("INSERT INTO prediction (trial_id, ts, split, y_pred) VALUES (?, ?, 'live', 1)", (trials[run_id], ts))
+    conn.commit()
+    conn.close()
+    cands = [daily_predict.PredictCandidate(t, h, r, trials[r], "x") for r, t, h in
+             (("a1", "AAA", 1), ("a5", "AAA", 5), ("av", "AAA__val", 1), ("b1", "BBB", 1), ("c1", "CCC", 1))]
+
+    ordered = daily_predict.order_stalest_first(cands, db_path)
+
+    assert [c.run_id for c in ordered] == ["c1", "b1", "a1", "a5", "av"]
+
+
+def test_the_night_bounds_the_other_predictions_and_orders_them_stalest_first(tmp_path, monkeypatch):
+    mod = daily_predict
+    db_path = str(tmp_path / "p.db")
+    trackdb.connect(db_path).close()
+    fresh, stale = mod.PredictCandidate("AAA", 1, "run_a", 1, "a.joblib"), mod.PredictCandidate("BBB", 5, "run_b", 2, "b.joblib")
+    seen: dict = {}
+    fund = mod.PredictCandidate("FFF", 1, "run_f", 3, "f.joblib")
+    monkeypatch.setattr(mod, "find_predictable_candidates", lambda conn: [fund, fresh, stale])
+    monkeypatch.setattr(mod, "split_for_funds", lambda candidates, db_path=None: ([fund], [fresh, stale]))
+    monkeypatch.setattr(mod, "order_stalest_first", lambda candidates, db_path=None: list(reversed(candidates)))
+
+    def fake(candidates, db_path=None, on_item=None, stop_at=None):
+        seen.update(order=[c.target for c in candidates], stop_at=stop_at)
+        return mod.RunSummary(stopped="Heure limite atteinte")
+    monkeypatch.setattr(mod, "run_daily_predictions", fake)
+
+    code = mod.main(["--db-path", db_path, "--no-drift", "--skip-funds", "--stop-at", "2026-12-19T21:30:00+01:00"])
+
+    assert code == 0 and seen["order"] == ["BBB", "AAA"]
+    assert seen["stop_at"].isoformat() == "2026-12-19T21:30:00+01:00"
