@@ -34,7 +34,7 @@ from patrick.tracking import db as trackdb
 def _winning_trial(conn: sqlite3.Connection, symbol: str) -> tuple[str, int, int] | None:
     """(run_id, trial_id, horizon) of the most recent completed run on
     `symbol` that has a winning trial -- never at a descriptive horizon
-    (`D.DESCRIPTIVE_HORIZONS`, 504/756 days: not a portfolio signal)."""
+    (`D.DESCRIPTIVE_HORIZONS`, 252/504/756 days: not a portfolio signal)."""
     descriptive = sorted(D.DESCRIPTIVE_HORIZONS)
     row = conn.execute(
         "SELECT run.run_id, trial.trial_id, run.horizon FROM run "

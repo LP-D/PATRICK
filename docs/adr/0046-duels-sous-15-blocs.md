@@ -103,9 +103,8 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
      plus longue durée qui laisse un holdout, sans descendre sous la valeur configurée. Mesuré le 18/12 sur l'index du cache
      (historique de la cible, l'ingestion coupant avant sa première valeur) : seules trois séries FRED (BAMLC0A0CM, BAMLC0A4CBBB,
      BAMLH0A0HYM2, 3,0 ans) sont concernées, et aucune n'a de run h20 ou h30.
-   - **Lien avec l'ADR 0045.** « Descriptifs exclus » suppose que h252 devient descriptif. Sinon, un lot qui contient h252 reste
-     plafonné à 24 mois, le maximum du schéma, ce qui ne suffit pas à h252 (1 bloc). La règle 1 gèle alors ses titres : c'est
-     l'option D de l'ADR 0045 sous un autre nom.
+   - **Lien avec l'ADR 0045.** « Descriptifs exclus » suppose que h252 devient descriptif : c'est le cas depuis l'acceptation de
+     l'ADR 0045 (18/12/2026). h252 ne relève donc pas la durée du holdout, et son duel ne compare plus les modèles.
 3. **Les champions en place ne changent pas.** Les 45 titres h30 changés à pile ou face restent, car leurs prédécesseurs sont
    élagués. Le prochain duel de chaque cellule se joue sous la nouvelle règle.
 
@@ -126,13 +125,13 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
     (variance nulle).
   - Le réglage machine `duel_delong_alpha` à 0 lève aussi cette règle.
 - **Règles 2 et 3.** `HOLDOUT_MONTHS_BY_HORIZON = ((30, 24), (20, 18))`, appliquée par `_apply_effective_holdout` (voir plus
-  haut). Un lot qui contient h252, non descriptif tant que l'ADR 0045 n'est pas décidée, prend aussi 24 mois. Si h252 devient
-  descriptif (`DESCRIPTIVE_HORIZONS`), il sort du calcul sans autre changement.
+  haut). h252, descriptif depuis l'ADR 0045, n'entre pas dans le calcul : un lot qui ne contient que des horizons jusqu'à h15
+  et h252 garde sa durée configurée.
 
 ## Conséquences
 
 - À h20 et h30, un titre ne change plus que sur un écart significatif (DeLong sur 15 blocs ou plus) ou par une règle sans
-  comparaison. À h252, tous les titres sont gelés par la règle 1 (2 blocs au plus avec 24 mois), en attendant l'ADR 0045.
+  comparaison. h252 suit l'ADR 0045 : son duel ne compare plus les modèles (`descriptive_not_compared`).
 - Les lots qui contiennent h20 ou h30 réservent 3 ou 9 mois de plus au holdout, pour tous leurs horizons. Le golden master ne
   change pas : son lot n'a que h3 et h5.
 - **Avantage au titulaire.** Quand un lot à 24 mois juge une cellule dont le champion vient d'un lot à 15 mois, les 9 premiers
@@ -153,4 +152,4 @@ Base réelle, lecture seule. Duels à deux côtés du 21/11 au 18/12, classés p
   seule ombre est gardée par cellule. Les ombres actuelles datent toutes du 14 au 18/12. À mesurer : combien d'ombres
   atteignent leurs 30 appels indépendants avant d'être remplacées.
 - **La garde réelle (`live_record.failing`) met 2 à 3 ans à écarter un mauvais champion h30.** Elle reste la seule sortie d'un
-  titre gelé à h252, et d'un titre h20 ou h30 dont le lot n'a pas l'historique pour 18 ou 24 mois.
+  titre h252 (ADR 0045), et d'un titre h20 ou h30 dont le lot n'a pas l'historique pour 18 ou 24 mois.

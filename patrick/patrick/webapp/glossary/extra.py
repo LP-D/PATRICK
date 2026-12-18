@@ -60,10 +60,10 @@ EXTRA_GLOSSARY: dict[str, dict[str, str]] = {
         "more."),
     "horizon": _g(
         "Horizon : nombre de séances de bourse entre le moment de la prédiction et celui où le mouvement est mesuré. "
-        "Week-ends et jours fériés ne comptent pas. 504 et 756 jours sont descriptifs : hors de la correction de tests "
-        "multiples.",
+        "Week-ends et jours fériés ne comptent pas. 252, 504 et 756 jours sont descriptifs : hors de la correction de tests "
+        "multiples, des fonds et des duels.",
         "Horizon: number of trading sessions between the prediction and the moment the move is measured. Weekends and "
-        "holidays do not count. 504 and 756 days are descriptive: outside the multiple-testing correction."),
+        "holidays do not count. 252, 504 and 756 days are descriptive: outside the multiple-testing correction, the funds and the duels."),
     "flat_thr": _g(
         "Seuil « plat » : un mouvement plus petit que ce seuil (0,3 % par défaut) est ignoré à l'entraînement, car ce n'est "
         "ni une vraie hausse ni une vraie baisse.",

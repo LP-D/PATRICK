@@ -1,8 +1,12 @@
 # ADR 0045 — Juger les modèles de direction aux horizons longs (h252)
 
-Date : 2026-12-18. Statut : **proposée** (aucun code de sélection changé : Léon choisit d'abord). Mesures :
-`patrick/scripts/mesure_holdout_horizons.py` (lecture seule). Suite de l'ADR 0044 (PR LP-D/PATRICK#168) et de la note
-`docs/modelisation/horizons-longs.md` (26/09/2026).
+Date : 2026-12-18. Statut : acceptée (Léon, 18/12/2026 : oui aux quatre décisions). Code des décisions 1 à 3 :
+`config/defaults.py` (`DESCRIPTIVE_HORIZONS`), `pipeline/champion_duel.py` (décision `descriptive_not_compared`),
+`tracking/retrain_advisor.py` (`advise`, `_without_descriptive`), `webapp/launch_batches.py` (`recommended`, `LOST_DUELS`),
+`webapp/progress_steps.py` et `webapp/i18n/todo.py` (libellés). Tests : `tests/tracking/test_descriptive_horizons.py`,
+`tests/pipeline/test_champion_duel.py`, `tests/webapp/test_retrain_advisor.py`, `tests/webapp/test_launch_batches.py`. Décision 4
+dans une PR à part (le golden master change). Mesures : `patrick/scripts/mesure_holdout_horizons.py` (lecture seule). Suite de
+l'ADR 0044 (PR LP-D/PATRICK#168) et de la note `docs/modelisation/horizons-longs.md` (26/09/2026).
 
 Vocabulaire :
 
@@ -110,15 +114,34 @@ La question qui tranche : l'option peut-elle donner un jour un duel testable (15
 - **B** reste sous 15 blocs et favorise le challenger. Elle peut servir d'affichage (« score sur les plis, biaisé par la
   sélection »), pas de règle de duel.
 
-## Décisions attendues de Léon
+## Décisions de Léon (18/12/2026)
 
-1. h252 descriptif : oui (recommandé) ou non.
-2. Duel à un horizon descriptif : titulaire gardé (recommandé), ou un autre choix. Autres choix possibles : le modèle le
-   plus récent prend le titre, ou le duel se joue sur les plis walk-forward (option B).
-3. Conseiller : plus de relance aux horizons descriptifs, oui (recommandé) ou non.
-4. Frontière du holdout (point 4) : ouvrir le chantier, oui (recommandé) ou plus tard.
+1. h252 descriptif : oui.
+2. Duel à un horizon descriptif : titulaire gardé.
+3. Conseiller : plus de relance aux horizons descriptifs, oui.
+4. Frontière du holdout : oui, le chantier est ouvert.
 
-## Conséquences si la proposition est acceptée
+## Ce que fait le code
+
+- **Décision 1.** `DESCRIPTIVE_HORIZONS = frozenset({252, 504, 756})`. Les textes de l'interface qui citaient « 504/756 j »
+  disent « 252/504/756 j ». h252 ne relève plus la durée du holdout d'un lot (ADR 0046).
+- **Décision 2.** Dans `_judge`, après les remplacements sans comparaison (champion suspect, muet, d'avant une correction
+  d'alignement) et avant le contrôle « une seule direction » de l'ADR 0044 : décision `descriptive_not_compared`.
+  - Le holdout du champion n'est pas relu. Rien n'est archivé ni élagué, comme pour `holdout_not_evaluable`.
+  - Un titulaire implicite (dernier run terminé, sans ligne `champion`) est inscrit (`kept_descriptive`) : sinon le run qui
+    vient de finir le deviendrait.
+  - Une cellule vide prend toujours son premier modèle.
+  - Seul un champion nettement sous le hasard en réel (`live_record.failing`) suit encore la règle d'avant : un challenger
+    évaluable et sain lui prend le titre.
+  - Le duel compte comme perdu pour l'historique des relances (`LOST_DUELS`).
+- **Décision 3.** `retrain_advisor.advise` ne propose rien pour un run à un horizon descriptif, et retire les horizons
+  descriptifs du lot de toute relance proposée (un lot (15, 20, 30, 252) est relancé en (15, 20, 30) ; s'il ne reste rien, pas de
+  proposition). `_open_horizons` et la règle « meilleur horizon » les ignorent. Le lot « runs conseillés » part du dernier run à
+  un horizon non descriptif de chaque cible. La relance automatique passe par le même chemin.
+  - Les relances de la page « À faire » ne changent pas : elles remplacent un champion suspect ou d'avant une correction
+    d'alignement, ce qui reste possible sans duel à un horizon descriptif.
+
+## Conséquences
 
 - Les 109 champions h252 restent affichés, étiquetés « descriptif ». Ils ne changent plus par un duel sur le holdout.
 - Les règles de fonds, la famille BH, `/portfolio` et `pooled_signal` ne changent pas (aucun usage de h252 mesuré).

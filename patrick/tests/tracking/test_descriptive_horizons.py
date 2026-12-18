@@ -1,4 +1,4 @@
-"""Decision of 2026-09-26: the 504- and 756-day horizons are DESCRIPTIVE.
+"""Decision of 2026-09-26: the 504- and 756-day horizons are DESCRIPTIVE (and 252 since ADR 0045, 2026-12-18).
 
 On real prices (docs/modelisation/horizons-longs.md), beating "always up"
 significantly at 504/756 days would need ~98-100 % accuracy on the S&P 500
@@ -46,8 +46,8 @@ def _dm(conn, run_id, p):
 
 
 def test_the_descriptive_set():
-    assert frozenset({504, 756}) == D.DESCRIPTIVE_HORIZONS
-    assert 252 not in D.DESCRIPTIVE_HORIZONS
+    assert frozenset({252, 504, 756}) == D.DESCRIPTIVE_HORIZONS          # h252 depuis l'ADR 0045 (18/12/2026)
+    assert max(set(D.SELECTABLE_HORIZONS) - D.DESCRIPTIVE_HORIZONS) == 30
 
 
 def test_bh_family_ignores_descriptive_horizons(conn):
@@ -79,10 +79,12 @@ def test_pages_label_descriptive_horizons(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "p.db"))
     conn = trackdb.connect(str(tmp_path / "p.db"))
     _run(conn, "r756", "^GSPC", 756)
+    _run(conn, "r252", "^DJI", 252)
     conn.close()
     client = TestClient(app)
-    assert "756j · descriptif" in client.get("/runs").text
-    assert "756 (descriptif)" in client.get("/ml").text
+    runs = client.get("/runs").text
+    assert "756j · descriptif" in runs and "252j · descriptif" in runs
+    assert "756 (descriptif)" in client.get("/ml").text and "252 (descriptif)" in client.get("/ml").text
 
 
 def test_synthesis_says_how_many_runs_are_outside_the_family(tmp_path, monkeypatch):
@@ -94,4 +96,4 @@ def test_synthesis_says_how_many_runs_are_outside_the_family(tmp_path, monkeypat
     _dm(conn, "b756", 0.001)
     conn.close()
     html = TestClient(app).get("/").text
-    assert "1 run à 504/756 j hors famille" in html
+    assert "1 run à 252/504/756 j hors famille" in html

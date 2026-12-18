@@ -328,8 +328,8 @@ WORST_MAX_AUC = 0.53            # … seulement sous ce seuil (le hasard vaut 0,
 
 
 # Une relance a « perdu » quand aucun de ses duels n'a donné le titre : le champion est resté, ou le holdout n'avait qu'une direction et ne pouvait
-# pas départager (ADR 0044 : la relancer telle quelle retomberait sur le même holdout).
-LOST_DUELS = frozenset({"champion_wins", "holdout_not_evaluable"})
+# pas départager (ADR 0044 : la relancer telle quelle retomberait sur le même holdout), ou l'horizon est descriptif (ADR 0045).
+LOST_DUELS = frozenset({"champion_wins", "holdout_not_evaluable", "descriptive_not_compared"})
 
 
 def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
@@ -341,7 +341,7 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
             "FROM relaunch_log l LEFT JOIN run r ON r.run_id = l.parent_run_id LEFT JOIN job j ON j.job_id = l.job_id "
             "ORDER BY l.created_at, l.rowid").fetchall()
         duels = conn.execute("SELECT job_id, decision FROM duel_outcome WHERE job_id IS NOT NULL "
-                             "AND decision IN ('challenger_wins', 'champion_wins', 'holdout_not_evaluable')").fetchall()
+                             "AND decision IN ('challenger_wins', 'champion_wins', 'holdout_not_evaluable', 'descriptive_not_compared')").fetchall()
     except sqlite3.Error:
         return {}
     decided: dict[str, set[str]] = {}
@@ -391,7 +391,10 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1, stale
     latest: dict[str, tuple[str, int]] = {}
     for run_id, target, horizon, raw in conn.execute(
             "SELECT run_id, target, horizon, config_json FROM run WHERE status = 'done' ORDER BY started_at DESC, rowid DESC"):
+        # ADR 0045 : le dernier run à un horizon NON descriptif (le conseiller ne propose rien à h252, la cible garderait sinon ses
+        # autres horizons hors du lot).
         if ("__alpha_" not in target and target not in latest and target in forms.TARGET_SOURCE_BY_SYMBOL
+                and int(horizon) not in D.DESCRIPTIVE_HORIZONS
                 and is_launchable(target) and target not in stale and config_family(_loads(raw)) == "ml"):
             latest[target] = (run_id, int(horizon))
     busy = pending_targets(conn, "ml")

@@ -621,7 +621,7 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         # F03 : la stratégie a été choisie parmi TOUTES les configurations évaluées (scan, chaque essai Optuna, simulations
         # précédentes -- `trial_registry`), pas seulement parmi les simulations ; +1 pour celle-ci. C50 : même famille que le
         # compteur d'essais du run et des pages d'analyse (cible x horizon du run, METHODOLOGY.md section 4) ; les horizons
-        # descriptifs (504/756 j) n'y entrent plus pour un run à un horizon de décision.
+        # descriptifs (252/504/756 j) n'y entrent plus pour un run à un horizon de décision.
         dsr_n_trials = trackstats.count_cumulative_trials(conn, run["target"], run["horizon"]) + 1
         dsr = deflated_sharpe_ratio(strategy_returns.values, n_trials=dsr_n_trials)
         untradable = untradable_target(run["target"])

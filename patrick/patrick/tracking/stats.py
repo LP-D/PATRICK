@@ -386,7 +386,7 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     `selection_biased` (every row written before F08 is in that case).
 
     Descriptive horizons (decision of 2026-09-26, `D.DESCRIPTIVE_HORIZONS`
-    = 504/756 days): their runs are outside the family altogether -- a
+    = 252/504/756 days): their runs are outside the family altogether -- a
     target only ever run at those horizons is not "tested", and their
     p-values never enter a target's minimum. Counted in `n_descriptive_runs`.
 

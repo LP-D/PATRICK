@@ -85,6 +85,8 @@ STEP_STRINGS: dict[str, dict[str, str]] = {
     "champion_error": {"fr": "erreur pendant le duel", "en": "error during the duel"},
     "champion_holdout_not_evaluable": {"fr": "holdout à une seule direction : pas de comparaison, le modèle de référence est conservé",
                                        "en": "single-direction holdout: no comparison, the reference model is kept"},
+    "champion_descriptive_not_compared": {"fr": "horizon descriptif : pas de comparaison, le modèle de référence est conservé",
+                                          "en": "descriptive horizon: no comparison, the reference model is kept"},
     "optuna": {"fr": "Réglage fin (Optuna) des {n} meilleures configurations : {trials} essais chacune.",
                "en": "Fine tuning (Optuna) of the {n} best configurations: {trials} trials each."},
     "optuna_done": {"fr": "Réglage terminé (horizon {h} j, {algo}, {n} variables) : F1 directionnel {f1} en validation croisée.",
