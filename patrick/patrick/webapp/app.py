@@ -286,6 +286,15 @@ def _run_qa_enabled() -> bool:
 
 
 templates.env.globals["run_qa_enabled"] = _run_qa_enabled
+
+
+# VI9 : poids des familles de variables pli par pli (page d'un run), lu dans la matrice de stabilité déjà chargée.
+def _families_by_fold(pairwise):
+    from patrick.analysis import sec_meta
+    return sec_meta.families_by_fold(pairwise)
+
+
+templates.env.globals["families_by_fold"] = _families_by_fold
 # Noms d'affichage des instruments (webapp/instruments.py) : `{{ symbole | iname }}` (texte) ou `| iname_tip` (texte + symbole au survol).
 deep_models = lazy_module("patrick.models.deep")   # A48 (200 idées) : sklearn et torch ne sont lus qu'à la première vérification
 templates.env.filters["iname"] = instruments.display

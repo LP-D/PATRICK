@@ -2622,6 +2622,16 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .jacc-map td { padding: 4px 8px; text-align: center; border-radius: var(--radius-sm);
                background: color-mix(in srgb, var(--brand) calc(var(--j) * 70%), transparent); }
 
+/* VI9 (2026-12-19) : poids des familles de variables pli par pli -- même grille que la carte des Jaccard, en gris (une seule teinte,
+   claire -> foncée) : l'orange reste à l'élément suivi */
+.fam-map { border-collapse: separate; border-spacing: 2px; margin-top: 12px; font-size: var(--fs-sm); }
+.fam-map caption { text-align: left; caption-side: top; padding-bottom: .3rem; }
+.fam-map th { font-weight: 500; padding: .2rem .5rem; color: var(--text-3); white-space: nowrap; }
+.fam-map th[scope="row"] { text-align: left; color: var(--text-2); }
+.fam-map td { padding: 4px 8px; text-align: center; border-radius: var(--radius-sm);
+              background: color-mix(in srgb, var(--text-2) calc(var(--j) * 32%), transparent); }
+.fam-map td.fam-mean { background: none; color: var(--text-2); }
+
 /* D11 (2026-12-08) : diff des configurations de runs comparés */
 .cfg-diff { margin-top: 1rem; }
 .cfg-diff-table td, .cfg-diff-table th { font-size: .82rem; white-space: pre-wrap; word-break: break-word; }

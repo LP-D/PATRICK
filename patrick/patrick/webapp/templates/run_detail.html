@@ -495,6 +495,24 @@
 </tbody>
 </table>
 {% endif %}
+{# VI9 (2026-12-19) : poids de chaque famille de variables dans la sélection de chaque pli -- une famille qui monte ou s'éteint d'un
+   pli à l'autre dit sur quoi le modèle s'appuie selon la période. Listes par pli enregistrées depuis le 19/12/2026 seulement. #}
+{% set ff = families_by_fold(pw) %}
+{% if ff %}
+<div class="table-scroll">
+<table class="fam-map" aria-label="{{ t('rd_fam_map') }}">
+<caption class="hint">{{ t('rd_fam_map') }}</caption>
+<thead><tr><th></th>{% for f in ff.folds %}<th>{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}<th>{{ t('rd_fam_mean') }}</th></tr></thead>
+<tbody>
+{% for fam in ff.families %}{% set fam_label = t('ra_fam_' ~ fam.family) %}
+<tr><th scope="row">{{ fam_label }}</th>{% for v in fam.shares %}<td class="pk-mono" style="--j: {{ (v / ff.max) | round(3) if ff.max else 0 }}" title="{{ t('rd_fam_cell', fam=fam_label, n=ff.folds[loop.index0], v='%.0f %%' | format(v * 100), k=ff.n_features[loop.index0]) }}">{{ '%.0f %%' | format(v * 100) }}</td>{% endfor %}<td class="pk-mono fam-mean">{{ '%.0f %%' | format(fam.mean * 100) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% elif pw and pw.folds | length > 1 %}
+<p class="hint">{{ t('rd_fam_none') }}</p>
+{% endif %}
 {% endif %}
 </section>
 

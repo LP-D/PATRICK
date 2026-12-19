@@ -102,7 +102,8 @@ def test_compute_cost_and_jaccard_matrix_are_stored_and_read_back(conn):
     stab = feature_selection_stability({1: ["a"], 2: ["a", "b"]})
     trackdb.save_feature_stability(conn, "r1", stab["mean_jaccard"], 2, stab["selection_freq"], stab["pairwise_matrix"])
     assert trackdb.get_feature_stability(conn, "r1")["pairwise"] == {"folds": [1, 2], "matrix": [[1.0, 0.5], [0.5, 1.0]],
-                                                                     "mean_rank_spearman": 1.0, "consecutive_rank_spearman": [1.0]}   # I45
+                                                                     "mean_rank_spearman": 1.0, "consecutive_rank_spearman": [1.0],  # I45
+                                                                     "fold_features": [["a"], ["a", "b"]]}                          # VI9
     trackdb.save_feature_stability(conn, "r1", stab["mean_jaccard"], 2, stab["selection_freq"])
     assert trackdb.get_feature_stability(conn, "r1")["pairwise"] is None
 
@@ -171,6 +172,43 @@ def test_the_run_page_shows_the_packet_10_blocks(web):
     assert "duel : champion" in html and "évaluation finale" in html and "ha-this-row" in html
     assert 'class="jacc-map"' in html and "pli 3" in html and "--j: 0.5" in html               # D9
     assert "125 s de CPU" in html and "640 Mo" in html                                       # D48
+
+
+def test_family_weights_by_fold_follow_the_selector_rank_and_sum_to_one():
+    """VI9 : sur n variables retenues, la 1re pèse n et la dernière 1 ; les poids d'un pli somment à 1 ; familles triées par poids."""
+    from patrick.analysis.sec_meta import families_by_fold, feature_family
+    a, b, c = "^GSPC_ret_5d", "^VIX_vol_21d", "CL=F_rsi_14"            # momentum, volatilité réalisée, oscillateur
+    assert (feature_family(a), feature_family(b), feature_family(c)) == ("momentum", "volatility", "oscillator")
+    stab = feature_selection_stability({1: [a, b], 2: [b, a, c], 3: []})
+    out = families_by_fold(stab["pairwise_matrix"])
+    assert out["folds"] == [1, 2, 3] and out["n_features"] == [2, 3, 0]
+    by_fam = {f["family"]: f["shares"] for f in out["families"]}
+    assert by_fam["momentum"] == [pytest.approx(2 / 3, abs=1e-4), pytest.approx(2 / 6, abs=1e-4), 0.0]
+    assert by_fam["volatility"] == [pytest.approx(1 / 3, abs=1e-4), pytest.approx(3 / 6, abs=1e-4), 0.0]
+    assert by_fam["oscillator"] == [0.0, pytest.approx(1 / 6, abs=1e-4), 0.0]
+    for k in range(2):
+        assert sum(shares[k] for shares in by_fam.values()) == pytest.approx(1.0, abs=1e-3)
+    assert [f["family"] for f in out["families"]] == ["momentum", "volatility", "oscillator"]
+    assert out["max"] == pytest.approx(2 / 3, abs=1e-4)
+    old = {k: v for k, v in stab["pairwise_matrix"].items() if k != "fold_features"}        # run d'avant le 19/12 : rien d'inventé
+    assert families_by_fold(old) is None and families_by_fold(None) is None
+
+
+def test_the_run_page_shows_family_weights_by_fold_or_says_they_are_not_recorded(web):
+    _page_run(web)
+    stab = feature_selection_stability({1: ["^GSPC_ret_5d", "^VIX_vol_21d"], 2: ["^VIX_vol_21d"], 3: ["^GSPC_ret_5d"]})
+    trackdb.save_feature_stability(web, "p10", stab["mean_jaccard"], 3, stab["selection_freq"], stab["pairwise_matrix"])
+    client = TestClient(app_client())
+    html = client.get("/runs/p10/detail").text
+    assert 'class="fam-map"' in html and "Rendements passés" in html and "Volatilité réalisée" in html
+    assert "67 %" in html and "100 %" in html and "Poids de chaque famille" in html
+    assert "non enregistré pour ce run" not in html
+    en = client.get("/runs/p10/detail?lang=en").text
+    assert "Past returns" in en and "Weight of each family" in en
+    old = {k: v for k, v in stab["pairwise_matrix"].items() if k != "fold_features"}
+    trackdb.save_feature_stability(web, "p10", stab["mean_jaccard"], 3, stab["selection_freq"], old)
+    html = client.get("/runs/p10/detail").text
+    assert 'class="fam-map"' not in html and "non enregistré pour ce run" in html
 
 
 def test_a_run_without_measures_says_so_rather_than_inventing_them(web):

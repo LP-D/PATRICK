@@ -203,6 +203,32 @@ def feature_family(name: str) -> str:
     return "level_other"
 
 
+def families_by_fold(pairwise: dict | None) -> dict | None:
+    """VI9 : poids de chaque famille de variables dans la sélection de chaque pli, au fil des plis. Une liste de pli est rangée par
+    importance (le sélecteur classe par `selection._common.rank_top`) : sur n variables retenues, la 1re pèse n, la dernière 1, et les
+    poids d'un pli somment à 1. Lit `fold_features` de la matrice de stabilité (`selection.stability`), enregistré depuis le
+    19/12/2026 : `None` pour un run plus ancien, un run CPCV ou un run sans listes."""
+    if not isinstance(pairwise, dict):
+        return None
+    folds, lists = pairwise.get("folds"), pairwise.get("fold_features")
+    if not folds or not isinstance(lists, list) or len(folds) != len(lists) or not any(lists):
+        return None
+    rows: list[dict[str, float]] = []
+    for feats in lists:
+        n = len(feats)
+        total = n * (n + 1) / 2
+        row: dict[str, float] = {}
+        for rank, name in enumerate(feats):
+            fam = feature_family(str(name))
+            row[fam] = row.get(fam, 0.0) + (n - rank) / total
+        rows.append(row)
+    fams = sorted({f for row in rows for f in row}, key=lambda f: (-sum(row.get(f, 0.0) for row in rows), f))
+    top = max((v for row in rows for v in row.values()), default=0.0)
+    return {"folds": [int(f) for f in folds], "n_features": [len(feats) for feats in lists], "max": round(top, 4),
+            "families": [{"family": f, "shares": [round(row.get(f, 0.0), 4) for row in rows],
+                          "mean": round(sum(row.get(f, 0.0) for row in rows) / len(rows), 4)} for f in fams]}
+
+
 def _native_importance(trial: dict) -> dict | None:
     """Importance native du modèle exporté (arbres : `feature_importances_`, linéaires : |coef|) ; `None` si le fichier manque ou
     n'expose rien. Chargement en lecture seule du joblib de l'essai gagnant, noms lus dans le même paquet."""
