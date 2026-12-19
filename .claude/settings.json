@@ -6,5 +6,8 @@
       "mcp__Claude_Code_Remote__create_trigger",
       "mcp__Claude_Code_Remote__send_later"
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true
   }
 }
