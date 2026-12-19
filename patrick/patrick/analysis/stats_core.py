@@ -149,7 +149,11 @@ def auc(y, score) -> float | None:
 
 
 def roc_curve(y, score, max_points: int = 120) -> dict:
-    """Points (taux de faux positifs, taux de vrais positifs) de la courbe ROC, amincis à `max_points`."""
+    """Points (taux de faux positifs, taux de vrais positifs) de la courbe ROC, amincis à `max_points`.
+
+    VI7 : chaque point porte aussi son seuil (`thr` : positif annoncé quand le score est >= au seuil ; `None` pour le point (0, 0), où
+    rien n'est annoncé positif) et ses comptes bruts (`tp`, `fp`, sur `n_pos` positifs et `n_neg` négatifs) : le curseur de seuil de
+    l'analyse d'un run en tire la matrice de confusion, la précision et le rappel exacts de chaque point."""
     y = np.asarray(y, dtype=bool)
     s = np.asarray(score, dtype=float)
     ok = np.isfinite(s)
@@ -164,10 +168,14 @@ def roc_curve(y, score, max_points: int = 120) -> dict:
     tps = np.cumsum(ys)
     fps = np.cumsum(~ys)
     last = np.r_[np.flatnonzero(np.diff(ss)), len(ss) - 1]          # une valeur par seuil distinct
-    tpr = np.r_[0.0, tps[last] / n1]
-    fpr = np.r_[0.0, fps[last] / n0]
+    tp = np.r_[0, tps[last]].astype(int)
+    fp = np.r_[0, fps[last]].astype(int)
+    tpr = tp / n1
+    fpr = fp / n0
+    thr = [None, *(round(float(v), 6) for v in ss[last])]
     keep = thin_indices(len(fpr), max_points)
-    return {"fpr": fpr[keep], "tpr": tpr[keep], "auc": auc(y, s)}
+    return {"fpr": fpr[keep], "tpr": tpr[keep], "auc": auc(y, s), "thr": [thr[i] for i in keep],
+            "tp": tp[keep], "fp": fp[keep], "n_pos": n1, "n_neg": n0}
 
 
 def pr_curve(y, score, max_points: int = 120) -> dict:

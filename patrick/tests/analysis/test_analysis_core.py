@@ -55,6 +55,28 @@ def test_roc_curve_matches_sklearn_endpoints_and_area():
     assert len(sc.roc_curve(y, s, max_points=20)["fpr"]) <= 20
 
 
+@pytest.mark.parametrize("max_points", [10_000, 25])
+def test_roc_curve_thresholds_and_counts_match_a_manual_count(max_points):
+    """VI7 : au seuil de chaque point (hausse annoncée quand le score est >= au seuil), les comptes rendus sont ceux d'un comptage à
+    la main, et redonnent les taux de la courbe ; le point (0, 0) n'a pas de seuil (rien n'est annoncé positif)."""
+    rng = np.random.default_rng(2)
+    y = rng.random(400) < 0.4
+    s = np.round(rng.random(400) + 0.4 * y, 2)                    # des ex æquo : un seuil couvre plusieurs scores
+    r = sc.roc_curve(y, s, max_points=max_points)
+    assert r["n_pos"] == int(y.sum()) and r["n_neg"] == int((~y).sum())
+    assert r["thr"][0] is None and r["tp"][0] == 0 and r["fp"][0] == 0
+    assert len(r["thr"]) == len(r["tp"]) == len(r["fp"]) == len(r["fpr"]) <= max_points
+    thr = [t for t in r["thr"][1:]]
+    assert thr == sorted(thr, reverse=True)                       # seuils décroissants le long de la courbe
+    for i in range(1, len(r["thr"])):
+        called = s >= r["thr"][i]
+        assert r["tp"][i] == int((called & y).sum()) and r["fp"][i] == int((called & ~y).sum())
+        assert r["tpr"][i] == pytest.approx(r["tp"][i] / r["n_pos"]) and r["fpr"][i] == pytest.approx(r["fp"][i] / r["n_neg"])
+    assert r["tp"][-1] == r["n_pos"] and r["fp"][-1] == r["n_neg"]   # seuil le plus bas : tout est annoncé en hausse
+    out = sc.jsonable(r)
+    assert out["thr"][0] is None and isinstance(out["tp"][1], int)
+
+
 def test_pr_curve_base_rate_and_perfect_classifier():
     y = np.array([1, 1, 0, 0, 1, 0, 0, 0], dtype=bool)
     perfect = sc.pr_curve(y, y.astype(float))
