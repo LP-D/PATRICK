@@ -43,6 +43,7 @@ RULES: dict[str, tuple[Callable[[dict], object], object]] = {
     "criterion": (lambda c: _section(c, "selection").get("criterion", "F1_dir"), "AUC_dir"),
     "sign_first_classes": (lambda c: bool(_section(c, "validation").get("sign_first_classes", False)), True),
     "drop_stale_returns": (lambda c: bool(_section(c, "validation").get("drop_stale_returns", False)), True),
+    "holdout_boundary_purge": (lambda c: bool(_section(c, "validation").get("holdout_boundary_purge", False)), True),   # ADR 0045
     "kalman": (_kalman, "kalman_mm"),
     "metric_digits": (lambda c: _section(c, "validation").get("metric_digits", 4), None),     # A11 : mesures arrondies à 4 décimales
 }

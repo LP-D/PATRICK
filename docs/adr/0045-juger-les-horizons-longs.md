@@ -4,9 +4,11 @@ Date : 2026-12-18. Statut : acceptée (Léon, 18/12/2026 : oui aux quatre décis
 `config/defaults.py` (`DESCRIPTIVE_HORIZONS`), `pipeline/champion_duel.py` (décision `descriptive_not_compared`),
 `tracking/retrain_advisor.py` (`advise`, `_without_descriptive`), `webapp/launch_batches.py` (`recommended`, `LOST_DUELS`),
 `webapp/progress_steps.py` et `webapp/i18n/todo.py` (libellés). Tests : `tests/tracking/test_descriptive_horizons.py`,
-`tests/pipeline/test_champion_duel.py`, `tests/webapp/test_retrain_advisor.py`, `tests/webapp/test_launch_batches.py`. Décision 4
-dans une PR à part (le golden master change). Mesures : `patrick/scripts/mesure_holdout_horizons.py` (lecture seule). Suite de
-l'ADR 0044 (PR LP-D/PATRICK#168) et de la note `docs/modelisation/horizons-longs.md` (26/09/2026).
+`tests/pipeline/test_champion_duel.py`, `tests/webapp/test_retrain_advisor.py`, `tests/webapp/test_launch_batches.py`. Code de la
+décision 4 : `config/schema.py` (`validation.holdout_boundary_purge`), `pipeline/engine.py` (`_evaluate_holdout`, `_FoldContext`),
+`pipeline/identity.py`, `tracking/method_tags.py` ; test `tests/pipeline/test_holdout_boundary_purge.py` ; golden master
+régénéré. Mesures : `patrick/scripts/mesure_holdout_horizons.py` (lecture seule). Suite de l'ADR 0044 (PR LP-D/PATRICK#168) et
+de la note `docs/modelisation/horizons-longs.md` (26/09/2026).
 
 Vocabulaire :
 
@@ -140,15 +142,36 @@ La question qui tranche : l'option peut-elle donner un jour un duel testable (15
   un horizon non descriptif de chaque cible. La relance automatique passe par le même chemin.
   - Les relances de la page « À faire » ne changent pas : elles remplacent un champion suspect ou d'avant une correction
     d'alignement, ce qui reste possible sans duel à un horizon descriptif.
+- **Décision 4.** Interrupteur `validation.holdout_boundary_purge` : vrai pour un run neuf (`run_pipeline`), faux pour un run
+  enregistré avant (relu tel quel, hors du hachage tant qu'il est faux).
+  - Entraînement du holdout (`engine._evaluate_holdout`, seul lecteur du holdout : évaluation finale, duel, diagnostic,
+    simulation) : les lignes dont l'étiquette, h séances plus loin, atteint le holdout sont purgées.
+  - Plis walk-forward (`engine._FoldContext`, plis et fenêtre totale du criblage) : aucune ligne de test à moins de h séances
+    du holdout. Le dernier pli en perd h lignes. Un pli trop court après ce retrait est exclu avec l'avertissement habituel
+    (`fold N excluded`).
+  - Duel : le champion est rejoué avec la validation du run en cours (`champion_duel._champion_setup`). Les deux côtés sont
+    donc purgés de la même façon, même un champion entraîné avant le changement.
+  - Un run d'avant porte la balise de méthode « frontière du holdout ouverte » sur sa page et dans les comparaisons
+    (`tracking/method_tags.py`, affichage seul).
+  - Golden master walk-forward régénéré : holdout, moyenne des plis, Diebold-Mariano (calculé sur le dernier pli), PBO et
+    réglage bougent ; la configuration choisie ne change pas. Le golden CPCV ne change pas : il ne lit pas de holdout.
 
 ## Conséquences
 
 - Les 109 champions h252 restent affichés, étiquetés « descriptif ». Ils ne changent plus par un duel sur le holdout.
 - Les règles de fonds, la famille BH, `/portfolio` et `pooled_signal` ne changent pas (aucun usage de h252 mesuré).
 - Les lots conseillés ne contiennent plus de h252. Un lancement manuel reste possible.
+- **Décision 4 à h252.** L'embargo retire déjà les 252 premières lignes de chaque pli de test ; la frontière retire aussi les
+  252 dernières du dernier pli. Celui-ci disparaît quand il compte moins de 524 lignes : c'est le cas de 24 des 199 runs h252
+  terminés (12 %, estimé sur la base réelle le 19/12). Ces runs n'ont alors ni réglage Optuna (fait sur le dernier pli) ni test
+  de Diebold-Mariano. À h20 et h30, aucun run terminé n'aurait perdu de pli.
+- Les scores holdout des runs neufs ne se comparent plus directement à ceux d'avant : la balise de méthode le signale.
+- **Avantage au titulaire.** Un champion choisi avant le changement l'a été sur des plis dont le dernier voyait des cours du
+  holdout. Le duel le rejoue purgé, mais sa configuration garde cet avantage à ses premiers duels contre un challenger purgé.
 
 ## Reste ouvert
 
 **h30, et h20 en partie, sont aussi sous le seuil.** 100 % des holdouts h30 et 22 % des holdouts h20 ont moins de 15 blocs.
 DeLong n'y est donc jamais (h30) ou pas toujours (h20) décisif, et le duel y retombe sur « AUC strictement plus haute ». Ces
-horizons ne sont pas descriptifs : le holdout y a les deux directions. Mesures et options : ADR 0046 (proposée).
+horizons ne sont pas descriptifs : le holdout y a les deux directions. Mesures et décisions : ADR 0046 (acceptée le
+18/12/2026).
