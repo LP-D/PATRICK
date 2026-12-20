@@ -157,6 +157,20 @@ def test_topbar_groups_secondary_buttons_in_an_overflow_menu(client):
     assert "topbar-more-btn" in (BASE_DIR / "static" / "shell.js").read_text(encoding="utf-8")
 
 
+def test_a_long_path_in_a_banner_wraps_instead_of_widening_the_page(client, tmp_path, monkeypatch):
+    """320 px : le bandeau « Disque de données introuvable : C:\\…\\data. » portait un chemin sans espace, insécable ; sa ligne finissait
+    à 334 px et toute la page défilait de 14 px sur le côté. Un bandeau coupe désormais un mot trop long (chemin, URL, identifiant)."""
+    missing = tmp_path / ("dossier-de-donnees-introuvable-" * 4 + "fin")
+    monkeypatch.setenv("PATRICK_DATA_ROOT", str(missing))
+    page = client.get("/").text
+    banner = re.search(r'<p class="([^"]*\bdata-root-banner\b[^"]*)"[^>]*>([^<]*)</p>', page)
+    assert banner, "le bandeau du disque de données absent doit s'afficher"
+    assert "banner" in banner.group(1).split() and html_lib.escape(str(missing), quote=False) in banner.group(2)
+    css = (BASE_DIR / "static" / "patrick.css").read_text(encoding="utf-8")
+    start = css.index("\n.banner {")
+    assert "overflow-wrap: anywhere" in css[start:css.index("}", start)]
+
+
 def test_topbar_trail_keeps_its_room_on_a_narrow_desktop():
     """1024 px, rail ouvert : la loupe gardait 280 px et le fil de localisation tombait à 1 px, son texte passant sous la puce. Les
     libellés de la loupe et de la puce se replient (une ligne visible) et les actions cèdent leur place avant le fil."""
