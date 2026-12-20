@@ -1405,6 +1405,7 @@ from patrick.tracking.run_queries import (  # noqa: F401
     batch_best_f1_dir,
     batch_best_metrics,
     batch_dm_results,
+    batch_fold_series,
     best_trials,
     cited_snapshots,
     enrich_runs,

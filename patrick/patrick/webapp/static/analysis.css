@@ -49,6 +49,10 @@
 .ra-select:focus, .ra-num:focus, .ra-date:focus, .ra-filters input[type="search"]:focus { outline: none; box-shadow: 0 0 0 2px var(--brand); }
 .ra-num { width: 84px; }
 .ra-range { width: 160px; accent-color: var(--brand); }
+/* VI7 : curseur de seuil de la ROC -- plus long (une centaine de points), la valeur garde sa largeur pour que rien ne saute */
+.ra-th .ra-control { flex-wrap: wrap; }
+.ra-th-range { width: 260px; max-width: 100%; }
+.ra-th .ra-control output { min-width: 9ch; }
 .ra-inline { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); }
 .ra-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 2px; border-radius: 20px; background: var(--surface-2); }
 

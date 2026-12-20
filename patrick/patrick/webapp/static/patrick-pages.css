@@ -1046,18 +1046,20 @@ a.visually-hidden[href="#main"]:focus {
 .history-table-cls .hc-gap { width: 76px; }
 .history-table-cls .hc-dm { width: 68px; }
 .history-table-cls .hc-balance { width: 84px; }
+.history-table :is(th, td).hc-spark { width: 100px; padding-top: 4px; padding-bottom: 4px; }   /* 84 px de courbe + 2 x 8 px */
 .history-table-cls .kind-badge { padding: 0; background: none; }
 /* tableau RL (ADR 0022) : 1 case, 2 nom, 3 cible, 4 algorithme, 5 moteur, 6 lecture (l'état tant que le run n'est pas terminé),
-   7 Sharpe, 8 Sharpe B&H, 9 écart, 10 vs B&H / an, 11 part de l'agent, 12 frais / an, 13 DSR, 14 date, 15 actions. On masque d'abord ce
-   qui se déduit d'ailleurs (DSR, date, algorithme, Sharpe B&H : l'écart le porte), jamais la lecture ni l'écart annuel. */
+   7 Sharpe, 8 Sharpe B&H, 9 écart, 10 vs B&H / an, 11 courbe de capital (VI15), 12 part de l'agent, 13 frais / an, 14 DSR, 15 date,
+   16 actions. On masque d'abord ce qui se déduit d'ailleurs (DSR, date, algorithme, Sharpe B&H : l'écart et la courbe le portent),
+   jamais la lecture ni l'écart annuel ; la courbe cède sa place au nom du run sur les écrans étroits et à côté du volet du run. */
 .history-table-rl th:nth-child(3) { width: 84px; }
 .history-table-rl th:nth-child(4) { width: 54px; }
 .history-table-rl th:nth-child(5) { width: 70px; }
 .history-table-rl th:nth-child(6) { width: 170px; }
 .history-table-rl th:nth-child(n+7):nth-child(-n+9) { width: 66px; }
 .history-table-rl th:nth-child(10) { width: 78px; }
-.history-table-rl th:nth-child(n+11):nth-child(-n+12) { width: 66px; }
-.history-table-rl th:nth-child(13) { width: 58px; }
+.history-table-rl th:nth-child(n+12):nth-child(-n+13) { width: 66px; }
+.history-table-rl th:nth-child(14) { width: 58px; }
 .history-section-title { display: flex; align-items: baseline; gap: 8px; margin: 24px 0 8px; font-size: var(--fs-md); }
 .history-section:first-of-type .history-section-title { margin-top: 8px; }
 .history-empty { margin: 4px 0 8px; }
@@ -1072,8 +1074,8 @@ a.visually-hidden[href="#main"]:focus {
 @container runs (max-width: 1320px) { .history-table-cls :is(.hc-balance, .hc-date) { display: none; } }
 @container runs (max-width: 1240px) { .history-table-cls .hc-gap { display: none; } }
 @container runs (max-width: 1060px) { .history-table-cls :is(.hc-m2, .hc-m4, .hc-dm) { display: none; } }
-@container runs (max-width: 860px) { .history-table-cls .hc-kind { display: none; } }
-.has-run-panel .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8), :nth-child(12), :nth-child(13), :nth-child(14)) { display: none; }
+@container runs (max-width: 860px) { .history-table-cls :is(.hc-kind, .hc-spark) { display: none; } }   /* la courbe cède sa place au nom */
+.has-run-panel .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8), :nth-child(11), :nth-child(13), :nth-child(14), :nth-child(15)) { display: none; }
 
 .history-dialog { border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); color: var(--text); padding: 20px; width: min(420px, 92vw); box-shadow: var(--shadow-xl); }
 .history-dialog::backdrop { background: var(--overlay); }
@@ -1112,15 +1114,23 @@ a.visually-hidden[href="#main"]:focus {
   .run-panel { width: 100%; }
   .has-run-panel .main-column { margin-right: 0; }
 }
-@media (max-width: 1480px) {
-  .history-table-rl :is(th, td):nth-child(14) { display: none; }     /* date de lancement : lue dans le panneau du run */
+@media (max-width: 1600px) {     /* 1 480 px avant la courbe de capital (VI15, 100 px) : le nom du run garde sa place */
+  .history-table-rl :is(th, td):is(:nth-child(8), :nth-child(15)) { display: none; }     /* Sharpe B&H (la courbe et l'écart le portent), date (panneau du run) */
 }
 @media (max-width: 1180px) {
-  .history-table-rl :is(th, td):is(:nth-child(13), :nth-child(14)) { display: none; }
+  .history-table-rl :is(th, td):is(:nth-child(14), :nth-child(15)) { display: none; }
 }
 @media (max-width: 960px) {
-  .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(8)) { display: none; }
+  .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(8), :nth-child(11)) { display: none; }
 }
+
+/* VI15 : mini-courbes des tableaux (`webapp/sparks.py`). Trait de 1,5 px, référence (hasard, acheter et garder) en gris pointillé. */
+.spark { display: block; overflow: visible; }
+.spark-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-ref { fill: none; stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 2 2; }
+.spark-dot { stroke: var(--surface); stroke-width: 0.6; }
+.spark-empty { color: var(--text-3); }
+.pred-table td.pred-trail { padding-top: 4px; padding-bottom: 4px; }
 
 /* ============ /predictions : une ligne par actif, une case par horizon ============ */
 
@@ -2621,6 +2631,16 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .jacc-map th { font-weight: 500; padding: .2rem .5rem; color: var(--text-3); }
 .jacc-map td { padding: 4px 8px; text-align: center; border-radius: var(--radius-sm);
                background: color-mix(in srgb, var(--brand) calc(var(--j) * 70%), transparent); }
+
+/* VI9 (2026-12-19) : poids des familles de variables pli par pli -- même grille que la carte des Jaccard, en gris (une seule teinte,
+   claire -> foncée) : l'orange reste à l'élément suivi */
+.fam-map { border-collapse: separate; border-spacing: 2px; margin-top: 12px; font-size: var(--fs-sm); }
+.fam-map caption { text-align: left; caption-side: top; padding-bottom: .3rem; }
+.fam-map th { font-weight: 500; padding: .2rem .5rem; color: var(--text-3); white-space: nowrap; }
+.fam-map th[scope="row"] { text-align: left; color: var(--text-2); }
+.fam-map td { padding: 4px 8px; text-align: center; border-radius: var(--radius-sm);
+              background: color-mix(in srgb, var(--text-2) calc(var(--j) * 32%), transparent); }
+.fam-map td.fam-mean { background: none; color: var(--text-2); }
 
 /* D11 (2026-12-08) : diff des configurations de runs comparés */
 .cfg-diff { margin-top: 1rem; }

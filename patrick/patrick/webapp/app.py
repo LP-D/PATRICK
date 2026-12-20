@@ -106,6 +106,7 @@ from patrick.webapp import (
     run_stream,
     security,
     shap_chart,
+    sparks,
     stats_help,
     todo_actions,
     view_cache,
@@ -286,6 +287,17 @@ def _run_qa_enabled() -> bool:
 
 
 templates.env.globals["run_qa_enabled"] = _run_qa_enabled
+
+
+# VI9 : poids des familles de variables pli par pli (page d'un run), lu dans la matrice de stabilité déjà chargée.
+def _families_by_fold(pairwise):
+    from patrick.analysis import sec_meta
+    return sec_meta.families_by_fold(pairwise)
+
+
+templates.env.globals["families_by_fold"] = _families_by_fold
+# VI15 : mini-courbes des tableaux de /runs et /predictions (SVG écrit côté serveur, `webapp/sparks.py`)
+templates.env.globals["spark"] = sparks.spark
 # Noms d'affichage des instruments (webapp/instruments.py) : `{{ symbole | iname }}` (texte) ou `| iname_tip` (texte + symbole au survol).
 deep_models = lazy_module("patrick.models.deep")   # A48 (200 idées) : sklearn et torch ne sont lus qu'à la première vérification
 templates.env.filters["iname"] = instruments.display
@@ -1486,7 +1498,12 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
                 shown = runs[:HISTORY_PREVIEW]
             shown_total += len(shown)
             (filtered_rl if fam == "rl" else filtered_classif).extend(runs)
-            sections.append({"family": fam, "total": total, "runs": shown if fam == "rl" else trackdb.enrich_runs(conn, shown)})
+            if fam == "rl":                 # VI15 : courbe de capital des seules lignes affichées (une requête)
+                trails = rl_routes.equity_trails(conn, [r["run_id"] for r in shown])
+                rows = [{**r, "equity": trails.get(r["run_id"])} for r in shown]
+            else:                           # VI15 : mesure pli par pli des seules lignes affichées (une requête)
+                rows = trackdb.enrich_runs(conn, shown, with_folds=True)
+            sections.append({"family": fam, "total": total, "runs": rows})
         # « runs comparés aux baselines » : sur TOUS les runs filtrés, pas seulement ceux de la page (une seule requête).
         with_dm = len(trackdb.batch_dm_results(conn, [r["run_id"] for r in filtered_classif])) if filtered_classif else 0
     finally:
@@ -2148,6 +2165,8 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
         step("Dérive et métriques")
         last_values = trackdb.asset_last_values(conn, all_symbols)
         drift = trackhistory.drift_badges(conn, all_symbols, horizons)
+        # VI15 : cours des dernières séances vus par les signaux live (mini-courbe de la colonne de l'actif) ; sans objet pour l'alpha.
+        price_trails = {} if alpha else trackhistory.live_price_trail(conn, all_symbols)
         # Un modèle au score impossible (fuite de données) n'affiche pas de signal : `validation/suspicion.py`.
         shown = trackdb.batch_best_metrics(conn, sorted({p["run_id"] for p in preds.values()}))
         # D17 : de quoi dire pourquoi une case n'a pas de signal du jour (`tracking/no_signal.py`).
@@ -2217,7 +2236,7 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                     "live_hit_rate_n": hit_rate["n"] if hit_rate else None,
                     "tally": _tally_view(tally),
                 }
-            assets.append({"symbol": sym, "label": label, "cells": cells})
+            assets.append({"symbol": sym, "label": label, "cells": cells, "trail": price_trails.get(sym)})
         groups.append({"group": group_name, "assets": assets})
     return {"groups": groups, "horizons": horizons, "kind": kind, "n_alpha": n_alpha}
 
