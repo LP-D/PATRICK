@@ -22,6 +22,7 @@ from patrick.rl.config import RLRunConfig
 from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, is_deleted_rl_job
 from patrick.tracking import db as trackdb
 from patrick.webapp import forms, forms_rl, run_manager
+from patrick.webapp.sparks import thin
 
 LIST_LIMIT = 30
 
@@ -157,7 +158,6 @@ def equity_trails(conn: sqlite3.Connection, job_ids: list[str], points: int = EQ
     l'Historique : `{job_id: {"strategy": [...], "buy_hold": [...]}}`. `json_extract` sur ces seuls jobs (jamais dans
     `list_rl_history`, qui lit tous les runs) ; un résultat illisible fait échouer la requête groupée : on relit alors job par job et
     celui-là est absent, comme un run sans courbes."""
-    from patrick.webapp.sparks import thin
     if not job_ids:
         return {}
     sql = ("SELECT job_id, json_extract(result_json, '$.curves.strategy'), json_extract(result_json, '$.curves.buy_hold') FROM job "
@@ -171,13 +171,32 @@ def equity_trails(conn: sqlite3.Connection, job_ids: list[str], points: int = EQ
                 rows.extend(conn.execute(sql.format("?"), (job_id,)).fetchall())
     out = {}
     for job_id, strategy, buy_hold in rows:
-        try:
-            s, b = json.loads(strategy) if strategy else None, json.loads(buy_hold) if buy_hold else None
-        except (TypeError, ValueError):
-            continue
-        if isinstance(s, list) and len(s) > 1:
-            out[job_id] = {"strategy": thin(s, points), "buy_hold": thin(b, points) if isinstance(b, list) and len(b) == len(s) else None}
+        s, b = _thinned_numbers(strategy, points), _thinned_numbers(buy_hold, points)
+        if s is not None:
+            out[job_id] = {"strategy": s, "buy_hold": b if b is not None and _array_len(buy_hold) == _array_len(strategy) else None}
     return out
+
+
+def _array_len(text: str | None) -> int:
+    return text.count(",") + 1 if text and text.strip() not in ("", "[]") else 0
+
+
+def _thinned_numbers(text: str | None, points: int) -> list[float] | None:
+    """Les `points` valeurs régulièrement espacées d'un tableau JSON de nombres (`[1.0, 1.02, ...]`), sans décoder les 1 500 autres :
+    `json.loads` des courbes complètes coûtait 50 ms pour 50 runs, plus que la requête. Un tableau qui n'est pas une simple liste de
+    nombres (texte, imbrication, valeur manquante) donne None : pas de mini-courbe plutôt qu'une fausse."""
+    if not text:
+        return None
+    body = text.strip()
+    if not (body.startswith("[") and body.endswith("]")) or "[" in body[1:-1] or "{" in body:
+        return None
+    items = body[1:-1].split(",")
+    if len(items) < 2:
+        return None
+    try:
+        return [float(items[i]) for i in thin(range(len(items)), points)]
+    except ValueError:
+        return None
 
 
 def _is_deleted(job_id: str) -> bool:
