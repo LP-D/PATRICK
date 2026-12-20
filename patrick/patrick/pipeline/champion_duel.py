@@ -15,7 +15,9 @@ data snapshot and pre-holdout bars, with this run's target definition
 (`objective`) and split (`validation`), through the very function that
 scores the challenger (`engine._evaluate_holdout`). Its feature pool is
 rebuilt only if its feature settings differ from this run's, and once per
-end of run for horizons whose champions share them (`_rebuilt_pool`).
+end of run for horizons whose champions share them (`_rebuilt_pool`); the
+rebuild takes the series it shares with this run's pools (particle filter;
+EGARCH through the vol-model cache) instead of fitting them again.
 
 At a descriptive horizon (`D.DESCRIPTIVE_HORIZONS`, ADR 0045) the holdout never decides: the champion keeps the title
 (`descriptive_not_compared`) unless a rule that does not compare replaces it.
@@ -133,8 +135,10 @@ def _rebuilt_pool(st, duel_config: RunConfig, pools: OrderedDict | None):
             pools.popitem(last=False)   # libéré AVANT de construire le suivant : jamais plus de POOL_MEMO_SIZE pools en mémoire
     base_pool = engine.build_base_feature_pool(st.raw, duel_config, st.target_col)
     fold_cuts = st.pool_builder.fold_cuts
+    # Mêmes données et mêmes coupes que le run : les séries paramétriques identiques à celles du challenger (filtre particulaire) sont
+    # reprises de ses pools déjà en cache plutôt que refaites (`engine.build_parametric_pool`, `donor`).
     pool_builder = engine._FoldPoolBuilder(st.raw, duel_config, st.target_col, base_pool, fold_cuts,
-                                           conn=st.conn, snapshot_id=st.snapshot_id)
+                                           conn=st.conn, snapshot_id=st.snapshot_id, donor_config=st.config)
     feature_pool = [c for c in pool_builder.get(fold_cuts[0]).columns if c != st.target_col]
     if pools is not None:
         pools[key] = (pool_builder, feature_pool)

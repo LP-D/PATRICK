@@ -62,8 +62,8 @@ def env(conn, tmp_path, monkeypatch):
         return {"metrics": {"F1_dir": score, "AUC_dir": score, "Brier_up": 0.245, "MCC_4cls": 0.05}, "n_test": 300}
 
     class FakeBuilder:
-        def __init__(self, raw, config, target_col, base_pool, fold_cuts, conn=None, snapshot_id=None):
-            built.append({"config": config, "fold_cuts": fold_cuts, "builder": self})
+        def __init__(self, raw, config, target_col, base_pool, fold_cuts, conn=None, snapshot_id=None, donor_config=None):
+            built.append({"config": config, "fold_cuts": fold_cuts, "builder": self, "donor_config": donor_config})
             self.fold_cuts = fold_cuts
 
         def get(self, cut):
@@ -120,6 +120,8 @@ def test_horizons_whose_champions_share_their_pool_settings_build_it_once(env):
 
     assert [d["decision"] for d in decisions.values()] == ["champion_wins", "champion_wins"]
     assert len(env.built) == 1 and len(env.bases) == 1
+    # Le pool reconstruit reprend les séries que les pools du run ont déjà (`engine.build_parametric_pool`, `donor`).
+    assert env.built[0]["donor_config"] is env.st.config
     first, second = _champion_calls(env)
     assert first["pool_builder"] is second["pool_builder"] is env.built[0]["builder"]
     assert first["feature_pool"] == second["feature_pool"] == ["lc_1", "lc_2"]
@@ -213,7 +215,8 @@ def test_the_pool_key_ignores_only_the_sections_the_pool_never_reads():
 
 
 _POOL_CODE = (engine.build_base_feature_pool, engine._build_base_feature_pool, engine.build_parametric_pool,
-              engine._build_parametric_pool, engine._FoldPoolBuilder, engine._discover_interaction_formulas,
+              engine._build_parametric_pool, engine._donor_particles, engine._parametric_column_names,
+              engine._FoldPoolBuilder, engine._discover_interaction_formulas,
               engine._discover_formulas_on_rows, engine._FoldUniverse, engine._features_payload, feat_target.spec_for)
 
 
