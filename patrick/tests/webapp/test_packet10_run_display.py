@@ -201,10 +201,11 @@ def test_the_run_page_shows_family_weights_by_fold_or_says_they_are_not_recorded
     client = TestClient(app_client())
     html = client.get("/runs/p10/detail").text
     assert 'class="fam-map"' in html and "Rendements passés" in html and "Volatilité réalisée" in html
-    assert "67 %" in html and "100 %" in html and "Poids de chaque famille" in html
+    plain = html.replace("\u202f", " ").replace("\xa0", " ")              # espace insécable avant « % » (format français)
+    assert "67 %" in plain and "100 %" in plain and "Poids de chaque famille" in html
     assert "non enregistré pour ce run" not in html
     en = client.get("/runs/p10/detail?lang=en").text
-    assert "Past returns" in en and "Weight of each family" in en
+    assert "Past returns" in en and "Weight of each family" in en and "67%" in en
     old = {k: v for k, v in stab["pairwise_matrix"].items() if k != "fold_features"}
     trackdb.save_feature_stability(web, "p10", stab["mean_jaccard"], 3, stab["selection_freq"], old)
     html = client.get("/runs/p10/detail").text

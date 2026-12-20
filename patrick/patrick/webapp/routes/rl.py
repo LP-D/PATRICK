@@ -6,6 +6,7 @@ l'arrêt et le téléchargement des fichiers passent par les routes génériques
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 
@@ -145,6 +146,37 @@ def list_rl_history() -> list[dict]:
     for row in rows:
         base = dict(zip(keys, row[:len(keys)], strict=True))
         out.append(_with_reading(base, dict(zip(rl_reading.FIELD_KEYS, row[len(keys):], strict=True))))
+    return out
+
+
+EQUITY_TRAIL_POINTS = 48
+
+
+def equity_trails(conn: sqlite3.Connection, job_ids: list[str], points: int = EQUITY_TRAIL_POINTS) -> dict[str, dict[str, list[float]]]:
+    """VI15 : courbe de capital hors échantillon (stratégie, acheter-garder) des runs RL donnés, amincie pour la mini-courbe de
+    l'Historique : `{job_id: {"strategy": [...], "buy_hold": [...]}}`. `json_extract` sur ces seuls jobs (jamais dans
+    `list_rl_history`, qui lit tous les runs) ; un résultat illisible fait échouer la requête groupée : on relit alors job par job et
+    celui-là est absent, comme un run sans courbes."""
+    from patrick.webapp.sparks import thin
+    if not job_ids:
+        return {}
+    sql = ("SELECT job_id, json_extract(result_json, '$.curves.strategy'), json_extract(result_json, '$.curves.buy_hold') FROM job "
+           "WHERE status = 'done' AND job_id IN ({})")
+    try:
+        rows = conn.execute(sql.format(",".join("?" for _ in job_ids)), job_ids).fetchall()
+    except sqlite3.Error:
+        rows = []
+        for job_id in job_ids:
+            with contextlib.suppress(sqlite3.Error):
+                rows.extend(conn.execute(sql.format("?"), (job_id,)).fetchall())
+    out = {}
+    for job_id, strategy, buy_hold in rows:
+        try:
+            s, b = json.loads(strategy) if strategy else None, json.loads(buy_hold) if buy_hold else None
+        except (TypeError, ValueError):
+            continue
+        if isinstance(s, list) and len(s) > 1:
+            out[job_id] = {"strategy": thin(s, points), "buy_hold": thin(b, points) if isinstance(b, list) and len(b) == len(s) else None}
     return out
 
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 import html
 import json
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 
@@ -1410,6 +1410,41 @@ def live_class_tally_by_target_and_horizon(conn: sqlite3.Connection, targets: li
         out[key] = {"classes": classes, "matrix": matrix, "direction": direction, "pending": pending,
                     "direction_n": direction_n, "direction_hits": direction_hits, "recent": recent,
                     "since": stamps[0], "latest_ts": stamps[-1]}
+    return out
+
+
+LIVE_PRICE_TRAIL_SESSIONS = 63          # ~ trois mois de séances : la mini-courbe des cours de /predictions (VI15)
+
+
+def live_price_trail(conn: sqlite3.Connection, targets: list[str], sessions: int = LIVE_PRICE_TRAIL_SESSIONS,
+                     today: date | None = None) -> dict[str, dict]:
+    """VI15 : le cours des dernières séances de chaque cible, tel que ses signaux live l'ont vu (`prediction.live_ref_price`, migration
+    0034) : `{target: {"prices": [...], "first": "AAAA-MM-JJ", "last": "AAAA-MM-JJ"}}`, dans l'ordre du temps, au plus `sessions` dates.
+
+    Aucune lecture du magasin de cours : la page des prédictions reste instantanée et ne dépend que de la base. Tous les horizons d'une
+    cible voient le même cours à la même date ; si l'un l'a lu en séance et un autre à la clôture, la clôture l'emporte (l'agrégat trie
+    « clôture, puis heure »). UNE requête, bornée par la date (index des lignes live) et limitée aux essais retenus (`is_best`, les
+    seuls qu'écrit `predict_live`). Une cible avec moins de deux dates est absente."""
+    if not targets:
+        return {}
+    since = ((today or datetime.now(UTC).date()) - timedelta(days=sessions * 7 // 5 + 21)).isoformat()
+    placeholders = ",".join("?" for _ in targets)
+    rows = conn.execute(
+        "SELECT run.target, substr(p.ts, 1, 10) AS d, MAX(COALESCE(p.live_bar_final, 0) || ' ' || p.ts), p.live_ref_price "
+        "FROM prediction p JOIN trial ON trial.trial_id = p.trial_id AND trial.is_best = 1 "
+        "JOIN run ON run.run_id = trial.run_id "
+        f"WHERE p.split = 'live' AND p.ts >= ? AND p.live_ref_price IS NOT NULL AND run.target IN ({placeholders}) "
+        "GROUP BY run.target, d ORDER BY run.target, d",
+        (since, *targets)).fetchall()
+    by_target: dict[str, list[tuple[str, float]]] = {}
+    for target, day, _, price in rows:
+        if price is not None and np.isfinite(price) and price > 0:
+            by_target.setdefault(target, []).append((day, float(price)))
+    out = {}
+    for target, points in by_target.items():
+        points = points[-sessions:]
+        if len(points) >= 2:
+            out[target] = {"prices": [p for _, p in points], "first": points[0][0], "last": points[-1][0]}
     return out
 
 

@@ -139,6 +139,32 @@ def batch_best_metrics(conn: sqlite3.Connection, run_ids: list[str], metrics: tu
     return {run_id: by_trial.get(trial_id, {}) for run_id, trial_id in best_trial_by_run.items()}
 
 
+FOLD_SERIES_METRICS = ("AUC_dir", "IC")         # mesure de la mini-courbe : AUC de direction, IC pour un modèle de valeur exacte
+
+
+def batch_fold_series(conn: sqlite3.Connection, best_trial_by_run: dict[str, int],
+                      metrics: tuple[str, ...] = FOLD_SERIES_METRICS) -> dict[str, dict[str, list[float]]]:
+    """VI15 : la mesure de chaque pli de test walk-forward de l'essai retenu, dans l'ordre des plis (donc du temps) :
+    `{run_id: {metric: [valeurs]}}`. UNE requête par lot de 500 essais (index `idx_fold_trial`), quel que soit le nombre de plis. Un
+    run CPCV (chemins `test_path`, sans ordre de temps) ou sans ces lignes est absent."""
+    out: dict[str, dict[str, list[float]]] = {}
+    if not best_trial_by_run:
+        return out
+    run_by_trial: dict[int, list[str]] = {}
+    for run_id, trial_id in best_trial_by_run.items():
+        run_by_trial.setdefault(trial_id, []).append(run_id)
+    m_ph = ",".join("?" for _ in metrics)
+    trial_ids = list(run_by_trial)
+    for chunk in _chunks(trial_ids):
+        t_ph = ",".join("?" for _ in chunk)
+        for trial_id, metric, value in conn.execute(
+                f"SELECT trial_id, metric, value FROM fold_metric WHERE trial_id IN ({t_ph}) AND split = 'test' "
+                f"AND metric IN ({m_ph}) ORDER BY trial_id, metric, fold_index", [*chunk, *metrics]):
+            for run_id in run_by_trial[trial_id]:
+                out.setdefault(run_id, {}).setdefault(metric, []).append(float(value))
+    return out
+
+
 BENCHMARK_BASELINE = "BASELINE_persistence"
 
 
@@ -244,12 +270,14 @@ def list_run_index(conn: sqlite3.Connection, include_archived: bool = False, run
     return out
 
 
-def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: bool = True) -> list[dict]:
+def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: bool = True, with_folds: bool = False) -> list[dict]:
     """Lignes de `list_run_index` complétées de leurs chiffres, en requêtes GROUPÉES (le coût ne dépend pas du nombre de runs mais de leur
     taille) : même forme que `list_all_runs`. Un run interrompu sans modèle exporté (arrêté à la main, worker disparu) montre ses
     résultats PROVISOIRES -- meilleur essai parmi ceux déjà évalués (`partial_best_trials`) -- et porte `partial = True`.
     `with_balance=False` saute la répartition haut / bas (`class_balance`), la seule lecture de la table `prediction` : 17 s pour les
-    4 000 runs, inutile à qui n'affiche pas ces deux colonnes (`class_balance` vaut alors `None`)."""
+    4 000 runs, inutile à qui n'affiche pas ces deux colonnes (`class_balance` vaut alors `None`).
+    `with_folds=True` (VI15, page Historique seulement : les lignes affichées) ajoute `fold_series`, la mesure de chaque pli de test
+    (`batch_fold_series`) ; sinon `fold_series` vaut `None`."""
     run_ids = [r["run_id"] for r in index_rows]
     if not run_ids:
         return []
@@ -267,6 +295,7 @@ def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: 
     benchmark_mcc_by_run = batch_baseline_metric(conn, run_ids, "MCC_4cls")
     headline_by_run = batch_best_metrics(conn, run_ids, best_trial_by_run=chosen)
     balance_by_run = class_balance.for_runs(conn, run_ids, best_trial_by_run=chosen) if with_balance else {}
+    folds_by_run = batch_fold_series(conn, chosen) if with_folds else None
 
     out = []
     for r in index_rows:
@@ -300,6 +329,7 @@ def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: 
             "benchmark_mcc": benchmark_mcc_by_run.get(run_id),
             "class_balance": balance_by_run.get(run_id),
             "partial": run_id in provisional,
+            "fold_series": folds_by_run.get(run_id, {}) if folds_by_run is not None else None,
         })
     return out
 

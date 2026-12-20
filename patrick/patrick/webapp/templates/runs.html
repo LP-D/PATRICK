@@ -196,6 +196,7 @@
             <th class="num" title="{{ t('rlh_col_bh_tip') }}">{{ t('rlh_col_bh') }}</th>
             <th class="num">{{ t('hist_gap') }}</th>
             <th class="num headline" title="{{ t('rlh_col_excess_tip') }}">{{ t('rlh_col_excess') }}</th>
+            <th class="hc-spark" title="{{ t('rlh_col_curve_tip') }}">{{ t('rlh_col_curve') }}</th>
             <th class="num" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
             <th class="num" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
             <th class="num" title="{{ t('rlp_stat_dsr') }}">DSR</th>
@@ -220,6 +221,11 @@
             <td class="num pk-mono">{{ '%.2f' | format(r.sharpe_buy_hold) if r.sharpe_buy_hold is not none else '—' }}</td>
             <td class="num pk-mono">{% if has_gap %}<span class="{{ 'pos' if r.sharpe >= r.sharpe_buy_hold else 'neg' }}">{{ '%+.2f' | format(r.sharpe - r.sharpe_buy_hold) }}</span>{% else %}—{% endif %}</td>
             <td class="num pk-mono headline">{% if r.excess is not none %}<span class="{{ 'pos' if r.excess > 0 else 'neg' }}">{{ '%+.1f %%' | format(r.excess * 100) }}</span>{% else %}—{% endif %}</td>
+            {# VI15 : capital hors échantillon (courbe amincie), acheter et garder en pointillé. #}
+            {% set eq = r.equity %}
+            {% if eq %}{% set eq_s = (eq.strategy[-1] - 1) | num(0, unit='%', scale=100, signed=True) %}
+            {% set eq_label = t('rlh_spark', s=eq_s, b=(eq.buy_hold[-1] - 1) | num(0, unit='%', scale=100, signed=True)) if eq.buy_hold else t('rlh_spark_solo', s=eq_s) %}{% endif %}
+            <td class="hc-spark">{{ spark(eq.strategy if eq else none, eq_label if eq else '', ref_values=eq.buy_hold if eq else none) }}</td>
             <td class="num pk-mono">{{ '%.0f %%' | format(r.agent_share * 100) if r.agent_share is not none else '—' }}</td>
             <td class="num pk-mono">{{ '%.1f %%' | format(r.cost_ann * 100) if r.cost_ann is not none else '—' }}</td>
             <td class="num pk-mono">{{ '%.1f %%' | format(r.dsr * 100) if r.dsr is not none else '—' }}</td>
@@ -250,6 +256,7 @@
             {# Onglet « Valeur exacte » : le panneau des régresseurs (IC, R² hors échantillon, bon signe, couverture ; ADR 0032). #}
             {% set hist_pk = VALUE_PANEL_KEYS if filter_kind == 'value' else PANEL_KEYS %}
             {{ panel_th(m_labels, 'headline', hist_pk) }}
+            <th class="hc-spark" title="{{ t('hist_col_spark_tip') }}">{{ t('hist_col_spark') }}</th>
             <th class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
             <th class="num hc-dm">DM p</th>
             <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
@@ -270,6 +277,11 @@
             <td class="hc-horizon">{{ r.horizon | hlabel }}</td>
             <td class="hc-state">{{ status_badge(shown_status | run_status, state) }}</td>
             {{ panel_td(r.value_panel if filter_kind == 'value' else r.panel, 'headline', hist_pk) }}
+            {# VI15 : AUC (IC pour la valeur exacte) de chaque pli de test, hasard en pointillé, point vert au-dessus, rouge au-dessous. #}
+            {% set fm = 'IC' if r.kind == 'value' else 'AUC_dir' %}
+            {% set fv = (r.fold_series or {}).get(fm) or [] %}
+            {% set chance = 0.0 if fm == 'IC' else 0.5 %}
+            <td class="hc-spark">{{ spark(fv, t('hist_spark_ic' if fm == 'IC' else 'hist_spark_auc', k=fv | select('ge', chance) | list | length, n=fv | length), ref=chance, tone='neutral', dots=True) }}</td>
             <td class="num pk-mono hc-gap">{{ mcc_gap(r.panel, r.benchmark_mcc) }}</td>
             <td class="num pk-mono hc-dm">{{ '%.3f' | format(r.dm_p_value) if r.dm_p_value is not none else '—' }}</td>
             <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'true') }}</td>
