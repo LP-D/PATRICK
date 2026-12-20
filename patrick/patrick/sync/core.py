@@ -74,7 +74,7 @@ FOLDER_MIN_FREE_BYTES = 5 << 30
 KEY_MIN_PUSH_HOURS = "sync_min_push_hours"
 DEFAULT_MIN_PUSH_HOURS = 24
 # Allègement (ADR 0047) : une fois les runs échangés par lots (`sync.packets`), la publication complète ne sert plus que de point de départ à un
-# nouveau PC et de transport à quelques tables (`sync_merge.FULL_ONLY`). Coupé par défaut : `patrick sync setup --light` l'allume sur un PC.
+# nouveau PC et de transport à quelques tables (`sync_merge.FULL_ONLY`). Coupé par défaut : `patrick sync setup --folder <dossier> --light` l'allume sur un PC.
 KEY_SYNC_LIGHT = "sync_light"
 LIGHT_FULL_PUSH_DAYS = 30
 
@@ -1335,21 +1335,24 @@ def status(folder: str, *, db_path: str | None = None) -> dict:
     state, stamp = load_state(), remote_stamp(folder) if found else None
     exists = os.path.exists(db_path)
     reference, merged = is_wealth_reference(), wealth_merged()
-    local_fp = fingerprint(db_path, personal=reference and not merged) if exists else None
+    hours, light = _min_push_hours(None), light_mode()
+    # Allègement avant le jour dû : `auto` ne publie pas et ne relit pas la base ; `status` dit pareil, sinon « publier ce PC » s'allumerait
+    # à chaque run pendant 30 jours sous la tuile « prochaine le … » de Réglages (ADR 0047).
+    waiting = light["active"] and stamp is not None and _push_too_soon(state, hours)
+    local_fp = fingerprint(db_path, personal=reference and not merged) if exists and not waiting else None
     need_pull = stamp is not None and stamp["sha"] != state.get("remote_sha")
-    local_changed = exists and local_fp != state.get("local_fp")
+    local_changed = exists and not waiting and local_fp != state.get("local_fp")
     data_root = paths.configured_data_root()
     data_available = paths.data_root_missing() is None
-    hours = _min_push_hours(None)
     return {"folder": folder, "folder_found": found, "remote": stamp, "last_exchange": state.get("at"), "wealth_reference": reference,
-            "light": light_mode(), "full_push_hours": hours, "next_full_push": next_full_push(state, hours),
+            "light": light, "full_push_hours": hours, "next_full_push": next_full_push(state, hours),
             "wealth_merged": merged,
             "local_runs": _count_runs(db_path) if exists else 0,
             "disk_free_gb": round(_free_bytes(db_path) / 1e9, 1), "db_gb": round(os.path.getsize(db_path) / 1e9, 1) if exists else 0.0,
             "data_root": str(data_root) if data_root else None, "data_available": data_available,
             "data_free_gb": round(_free_bytes(data_root) / 1e9, 1) if data_root and data_available else None,
             "need_pull": need_pull, "local_changed": local_changed,
-            "need_push": exists and (stamp is None or local_changed or need_pull)}
+            "need_push": exists and (stamp is None or (not waiting and (local_changed or need_pull)))}
 
 
 def light_mode() -> dict:

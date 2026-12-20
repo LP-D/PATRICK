@@ -112,6 +112,23 @@ def test_light_publishes_once_the_month_is_over_or_when_asked(pc1, share):  # no
     assert json.loads((share / "manifest.json").read_text(encoding="utf-8"))["runs"] == 3
 
 
+def test_status_does_not_ask_to_publish_before_the_light_month_is_over(pc1, share, monkeypatch):  # noqa: F811
+    pc1.seed(["a"])
+    _light(pc1)
+    _auto(pc1, share)
+    _new_run(pc1, "b")
+    real_fingerprint = sync.fingerprint
+    monkeypatch.setattr(sync, "fingerprint", lambda *a, **k: pytest.fail("pas d'empreinte avant le jour dû, comme `auto`"))
+
+    st = sync.status(str(share), db_path=str(pc1.db))
+    assert st["need_push"] is False and st["local_changed"] is False and st["next_full_push"]
+    assert "À faire : rien, tout est à jour" in CliRunner().invoke(cli_app, ["sync", "status", "--folder", str(share)]).output
+
+    monkeypatch.setattr(sync, "fingerprint", real_fingerprint)
+    sync.save_state(pushed_at=(datetime.now(UTC) - timedelta(days=31)).isoformat(timespec="seconds"))
+    assert sync.status(str(share), db_path=str(pc1.db))["need_push"] is True            # le mois passé : publier de nouveau
+
+
 def test_without_light_the_daily_rhythm_is_unchanged(pc1, share):  # noqa: F811
     pc1.seed(["a"])
     _light(pc1, on=False)

@@ -34,7 +34,8 @@ jours (rapport du 19/12).
 
 ### 1. Allègement : une publication complète tous les 30 jours, derrière un réglage coupé
 
-- Nouveau réglage `sync_light` (`patrick sync setup --light`, `--no-light` pour l'éteindre), **coupé par défaut**.
+- Nouveau réglage `sync_light` (`patrick sync setup --folder "<dossier partagé>" --light`, `--no-light` pour l'éteindre), **coupé par défaut**. Le dossier doit être
+  joignable (Google Drive lancé), sinon `setup` répond « Dossier introuvable » sans rien enregistrer.
 - Il ne prend effet que si deux conditions sont réunies. Sinon il est « demandé, sans effet » et le motif est affiché :
   - l'**échange par lots est actif** (`packets_off` sinon) : sans lots, les runs n'auraient plus que la publication du mois pour voyager ;
   - le **patrimoine est passé à la fusion** (`wealth_not_merged` sinon) : avec l'ancien partage, le PC de référence publie le patrimoine
@@ -44,7 +45,8 @@ jours (rapport du 19/12).
   tout de suite.
 - Avant le jour dû, le passage horaire **ne calcule plus l'empreinte de la base** et **ne note aucun report** : l'attente est voulue, et
   une ligne « trop tôt » toutes les heures noierait les vrais motifs dans le journal et dans Réglages. Les lots, la réception, les fonds
-  et le patrimoine continuent à chaque passage.
+  et le patrimoine continuent à chaque passage. `sync status` et la ligne « À faire » de Réglages suivent la même règle : pas de
+  « publier ce PC » avant le jour dû, alors qu'un run neuf l'aurait rallumée à chaque fois pendant 30 jours.
 - Pas de migration de schéma. Une montée de version ferait attendre tous les lots de ce PC sur l'autre PC tant qu'il n'est pas à jour.
 
 ### 2. Chaque passage de `sync auto` est noté
@@ -105,7 +107,7 @@ base du partage (8 Go) devait être relue au retour du Drive.
 
 ## À décider (Léon)
 
-1. **Allumer l'allègement**, PC par PC : `patrick sync setup --light`. À faire après la fusion de la PR, une fois :
+1. **Allumer l'allègement**, PC par PC : `patrick sync setup --folder "<dossier partagé>" --light`. À faire après la fusion de la PR, une fois :
    - les deux PC à jour ;
    - l'échange par lots allumé sur l'autre PC (au 14/12, il n'avait encore rien envoyé) ;
    - Google Drive relancé.

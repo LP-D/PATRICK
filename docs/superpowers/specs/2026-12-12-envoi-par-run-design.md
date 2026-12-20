@@ -240,9 +240,9 @@ Décision et conséquences : ADR 0047. Ce qui suit résume ce qui a été fait e
 
 ### Publication complète une fois par mois, sur demande
 
-- **Réglage `sync_light`, coupé par défaut** (`patrick sync setup --light`). Le §7 prévoyait le passage à 30 jours « une fois les paquets actifs », sans geste. Il faut un geste : l'autre PC n'envoyait encore aucun lot au 14/12, et un PC passé seul à 30 jours aurait retardé d'un mois quatre tables (`FULL_ONLY`) et le repli des lots abîmés.
+- **Réglage `sync_light`, coupé par défaut** (`patrick sync setup --folder "<dossier partagé>" --light`). Le §7 prévoyait le passage à 30 jours « une fois les paquets actifs », sans geste. Il faut un geste : l'autre PC n'envoyait encore aucun lot au 14/12, et un PC passé seul à 30 jours aurait retardé d'un mois quatre tables (`FULL_ONLY`) et le repli des lots abîmés.
 - **Actif seulement avec les lots allumés et le patrimoine passé à la fusion.** Sinon Réglages et `sync status` disent « demandé, sans effet » et pourquoi.
-- **Avant le jour dû, le passage horaire ne relit plus la base** (pas d'empreinte) et **n'écrit aucun report** : l'attente est voulue. Les lots, la réception, les fonds et le patrimoine continuent à chaque passage.
+- **Avant le jour dû, le passage horaire ne relit plus la base** (pas d'empreinte) et **n'écrit aucun report** : l'attente est voulue. Les lots, la réception, les fonds et le patrimoine continuent à chaque passage. `sync status` et la ligne « À faire » de Réglages ne demandent pas non plus de publier avant ce jour.
 - **« Limitée aux cours cités »** était déjà fait par l'ADR 0041 (PR 158) : rien à recoder.
 - `patrick sync auto --min-push-hours 0` publie tout de suite, allègement ou non. À faire avant `prune-share`, qui ne retire rien que le manifeste annonce encore.
 
