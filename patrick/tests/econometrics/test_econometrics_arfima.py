@@ -12,10 +12,9 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import integrate
+from scipy import integrate, stats
 from scipy.linalg import toeplitz
 from scipy.special import gammaln
-from scipy import stats
 from scipy.stats import multivariate_normal
 
 from patrick.econometrics import arfima as A

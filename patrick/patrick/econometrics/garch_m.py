@@ -171,10 +171,10 @@ def _start(y: pd.Series, asym: bool, dist: str) -> np.ndarray:
         p = res.params
         start = [p["mu"], p["omega"], p["alpha[1]"]] + ([p["gamma[1]"]] if asym else []) + [p["beta[1]"]] + ([p["nu"]] if dist == "t" else [])
         start = np.asarray(start, dtype=float)
-        if np.all(np.isfinite(start)):
-            return start
-    except Exception:  # noqa: BLE001 -- départ de repli ci-dessous
-        pass
+    except Exception:  # noqa: BLE001 -- arch a échoué : départ de repli ci-dessous
+        start = np.full(1, np.nan)
+    if np.all(np.isfinite(start)):
+        return start
     v = float(np.var(y))
     return np.asarray([float(np.mean(y)), 0.05 * v, 0.05] + ([0.05] if asym else []) + [0.90] + ([8.0] if dist == "t" else []), dtype=float)
 
@@ -186,7 +186,7 @@ def _fit_summary(fit: dict, y: np.ndarray, risk: str, asym: bool, dist: str, bc:
     params = _params(fit["names"], theta, rse)
     ll = float(np.sum(ll_obs))
     k, n = len(theta), len(y)
-    mu, lam, omega, alpha, gamma, beta, nu = _split(theta, asym, dist, with_lambda)
+    _, lam, _, alpha, gamma, beta, _ = _split(theta, asym, dist, with_lambda)
     pers = alpha + beta + gamma / 2.0
     return {"params": params, "loglik": ll, "aic": -2 * ll + 2 * k, "bic": -2 * ll + k * math.log(n), "k": k, "converged": fit["converged"],
             "message": fit["message"], "se_missing": any(p["se"] is None for p in params.values()), "persistence": pers,

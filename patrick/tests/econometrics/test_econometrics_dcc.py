@@ -12,7 +12,7 @@ from patrick.econometrics import simulate as SIM
 
 def _naive(z: np.ndarray, a: float, b: float) -> tuple[np.ndarray, float]:
     """Q_t et vraisemblance de corrélation par une boucle date par date, sans rien partager avec le module."""
-    t, k = z.shape
+    t = z.shape[0]
     qbar = z.T @ z / t
     q = qbar.copy()
     rs, ll = [], 0.0
