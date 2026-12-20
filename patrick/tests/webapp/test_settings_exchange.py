@@ -105,9 +105,9 @@ def test_daily_rhythm_is_not_a_report(client, tmp_path):
 def test_an_engine_message_is_shown_and_translated(client, tmp_path):
     _share(tmp_path)
     sync.record_pass("push", actions=[], skipped=["réception des runs de pc2 : lot n° 4 : pas encore entièrement recopié par le dossier partagé"])
-    assert "lot n° 4 : pas encore entièrement recopié" in client.get(URL).text
+    assert "Réception des runs de pc2 : lot n° 4 : pas encore entièrement recopié" in client.get(URL).text   # majuscule en tête
     en = client.get(URL, cookies={i18n.LANG_COOKIE: "en"}).text
-    assert "receiving runs from pc2: batch #4: not fully copied by the shared folder yet" in en
+    assert "Receiving runs from pc2: batch #4: not fully copied by the shared folder yet" in en
 
 
 def test_runs_waiting_come_from_the_local_cache(client, tmp_path):

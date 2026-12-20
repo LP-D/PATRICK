@@ -1,6 +1,6 @@
 # Envoi des runs au fil de l'eau
 
-Date : 2026-12-12. Statut : **validée par Léon le 13/12** ; étape 1 (envoi) codée, voir §11. Suite de l'étude du même jour sur les sauvegardes. Complète l'ADR 0020 (partage en clair) et `docs/ops/partage-entre-pc.md`.
+Date : 2026-12-12. Statut : **validée par Léon le 13/12** ; les trois étapes sont codées : envoi (§11), réception (§12), allègement et état dans Réglages (§13, ADR 0047). L'allègement reste coupé tant que Léon ne l'allume pas. Suite de l'étude du même jour sur les sauvegardes. Complète l'ADR 0020 (partage en clair) et `docs/ops/partage-entre-pc.md`.
 
 ## 1. Intention
 
@@ -178,6 +178,8 @@ Contrôle lot par lot contre la base d'origine : mêmes nombres et mêmes totaux
 
 Non mesuré : l'écriture sur le vrai Drive, et le passage pendant un vrai entraînement (les tests couvrent le cas, pas sa vitesse).
 
+Mesuré depuis, au premier envoi réel du 13/12 (§12) : 2 341 runs en 56 lots, 4,5 Go écrits sur le Drive en 11 min ; relire tous les `.json` du partage prend 6,7 s la première fois, 0,3 s ensuite, pour 0,1 Go de cache local. Le passage horaire sans rien de neuf (0,5 s) comprend encore le calcul de l'empreinte de la base pour la publication complète : l'allègement (§13) le supprime avant le jour dû.
+
 Trouvé en route : 27 des 862 fichiers de cours cités n'ont plus de ligne dans `store/_index.json` (3 092 sur 105 928 dans tout le magasin), sans doute parce que deux programmes le réécrivent en même temps sans verrou (cause à confirmer par un test). L'envoi retrouve le fichier par son nom ; l'index lui-même se corrige à part.
 
 **À retenir pour l'étape 2** : la marge sous 30 s (§5) a été mesurée sur des runs seuls. Les registres d'un lot s'écrivent dans leur propre transaction, courte, et la durée du verrou est à remesurer sur le lot de 58 Mo. Un `.json` peut joindre un fichier de cours sans entrée dans `store_index`. Sa clé se déduit alors de la cible du run (`raw_<cible>`).
@@ -231,3 +233,40 @@ Deux défauts trouvés par cet essai, corrigés avant ces mesures :
 ### Lot abîmé sur le Drive
 
 Les lots se suivent : un lot illisible retient tous les suivants de son PC. La fusion complète apporte les mêmes runs, mais le lot resterait illisible. Donc, quand la base d'un lot est refusée (empreinte différente, contenu qui ne correspond pas, pas une base) et que tout ce que son `.json` annonce est déjà ici (runs, travaux, dernière ligne de chaque registre), son reçu est écrit et ses champions appliqués : ils sont dans le `.json`. S'il manque quoi que ce soit, rien n'est écrit et le refus est répété à chaque passage.
+
+## 13. Étape 3 : l'allègement et l'état dans Réglages (20/12/2026)
+
+Décision et conséquences : ADR 0047. Ce qui suit résume ce qui a été fait et ce qui diffère du §7.
+
+### Publication complète une fois par mois, sur demande
+
+- **Réglage `sync_light`, coupé par défaut** (`patrick sync setup --light`). Le §7 prévoyait le passage à 30 jours « une fois les paquets actifs », sans geste. Il faut un geste : l'autre PC n'envoyait encore aucun lot au 14/12, et un PC passé seul à 30 jours aurait retardé d'un mois quatre tables (`FULL_ONLY`) et le repli des lots abîmés.
+- **Actif seulement avec les lots allumés et le patrimoine passé à la fusion.** Sinon Réglages et `sync status` disent « demandé, sans effet » et pourquoi.
+- **Avant le jour dû, le passage horaire ne relit plus la base** (pas d'empreinte) et **n'écrit aucun report** : l'attente est voulue. Les lots, la réception, les fonds et le patrimoine continuent à chaque passage.
+- **« Limitée aux cours cités »** était déjà fait par l'ADR 0041 (PR 158) : rien à recoder.
+- `patrick sync auto --min-push-hours 0` publie tout de suite, allègement ou non. À faire avant `prune-share`, qui ne retire rien que le manifeste annonce encore.
+
+### Ce que montre Réglages > Partage
+
+Un bloc « Échange avec les autres PC », chargé après la page (`lazy_block`), en français et en anglais :
+
+| Tuile ou ligne | Lue dans |
+|---|---|
+| Motifs de report en cours, et depuis quand | `sync_last_pass.json` (nouveau), plus « dossier introuvable » si le dossier n'existe pas |
+| Dernier envoi (numéro de lot, nombre de runs, date) | `sync_packets_cache.json` |
+| Runs en attente et le plus ancien | `sync_packets_cache.json` et la table `run` |
+| Lots reçus, cinq derniers, champions en attente | tables `sync_received` et `sync_champion_pending` |
+| Publication complète : dernière, rythme, prochaine, état de l'allègement | `sync_state.json` et les réglages |
+| Dernier passage | `sync_last_pass.json` |
+
+La base est ouverte en lecture seule et le dossier partagé n'est jamais lu : sur un Drive arrêté, le lister peut bloquer. Sur la base de démonstration (140 runs, 19 lots reçus), le bloc répond en 0,22 s. Il n'a pas été mesuré sur la vraie base, qui ne devait pas être touchée. Il ne lit que deux tables de quelques centaines de lignes et la liste des runs terminés.
+
+### Corrigé en route
+
+- **`sync status` et Réglages affichaient « Partage : vide »** quand Google Drive était arrêté. Ils disent maintenant « introuvable (Google Drive est-il lancé ?) ». La ligne de commande note aussi ce cas dans `sync_last_pass.json`, alors qu'elle s'arrêtait avant `auto` sans laisser de trace hors du journal.
+- **Un dossier partagé absent effaçait du cache la liste des runs déjà partis** (`packets._full_share`) : tous les runs d'ici passaient pour « en attente », et la base du partage (8 Go) devait être relue au retour du Drive. Le passage est maintenant reporté, et le cache reste intact.
+
+### Non fait
+
+- **Aucun essai de bout en bout** : Google Drive est arrêté sur ce PC depuis plusieurs jours. Les tests utilisent une base et un faux partage temporaires.
+- **Aucune suppression**, ni sur le partage, ni sur `D:\PATRICK DATA`, ni dans `~/.patrick`.

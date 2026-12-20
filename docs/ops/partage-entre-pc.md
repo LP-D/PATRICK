@@ -2,8 +2,9 @@
 
 > **Au quotidien, tout passe par l'application de bureau** : le dossier partagé se choisit au premier démarrage
 > (ou dans Réglages), la fusion se fait au démarrage, la publication à la fermeture et toutes les heures, sans
-> commande à taper (une publication complète est faite **au plus toutes les 24 h** par PC : réglage `sync_min_push_hours`,
-> `0` = sans délai, ou `patrick sync auto --min-push-hours 0` pour publier tout de suite). Mise en service du PC 2, écrite pour une
+> commande à taper (une publication complète est faite **au plus toutes les 24 h** par PC, **tous les 30 jours** avec l'allègement :
+> réglage `sync_min_push_hours`, `0` = sans délai, ou `patrick sync auto --min-push-hours 0` pour publier tout de suite). Ce qui part,
+> ce qui attend et pourquoi : **Réglages > Partage**, bloc « Échange avec les autres PC ». Mise en service du PC 2, écrite pour une
 > session Claude Code : [mise-en-service-pc2.md](mise-en-service-pc2.md). Voir
 > [application-bureau.md](application-bureau.md) ; mise en service du format en clair : [passage-au-partage-en-clair.md](passage-au-partage-en-clair.md).
 > Les commandes ci-dessous restent disponibles pour dépanner ou scripter.
@@ -15,7 +16,7 @@ niveau par **union** : aucun run n'est jamais perdu ni écrasé, quel que soit l
 
 | Commande | Effet |
 |---|---|
-| `patrick sync setup --folder <dossier> [--schedule] [--packets]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--packets` : active l'échange au fil de l'eau, voir plus bas; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
+| `patrick sync setup --folder <dossier> [--schedule] [--packets]` | à faire **une fois par PC** : mémorise le dossier partagé (`--schedule` : crée aussi la tâche Windows `PATRICK-Sync`, publication toutes les heures s'il y a du neuf; `--packets` : active l'échange au fil de l'eau, voir plus bas; `--light` / `--no-light` : publication complète une fois par mois, voir « Allègement »; `--wealth-reference` ne sert plus qu'au passage à la fusion du patrimoine, voir plus bas) |
 | `patrick sync status` | dit ce que `auto` ferait, sans rien modifier |
 | `patrick sync auto [--only pull\|push] [--min-push-hours N]` | fusionne ce que l'autre PC a publié, puis publie ce que ce PC a de neuf (au plus toutes les N heures ; défaut : réglage `sync_min_push_hours`, sinon 24 ; `0` = sans délai) |
 | `patrick sync merge --from <dossier> [--dry-run-to f.db]` | fusion explicite (à blanc : écrit dans `f.db`, la base locale n'est pas touchée) |
@@ -64,9 +65,38 @@ runs/<nom du PC>/000001.json      écrit en dernier : liste des runs, champions,
 | `pas encore (entièrement) recopié par le dossier partagé`, `attend le n° …` | rien : le Drive n'a pas fini, nouvel essai à l'heure suivante |
 | `vient d'une version plus récente de PATRICK` | mettre ce PC à jour |
 | `Go à copier pour … Go libres` | libérer de la place sur le disque de données : la réception garde celle de la prochaine sauvegarde |
+| `dossier partagé introuvable (…) : Google Drive est-il lancé ?` | relancer Google Drive : rien n'est perdu, les runs en attente partent au passage suivant |
 | `sha256 différent`, `ne contient pas les runs qu'il annonce`, `lignes sans leur run` | si cela dure plus d'un jour, le lot est abîmé sur le Drive et retient les suivants de ce PC ; ouvrir PATRICK pour faire la fusion complète : une fois le contenu du lot arrivé par ce chemin, il est passé et la réception reprend |
 
 Conception : [2026-12-12-envoi-par-run-design.md](../superpowers/specs/2026-12-12-envoi-par-run-design.md).
+
+### Allègement (`--light`) : publication complète une fois par mois (ADR 0047)
+
+Une fois les lots allumés, la publication complète ne sert plus qu'à donner un point de départ à un nouveau PC, à transporter quatre
+tables (liste de suivi, notes de recherche, symboles exclus, référence de dérive des champions) et à rattraper un lot abîmé.
+`patrick sync setup --folder <dossier> --light` la fait partir **une fois tous les 30 jours** au lieu d'une fois par jour. Avant le
+jour dû, le passage horaire ne relit plus la base et n'écrit aucune ligne « reporté » : les lots, la réception, les fonds et le
+patrimoine continuent comme avant.
+
+- **Coupé par défaut.** À allumer PC par PC, une fois les deux PC à jour, les lots allumés des deux côtés et Google Drive lancé.
+- **Sans effet tant que** les lots sont coupés sur ce PC, ou que le patrimoine n'est pas passé à la fusion. `patrick sync status` et
+  Réglages le disent (« demandé, sans effet : … »).
+- **Ce qui attend un mois** : les quatre tables ci-dessus, et le rattrapage d'un lot abîmé (il retient les lots suivants de son PC).
+- **Publier tout de suite** : `patrick sync auto --min-push-hours 0`. Si la commande répond qu'il n'y a rien de neuf :
+  `patrick sync push --to "<dossier partagé>"`. À faire avant `storage prune-share`, qui ne retire rien que le partage annonce encore.
+- `patrick sync setup --folder <dossier> --no-light` revient au rythme quotidien.
+
+### Suivre l'échange dans Réglages > Partage
+
+Le bloc « Échange avec les autres PC » se charge juste après la page. Il ne lit que les fichiers d'état de ce PC et deux petites tables,
+jamais le dossier partagé : il s'affiche même quand Google Drive est arrêté.
+
+- **Bandeau** : ce qui retient l'échange en ce moment (dossier introuvable, entraînement en cours, lot pas encore recopié…), et depuis
+  quand.
+- **Tuiles** : dernier envoi, runs en attente (avec le plus ancien), lots reçus (avec les champions qui attendent leur run),
+  publication complète (dernière, prochaine, allègement).
+- **Tableau** : les cinq derniers lots reçus.
+- **Dernier passage** de la tâche horaire ou de la fermeture, lu dans `~/.patrick/sync_last_pass.json`, que chaque `sync auto` réécrit.
 
 ### Règles de la fusion
 
@@ -138,7 +168,7 @@ Deux mises en page, choisies par `patrick sync push` selon la destination (ADR 0
   (les seuls cours cités par un run, ADR 0041) avec `store/_index.json` et `store/_series_observations.json`. Les modèles et les parquet sont **immuables** : un fichier déjà
   présent avec la même taille n'est jamais recopié, donc une publication ne copie que le neuf, et une copie interrompue reprend
   où elle s'est arrêtée. Aucun fichier temporaire `.part`. La base, elle, est réécrite en entier à chaque publication (d'où le
-  délai de 24 h).
+  délai de 24 h, et de 30 jours avec l'allègement).
 - **Format 1, archives (GitHub, anciens dossiers)** : `patrick.db.gz`, `models.zip`, `store.zip`. Toujours lu par `pull` et
   `merge`, publié avec `patrick sync push --to github` (assets limités à 2 Go). Un PC sans le code du format 2 ne sait pas lire
   un dossier en format 2 (erreur `KeyError` à la lecture du manifeste) : **mettre à jour les deux PC avant de publier en clair.**
@@ -165,7 +195,7 @@ Ordre à suivre la première fois, PATRICK fermé :
 
 1. Mettre **les deux PC** à jour. Un PC resté sur l'ancien code republierait tout son magasin dans le Drive.
 2. Sur chaque PC : `storage prune-prices --apply`.
-3. Sur un des deux : `sync auto --min-push-hours 0`, ou attendre la publication quotidienne. Le partage n'annonce alors plus que les cours
+3. Sur un des deux : `sync auto --min-push-hours 0`, ou attendre la publication quotidienne (avec l'allègement, ne pas attendre : elle est mensuelle). Le partage n'annonce alors plus que les cours
    cités ; `prune-share` refuse de supprimer avant. Si la commande répond qu'il n'y a rien de neuf à publier :
    `sync push --to "<dossier partagé>"`.
 4. Sur ce même PC : `storage prune-share --apply`, puis vider la corbeille de Google Drive (sinon le quota ne baisse pas pendant 30 jours).

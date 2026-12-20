@@ -15,7 +15,9 @@
 <div class="banner banner-warning xchg-reports" role="status">
   <ul>
     {% for r in x.reports %}
-    <li>{{ reasons[r.code] if r.code in reasons else (r.text | tx) }}{% if r.since %} <span class="xchg-since">({{ t('app_xchg_since', at=r.since.at) }})</span>{% endif %}</li>
+    {# message du moteur en minuscule : majuscule à la première lettre seulement (`capitalize` mettrait « PC_de_LPD » en minuscules) #}
+    {% set msg = reasons[r.code] if r.code in reasons else (r.text | tx) %}
+    <li>{{ msg[:1] | upper }}{{ msg[1:] }}{% if r.since %} <span class="xchg-since">({{ t('app_xchg_since', at=r.since.at) }})</span>{% endif %}</li>
     {% endfor %}
   </ul>
 </div>
@@ -78,7 +80,7 @@
         <td class="num">{{ lot.number }}</td>
         <td class="num">{{ lot.runs }}</td>
         <td class="num">{{ lot.champions }}</td>
-        <td>{{ lot.when.at if lot.when else '—' }}</td>
+        <td class="xchg-when">{{ lot.when.at if lot.when else '—' }}</td>
       </tr>
     {% endfor %}
     </tbody>
