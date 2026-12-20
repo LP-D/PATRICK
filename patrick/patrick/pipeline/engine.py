@@ -326,7 +326,8 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
 def build_parametric_pool(raw: pd.DataFrame, config: RunConfig,
                            fit_end_idx: int | None,
                            test_end_idx: int | None = None,
-                           conn=None, snapshot_id: str | None = None) -> pd.DataFrame:
+                           conn=None, snapshot_id: str | None = None,
+                           donor: RunConfig | None = None) -> pd.DataFrame:
     """Parametric vol_models (EGARCH/Kalman/HMM/AR/MA/ARMA/ARIMA) + particle
     filter (spike) — re-estimated on `raw.iloc[:fit_end_idx]` only (the
     fold's train), applied causally over the whole history with no
@@ -351,15 +352,67 @@ def build_parametric_pool(raw: pd.DataFrame, config: RunConfig,
 
     Cached on disk per (raw content, feature config, fit cut, feature code)
     -- `features/pool_cache.py` -- which also covers the particle filter the
-    DB cache above does not."""
+    DB cache above does not.
+
+    `donor` (duel de fin de run) : la configuration du run dont le pool paramétrique des MÊMES données à la MÊME coupe est déjà en cache
+    disque. Le filtre particulaire d'une série ne dépend que de la série et de la coupe : quand les deux pools en ont un, celui-ci reprend
+    les séries du donneur au lieu de les refaire (`_donor_particles`). Le pool obtenu est celui d'un calcul complet, au bit près. EGARCH et
+    les autres modèles de vol sont déjà partagés par le cache SQLite ci-dessus ; un modèle propre à ce pool (l'ancien `kalman` d'un
+    champion face au `kalman_mm` du challenger) est toujours calculé."""
     payload = {**_features_payload(config), "fit_end_idx": fit_end_idx, "test_end_idx": test_end_idx}
     return pool_cache.cached(
         "parametric", raw, payload,
-        lambda: _build_parametric_pool(raw, config, fit_end_idx, test_end_idx, conn, snapshot_id))
+        lambda: _build_parametric_pool(raw, config, fit_end_idx, test_end_idx, conn, snapshot_id,
+                                       particle=_donor_particles(raw, config, fit_end_idx, test_end_idx, donor)))
+
+
+# Nom de la colonne du filtre particulaire d'une série dans le pool paramétrique (`spike.build_spike_features_parametric`). Un nom faux ne
+# peut rien changer au résultat : la forme du pool donneur ne correspondrait plus, et rien ne serait repris (`_donor_particles`).
+PARTICLE_SUFFIX = "particle_vol"
+
+
+def _parametric_column_names(columns: list[str], families: list[str], models: list[str]) -> list[str] | None:
+    """Les colonnes du pool paramétrique que construit `_build_parametric_pool` sur ces séries, dans l'ordre ; None si un modèle de vol
+    n'a pas de nom de sortie connu."""
+    selected = [m for m in models if m in vol_models._PARAMETRIC_MODELS]
+    if any(m not in vol_models._MODEL_OUTPUT_COLUMN for m in selected):
+        return None
+    names: list[str] = []
+    for col in columns:
+        if "vol_models" in families:
+            names.extend(f"{col}_{vol_models._MODEL_OUTPUT_COLUMN[m]}" for m in selected)
+        if "spike" in families:
+            names.append(f"{col}_{PARTICLE_SUFFIX}")
+    return names
+
+
+def _donor_particles(raw: pd.DataFrame, config: RunConfig, fit_end_idx: int | None, test_end_idx: int | None,
+                     donor: RunConfig | None) -> pd.DataFrame | None:
+    """Les colonnes du filtre particulaire (une par série, dans l'ordre des séries) que le pool paramétrique de `donor` sur les mêmes
+    données (`raw`) et la même coupe a déjà en cache disque, ou None (pas de donneur, pas de filtre d'un côté ou de l'autre, pool absent
+    du cache, forme inattendue) : le pool se calcule alors entièrement, comme avant.
+
+    Pourquoi c'est exact : `spike.particle_filter_vol` ne lit que la série, la coupe (`fit_end_idx`) et ses paramètres par défaut (graine
+    comprise) ; la clé du cache garantit le même contenu de `raw`, la même coupe et le même code des variables. La forme du pool donneur est
+    vérifiée colonne par colonne (aucun doublon écarté) : chaque colonne reprise est bien le filtre de sa série."""
+    if donor is None or "spike" not in config.features.families or "spike" not in donor.features.families:
+        return None
+    columns = [c for c in raw.columns if c not in D.MACRO_ONLY_COLUMNS]
+    expected = _parametric_column_names(columns, donor.features.families, donor.features.vol_models)
+    if not columns or expected is None or len(set(expected)) != len(expected):
+        return None
+    pool = pool_cache.peek("parametric", raw,
+                           {**_features_payload(donor), "fit_end_idx": fit_end_idx, "test_end_idx": test_end_idx})
+    if pool is None or list(pool.columns) != expected or not pool.index.equals(raw.index):
+        return None
+    return pool[[f"{col}_{PARTICLE_SUFFIX}" for col in columns]]
 
 
 def _build_parametric_pool(raw: pd.DataFrame, config: RunConfig, fit_end_idx: int | None,
-                           test_end_idx: int | None, conn, snapshot_id: str | None) -> pd.DataFrame:
+                           test_end_idx: int | None, conn, snapshot_id: str | None,
+                           particle: pd.DataFrame | None = None) -> pd.DataFrame:
+    """`particle` : le filtre particulaire de chaque série, déjà calculé sur ces données à cette coupe (`_donor_particles`) ; repris tel
+    quel à la place de son calcul, à la même place dans le pool."""
     families = config.features.families
     parts: list[pd.DataFrame] = []
     # Extended FRED data (`D.MACRO_ONLY_FRED_SERIES`) feeds the macro family
@@ -371,13 +424,16 @@ def _build_parametric_pool(raw: pd.DataFrame, config: RunConfig, fit_end_idx: in
     n_jobs = parametric_parallel.resolve_jobs(
         len(raw.columns), int(raw.memory_usage(deep=True).sum()))
 
+    def vol_part(s: pd.Series, col: str) -> pd.DataFrame:
+        return vol_models.build_vol_model_features_parametric(
+            s, prefix=col, models=config.features.vol_models,
+            fit_end_idx=fit_end_idx, test_end_idx=test_end_idx,
+            conn=conn, snapshot_id=snapshot_id)
+
     def column_parts(s: pd.Series, col: str) -> list[pd.DataFrame]:
         out: list[pd.DataFrame] = []
         if "vol_models" in families:
-            out.append(vol_models.build_vol_model_features_parametric(
-                s, prefix=col, models=config.features.vol_models,
-                fit_end_idx=fit_end_idx, test_end_idx=test_end_idx,
-                conn=conn, snapshot_id=snapshot_id))
+            out.append(vol_part(s, col))
         if "spike" in families:
             out.append(spike.build_spike_features_parametric(s, prefix=col, fit_end_idx=fit_end_idx))
         return out
@@ -386,7 +442,22 @@ def _build_parametric_pool(raw: pd.DataFrame, config: RunConfig, fit_end_idx: in
     # le cache SQLite des modèles de vol (`conn`), dont les lectures et écritures restent celles d'avant. La clé dit aussi où le calcul a
     # lieu (processus ou workers, décidé comme avant sur le cadre entier) : un morceau relu vient toujours du même chemin de calcul.
     memo = column_memo.active() if conn is None else None
-    if memo is not None and len(raw.columns):
+    if particle is not None and "spike" in families and memo is None and list(particle.columns) == [
+            f"{col}_{PARTICLE_SUFFIX}" for col in raw.columns]:
+        # Duel de fin de run : le filtre de chaque série vient du pool du run ; seuls les modèles de vol se calculent, par le même chemin
+        # que d'ordinaire (cache SQLite, workers). Chaque série garde ses morceaux dans le même ordre : modèles de vol, puis filtre.
+        print(f"  [POOL] particle filter: {len(raw.columns)} series reused from this run's pool (same data, same cut)")
+        if "vol_models" not in families:
+            per_column: list[list[pd.DataFrame]] = [[] for _ in raw.columns]
+        elif n_jobs > 1:
+            per_column = parametric_parallel.build_column_parts(raw, ["vol_models"], config.features.vol_models, fit_end_idx,
+                                                                test_end_idx, conn, snapshot_id, n_jobs)
+        else:
+            per_column = [[vol_part(raw[col], col)] for col in raw.columns]
+        for col, col_parts in zip(raw.columns, per_column, strict=True):
+            parts.extend(col_parts)
+            parts.append(particle[[f"{col}_{PARTICLE_SUFFIX}"]])
+    elif memo is not None and len(raw.columns):
         settings_key = (_column_settings_key(config), fit_end_idx, test_end_idx, n_jobs > 1)
         keys = {col: ("parametric", col, column_memo.series_digest(raw[col]), settings_key) for col in raw.columns}
         found = {col: memo.get(key) for col, key in keys.items()}
@@ -543,7 +614,8 @@ class _FoldPoolBuilder:
     def __init__(self, raw: pd.DataFrame, config: RunConfig, target_col: str,
                  base_pool: pd.DataFrame, fold_cuts: list[int],
                  conn=None, snapshot_id: str | None = None,
-                 interaction_formulas: list[str] | None = None, max_bytes: int | None = None):
+                 interaction_formulas: list[str] | None = None, max_bytes: int | None = None,
+                 donor_config: RunConfig | None = None):
         self.raw = raw
         self.config = config
         self.target_col = target_col
@@ -551,6 +623,9 @@ class _FoldPoolBuilder:
         self.fold_cuts = fold_cuts
         self.conn = conn
         self.snapshot_id = snapshot_id
+        # Duel de fin de run : la configuration du run dont les pools paramétriques des mêmes données et des mêmes coupes sont déjà en
+        # cache ; leurs séries identiques sont reprises (`build_parametric_pool`, `donor`).
+        self.donor_config = donor_config
         # A30 (200 idées) : un pool par coupure, borné en octets (moitié du budget des caches du run) ; un pool évincé est reconstruit,
         # relu du cache disque des pools, à l'identique.
         self._cache = mem_cache.ByteLRU(max_bytes if max_bytes is not None else mem_cache.run_budget_bytes() // 2)
@@ -571,7 +646,8 @@ class _FoldPoolBuilder:
         test_end_idx = self.fold_cuts[pos + 1] if pos + 1 < len(self.fold_cuts) else None
         param_pool = build_parametric_pool(self.raw, self.config, fit_end_idx=cut_idx,
                                             test_end_idx=test_end_idx,
-                                            conn=self.conn, snapshot_id=self.snapshot_id)
+                                            conn=self.conn, snapshot_id=self.snapshot_id,
+                                            donor=self.donor_config)
         merged = pd.concat([self.base_pool, param_pool], axis=1)
         return merged.loc[:, ~merged.columns.duplicated()]
 

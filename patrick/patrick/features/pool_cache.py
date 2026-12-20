@@ -182,6 +182,25 @@ def save(key: str, df: pd.DataFrame, compute_s: float | None = None) -> None:
     feature_cache_share.publish(key, path)  # au mieux : le fichier neuf rejoint la réserve partagée (jamais d'exception)
 
 
+def _as_served(hit: pd.DataFrame, raw: pd.DataFrame, compact: bool) -> pd.DataFrame:
+    """Un pool relu tel que l'appelant le reçoit : float64 en mode compact, et l'index de `raw` lui-même (parquet perd ses métadonnées,
+    `freq` par exemple : le pool est toujours construit sur l'index de `raw`, rendu tel quel quand il est identique)."""
+    if compact:
+        hit = _to_float64(hit)
+    if len(hit) == len(raw) and hit.index.equals(raw.index):
+        hit.index = raw.index
+    return hit
+
+
+def peek(stage: str, raw: pd.DataFrame, payload: dict) -> pd.DataFrame | None:
+    """Le pool déjà en cache pour cette clé, relu comme par `cached`, ou None : jamais calculé, jamais compté dans `take_stats`. Sert à
+    prêter les séries d'un pool déjà construit à un autre pool des mêmes données (`engine._donor_particles`)."""
+    if not enabled():
+        return None
+    hit = load(cache_key(stage, raw, payload))
+    return None if hit is None else _as_served(hit, raw, float32_enabled())
+
+
 def cached(stage: str, raw: pd.DataFrame, payload: dict, compute: Callable[[], pd.DataFrame]) -> pd.DataFrame:
     """`compute()` once per key; later calls read the stored frame. Column
     names that parquet cannot store verbatim are never an issue here: every
@@ -192,12 +211,7 @@ def cached(stage: str, raw: pd.DataFrame, payload: dict, compute: Callable[[], p
     compact = float32_enabled()
     hit = load(key)
     if hit is not None:
-        if compact:
-            hit = _to_float64(hit)
-        # Parquet drops index metadata (e.g. `freq`): the pool is always
-        # built on `raw`'s own index, restored as-is when it matches.
-        if len(hit) == len(raw) and hit.index.equals(raw.index):
-            hit.index = raw.index
+        hit = _as_served(hit, raw, compact)
         _count(stage, hit=True)
         return hit
     t0 = time.perf_counter()
