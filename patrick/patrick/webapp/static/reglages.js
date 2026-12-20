@@ -44,6 +44,10 @@
             loadStatus();
         });
     }
+    // Dossier partagé changé : le bloc « Échange avec les autres PC » (lazy.js) décrit l'ancien, on le redemande.
+    function reloadExchange() {
+        if (window.patrickReloadLazy) { window.patrickReloadLazy(); }
+    }
 
     function render(o) {
         var folder = o.share.folder;
@@ -108,8 +112,9 @@
             if (!res.ok || res.data.error) { add(tr("app_error", {error: res.data.error || res.status})); return; }
             var s = res.data;
             add(tr("app_status_local", {n: s.local_runs}));
+            // Google Drive arrêté : le partage n'est pas « vide », il est hors d'atteinte (ADR 0047)
             add(s.remote ? tr("app_status_remote", {n: s.remote.runs, date: (s.remote.created_at || "").slice(0, 10)})
-                         : tr("app_status_remote_empty"));
+                         : tr(s.folder_found === false ? "app_status_remote_missing" : "app_status_remote_empty"));
             add(tr("app_status_last", {date: s.last_exchange ? s.last_exchange.slice(0, 16).replace("T", " ") : tr("app_status_never")}));
             var todo = [];
             if (s.need_pull) { todo.push(tr("app_status_pull")); }
@@ -188,6 +193,7 @@
             flash((res.data.warnings && res.data.warnings.length) ? res.data.warnings.join(" ") : tr("app_saved"),
                   (res.data.warnings && res.data.warnings.length) ? "warning" : "info");
             load();
+            reloadExchange();
         });
     });
 
@@ -198,6 +204,7 @@
                 if (!res.ok) { return failed(res); }
                 flash(tr("app_saved"));
                 load();
+                reloadExchange();
             });
         });
     });

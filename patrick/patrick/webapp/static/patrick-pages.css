@@ -1262,6 +1262,17 @@ a.visually-hidden[href="#main"]:focus {
 .set-overlay-box { width: min(440px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-xl); }
 .set-overlay-box h2 { margin: 0 0 8px; font-size: var(--fs-lg); }
 .set-overlay-box p { margin: 0 0 16px; }
+/* Réglages > Partage : échange par lots (ADR 0047). Noms de PC et chemins sans espace : coupés plutôt que de pousser la page à 320 px. */
+.xchg-reports { margin: 0 0 var(--gutter); }
+.xchg-reports ul { margin: 0; padding-left: 18px; }
+.xchg-reports li { overflow-wrap: anywhere; }
+.xchg-reports li + li { margin-top: 4px; }
+.xchg-since { color: var(--text-2); white-space: nowrap; }
+.xchg-grid .metric-reliability { overflow-wrap: anywhere; }
+.xchg-caption { caption-side: top; padding: 0 0 8px; text-align: left; font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); }
+.xchg-lots { margin-bottom: var(--space-sm); }
+.xchg-pc { overflow-wrap: anywhere; }
+.xchg-last { margin-top: var(--space-sm); }
 
 /* ---- Qualité des données (/data-quality) ---------------------------------------------------------------------- */
 .dq-item { padding: 12px 0; border-top: 1px solid var(--line); }

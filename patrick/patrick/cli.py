@@ -1307,6 +1307,10 @@ def _sync_folder(folder: str | None) -> str:
     return folder
 
 
+_LIGHT_BLOCKERS = {"packets_off": "l'échange au fil de l'eau est coupé (`patrick sync setup --folder ... --packets`)",
+                   "wealth_not_merged": "ce PC n'est pas encore passé à la fusion du patrimoine (un premier `patrick sync auto` le fait)"}
+
+
 @sync_app.command(name="setup")
 def sync_setup_cmd(
     folder: str = typer.Option(..., "--folder", help="Dossier partagé entre tes PC (ex. un dossier OneDrive)"),
@@ -1319,6 +1323,9 @@ def sync_setup_cmd(
     packets: bool = typer.Option(None, "--packets/--no-packets",
                                  help="Échange chaque heure les runs terminés avec les autres PC, par petits fichiers, même pendant un "
                                       "entraînement (dossier `runs/` du partage). Défaut : inchangé (coupé au départ)"),
+    light: bool = typer.Option(None, "--light/--no-light",
+                               help="Allègement (ADR 0047) : avec l'échange par lots, une publication complète tous les 30 jours au lieu "
+                                    "de chaque jour. Sans effet tant que --packets est coupé. Défaut : inchangé (coupé au départ)"),
 ) -> None:
     """Enregistre le dossier de partage de CE PC (à faire une fois par PC) : `sync auto` s'en sert."""
     from patrick.core import settings
@@ -1333,11 +1340,18 @@ def sync_setup_cmd(
         updates[sync.KEY_WEALTH_REFERENCE] = wealth_reference
     if packets is not None:
         updates[sync_packets.KEY_SYNC_PACKETS] = packets
+    if light is not None:
+        updates[sync.KEY_SYNC_LIGHT] = light
     settings.save(updates)
     typer.echo(f"Dossier de partage enregistré : {folder}")
     if packets is not None:
         typer.echo("Échange au fil de l'eau activé : les runs terminés partent et arrivent à chaque passage de `sync auto`." if packets
                    else "Échange au fil de l'eau coupé.")
+    if light is not None:
+        mode = sync.light_mode()
+        typer.echo(f"Allègement activé : une publication complète tous les {sync.LIGHT_FULL_PUSH_DAYS} jours." if mode["active"]
+                   else "Allègement coupé : une publication complète par jour au plus." if not light
+                   else f"Allègement demandé mais sans effet pour l'instant : {_LIGHT_BLOCKERS[mode['blocker']]}.")
     if wealth_reference is not None:
         typer.echo("Ce PC est l'ancienne référence du patrimoine : sa copie fait foi au passage à la fusion entre PC."
                    if wealth_reference else "Ce PC n'est pas l'ancienne référence du patrimoine.")
@@ -1360,7 +1374,7 @@ def sync_status_cmd(folder: str = typer.Option(None, "--folder", help="Défaut :
     folder = _sync_folder(folder)
     try:
         st = sync.status(folder)
-        on = sync_packets.enabled()
+        on = sync_packets.enabled() and st["folder_found"]          # partage hors d'atteinte : ce qui est en attente ne se sait pas
         pk = sync_packets.status(folder, trackdb.default_db_path()) if on else None
         rc = sync_reception.status(folder, trackdb.default_db_path()) if on else None
     except sync.SyncError as exc:
@@ -1368,14 +1382,22 @@ def sync_status_cmd(folder: str = typer.Option(None, "--folder", help="Défaut :
         raise typer.Exit(code=1) from exc
     remote = st["remote"]
     typer.echo(f"Partage : {folder}")
-    typer.echo("  " + (f"{remote['runs']} run(s), publié le {remote['created_at']}" if remote else "vide"))
+    typer.echo("  " + (f"{remote['runs']} run(s), publié le {remote['created_at']}" if remote
+                       else "vide" if st["folder_found"] else "introuvable : Google Drive est-il lancé ?"))
+    light = st["light"]
+    typer.echo(f"Publication complète : au plus toutes les {st['full_push_hours']:g} h"
+               + (f", prochaine possible le {st['next_full_push']}" if st["next_full_push"] else "")
+               + (" (allègement actif)" if light["active"] else
+                  f" (allègement demandé, sans effet : {_LIGHT_BLOCKERS[light['blocker']]})" if light["requested"] else ""))
     typer.echo(f"Ce PC : {st['local_runs']} run(s); dernier échange : {st['last_exchange'] or 'jamais'}")
     if st["wealth_merged"]:
         typer.echo("Patrimoine : fusionné avec les autres PC à chaque échange.")
     else:
         typer.echo("Patrimoine : passage à la fusion entre PC au prochain échange"
                    + (" (ce PC était la référence : sa copie fait foi)." if st["wealth_reference"] else "."))
-    if pk is None or rc is None:
+    if sync_packets.enabled() and not st["folder_found"]:
+        typer.echo("Envoi et réception au fil de l'eau : en attente du dossier partagé.")
+    elif pk is None or rc is None:
         typer.echo("Envoi et réception au fil de l'eau : coupés (`patrick sync setup --packets` pour l'activer).")
     else:
         typer.echo(f"Envoi au fil de l'eau : {pk['waiting_runs']} run(s) en attente; dernier lot : "
@@ -1403,20 +1425,29 @@ def sync_auto_cmd(
     folder = _sync_folder(folder)
     lines: list[str] = []
     code = 0
+    out: dict = {"actions": [], "skipped": []}
+    refused = None
     if folder and not os.path.isdir(folder):
         # CO23 (25/11) : lecteur du partage absent (Google Drive arrêté, F:\ non monté) : la nuit du 23/11 et les passages horaires
         # finissaient en échec ou en « WinError 3 » ; c'est un report, pas une panne de PATRICK : rien n'est perdu, tout part au retour du lecteur.
-        lines.append(f"Reporté : dossier de partage introuvable ({folder}) : le client Google Drive est-il lancé ?")
+        out["skipped"].append(f"dossier de partage introuvable ({folder}) : le client Google Drive est-il lancé ?")
+        lines.append(f"Reporté : {out['skipped'][0]}")
     else:
         try:
             out = sync.auto(folder, only=only, min_push_hours=min_push_hours)
         except (sync.SyncError, OSError) as exc:        # un OSError (dossier partagé illisible...) est écrit dans le journal, pas perdu
+            refused = str(exc)
             lines.append(f"Refusé : {exc}")
             code = 1
         else:
             lines += out["actions"] + [f"Reporté : {line}" for line in out["skipped"]]
             if not lines:
                 lines.append("Rien à faire : tout est à jour.")
+    try:                                                # Réglages > Partage dit le dernier passage et le motif d'un report (ADR 0047)
+        sync.record_pass(only, actions=out["actions"], skipped=out["skipped"], refused=refused, folder=folder,
+                         next_full=out.get("next_full_push"))
+    except OSError as exc:                              # jamais une raison de faire échouer le passage
+        lines.append(f"Passage non noté pour Réglages : {exc}")
     # Le journal d'abord : si « Arrêter PATRICK » a arrêté le lanceur qui lisait cette sortie, l'écriture ci-dessous échoue.
     if log_file:
         from datetime import datetime

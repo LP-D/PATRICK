@@ -47,7 +47,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from patrick.core import paths
@@ -73,6 +73,10 @@ TREE_ROOT = "."                          # clé du dossier racine dans ce que re
 FOLDER_MIN_FREE_BYTES = 5 << 30
 KEY_MIN_PUSH_HOURS = "sync_min_push_hours"
 DEFAULT_MIN_PUSH_HOURS = 24
+# Allègement (ADR 0047) : une fois les runs échangés par lots (`sync.packets`), la publication complète ne sert plus que de point de départ à un
+# nouveau PC et de transport à quelques tables (`sync_merge.FULL_ONLY`). Coupé par défaut : `patrick sync setup --light` l'allume sur un PC.
+KEY_SYNC_LIGHT = "sync_light"
+LIGHT_FULL_PUSH_DAYS = 30
 
 PERSONAL_PREFIXES = sync_merge.PERSONAL_PREFIXES
 PERSONAL_EXACT = sync_merge.PERSONAL_EXACT
@@ -973,6 +977,76 @@ def save_state(**fields) -> dict:
     return data
 
 
+# --------------------------------------------------------------------------
+# Dernier passage de `sync auto` (Réglages > Partage, ADR 0047)
+# --------------------------------------------------------------------------
+#
+# Le motif d'un report n'était écrit que dans `logs/sync.log`, et le cas le plus courant (Google Drive arrêté) ne passe même pas par `auto` :
+# la ligne de commande le voit avant. Chaque passage note donc ici ce qu'il a fait et pourquoi il a reporté, un enregistrement par sorte de
+# passage (`push` : tâche horaire et fermeture, `pull` : lancement, `all` : à la main), sans toucher à `sync_state.json`, qu'un échange
+# relit et réécrit.
+
+LAST_PASS_NAME = "sync_last_pass.json"
+# (morceau du message, code) : le premier qui correspond donne le code d'une ligne reportée ; l'interface traduit le code.
+_REPORT_CODES = (
+    ("dossier de partage introuvable", "share_missing"),
+    ("dossier partagé introuvable", "share_missing"),
+    ("synchronisation reportée", "data_missing"),
+    ("un entraînement est en cours", "training"),
+    ("pas encore fusionnées", "not_merged"),
+    ("dernière publication il y a", "too_soon"),
+    ("une autre synchronisation est en cours", "busy"),
+    ("Go libres", "disk_low"),
+    ("disque", "disk_low"),
+    ("pas encore entièrement recopi", "share_copying"),
+    ("pas encore recopi", "share_copying"),
+    ("envoi des runs", "send"),
+    ("réception des runs", "receive"),
+    ("fonds", "funds"),
+    ("patrimoine", "wealth"),
+)
+
+
+def last_pass_path() -> Path:
+    return state_path().with_name(LAST_PASS_NAME)
+
+
+def report_code(line: str) -> str:
+    low = line.lower()
+    return next((code for part, code in _REPORT_CODES if part.lower() in low), "other")
+
+
+def load_passes() -> dict:
+    """`{sorte: enregistrement}` des derniers passages, `{}` si aucun n'a encore été noté (ou fichier illisible)."""
+    try:
+        data = json.loads(last_pass_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and all(isinstance(v, dict) for v in data.values()) else {}
+
+
+def record_pass(only: str | None, *, actions: list[str], skipped: list[str], refused: str | None = None, folder: str | None = None,
+                next_full: str | None = None, now: datetime | None = None) -> dict:
+    """Note un passage de `sync auto`. Code du passage : `refused` (une erreur l'a arrêté), sinon celui de sa première ligne reportée, sinon
+    `ok`. `since` : premier passage d'affilée de cette sorte avec le même code, pour dire « reporté depuis le … ». Écrit en entier puis
+    renommé : un lecteur ne voit jamais un fichier à moitié écrit."""
+    at = (now or datetime.now(UTC)).isoformat(timespec="seconds")
+    lines = [{"code": report_code(line), "text": line} for line in skipped]
+    code = "refused" if refused else (lines[0]["code"] if lines else "ok")
+    kind = only or "all"
+    passes = load_passes()
+    before = passes.get(kind, {})
+    since = before.get("since") if before.get("code") == code and code != "ok" and before.get("since") else at
+    passes[kind] = {"at": at, "kind": kind, "code": code, "since": since, "folder": folder, "actions": list(actions), "skipped": lines,
+                    "refused": refused, "next_full_push": next_full}
+    path = last_pass_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")             # deux passages en même temps (tâche horaire et lancement)
+    tmp.write_text(json.dumps(passes, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    return passes[kind]
+
+
 EXCHANGE_LOCK = "sync_packets.lock"
 MERGE_WAIT_S = 300                       # une fusion complète attend la fin d'un envoi ou d'une réception en cours
 
@@ -1257,7 +1331,8 @@ def merge(source: str, *, db_path: str | None = None, store_root: str | None = N
 def status(folder: str, *, db_path: str | None = None) -> dict:
     """Ce que `auto` ferait : fusionner le partage (`need_pull`), publier (`need_push`), les deux, ou rien."""
     db_path = db_path or trackdb.default_db_path()
-    state, stamp = load_state(), remote_stamp(folder)
+    found = os.path.isdir(folder)              # Google Drive arrêté : le partage n'est pas « vide », il est hors d'atteinte
+    state, stamp = load_state(), remote_stamp(folder) if found else None
     exists = os.path.exists(db_path)
     reference, merged = is_wealth_reference(), wealth_merged()
     local_fp = fingerprint(db_path, personal=reference and not merged) if exists else None
@@ -1265,7 +1340,9 @@ def status(folder: str, *, db_path: str | None = None) -> dict:
     local_changed = exists and local_fp != state.get("local_fp")
     data_root = paths.configured_data_root()
     data_available = paths.data_root_missing() is None
-    return {"folder": folder, "remote": stamp, "last_exchange": state.get("at"), "wealth_reference": reference,
+    hours = _min_push_hours(None)
+    return {"folder": folder, "folder_found": found, "remote": stamp, "last_exchange": state.get("at"), "wealth_reference": reference,
+            "light": light_mode(), "full_push_hours": hours, "next_full_push": next_full_push(state, hours),
             "wealth_merged": merged,
             "local_runs": _count_runs(db_path) if exists else 0,
             "disk_free_gb": round(_free_bytes(db_path) / 1e9, 1), "db_gb": round(os.path.getsize(db_path) / 1e9, 1) if exists else 0.0,
@@ -1275,15 +1352,43 @@ def status(folder: str, *, db_path: str | None = None) -> dict:
             "need_push": exists and (stamp is None or local_changed or need_pull)}
 
 
+def light_mode() -> dict:
+    """Allègement de la publication complète (ADR 0047) : `{"requested", "active", "blocker", "days"}`. Demandé mais inactif tant que les
+    runs ne partent pas par lots (`blocker="packets_off"`) : ils n'auraient plus que la publication du mois pour voyager. Inactif aussi tant
+    que ce PC n'est pas passé à la fusion du patrimoine (`"wealth_not_merged"`) : l'ancienne référence le publie dans la base complète."""
+    from patrick.sync import packets  # ce module importe celui-ci
+
+    requested = bool(settings_mod.load().get(KEY_SYNC_LIGHT))
+    blocker = None
+    if requested and not packets.enabled():
+        blocker = "packets_off"
+    elif requested and not wealth_merged():
+        blocker = "wealth_not_merged"
+    return {"requested": requested, "active": requested and blocker is None, "blocker": blocker, "days": LIGHT_FULL_PUSH_DAYS}
+
+
 def _min_push_hours(explicit: float | None) -> float:
-    """Délai minimal entre deux publications : paramètre, sinon réglage `sync_min_push_hours`, sinon 24 h."""
+    """Délai minimal entre deux publications : paramètre (`--min-push-hours`, 0 compris), sinon 30 jours si l'allègement est actif, sinon
+    réglage `sync_min_push_hours`, sinon 24 h."""
     if explicit is not None:
         return float(explicit)
     raw = settings_mod.load().get(KEY_MIN_PUSH_HOURS)
     try:
-        return float(raw) if raw is not None else float(DEFAULT_MIN_PUSH_HOURS)
+        hours = float(raw) if raw is not None else float(DEFAULT_MIN_PUSH_HOURS)
     except (TypeError, ValueError):
-        return float(DEFAULT_MIN_PUSH_HOURS)
+        hours = float(DEFAULT_MIN_PUSH_HOURS)
+    return max(hours, LIGHT_FULL_PUSH_DAYS * 24.0) if light_mode()["active"] else hours
+
+
+def next_full_push(state: dict, hours: float) -> str | None:
+    """Date (UTC, ISO) à partir de laquelle la prochaine publication complète de ce PC peut partir ; None : dès qu'il y a du neuf."""
+    if hours <= 0 or not state.get("pushed_at"):
+        return None
+    try:
+        last = datetime.fromisoformat(state["pushed_at"])
+    except ValueError:
+        return None
+    return (last + timedelta(hours=hours)).isoformat(timespec="seconds")
 
 
 def _push_too_soon(state: dict, hours: float) -> str | None:
@@ -1398,14 +1503,22 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
 
     if only in (None, "push") and os.path.exists(db_path):
         state, stamp = load_state(), remote_stamp(folder)
-        fp = fingerprint(db_path, personal=personal)
-        if stamp is None or fp != state.get("local_fp"):
+        hours = _min_push_hours(min_push_hours)
+        light = min_push_hours is None and light_mode()["active"]
+        # Allègement : la publication du mois attend son jour sans relire la base (l'empreinte compte les lignes de chaque table, dizaines de
+        # millions de prédictions). Ce n'est pas un report : les runs partent par lots, rien n'est noté dans `skipped`.
+        if light and stamp is not None and _push_too_soon(state, hours):
+            out["next_full_push"] = next_full_push(state, hours)
+            fp = None
+        else:
+            fp = fingerprint(db_path, personal=personal)
+        if fp is not None and (stamp is None or fp != state.get("local_fp")):
             if stamp is not None and stamp["sha"] != state.get("remote_sha"):
                 out["skipped"].append("publication reportée : le partage contient des données pas encore "
                                       "fusionnées (lance la synchronisation avec PATRICK fermé)")
             elif _job_running(db_path):
                 out["skipped"].append("publication reportée : un entraînement est en cours")
-            elif stamp is not None and (late := _push_too_soon(state, _min_push_hours(min_push_hours))):
+            elif stamp is not None and (late := _push_too_soon(state, hours)):
                 out["skipped"].append(late)
             else:
                 manifest = push(folder, db_path=db_path, store_root=store_root, models_roots=models_roots,
