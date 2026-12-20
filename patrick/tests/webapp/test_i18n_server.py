@@ -35,6 +35,21 @@ def test_french_is_never_modified():
      "“Horizons”: Insufficient history for AAPL: 12d available, 100d required for a 5d horizon."),
     ("aucune P(hausse) enregistrée (run antérieur à la migration 0024)", "no P(up) recorded (run predates migration 0024)"),
     ("Versement", "Deposit"),
+    # sync/ : motifs de report montrés par Réglages > Partage (ADR 0047)
+    ("envoi des runs : dossier partagé introuvable (F:\\PATRICK) : Google Drive est-il lancé ?",
+     "sending runs: shared folder not found (F:\\PATRICK): is Google Drive running?"),
+    ("envoi des runs, laissé de côté : run_12 : nom d'utilisateur", "sending runs, left aside: run_12: nom d'utilisateur"),
+    ("réception des runs de PC_de_LPD : lot n° 12 : attend le n° 11, pas encore recopié par le dossier partagé",
+     "receiving runs from PC_de_LPD: batch #12: waiting for #11, not copied by the shared folder yet"),
+    ("réception des runs de pc2 : lot n° 3 : 4 fichier(s) pas encore recopié(s) par le dossier partagé, dont x.parquet",
+     "receiving runs from pc2: batch #3: 4 file(s) not copied by the shared folder yet, including x.parquet"),
+    ("réception des runs de pc2 : lot n° 3 : vient d'une version plus récente de PATRICK : il sera rangé après la mise à jour de ce PC",
+     "receiving runs from pc2: batch #3: comes from a newer version of PATRICK: it will be stored once this PC is updated"),
+    ("réception des runs : base verrouillée", "receiving runs: base verrouillée"),
+    (("synchronisation reportée : Le disque de données D:\\PATRICK DATA est introuvable. Branche-le, ou lance `patrick data use <dossier>` "
+      "(ou `patrick data use --none`) pour changer de racine de données."),
+     ("sync postponed: The data disk D:\\PATRICK DATA was not found. Plug it in, or run `patrick data use <folder>` "
+      "(or `patrick data use --none`) to change the data root.")),
     ("PyTorch n'est pas installé : les réseaux de neurones sont indisponibles. Installe-le avec : pip install -e \".[deep]\" (ou pip install torch).",
      "PyTorch is not installed: neural networks are unavailable. Install it with: pip install -e \".[deep]\" (or pip install torch)."),
 ])

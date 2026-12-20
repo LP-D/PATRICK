@@ -292,6 +292,10 @@ def _full_share(folder: str, known: dict) -> dict:
     """Runs, `job` et champions de la photo complète du partage : `{"sha", "runs", "jobs", "champions"}`, `{}` s'il n'y en a pas. La base
     (8 Go sur le Drive) n'est ouverte qu'une fois par publication. Tant qu'elle n'est pas entièrement recopiée, la liste précédente
     (`known`) sert encore : elle est seulement plus courte, des runs partiraient une fois de trop, jamais une fois de moins."""
+    if not Path(folder).is_dir():
+        # Google Drive arrêté (lecteur F: absent) : « pas de photo complète » effacerait du cache la liste des runs déjà partagés, et tous
+        # les runs d'ici passeraient pour « en attente » (Réglages > Partage les compte dans ce cache).
+        raise core.SyncError(f"dossier partagé introuvable ({folder}) : Google Drive est-il lancé ?")
     path = Path(folder) / core.MANIFEST
     if not path.exists():
         return {}

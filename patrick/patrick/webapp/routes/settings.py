@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core import paths as data_paths
@@ -82,6 +82,21 @@ def open_in_explorer(target: Path) -> None:
         os.startfile(target)
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)])
+
+
+def ago_text(moment: dict | None, t) -> str:
+    """« il y a 3 h » d'une date de `exchange_view.when`. Une chaîne simple, pas une macro : glissée dans une autre traduction, une macro
+    serait échappée deux fois (« l&#39;instant »)."""
+    if not moment:
+        return t("app_status_never")
+    minutes = int(moment["age_min"])
+    if minutes < 1:
+        return t("app_xchg_now")
+    if minutes < 60:
+        return t("app_xchg_ago_min", n=minutes)
+    if minutes < 48 * 60:
+        return t("app_xchg_ago_h", n=minutes // 60)
+    return t("app_xchg_ago_d", n=minutes // (24 * 60))
 
 
 def _db_path() -> str:
@@ -198,6 +213,16 @@ def register(app: FastAPI, templates, context) -> None:
             return await run_in_threadpool(sync.status, folder)
         except (sync.SyncError, OSError, ValueError, KeyError) as exc:
             return JSONResponse({"error": f"Dossier partagé illisible : {exc}"}, status_code=200)
+
+    @app.get("/fragments/reglages/echange", response_class=HTMLResponse)
+    async def share_exchange_fragment(request: Request):
+        """Échange par lots et publication complète (ADR 0047) : dernier envoi, runs en attente, derniers lots reçus, motif d'un report.
+        Fichiers d'état de ce PC et deux petites tables en lecture seule : jamais le dossier partagé, jamais l'empreinte de la base."""
+        from patrick.sync import exchange_view
+
+        view = await run_in_threadpool(exchange_view.overview, sync.configured_folder(), _db_path())
+        ctx = context(request)
+        return templates.TemplateResponse(request, "_share_exchange.html", {**ctx, "x": view, "ago": lambda w: ago_text(w, ctx["t"])})
 
     # --- relance / mise à jour -------------------------------------------------------------------------------------
     @app.post("/api/app/sync-now")

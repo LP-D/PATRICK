@@ -1,8 +1,10 @@
 {% extends "base_v2.html" %}
+{% from "_components.html" import lazy_block %}
 {% block title %}PATRICK — {{ t('app_title') }}{% endblock %}
 
 {# Application de bureau : réglages utilisateur (webapp/routes/settings.py, logique dans patrick/desktop/).
-   Tout est rempli par static/reglages.js depuis /api/app/overview : la page ne dépend d'aucun calcul lent. #}
+   Tout est rempli par static/reglages.js depuis /api/app/overview, ou chargé après l'affichage (`lazy_block`) : la page ne dépend d'aucun
+   calcul lent. #}
 
 {% block content %}
 <div class="page-header">
@@ -47,6 +49,9 @@
     <button type="button" id="share-sync-now" class="btn">{{ icon('movements', 14) }} {{ t('app_share_sync_now') }}</button>
   </div>
   <p class="hint hidden" id="share-sync-hint">{{ t('app_share_sync_now_hint') }}</p>
+
+  {# Échange par lots et publication complète (ADR 0047) : chargé après l'affichage, vide sans dossier partagé #}
+  <div id="share-exchange">{{ lazy_block('/fragments/reglages/echange', 4, t('sb_loading'), t('lazy_retry')) }}</div>
 
   <h3>{{ t('app_share_auto_title') }}</h3>
   <label class="set-check"><input type="checkbox" id="pref-sync_on_start"> {{ t('app_share_sync_start') }}</label>

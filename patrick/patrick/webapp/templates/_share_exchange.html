@@ -1,0 +1,97 @@
+{# Réglages > Partage : échange par lots et publication complète (ADR 0047). `x` = `sync/exchange_view.overview` : fichiers d'état de ce PC et
+   deux petites tables lues en lecture seule, jamais le dossier partagé. `ago(date)` = « il y a 3 h » (`routes/settings.ago_text`). Chargé après
+   l'affichage de la page (lazy.js). Un motif connu se dit par une phrase traduite ; un autre, produit par le moteur, passe par `tx`. #}
+{% from "_components.html" import metric %}
+{% if x.folder %}
+{% set reasons = {'share_missing': t('app_xchg_code_share_missing'), 'training': t('app_xchg_code_training'),
+                  'not_merged': t('app_xchg_code_not_merged'), 'busy': t('app_xchg_code_busy')} %}
+{% set blockers = {'packets_off': t('app_xchg_full_blocked_packets_off'),
+                   'wealth_not_merged': t('app_xchg_full_blocked_wealth_not_merged')} %}
+{% set kinds = {'push': t('app_xchg_kind_push'), 'pull': t('app_xchg_kind_pull'), 'all': t('app_xchg_kind_all')} %}
+<section class="xchg" aria-labelledby="xchg-title">
+<h3 id="xchg-title">{{ t('app_xchg_title') }}</h3>
+
+{% if x.reports %}
+<div class="banner banner-warning xchg-reports" role="status">
+  <ul>
+    {% for r in x.reports %}
+    {# message du moteur en minuscule : majuscule à la première lettre seulement (`capitalize` mettrait « PC_de_LPD » en minuscules) #}
+    {% set msg = reasons[r.code] if r.code in reasons else (r.text | tx) %}
+    <li>{{ msg[:1] | upper }}{{ msg[1:] }}{% if r.since %} <span class="xchg-since">({{ t('app_xchg_since', at=r.since.at) }})</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="metric-grid xchg-grid">
+  {% if x.packets_on %}
+    {% if x.sent %}
+      {{ metric(t('app_xchg_sent'), ago(x.sent.when), t('app_xchg_sent_sub', number=x.sent.number, runs=x.sent.runs, at=(x.sent.when.at if x.sent.when else '—')), 'neutral') }}
+    {% else %}
+      {{ metric(t('app_xchg_sent'), t('app_status_never'), t('app_xchg_sent_none'), 'neutral') }}
+    {% endif %}
+    {% set w = x.waiting %}
+    {% if w is none %}
+      {{ metric(t('app_xchg_waiting'), '—', t('app_xchg_waiting_unknown'), 'neutral') }}
+    {% elif w.runs %}
+      {% set late = (not x.folder_found) or (w.oldest and w.oldest.age_min > 24 * 60) %}
+      {{ metric(t('app_xchg_waiting'), w.runs, (t('app_xchg_waiting_oldest', at=w.oldest.at) if w.oldest else ''), 'warning' if late else 'neutral') }}
+    {% else %}
+      {{ metric(t('app_xchg_waiting'), 0, t('app_xchg_waiting_none'), 'ok') }}
+    {% endif %}
+    {% set rc = x.received %}
+    {% set newest = rc.recent[0] if rc.recent else none %}
+    {% set received_sub = t('app_xchg_received_sub', ago=ago(newest.when), pc=newest.pc) if newest else t('app_xchg_received_none') %}
+    {% if rc.pending_champions %}{% set received_sub = received_sub ~ ' · ' ~ t('app_xchg_pending', n=rc.pending_champions) %}{% endif %}
+    {{ metric(t('app_xchg_received'), rc.total, received_sub, 'neutral') }}
+  {% else %}
+    {{ metric(t('app_xchg_sent'), t('app_xchg_off'), t('app_xchg_off_sub'), 'disabled') }}
+  {% endif %}
+  {% set full = x.full %}
+  {% if x.light.active %}
+    {% set full_sub = t('app_xchg_full_light', at=full.next.at) if full.next else t('app_xchg_full_light_due') %}
+  {% elif x.light.requested %}
+    {% set full_sub = blockers.get(x.light.blocker, '') %}
+  {% elif full.every_hours <= 0 %}
+    {% set full_sub = t('app_xchg_full_anytime') %}
+  {% elif full.every_hours == 24 %}
+    {% set full_sub = t('app_xchg_full_daily') %}
+  {% else %}
+    {% set full_sub = t('app_xchg_full_every', n=(full.every_hours | round | int)) %}
+  {% endif %}
+  {{ metric(t('app_xchg_full'), ago(full.last), full_sub, 'neutral') }}
+</div>
+
+{% if x.received.recent %}
+<div class="table-scroll xchg-lots">
+  <table class="data-table">
+    <caption class="xchg-caption">{{ t('app_xchg_recent') }}</caption>
+    <thead><tr>
+      <th scope="col">{{ t('app_xchg_col_pc') }}</th>
+      <th scope="col" class="num">{{ t('app_xchg_col_lot') }}</th>
+      <th scope="col" class="num">{{ t('app_xchg_col_runs') }}</th>
+      <th scope="col" class="num">{{ t('app_xchg_col_champions') }}</th>
+      <th scope="col">{{ t('app_xchg_col_received') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for lot in x.received.recent %}
+      <tr>
+        <td class="xchg-pc">{{ lot.pc }}</td>
+        <td class="num">{{ lot.number }}</td>
+        <td class="num">{{ lot.runs }}</td>
+        <td class="num">{{ lot.champions }}</td>
+        <td class="xchg-when">{{ lot.when.at if lot.when else '—' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<p class="hint xchg-last" data-keep>
+  {%- if x.last_pass %}{{ t('app_xchg_last_pass', ago=ago(x.last_pass.when), kind=kinds.get(x.last_pass.kind, x.last_pass.kind)) }}
+  {%- else %}{{ t('app_xchg_no_pass') }}{% endif -%}
+</p>
+{% if x.error %}<p class="hint" data-keep>{{ t('app_xchg_error', error=x.error) }}</p>{% endif %}
+</section>
+{% endif %}
