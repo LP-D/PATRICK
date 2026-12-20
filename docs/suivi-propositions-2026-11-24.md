@@ -27,7 +27,7 @@ Léon ou calcul long du worker, commande donnée) · **décision** (irréversibl
 | A15 | Notifications Windows | fait (lot 7 : notification Windows de fin de nuit s'il y a quelque chose à signaler, préférence `notify_night`) |
 | A16 | Rapport hebdomadaire PDF | fait (lot 7b : `core/text_pdf.py`, PDF sans dépendance ; lien PDF à côté de chaque rapport sur /sante) |
 | A17 | Calendrier économique superposé aux cours | fait (lot 7b : `data/econ_calendar.py`, migration 0058 : dates FRED d'IPC, emploi, PIB, PCE, ventes (passées et à venir) rafraîchies avec les nouvelles ; décisions Fed/BCE/BoE/BoC lues dans les titres des communiqués ; repères sur la courbe de chaque actif, agenda sur /news) |
-| A18 | Bai-Perron et ARFIMA exact | fait en partie (lot 7 : Bai-Perron et d de Whittle local dans l'étude « racine unitaire ») ; ARFIMA exact par maximum de vraisemblance non fait |
+| A18 | Bai-Perron et ARFIMA exact | fait en partie (lot 7 : Bai-Perron et d de Whittle local dans l'étude « racine unitaire ») ; ARFIMA exact par maximum de vraisemblance fait le 2026-12-20 (onglet Moyenne, `econometrics/arfima.py`) |
 | A19 | EVT pour la VaR des fonds | fait (lot 7 : VaR et ES à 99 % par loi de Pareto généralisée, panneau d'un fonds) |
 | A20 | PBO sur /strategies | fait (lot 7 : PBO de la grille de réglages du laboratoire) |
 | A21 | Pipeline complet sur marches aléatoires | déjà fait (`tests/pipeline/test_null_world_validity.py`, `validity.yml` hebdomadaire) |

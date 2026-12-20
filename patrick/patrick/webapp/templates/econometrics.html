@@ -139,6 +139,19 @@
         <button type="button" class="queue-action" id="eco-mean-run">{{ t('eco_apply') }}</button>
     </div>
     <div class="exp-out" id="eco-mean-out"></div>
+
+    <h3>{{ t('eco_arf_title') }}</h3>
+    <p class="hint">{{ t('eco_arf_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('eco_arf_p') }}
+            <input type="number" id="eco-arf-p" min="0" max="2" step="1" value="1">
+        </label>
+        <label>{{ t('eco_arf_q') }}
+            <input type="number" id="eco-arf-q" min="0" max="2" step="1" value="0">
+        </label>
+        <button type="button" class="queue-action" id="eco-arf-run">{{ t('eco_arf_run') }}</button>
+    </div>
+    <div class="exp-out" id="eco-arf-out"></div>
 </section>
 
 {# ---- 4. Variance conditionnelle ---- #}
@@ -196,6 +209,27 @@
         <button type="button" class="queue-action" id="eco-har-run">{{ t('eco_har_run') }}</button>
     </div>
     <div class="exp-out" id="eco-har-out"></div>
+
+    <h3>{{ t('eco_gm_title') }}</h3>
+    <p class="hint">{{ t('eco_gm_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('eco_gm_risk') }}
+            <select id="eco-gm-risk">
+                <option value="vol">{{ t('eco_gm_r_vol') }}</option>
+                <option value="var">{{ t('eco_gm_r_var') }}</option>
+                <option value="logvar">{{ t('eco_gm_r_logvar') }}</option>
+            </select>
+        </label>
+        <label>{{ t('eco_dist') }}
+            <select id="eco-gm-dist">
+                <option value="normal">{{ t('eco_d_normal') }}</option>
+                <option value="t" selected>{{ t('eco_d_t') }}</option>
+            </select>
+        </label>
+        <label class="exp-check"><input type="checkbox" id="eco-gm-asym"> {{ t('eco_gm_asym') }}</label>
+        <button type="button" class="queue-action" id="eco-gm-run">{{ t('eco_gm_run') }}</button>
+    </div>
+    <div class="exp-out" id="eco-gm-out"></div>
 </section>
 
 {# ---- 6. Régimes ---- #}

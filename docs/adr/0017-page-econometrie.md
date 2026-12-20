@@ -29,3 +29,16 @@ Le projet avait déjà, dans `/exploration`, des études entre actifs (ADF/KPSS,
 - Nouvelles entrées : route `/econometrie`, API `/api/econometrics/{étude}` (9 études), études `var` et `johansen` de `/api/exploration`. Le registre de navigation gagne `econometrics` (ordre 43) ; News, Carnet et Résultats passent à 44, 45, 46.
 - `pyproject.toml` inchangé : `arch`, `statsmodels`, `hmmlearn`, `scipy` étaient déjà des dépendances. La CI installe les dernières versions : le piège `statsmodels` 0.15 déjà rencontré reste à surveiller (aucun `except` large n'avale une rupture d'API sans la signaler à l'écran).
 - **Non fait** (voir le cours, §10) : GARCH-M ; ARFIMA exact ; Bai-Perron ; DCC-GARCH vers la covariance de `/portfolio` ; variables GJR/APARCH/HAR en walk-forward pour le pipeline (elles changeraient l'empreinte de configuration de tous les runs et invalideraient le golden master : à faire en option, hors de l'empreinte par défaut, comme l'ADR 0012) ; EVT, ondelettes, entropie.
+
+## Amendement du 2026-12-20 : ARFIMA exact, GARCH-M, DCC-GARCH
+
+Trois modèles du « non fait » sont ajoutés. Cours : §4.7, §5.9 et §8.6.
+
+- **ARFIMA exact** (`econometrics/arfima.py`, onglet Moyenne, étude `arfima` sur la série transformée) : vraisemblance gaussienne exacte par Durbin-Levinson (coût n², au plus les 4 000 dernières observations), `μ` et `σ²` profilés, stationnarité et inversibilité garanties par les autocorrélations partielles (Monahan 1984), test de `d = 0` contre l'ARMA du même ordre. À `d = 0`, la vraisemblance est celle de l'ARIMA exact de `statsmodels`.
+- **GARCH-M** (`econometrics/garch_m.py`, onglet Variance, étude `garch_m` sur les rendements) : récurrence écrite à la main (`arch` ne laisse pas la variance entrer dans la moyenne), terme `σ`, `σ²` ou `ln σ²`, option GJR, loi normale ou Student, erreurs-types de Bollerslev-Wooldridge, test de `λ = 0`. À `λ = 0`, la vraisemblance est celle de `arch`.
+- **DCC-GARCH** (`econometrics/dcc.py`, onglet Multivarié de `/exploration`, étude `dcc`, au plus 6 séries) : deux étapes d'Engle (2002), récurrence vectorisée, erreurs-types conditionnelles à la première étape, comparaison à la corrélation constante par le BIC. La même vraisemblance que le DCC déjà présent dans `tracking/dcc.py` (covariance des fonds, carte de la page Portefeuille), qui n'est pas modifié.
+
+Décisions :
+1. **Estimés à la main, validés sur des processus simulés** à paramètres connus (`simulate.arfima_exact`, `simulate.garch_m`, `simulate.dcc`) et recoupés avec une bibliothèque de confiance dans le cas emboîté (`statsmodels` à `d = 0`, `arch` à `λ = 0`, `tracking/dcc.py` pour la vraisemblance du DCC). Les deux côtés de chaque test du rapport de vraisemblance viennent du même code.
+2. **Calcul au clic, résultat en cache disque**, comme le reste de la page (décision 6 et 7) ; le DCC de `/exploration` passe par le même cache (`econometrics_cache`, clé avec l'empreinte de chaque série). Pas de fragment chargé à l'ouverture de la page : rien de lourd ne se calcule tant que l'utilisateur ne clique pas.
+3. **Rien n'est branché sur le pipeline ni sur `tracking/covariance.py`** : l'empreinte de configuration et le golden master sont inchangés.

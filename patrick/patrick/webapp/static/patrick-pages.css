@@ -1628,6 +1628,8 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .exp-chip-neg { color: var(--neg); } .exp-chip-neg::before { background: var(--neg); }
 .exp-chip-warn { color: var(--warn); } .exp-chip-warn::before { background: var(--warn); }
 .exp-chip-faded { opacity: 0.55; }
+/* Un verdict en phrase entière (en tête d'un résultat) passe à la ligne à 320 px ; les pastilles courtes des tableaux restent sur une ligne. */
+.exp-meta > .exp-chip { white-space: normal; max-width: 100%; }
 .exp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; margin-top: 12px; }
 .exp-two-wide { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
 .exp-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 12px; }

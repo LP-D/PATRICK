@@ -18,7 +18,7 @@ Ce document explique **ce que calcule la page Économétrie** (`/econometrie`) e
 5. Variance conditionnelle : ARCH, GARCH et famille
 6. Régimes : Markov-switching et HMM
 7. Prévision hors échantillon et comparaison de modèles
-8. Multivarié : VAR, Johansen, VECM
+8. Multivarié : VAR, Johansen, VECM, DCC
 9. Pièges : la check-list
 10. Ce qui n'est pas fait, et pourquoi
 11. Carte du code
@@ -353,7 +353,7 @@ La page estime `d` par la méthode de **Geweke et Porter-Hudak (1983)** : on ré
 ln I(λ_j) = c − d · ln( 4 sin²(λ_j / 2) ) + erreur        d̂ = − pente,     écart-type de d̂ = π / √( 6 Σ (g_j − ḡ)² )
 ```
 
-(avec `g_j = ln(4 sin²(λ_j/2))`). C'est une **approximation** : l'ARFIMA exact n'existe pas dans `statsmodels` et n'est pas implémenté (§10).
+(avec `g_j = ln(4 sin²(λ_j/2))`). C'est une **approximation** : elle n'utilise que les basses fréquences et estime `d` seul. L'estimation exacte et conjointe d'un ARFIMA(p,d,q) est au §4.7.
 
 ### 4.6 Exemples
 
@@ -362,6 +362,60 @@ ln I(λ_j) = c − d · ln( 4 sin²(λ_j / 2) ) + erreur        d̂ = − pente,
 *Réel.* Sur `^GSPC`, 2016-2026, grille p, q ≤ 2 : « un modèle bat la constante : ARIMA(2,0,0), ΔBIC = −50,5 ». Il faut interpréter : ce n'est pas la preuve qu'on peut gagner de l'argent avec un AR(2). Les rendements du S&P 500 ont une autocorrélation négative marquée pendant les épisodes agités (mars 2020 en tête) ; sur 2 512 jours, quelques semaines extrêmes suffisent à faire gagner le modèle au BIC. La page le dit (ΔBIC) ; elle ne dit pas que la prévision est exploitable. Seul l'onglet Prévision répond à cette question.
 
 > **À retenir.** Comparer par ΔBIC à la constante, corriger les essais multiples (Benjamini-Hochberg), vérifier les résidus. Un ΔBIC favorable en échantillon n'est pas une prévision.
+
+### 4.7 ARFIMA exact : la vraisemblance complète
+
+Onglet Moyenne, bloc « ARFIMA exact ». Le modèle complet est :
+
+```
+φ(L) · (1 − L)^d · (x_t − μ) = θ(L) · ε_t          ε_t ~ N(0, σ²),   −0,5 < d < 0,5
+```
+
+`φ(L)` (partie AR, ordre `p ≤ 2`) et `θ(L)` (partie MA, ordre `q ≤ 2`) sont les polynômes de retard du §4.1. Contrairement au GPH, on estime **tout ensemble** (`d`, les termes ARMA, la moyenne et la variance) en maximisant la **vraisemblance exacte**, c'est-à-dire la densité de la série entière sous l'hypothèse gaussienne, sans approximation (Sowell 1992).
+
+**Étape 1 : les autocovariances.** Une série gaussienne stationnaire est entièrement décrite par sa moyenne et ses autocovariances `γ(k) = Cov(x_t, x_{t-k})`. Pour le bruit fractionnaire pur (`p = q = 0`, `σ² = 1`), elles ont une forme fermée :
+
+```
+γ(0) = Γ(1 − 2d) / Γ(1 − d)²          γ(k) = γ(k−1) · (k − 1 + d) / (k − d)
+```
+
+(`Γ` est la fonction gamma, qui prolonge la factorielle). Elles décroissent comme `k^(2d−1)` : lentement, c'est la mémoire longue. Avec des termes ARMA, on **convole** (« méthode de découpage », Doornik et Ooms 2003) les autocovariances `c_j` de la partie ARMA avec celles du bruit fractionnaire : `γ_x(k) = Σ_j c_j · γ(k − j)`. La somme est coupée quand ses termes passent sous 10⁻¹⁵.
+
+**Étape 2 : la vraisemblance sans inverser de matrice.** Le vecteur `x = (x_1, …, x_n)` suit une loi normale de matrice de covariance `Γ_n` (matrice de Toeplitz : la case `(s, t)` vaut `γ(|s − t|)`). La log-vraisemblance est :
+
+```
+ℓ = −½ · [ n ln 2π + ln det Γ_n + (x − μ)' Γ_n⁻¹ (x − μ) ]
+```
+
+Inverser `Γ_n` coûte `n³` opérations. L'algorithme de **Durbin-Levinson** obtient le même nombre en `n²` : il calcule, date par date, la meilleure prévision linéaire `x̂_t` de `x_t` à partir de tout son passé, l'erreur `e_t = x_t − x̂_t` et sa variance `v_t`. Alors `ln det Γ_n = Σ ln v_t` et la forme quadratique vaut `Σ e_t² / v_t`. La récurrence (`v_0 = γ(0)`) :
+
+```
+φ_tt = [ γ(t) − Σ_{j=1..t−1} φ_{t−1,j} γ(t − j) ] / v_{t−1}
+φ_tj = φ_{t−1,j} − φ_tt · φ_{t−1,t−j}                       v_t = v_{t−1} · (1 − φ_tt²)
+```
+
+**Étape 3 : ce qu'on n'a pas besoin de chercher.** `σ²` se met en facteur (`Γ_n = σ² R_n`) et a une solution explicite, `σ̂² = (1/n) Σ e_t² / r_t` ; la moyenne `μ` aussi, par moindres carrés généralisés (une moyenne pondérée qui tient compte de la mémoire, calculée avec le même filtre). L'optimiseur ne cherche donc que `d` et les termes ARMA (vraisemblance « profilée »).
+
+**Contraintes.** `d` reste dans `±0,49`. Les termes AR doivent rester stationnaires et les MA inversibles : l'optimiseur travaille sur des **autocorrélations partielles** bornées à `±0,98`, transformées ensuite en coefficients (Monahan 1984). Tout point essayé est donc un modèle valide.
+
+**Points de départ.** L'ARMA emboîté part de l'estimation de `statsmodels`, puis le code d'ici reprend l'optimisation et calcule lui-même la vraisemblance. Sans ce départ, le point « tout à zéro » peut bloquer l'optimiseur au bruit blanc : la vraisemblance de l'ARMA serait alors sous-estimée et le test de `d = 0` rejetterait à tort. L'ARFIMA part de deux points et garde le meilleur : `d` de GPH avec un ARMA nul, puis `d = 0` avec l'ARMA estimé. Le second garantit `ℓ_ARFIMA ≥ ℓ_ARMA`. Coût : chaque évaluation est en `n²` (environ 40 ms à 2 500 points) ; il faut quelques secondes pour `p + q ≤ 1` et une vingtaine pour `p = q = 2`.
+
+**Erreurs-types et test.** Les erreurs-types viennent de la courbure de la vraisemblance au maximum (inverse de la hessienne numérique). On teste `d = 0` par le **rapport de vraisemblance** contre l'ARMA(p,0,q) du même ordre, estimé par le même code : `LR = 2 (ℓ_ARFIMA − ℓ_ARMA)`, comparé à un χ² à 1 degré de liberté ; le ΔBIC est affiché à côté. Verdict : `d = 0` rejeté à 5 % avec `d > 0`, « mémoire longue » ; avec `d < 0`, « anti-persistance » ; sinon « pas de mémoire longue démontrée ». À `d = 0`, la vraisemblance du code est exactement celle de l'ARIMA exact de `statsmodels` (vérifié dans les tests).
+
+**Limites.** Le calcul coûte `n²` : la page garde au plus les **4 000 dernières** observations et le dit. La vraisemblance suppose la normalité : sur des rendements à queues épaisses, c'est une quasi-vraisemblance, et les erreurs-types sont optimistes. Surtout, **`d` et un AR se ressemblent** : un AR proche de 1 décroît lentement sur les premiers retards, comme une mémoire longue. Avec `p ≥ 1`, les deux paramètres se partagent le travail et l'erreur-type de `d` grossit.
+
+*Exemples simulés* (fonction `arfima_exact` de `simulate.py`, tirage exact par la décomposition de Cholesky de `Γ_n`) :
+
+| Processus simulé | Estimation | Lecture |
+|---|---|---|
+| bruit fractionnaire `d = 0,3`, n = 2 000, graine 7 | `d̂ = 0,325 ± 0,017` ; GPH : `0,362 ± 0,111` | LR = 590, ΔBIC = −583 : mémoire longue. L'erreur-type exacte est 6,5 fois plus petite que celle du GPH. |
+| ARFIMA(1; 0,25; 0), AR = 0,5, n = 1 200, graine 3 | `d̂ = 0,147 ± 0,075`, AR = `0,603 ± 0,076` | Les vraies valeurs sont dans les barres, mais `d = 0` n'est pas rejeté (p = 0,059) : l'AR a pris une partie de la mémoire. |
+| AR(1) = 0,4 (sans mémoire longue), n = 1 200, graine 5 | `d̂ = 0,014 ± 0,055` | p = 0,80 : pas de mémoire longue démontrée. |
+| le même processus, graine 11 | `d̂ = −0,35 ± 0,17`, AR = 0,74 | p = 0,022 : « anti-persistance » à tort. C'est l'erreur de 5 % attendue d'un test à 5 % (§9, point 7), aggravée par la confusion entre `d` et l'AR. |
+
+Sur 100 tirages de cet AR(1) (n = 1 200, `p = 1`), le test rejette `d = 0` à tort 7 fois ; sur 100 tirages de bruit blanc (`p = 0`), 4 fois. C'est proche des 5 % annoncés. Avec un AR, `d̂` est un peu biaisé vers le bas et beaucoup plus dispersé : moyenne −0,02 et écart-type 0,09, contre 0,00 et 0,02 sans AR.
+
+> **À retenir.** L'ARFIMA exact estime `d` avec les termes ARMA et une erreur-type bien plus petite que le GPH. Le comparer à l'ARMA du même ordre ; essayer `p = 0` et `p = 1` : si `d` change beaucoup, c'est la confusion `d`/AR. Sur des log-rendements, `d ≈ 0` est la norme ; sur des rendements au carré (transformation « rendement² »), c'est la mémoire de la volatilité qu'on mesure.
 
 ---
 
@@ -440,7 +494,7 @@ ln σ_t² = ω + α · ( |e_{t-1}| − √(2/π) ) + γ · e_{t-1} + β · ln σ
 
 La page ajuste `λ` par maximum de vraisemblance (modèle « IGARCH ») et propose aussi `λ = 0,94` fixé comme référence dans l'onglet Prévision.
 - **FIGARCH (Baillie, Bollerslev, Mikkelsen 1996)** introduit une différenciation fractionnaire de `ε²` : la variance retourne à sa moyenne **hyperboliquement** (très lentement), entre le GARCH (décroissance géométrique) et l'IGARCH (aucun retour). Son paramètre `d` mesure cette mémoire longue.
-- **GARCH-M** (la variance entre dans la moyenne : `μ_t = μ + λ σ_t`, prime de risque) n'existe pas dans la bibliothèque `arch` et n'est pas implémenté (§10).
+- **GARCH-M** (la variance entre dans la moyenne : `μ_t = μ + λ σ_t`, prime de risque) n'existe pas dans la bibliothèque `arch` ; la page l'estime à la main (§5.9).
 
 ### 5.4 Lois des innovations et vraisemblance
 
@@ -506,6 +560,43 @@ Un modèle est « **non convergé** » quand l'optimiseur s'arrête sans avoir a
 *Réel* (`^GSPC`, GJR-t) : μ̂ = 0,078, ω̂ = 0,022, α̂ = 0,003, γ̂ = 0,234, β̂ = 0,859, ν̂ = 5,67. Lecture : l'effet est presque entièrement **asymétrique** (α ≈ 0 : un choc positif n'ajoute presque rien ; un choc négatif pèse α + γ ≈ 0,24) ; persistance `α + γ/2 + β ≈ 0,979` donc demi-vie d'environ 33 jours ; les queues sont épaisses (`ν ≈ 5,7`, loin de la normale). Sur la grille de 9 modèles (GARCH, GJR, EGARCH × normale, Student, skew-t), le meilleur BIC bat le GARCH(1,1) normal de 298 points.
 
 > **À retenir.** La variance est très prévisible ; GARCH décrit le regroupement, GJR/EGARCH/APARCH l'asymétrie, Student les queues épaisses. Vérifier : résidus sans dépendance, Engle-Ng non rejeté, convergence. Les paramètres décrivent le passé.
+
+### 5.9 GARCH-M : la volatilité dans la moyenne
+
+Onglet Variance, bloc « GARCH-M ». La théorie financière dit qu'un actif plus risqué doit rapporter davantage : une **prime de risque**. Le GARCH-M (Engle, Lilien, Robins 1987) laisse la variance conditionnelle entrer dans la moyenne :
+
+```
+r_t = μ + λ · g(σ_t²) + ε_t          ε_t = σ_t z_t
+σ_t² = ω + (α + γ · 1[ε_{t-1} < 0]) · ε²_{t-1} + β · σ²_{t-1}        (γ = 0 sans l'option « asymétrique »)
+g(σ²) = σ  (volatilité),  σ²  (variance)  ou  ln σ²
+```
+
+`λ` est le prix du risque : `λ > 0` signifie que le rendement attendu monte quand la volatilité monte. Le terme `λ g(σ_t²)`, annualisé, est la **prime implicite** tracée par la page.
+
+**Pourquoi à la main.** La bibliothèque `arch` estime la moyenne et la variance, mais ne laisse pas la variance entrer dans la moyenne. La récurrence est séquentielle : `ε_t` dépend de `σ_t`, qui dépend de `ε_{t-1}`. La page la calcule pas à pas et maximise la log-vraisemblance du §5.4 (normale, ou Student ramenée à variance 1) avec `ε_t = r_t − μ − λ g(σ_t²)`.
+
+**Détails qui comptent.**
+- *Départ de la récurrence.* `σ_1²` est la moyenne pondérée des 75 premiers écarts au carré (poids `0,94^i`), comme dans `arch`.
+- *Contraintes.* `ω > 0`, `α ≥ 0`, `α + γ ≥ 0`, `β ≥ 0`, persistance `α + γ/2 + β < 1` (optimiseur SLSQP, qui accepte ces contraintes).
+- *Point de départ.* Les paramètres du GARCH ordinaire estimé par `arch`, avec `λ = 0`.
+- *Échelle.* Rendements en pourcent, comme au §5.7. L'unité de `λ` dépend de `g` : rendement (%) par point de volatilité (%) pour `σ`, par %² pour `σ²`.
+- *Erreurs-types.* Robustes de Bollerslev-Wooldridge (« sandwich ») : `H⁻¹ S H⁻¹`, avec `H` la hessienne numérique et `S` la somme des produits des scores par observation. Elles restent valables si la loi est mal choisie.
+
+**Test de la prime.** `λ = 0` contre `λ ≠ 0`, par rapport de vraisemblance avec le **même code** où `λ` est fixé à 0 (ce modèle restreint redonne exactement la log-vraisemblance de `arch` pour la normale, la Student et le GJR, et ses paramètres et erreurs-types pour le GARCH normal : vérifié dans les tests). Verdict au seuil de 5 % ; le ΔBIC est affiché à côté.
+
+**Pourquoi c'est difficile en pratique.** Sur des données réelles, `λ` est souvent non significatif, et son signe change selon la période et le marché (positif chez French, Schwert, Stambaugh 1987 ; négatif chez Glosten, Jagannathan, Runkle 1993). C'est une question de **puissance** : une prime réaliste de 6 % par an sur une action de volatilité journalière 1 % donne `λ ≈ 6 / 252 ≈ 0,024` (avec `g = σ`). Or l'erreur-type de `λ` vaut environ 0,08 sur 4 000 jours simulés (tableau ci-dessous) : la prime réelle est un tiers d'erreur-type, indétectable. De plus, `μ` et `λ` se confondent quand la volatilité varie peu.
+
+*Exemples simulés* (fonction `garch_m` de `simulate.py`, ω = 0,05, α = 0,08, β = 0,90, n = 4 000, graine 3, μ = −0,1). La prime simulée est volontairement énorme (de l'ordre de 100 % par an) pour être détectable :
+
+| Terme de risque | Vrai λ | λ̂ (± erreur-type robuste) | LR (p) | ΔBIC |
+|---|---|---|---|---|
+| σ | 0,30 | 0,285 ± 0,077 | 13,6 (0,0002) | −5,3 |
+| σ² | 0,15 | 0,151 ± 0,025 | 39,1 (4·10⁻¹⁰) | −30,8 |
+| ln σ² | 0,20 | 0,185 ± 0,058 | 10,1 (0,0015) | −1,8 |
+
+La dernière ligne montre un désaccord normal : le test du rapport de vraisemblance rejette `λ = 0`, mais le BIC, qui pénalise plus fort (`ln n ≈ 8,3` par paramètre contre un seuil χ² de 3,84), ne passe pas sous −2. Sans prime (λ = 0, n = 3 000, graine 21, loi de Student) : `λ̂ = 0,105 ± 0,087`, p = 0,22, ΔBIC = +6,5 : « pas de prime démontrée ».
+
+> **À retenir.** Le GARCH-M teste si le risque est payé. Lire `λ` avec son unité, le test LR et le ΔBIC. Un `λ` non significatif est le résultat habituel en journalier : c'est un manque de puissance, pas la preuve qu'il n'y a pas de prime.
 
 ---
 
@@ -645,7 +736,7 @@ Lecture : les deux GARCH ne sont pas distinguables entre eux (tous deux dans le 
 
 ---
 
-## 8. Multivarié : VAR, Johansen, VECM
+## 8. Multivarié : VAR, Johansen, VECM, DCC
 
 Onglet « Multivarié » de `/exploration`. Il s'applique à la sélection d'actifs de la page.
 
@@ -729,6 +820,45 @@ demi-vie = ln(0,5) / ln(1 + vitesse)          (si −1 < vitesse < 0)
 
 > **À retenir.** VAR sur les rendements : lire les réponses avec leur ordre de Cholesky. Cointégration sur les log-niveaux : le rang compte les relations de long terme ; vitesse et demi-vie disent à quelle vitesse un écart se résorbe.
 
+### 8.6 DCC-GARCH : des corrélations qui bougent
+
+Bloc « DCC-GARCH » de l'onglet Multivarié, calculé au clic (quelques secondes). Les corrélations entre actifs ne sont pas fixes : elles montent souvent dans les crises, au moment où la diversification serait la plus utile. Une corrélation sur fenêtre glissante le montre, mais elle dépend du choix de la fenêtre et réagit avec retard. Le **DCC** (*dynamic conditional correlation*, Engle 2002) modélise la corrélation comme la variance d'un GARCH : elle réagit aux chocs communs récents et revient vers sa moyenne de long terme.
+
+**Deux étapes.**
+
+1. *Un GARCH par série* (GARCH(1,1) ou GJR, loi normale ou Student, estimé par `arch`). On en tire les **résidus standardisés** `z_{i,t} = ε_{i,t} / σ_{i,t}` : chaque série ramenée à une variance 1, sans son regroupement de volatilité.
+2. *La dynamique des corrélations*, commune à toutes les paires, avec deux paramètres `a` et `b` :
+
+```
+Q̄ = (1/T) Σ_t z_t z_t'                                   (corrélation moyenne des z : la cible de long terme)
+Q_t = (1 − a − b) · Q̄ + a · z_{t-1} z_{t-1}' + b · Q_{t-1}        Q_1 = Q̄
+R_t = diag(Q_t)^{-1/2} · Q_t · diag(Q_t)^{-1/2}           (on renormalise : diagonale de 1, c'est une matrice de corrélation)
+```
+
+`a` mesure la réaction à un choc commun d'hier, `b` la mémoire ; il faut `a ≥ 0`, `b ≥ 0`, `a + b < 1`. La covariance complète vaut `H_t = D_t R_t D_t`, avec `D_t` la matrice diagonale des volatilités GARCH.
+
+**Estimation.** La log-vraisemblance se sépare en une partie « volatilités » (étape 1) et une partie « corrélations », la seule qui dépende de `a` et `b` :
+
+```
+ℓ_C(a, b) = −½ · Σ_t [ ln det R_t + z_t' R_t⁻¹ z_t − z_t' z_t ]
+```
+
+La récurrence de `Q_t` est un filtre linéaire : la page la calcule d'un bloc pour toutes les dates (`scipy.signal.lfilter`), puis maximise `ℓ_C` sous contraintes (SLSQP) à partir du meilleur point d'une petite grille. Le prix de la simplicité : **un seul couple (a, b) pour toutes les paires**. Toutes les corrélations ont la même vitesse ; seules leurs moyennes de long terme diffèrent. La page accepte au plus 6 séries.
+
+**Erreurs-types.** Erreurs-types robustes (« sandwich »), **conditionnelles à l'étape 1** : elles ignorent l'incertitude des GARCH univariés et sont donc un peu optimistes (la correction complète d'Engle et Sheppard 2001 n'est pas faite). Quand `a ≈ 0`, la corrélation ne bouge pas et `b` ne joue plus aucun rôle : il n'est pas identifié, la page n'affiche pas son erreur-type.
+
+**Dynamique ou constante ?** Avec `a = b = 0`, `R_t = Q̄` normalisée : c'est la **corrélation conditionnelle constante** (CCC, Bollerslev 1990). Les deux modèles partagent la même étape 1 et la même cible `Q̄` ; seuls `a` et `b` diffèrent. La page compare `BIC = −2 ℓ_C + 2 ln T` à celui du CCC : `ΔBIC ≤ −2` donne le verdict « corrélations dynamiques ».
+
+**Le même modèle ailleurs dans PATRICK.** `tracking/dcc.py` estime déjà un DCC(1,1), plus simple (GARCH normal, pas d'erreurs-types, ni comparaison au CCC), pour deux usages : la covariance prévue des fonds (estimateur `dcc` de `tracking/covariance.py`) et la carte des corrélations dynamiques de la page Portefeuille. Les deux codes ont la même vraisemblance (vérifié dans les tests) et trouvent les mêmes `a` et `b` à 10⁻⁴ près sur un DCC simulé ; celui de l'étude est vectorisé, environ quatre fois plus rapide.
+
+**Ce qu'affiche la page.** Pour chaque paire : la corrélation DCC jour par jour, la corrélation glissante sur la fenêtre choisie (pour comparer), la moyenne, le minimum, le maximum, la dernière valeur, la **prévision pour la période suivante** (`Q_{T+1}` se calcule avec les données du dernier jour) et la valeur de long terme (`Q̄` normalisée) ; puis les matrices du dernier jour et de la période suivante. La **demi-vie** d'un choc de corrélation vaut `ln 0,5 / ln(a + b)`.
+
+*Exemples simulés* (fonction `dcc` de `simulate.py`, GARCH(1,1) α = 0,08, β = 0,90 pour chaque série) :
+- *Vraie dynamique* (`a = 0,05`, `b = 0,92`, corrélation de long terme 0,5, n = 3 000, graine 5) : `â = 0,056 ± 0,010`, `b̂ = 0,888 ± 0,022`, demi-vie 12 jours, ΔBIC = −76, verdict « dynamique ». La corrélation estimée suit la vraie (corrélation entre les deux trajectoires : 0,986) alors qu'elle varie de 0,11 à 0,78 ; la corrélation glissante sur 60 jours ne fait que 0,73.
+- *Corrélations constantes* (`a = b = 0`, trois séries de corrélations 0,5, 0,2 et 0,3, graine 6) : `â = 0` (sur la borne), `b` non identifié, ΔBIC = +16, verdict « constante » ; la matrice de long terme estimée vaut 0,52, 0,26 et 0,30.
+
+> **À retenir.** Le DCC donne une corrélation jour par jour, qui réagit aux chocs communs et revient vers sa moyenne. Lire d'abord le ΔBIC contre la corrélation constante, puis `a` (réaction), `a + b` (persistance) et la demi-vie. Tout est estimé sur l'échantillon entier : c'est une description, pas une prévision testée hors échantillon.
+
 ---
 
 ## 9. Pièges : la check-list
@@ -743,6 +873,8 @@ demi-vie = ln(0,5) / ln(1 + vitesse)          (si −1 < vitesse < 0)
 8. **Ordre de Cholesky** pour les réponses impulsionnelles et la FEVD.
 9. **Échelle.** Les paramètres de variance sont en %² : `ω` n'est pas comparable à un `ω` en décimal.
 10. **Une moyenne qui « bat la constante » en échantillon n'est pas exploitable** : épisodes extrêmes, ΔBIC dominé par quelques semaines. Vérifier hors échantillon.
+11. **Mémoire longue ou AR ?** Dans un ARFIMA, `d` et un AR proche de 1 se confondent : comparer `p = 0` et `p = 1` avant de conclure (§4.7).
+12. **Une prime de risque non significative n'est pas une absence de prime** : en journalier, le GARCH-M manque de puissance (§5.9).
 
 ---
 
@@ -750,11 +882,10 @@ demi-vie = ln(0,5) / ln(1 + vitesse)          (si −1 < vitesse < 0)
 
 | Élément | Raison |
 |---|---|
-| **GARCH-M** | N'existe pas dans `arch` ; à implémenter à la main (la variance conditionnelle entre dans la moyenne : `μ_t = μ + λ σ_t`). Peu utile en journalier. |
-| **ARFIMA exact** | N'existe pas dans `statsmodels`. La page donne l'estimateur de `d` (GPH), pas l'estimation conjointe d'un ARFIMA(p,d,q). |
 | **Bai-Perron** (plusieurs ruptures) | N'existe pas dans `statsmodels` ; `ruptures` fait de la détection de points de changement, ce qui n'est pas le même test. Zivot-Andrews (une rupture) est proposé. |
-| **DCC-GARCH** | Les corrélations dynamiques d'Engle (2002) ne sont pas dans `arch`. Le modèle : `Q_t = (1 − a − b) Q̄ + a z_{t-1} z'_{t-1} + b Q_{t-1}`, `R_t = diag(Q_t)^{-1/2} Q_t diag(Q_t)^{-1/2}`, `H_t = D_t R_t D_t` (D : écarts-types GARCH univariés). À brancher ensuite sur la covariance de `/portfolio` (`tracking/covariance.py`) ; implémentation maison à tester sur un processus simulé. Non fait. |
-| **Pont vers l'apprentissage automatique** (variables GJR, APARCH, HAR en walk-forward) | Ajouter des variables au pipeline change l'empreinte de configuration de tous les runs et invalide le golden master (régénération via une branche dédiée). À faire en option, hors de l'empreinte par défaut, comme l'interrupteur de l'ADR 0012. Non fait. |
+| **Un seul code pour le DCC** | Deux implémentations coexistent (§8.6) : `tracking/dcc.py` pour la covariance des fonds et la carte de la page Portefeuille, `econometrics/dcc.py` pour l'étude. Faire passer la première par la seconde (plus rapide, choix du GJR et de la Student, erreurs-types) changerait les covariances des fonds, même de peu : décision à prendre, avec ses effets sur les fonds et le golden master. Non fait. |
+| **Erreurs-types complètes du DCC** | Correction d'Engle et Sheppard (2001) pour l'incertitude de l'étape 1. Les erreurs-types affichées sont conditionnelles à l'étape 1. Non fait. |
+| **Pont vers l'apprentissage automatique** (variables GJR, APARCH, HAR, `d` de l'ARFIMA, prime du GARCH-M, corrélations DCC en walk-forward) | Ajouter des variables au pipeline change l'empreinte de configuration de tous les runs et invalide le golden master (régénération via une branche dédiée). À faire en option, hors de l'empreinte par défaut, comme l'interrupteur de l'ADR 0012. Non fait. |
 | **EVT (queues GPD), ondelettes, entropie** | Backlog du cadrage. |
 
 ---
@@ -765,15 +896,18 @@ Chemins relatifs à `patrick/`.
 
 | Sujet | Module (fonctions) | Tests |
 |---|---|---|
-| Processus simulés | `patrick/econometrics/simulate.py` (`garch11`, `arma`, `arfima`, `random_walk`) | `test_econometrics_basics.py` |
+| Processus simulés | `patrick/econometrics/simulate.py` (`garch11`, `arma`, `arfima`, `arfima_exact`, `garch_m`, `dcc`, `random_walk`) | `test_econometrics_basics.py` et les tests de chaque modèle |
 | Transformations | `econometrics/transforms.py` (`apply_transform`, `parkinson_variance`, `garman_klass_variance`) | `test_econometrics_basics.py` |
 | Stationnarité | `econometrics/unitroot.py` (`unit_root_tests`, `cross_verdict`, `zivot_andrews`) ; ratio de variance et Hurst : `exploration/studies.py` | `test_econometrics_basics.py` |
 | Dépendance | `econometrics/serial.py` (`dependence_summary`, `bds_test`) ; ACF/Ljung-Box/ARCH-LM : `exploration/studies.py::memory` | `test_econometrics_basics.py` |
 | Moyenne | `econometrics/mean_models.py` (`fit_arma_grid`, `gph_d`) | `test_econometrics_mean.py` |
+| ARFIMA exact | `econometrics/arfima.py` (`fit_arfima`, `arfima_acvf`, `durbin_levinson`, `profile_loglik`) | `test_econometrics_arfima.py` |
 | Variance | `econometrics/variance_models.py` (`fit_variance_model`, `fit_variance_grid`, `fit_har`, `engle_ng`) | `test_econometrics_variance.py` |
+| GARCH-M | `econometrics/garch_m.py` (`fit_garch_m`, `filter_garch_m`) | `test_econometrics_garch_m.py` |
 | Régimes | `econometrics/regimes.py` (`markov_switching`, `hmm_reading`) ; HMM : `features/regime_detection.py` | `test_econometrics_regimes.py` |
 | Prévision | `econometrics/forecast_eval.py` (`variance_forecasts`, `compare_forecasts`, `kupiec_pof`, `christoffersen`, `evaluate_forecasts`) | `test_econometrics_forecast.py` |
 | Multivarié | `econometrics/multivariate.py` (`var_analysis`, `johansen`, `vecm`) | `test_econometrics_multivariate.py`, `test_exploration_multivariate.py` |
+| DCC-GARCH | `econometrics/dcc.py` (`fit_dcc`, `estimate_dcc`, `correlation_path`) ; route : `webapp/routes/exploration.py::_dcc` (cache disque). Covariance des fonds et carte : `tracking/dcc.py` (existant) | `test_econometrics_dcc.py`, `test_exploration_multivariate.py` |
 | Cache des résultats | `webapp/econometrics_cache.py` | `test_econometrics_routes.py` |
 | Routes et page | `webapp/routes/econometrics.py`, `templates/econometrics.html`, `static/econometrics.js`, `webapp/i18n/econometrics.py` ; multivarié : `webapp/routes/exploration.py`, `static/exploration.js` | `test_econometrics_routes.py`, `test_exploration_multivariate.py` |
 | Comparaison et correction | `validation/diebold_mariano.py`, `validation/fdr.py` (existants, réutilisés) | tests existants |
@@ -792,6 +926,9 @@ Cadrage de la conception : `docs/superpowers/specs/2026-11-03-econometrie-serie-
 6. **Convergence.** Dans la grille, cochez FIGARCH et GED : y a-t-il des échecs ou des non-convergences ? Où sont-ils affichés ?
 7. **Prévoir pour de vrai.** Onglet Prévision : comparez GARCH, GJR-t et RiskMetrics. Lisez dans l'ordre : QLIKE, MCS, DM corrigé, puis les dépassements de VaR. Un modèle gagne-t-il *et* passe-t-il Kupiec ?
 8. **Cointégration.** Dans `/exploration`, sélectionnez deux ETF d'un même secteur, onglet Multivarié : le rang de Johansen est-il 1 ? Si oui, lisez la demi-vie de l'écart.
+9. **La mémoire de la volatilité.** Onglet Moyenne, bloc ARFIMA exact, `p = q = 0` : estimez `d` sur les log-rendements d'un indice, puis passez la transformation à « rendement² ». Comparez les deux `d` et l'estimation GPH. Refaites avec `p = 1` : `d` tient-il ?
+10. **Le risque est-il payé ?** Onglet Variance, bloc GARCH-M : ajustez-le sur un indice avec `σ`, puis `σ²`. `λ` est-il significatif ? Calculez son erreur-type relative à la prime que vous attendriez (§5.9).
+11. **Les corrélations de crise.** Dans `/exploration`, sélectionnez un indice américain et un indice européen sur 10 ans, onglet Multivarié, bloc DCC : le verdict est-il « dynamique » ? Où se trouvent le minimum et le maximum de la corrélation ? Comparez la courbe DCC à la corrélation glissante sur 60 puis 250 jours.
 
 ---
 
@@ -802,6 +939,7 @@ Les références sont données par auteur et année, sans lien.
 - Baillie, Bollerslev, Mikkelsen (1996). Fractionally integrated generalized autoregressive conditional heteroskedasticity. *Journal of Econometrics*.
 - Benjamini, Hochberg (1995). Controlling the false discovery rate. *Journal of the Royal Statistical Society B*.
 - Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. *Journal of Econometrics*.
+- Bollerslev (1990). Modelling the coherence in short-run nominal exchange rates: a multivariate generalized ARCH model. *Review of Economics and Statistics*.
 - Bollerslev, Wooldridge (1992). Quasi-maximum likelihood estimation and inference in dynamic models with time-varying covariances. *Econometric Reviews*.
 - Brock, Dechert, Scheinkman, LeBaron (1996). A test for independence based on the correlation dimension. *Econometric Reviews*.
 - Chow, Denning (1993). A simple multiple variance ratio test. *Journal of Econometrics*.
@@ -811,11 +949,16 @@ Les références sont données par auteur et année, sans lien.
 - Dickey, Fuller (1979). Distribution of the estimators for autoregressive time series with a unit root. *Journal of the American Statistical Association*.
 - Diebold, Mariano (1995). Comparing predictive accuracy. *Journal of Business and Economic Statistics*.
 - Ding, Granger, Engle (1993). A long memory property of stock market returns and a new model. *Journal of Empirical Finance*.
+- Doornik, Ooms (2003). Computational aspects of maximum likelihood estimation of autoregressive fractionally integrated moving average models. *Computational Statistics and Data Analysis*.
+- Durbin (1960). The fitting of time-series models. *Revue de l'Institut international de statistique*.
 - Elliott, Rothenberg, Stock (1996). Efficient tests for an autoregressive unit root. *Econometrica*.
 - Engle (1982). Autoregressive conditional heteroscedasticity with estimates of the variance of United Kingdom inflation. *Econometrica*.
 - Engle (2002). Dynamic conditional correlation. *Journal of Business and Economic Statistics*.
 - Engle, Granger (1987). Co-integration and error correction. *Econometrica*.
+- Engle, Lilien, Robins (1987). Estimating time varying risk premia in the term structure: the ARCH-M model. *Econometrica*.
 - Engle, Ng (1993). Measuring and testing the impact of news on volatility. *Journal of Finance*.
+- Engle, Sheppard (2001). Theoretical and empirical properties of dynamic conditional correlation multivariate GARCH. *NBER Working Paper* 8554.
+- French, Schwert, Stambaugh (1987). Expected stock returns and volatility. *Journal of Financial Economics*.
 - Garman, Klass (1980). On the estimation of security price volatilities from historical data. *Journal of Business*.
 - Geweke, Porter-Hudak (1983). The estimation and application of long memory time series models. *Journal of Time Series Analysis*.
 - Glosten, Jagannathan, Runkle (1993). On the relation between the expected value and the volatility of the nominal excess return on stocks. *Journal of Finance*.
@@ -833,7 +976,9 @@ Les références sont données par auteur et année, sans lien.
 - Lo, MacKinlay (1988). Stock market prices do not follow random walks. *Review of Financial Studies*.
 - López de Prado (2018). *Advances in Financial Machine Learning*, chapitre 5 (différenciation fractionnaire). Wiley.
 - Lütkepohl (2005). *New Introduction to Multiple Time Series Analysis*. Springer.
+- Levinson (1947). The Wiener RMS (root mean square) error criterion in filter design and prediction. *Journal of Mathematics and Physics*.
 - McLeod, Li (1983). Diagnostic checking of ARMA time series models using squared-residual autocorrelations. *Journal of Time Series Analysis*.
+- Monahan (1984). A note on enforcing stationarity in autoregressive-moving average models. *Biometrika*.
 - Müller, Dacorogna, Davé, Olsen, Pictet, von Weizsäcker (1997). Volatilities of different time resolutions. *Journal of Empirical Finance*.
 - Nelson (1991). Conditional heteroskedasticity in asset returns: a new approach. *Econometrica*.
 - Newey, West (1987). A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix. *Econometrica*.
@@ -842,5 +987,6 @@ Les références sont données par auteur et année, sans lien.
 - Phillips, Perron (1988). Testing for a unit root in time series regression. *Biometrika*.
 - Raftery (1995). Bayesian model selection in social research. *Sociological Methodology*.
 - Sims (1980). Macroeconomics and reality. *Econometrica*.
+- Sowell (1992). Maximum likelihood estimation of stationary univariate fractionally integrated time series models. *Journal of Econometrics*.
 - Tsay (2010). *Analysis of Financial Time Series*, 3ᵉ éd. Wiley.
 - Zivot, Andrews (1992). Further evidence on the Great Crash, the oil-price shock, and the unit-root hypothesis. *Journal of Business and Economic Statistics*.
