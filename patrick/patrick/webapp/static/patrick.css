@@ -1028,6 +1028,7 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
   font-size: var(--fs-base);
   line-height: 20px;
   color: var(--text);
+  overflow-wrap: anywhere;   /* un chemin, une URL ou un identifiant sans espace passe à la ligne : à 320 px, il élargissait la page */
 }
 .banner-error { background: var(--neg-soft); }
 .banner-error > b:first-child { color: var(--neg); }
