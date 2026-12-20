@@ -177,6 +177,16 @@ def test_equity_trails_read_only_the_given_jobs_and_survive_an_unreadable_result
     assert other not in trails
 
 
+def test_only_a_flat_list_of_numbers_makes_a_curve():
+    # La courbe RL est lue sans décoder les 1 500 points (`_thinned_numbers`) : une valeur manquante ou un tableau imbriqué ne donnent
+    # pas de mini-courbe plutôt qu'une fausse.
+    assert rl_routes._thinned_numbers("[1.0, 1.1, 1.25]", 48) == [1.0, 1.1, 1.25]
+    assert rl_routes._thinned_numbers("[1.0, null, 1.2]", 48) is None
+    assert rl_routes._thinned_numbers("[[1, 2], [3, 4]]", 48) is None
+    assert rl_routes._thinned_numbers("[1.0]", 48) is None and rl_routes._thinned_numbers(None, 48) is None
+    assert rl_routes._thinned_numbers(json.dumps([1 + i / 1000 for i in range(1500)]), 48)[-1] == pytest.approx(2.499)
+
+
 def test_the_rl_history_draws_the_equity_against_buy_and_hold():
     conn = _conn()
     try:

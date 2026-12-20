@@ -1114,7 +1114,7 @@ a.visually-hidden[href="#main"]:focus {
   .run-panel { width: 100%; }
   .has-run-panel .main-column { margin-right: 0; }
 }
-@media (max-width: 1480px) {
+@media (max-width: 1600px) {     /* 1 480 px avant la courbe de capital (VI15, 100 px) : le nom du run garde sa place */
   .history-table-rl :is(th, td):is(:nth-child(8), :nth-child(15)) { display: none; }     /* Sharpe B&H (la courbe et l'écart le portent), date (panneau du run) */
 }
 @media (max-width: 1180px) {
