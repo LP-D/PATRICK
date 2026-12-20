@@ -194,6 +194,66 @@
         return box;
     }
 
+    // Diagnostics des résidus standardisés d'un modèle estimé à la main (ARFIMA exact, GARCH-M) : même tableau que le détail de la variance.
+    function diagBlock(d) {
+        var box = h("div", {}, [h("h4", { text: tr("eco_diag_title") })]);
+        box.appendChild(table(["", ""], [[tr("eco_diag_lb"), pcell(d.ljung_box_p)], [tr("eco_diag_lb2"), pcell(d.ljung_box_squared_p)], [tr("eco_diag_arch"), pcell(d.arch_lm_p)],
+            [tr("eco_diag_jb"), pcell(d.jarque_bera_p)], [tr("eco_diag_kurt"), ncell(d.excess_kurtosis, 2)]]));
+        if (d.qq) box.appendChild(qqPlot(d.qq, tr("eco_qq")));
+        return box;
+    }
+
+    // ------------------------------------------------------------------ 3 bis. ARFIMA exact
+    function renderArfima(res) {
+        var box = h("div", {});
+        var kind = res.verdict === "long_memory" ? "pos" : (res.verdict === "anti_persistent" ? "neg" : "neutral");
+        box.appendChild(verdict(kind, fmtStr(tr("eco_arf_v_" + res.verdict), { d: num(res.d, 3), se: num(res.d_se, 3), p: pval(res.lr_d0.p) })));
+        var arma = "ARMA(" + res.p + "," + res.q + ")";
+        box.appendChild(line([fmtStr(tr("eco_arf_dbic"), { m: arma, d: num(res.delta_bic, 1) }),
+            res.gph_d === null || res.gph_d === undefined ? null : fmtStr(tr("eco_arf_gph"), { d: num(res.gph_d, 3) }),
+            fmtStr(tr("eco_obs"), { n: res.n_obs })]));
+        if (res.truncated) box.appendChild(note(fmtStr(tr("eco_arf_truncated"), { n: res.n_obs, total: res.n_total })));
+        if (res.d_at_bound) box.appendChild(note(tr("eco_arf_at_bound")));
+        if (res.p > 0) box.appendChild(note(tr("eco_arf_confound")));
+        if (!res.se_ok) box.appendChild(note(tr("eco_arf_se_missing")));
+        if (!res.converged && res.message) box.appendChild(note(res.message));
+        box.appendChild(h("p", { class: "exp-meta" }, ["ARFIMA(" + res.p + ",d," + res.q + ") ", convChip(res)]));
+        box.appendChild(paramsTable(res.params));
+        var a = res.acf;                                               // « k1 », « k2 »… : jamais lus comme des dates par le graphique
+        box.appendChild(lineChart({ dates: a.lags.map(function (k) { return "k" + k; }), title: tr("eco_arf_acf"),
+            series: [{ name: tr("eco_arf_sample"), values: a.sample, color: "--text-3", width: 1 }, { name: "ARFIMA", values: a.arfima, color: "--brand" },
+                { name: arma, values: a.arma, color: "--info", width: 1, dash: "4 3" }],
+            hlines: [{ y: 0, dash: "0", color: "var(--line-strong)" }], yFmt: function (v) { return num(v, 2); } }));
+        box.appendChild(note(tr("eco_descriptive")));
+        if (res.diagnostics) box.appendChild(diagBlock(res.diagnostics));
+        return box;
+    }
+
+    // ------------------------------------------------------------------ 4 bis. GARCH-M
+    function renderGarchM(res) {
+        var box = h("div", {});
+        var kind = res.verdict === "premium_positive" ? "pos" : (res.verdict === "premium_negative" ? "neg" : "neutral");
+        box.appendChild(verdict(kind, fmtStr(tr("eco_gm_v_" + res.verdict), { l: num(res.lambda, 3), p: pval(res.lr_lambda0.p) })));
+        box.appendChild(h("p", { class: "exp-meta" }, [tr("eco_gm_m_" + res.model) + " · " + tr("eco_gm_r_" + res.risk) + " · " + tr("eco_d_" + res.dist) + " ", convChip(res)]));
+        if (!res.converged && res.message) box.appendChild(note(res.message));
+        if (res.se_missing) box.appendChild(note(tr("eco_var_se_missing")));
+        var facts = [fmtStr(tr("eco_gm_premium"), { m: num(res.premium_mean_annual, 1), s: num(res.premium_sd_annual, 1) }), fmtStr(tr("eco_gm_dbic"), { d: num(res.delta_bic, 1) })];
+        if (res.persistence !== null) facts.push(fmtStr(tr("eco_var_persistence"), { p: num(res.persistence, 4) }));
+        if (res.half_life !== null) facts.push(fmtStr(tr("eco_var_halflife"), { h: num(res.half_life, 1) }));
+        facts.push(fmtStr(tr("eco_obs"), { n: res.n_obs }));
+        box.appendChild(line(facts));
+        box.appendChild(note(tr("eco_gm_u_" + res.lambda_unit)));
+        box.appendChild(note(tr("eco_gm_fragile")));
+        box.appendChild(paramsTable(res.params));
+        var dates = res.conditional_vol.dates;
+        box.appendChild(lineChart({ dates: dates, series: [{ values: res.conditional_vol.values, color: "--brand" }], title: tr("eco_gm_vol_chart"), yFmt: function (v) { return num(v, 0); } }));
+        box.appendChild(lineChart({ dates: dates, series: [{ values: res.premium.values, color: "--brand" }], hlines: [{ y: 0, dash: "0", color: "var(--line-strong)" }],
+            title: tr("eco_gm_prem_chart"), yFmt: function (v) { return num(v, 1); } }));
+        box.appendChild(note(tr("eco_descriptive")));
+        if (res.diagnostics) box.appendChild(diagBlock(res.diagnostics));
+        return box;
+    }
+
     // ------------------------------------------------------------------ 4. variance
     function renderVariance(res) {
         var box = h("div", {});
@@ -353,7 +413,7 @@
         return api("series", {}).then(function (body) {
             if (out._seq !== mine) return;
             out.replaceChildren(renderSeriesHeader(body));
-            ["eco-ur-out", "eco-dep-out", "eco-mean-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
+            ["eco-ur-out", "eco-dep-out", "eco-mean-out", "eco-arf-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-gm-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
             runUnitroot();
         }).catch(function (err) {
             if (out._seq === mine) out.replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: fmtStr(tr("eco_error"), { e: err.message }) }));
@@ -379,6 +439,10 @@
         return job("eco-grid-out", "variance_grid", { models: models.join(","), dists: dists.join(","), mean: $("eco-var-mean").value }, renderGrid);
     }
     function runHar() { return job("eco-har-out", "har", { proxy: $("eco-har-proxy").value, log: $("eco-har-log").checked ? "1" : "0" }, renderHar); }
+    function runArfima() { return job("eco-arf-out", "arfima", { p: $("eco-arf-p").value, q: $("eco-arf-q").value }, renderArfima); }
+    function runGarchM() {
+        return job("eco-gm-out", "garch_m", { risk: $("eco-gm-risk").value, dist: $("eco-gm-dist").value, asym: $("eco-gm-asym").checked ? "1" : "0" }, renderGarchM);
+    }
     function runRegimes() {
         var extra = { method: $("eco-reg-method").value, k: $("eco-reg-k").value, max_states: $("eco-reg-states").value,
             switching_mean: $("eco-reg-sw-mean").checked ? "1" : "0", switching_variance: $("eco-reg-sw-var").checked ? "1" : "0" };
@@ -449,6 +513,8 @@
     $("eco-var-run").addEventListener("click", runVariance);
     $("eco-grid-run").addEventListener("click", runGrid);
     $("eco-har-run").addEventListener("click", runHar);
+    $("eco-arf-run").addEventListener("click", runArfima);
+    $("eco-gm-run").addEventListener("click", runGarchM);
     $("eco-reg-run").addEventListener("click", runRegimes);
     $("eco-fc-run").addEventListener("click", runForecast);
 })();

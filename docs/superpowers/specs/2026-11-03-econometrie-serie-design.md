@@ -110,3 +110,5 @@ Réalisé et testé (voir `docs/adr/0017-page-econometrie.md`) : P1 complet (ong
 Écarts avec ce cadrage : les cours préalables n'ont pas été écrits avant le code ; l'ordre de navigation place la page juste après Exploration (ordre 43, News, Carnet et Résultats décalés d'un cran) ; le HAR-RV est dans l'onglet Variance ; les spécifications de la prévision incluent RiskMetrics, la variance historique de 60 jours et le HAR-RV comme références.
 
 Non fait : P3 (variables ML GJR/APARCH/HAR en walk-forward, DCC-GARCH vers `/portfolio`), GARCH-M, ARFIMA exact, Bai-Perron, onglet 8 (EVT, ondelettes, entropie).
+
+Mise à jour du 2026-12-20 : GARCH-M, ARFIMA exact et une étude DCC-GARCH (onglet Multivarié) sont faits (amendement de l'ADR 0017). Le DCC de la covariance des fonds existait déjà (A2, `tracking/dcc.py`) ; Bai-Perron a été ajouté entre-temps (lot 7).

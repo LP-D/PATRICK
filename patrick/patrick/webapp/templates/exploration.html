@@ -284,6 +284,28 @@
         <button type="button" class="queue-action" id="exp-joh-run">{{ t('exp_apply') }}</button>
     </div>
     <div class="exp-out" id="exp-joh-out"></div>
+
+    <h3>{{ t('exp_dcc_title') }}</h3>
+    <p class="hint">{{ t('exp_dcc_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('exp_dcc_model') }}
+            <select id="exp-dcc-model">
+                <option value="garch">{{ t('exp_dcc_m_garch') }}</option>
+                <option value="gjr">{{ t('exp_dcc_m_gjr') }}</option>
+            </select>
+        </label>
+        <label>{{ t('exp_dcc_dist') }}
+            <select id="exp-dcc-dist">
+                <option value="normal">{{ t('exp_dcc_d_normal') }}</option>
+                <option value="t">{{ t('exp_dcc_d_t') }}</option>
+            </select>
+        </label>
+        <label>{{ t('exp_dcc_window') }}
+            <input type="number" id="exp-dcc-window" min="20" max="500" step="5" value="60">
+        </label>
+        <button type="button" class="queue-action" id="exp-dcc-run">{{ t('exp_dcc_run') }}</button>
+    </div>
+    <div class="exp-out" id="exp-dcc-out"></div>
 </section>
 
 <script src="{{ asset('charts.js') }}"></script>

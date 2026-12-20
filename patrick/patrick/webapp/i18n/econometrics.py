@@ -110,6 +110,26 @@ ECONOMETRICS_STRINGS: dict[str, dict[str, str]] = {
     "eco_mean_best_params": _s("Paramètres du meilleur modèle", "Best model parameters"),
     "eco_gph": _s("Mémoire longue (GPH) : d = {d} ± {se}", "Long memory (GPH): d = {d} ± {se}"),
     "eco_qq": _s("Résidus standardisés : quantiles empiriques contre normaux", "Standardized residuals: sample vs normal quantiles"),
+    "eco_arf_title": _s("ARFIMA exact : la mémoire longue estimée par la vraisemblance", "Exact ARFIMA: long memory estimated by likelihood"),
+    "eco_arf_hint": _s("Estime d (intégration fractionnaire) avec un petit ARMA, par la vraisemblance gaussienne exacte et non par la régression approchée GPH. "
+                       "Test de d = 0 contre l'ARMA du même ordre. Calcul en n² sur au plus les 4 000 dernières observations : quelques secondes, jusqu'à une minute pour p = q = 2.",
+                       "Estimates d (fractional integration) together with a small ARMA, by the exact Gaussian likelihood rather than the approximate GPH regression. "
+                       "Test of d = 0 against the ARMA of the same order. Cost grows as n², on at most the last 4,000 observations: a few seconds, up to a minute for p = q = 2."),
+    "eco_arf_p": _s("Ordre AR (p)", "AR order (p)"), "eco_arf_q": _s("Ordre MA (q)", "MA order (q)"), "eco_arf_run": _s("Estimer l'ARFIMA", "Estimate the ARFIMA"),
+    "eco_arf_v_long_memory": _s("Mémoire longue : d = {d} ± {se}, d = 0 rejeté (p = {p}).", "Long memory: d = {d} ± {se}, d = 0 rejected (p = {p})."),
+    "eco_arf_v_anti_persistent": _s("Anti-persistance : d = {d} ± {se} est négatif, d = 0 rejeté (p = {p}).", "Anti-persistence: d = {d} ± {se} is negative, d = 0 rejected (p = {p})."),
+    "eco_arf_v_short_memory": _s("Pas de mémoire longue démontrée : d = {d} ± {se}, d = 0 non rejeté (p = {p}).", "No long memory shown: d = {d} ± {se}, d = 0 not rejected (p = {p})."),
+    "eco_arf_dbic": _s("ΔBIC contre {m} : {d}", "ΔBIC vs {m}: {d}"),
+    "eco_arf_gph": _s("Estimation approchée (GPH) : d = {d}", "Approximate estimate (GPH): d = {d}"),
+    "eco_arf_truncated": _s("Série longue : seules les {n} dernières observations sur {total} sont utilisées (le calcul exact coûte n²).",
+                            "Long series: only the last {n} of {total} observations are used (the exact computation costs n²)."),
+    "eco_arf_at_bound": _s("d touche la borne ±0,49 : la série n'est peut-être pas stationnaire. Essayer les différences.",
+                           "d hits the ±0.49 bound: the series may not be stationary. Try differences."),
+    "eco_arf_confound": _s("d et les termes AR se ressemblent : un AR proche de 1 imite une mémoire longue. Comparer avec p = 0.",
+                           "d and the AR terms look alike: an AR close to 1 mimics long memory. Compare with p = 0."),
+    "eco_arf_se_missing": _s("Erreurs-types indisponibles : la courbure de la vraisemblance n'a pas pu être inversée.", "Standard errors unavailable: the likelihood curvature could not be inverted."),
+    "eco_arf_acf": _s("Autocorrélations : échantillon et modèles ajustés", "Autocorrelations: sample and fitted models"),
+    "eco_arf_sample": _s("Échantillon", "Sample"),
 
     # --- 4. variance
     "eco_var_hint": _s("Volatilité conditionnelle (filtrée : elle ne dépend que du passé). Paramètres estimés sur tout l'échantillon : lecture descriptive.",
@@ -149,6 +169,30 @@ ECONOMETRICS_STRINGS: dict[str, dict[str, str]] = {
     "eco_har_run": _s("Ajuster le HAR-RV", "Fit the HAR-RV"), "eco_har_log": _s("Sur le logarithme", "On the log"),
     "eco_har_const": _s("Constante", "Constant"), "eco_har_daily": _s("Jour (t−1)", "Daily (t−1)"), "eco_har_weekly": _s("Semaine (5 j)", "Weekly (5 d)"), "eco_har_monthly": _s("Mois (22 j)", "Monthly (22 d)"),
     "eco_har_t": _s("t (Newey-West)", "t (Newey-West)"), "eco_har_r2": _s("R² : {r} · persistance : {p}", "R²: {r} · persistence: {p}"),
+    "eco_gm_title": _s("GARCH-M : la volatilité dans la moyenne", "GARCH-M: volatility in the mean"),
+    "eco_gm_hint": _s("Ajoute à la moyenne un terme λ·g(σ²) : si λ > 0, l'actif rapporte davantage quand il est plus risqué (prime de risque). "
+                      "Moyenne et variance estimées ensemble ; test de λ = 0 contre le même GARCH sans ce terme.",
+                      "Adds a λ·g(σ²) term to the mean: if λ > 0, the asset earns more when it is riskier (risk premium). "
+                      "Mean and variance are estimated together; test of λ = 0 against the same GARCH without this term."),
+    "eco_gm_risk": _s("Terme de risque", "Risk term"),
+    "eco_gm_r_vol": _s("σ (volatilité)", "σ (volatility)"), "eco_gm_r_var": _s("σ² (variance)", "σ² (variance)"), "eco_gm_r_logvar": _s("ln σ²", "ln σ²"),
+    "eco_gm_asym": _s("Asymétrique (GJR)", "Asymmetric (GJR)"), "eco_gm_run": _s("Ajuster le GARCH-M", "Fit the GARCH-M"),
+    "eco_gm_m_garch_m": _s("GARCH-M", "GARCH-M"), "eco_gm_m_gjr_m": _s("GJR-GARCH-M", "GJR-GARCH-M"),
+    "eco_gm_v_premium_positive": _s("Prime de risque positive : λ = {l}, λ = 0 rejeté (p = {p}).", "Positive risk premium: λ = {l}, λ = 0 rejected (p = {p})."),
+    "eco_gm_v_premium_negative": _s("Prime de risque négative : λ = {l}, λ = 0 rejeté (p = {p}).", "Negative risk premium: λ = {l}, λ = 0 rejected (p = {p})."),
+    "eco_gm_v_no_premium": _s("Pas de prime de risque démontrée : λ = {l}, λ = 0 non rejeté (p = {p}).", "No risk premium shown: λ = {l}, λ = 0 not rejected (p = {p})."),
+    "eco_gm_u_per_pct_vol": _s("λ : rendement (%) par point de volatilité (%) de la période", "λ: return (%) per point of volatility (%) over the period"),
+    "eco_gm_u_per_pct2_var": _s("λ : rendement (%) par unité de variance (%²) de la période", "λ: return (%) per unit of variance (%²) over the period"),
+    "eco_gm_u_pct_per_log_var": _s("λ : rendement (%) par unité de ln σ²", "λ: return (%) per unit of ln σ²"),
+    "eco_gm_premium": _s("Prime implicite du modèle (λ × risque) : {m} % par an en moyenne (écart-type {s})",
+                         "Model-implied premium (λ × risk): {m}% per year on average (std. dev. {s})"),
+    "eco_gm_dbic": _s("ΔBIC contre le GARCH sans prime : {d}", "ΔBIC vs the GARCH without premium: {d}"),
+    "eco_gm_fragile": _s("Une prime estimée sur un seul actif est fragile : elle change souvent de signe d'une période à l'autre. "
+                         "Ce n'est pas un rendement mesuré : quand la constante μ est proche de zéro, ce terme porte tout le rendement attendu du modèle.",
+                         "A premium estimated on a single asset is fragile: it often changes sign from one period to the next. "
+                         "It is not a measured return: when the constant μ is close to zero, this term carries the model's whole expected return."),
+    "eco_gm_vol_chart": _s("Volatilité conditionnelle (% annualisés)", "Conditional volatility (% annualized)"),
+    "eco_gm_prem_chart": _s("Prime de risque implicite λ·g(σ²) (% annualisés)", "Implied risk premium λ·g(σ²) (% annualized)"),
 
     # --- 5. régimes
     "eco_reg_hint": _s("Deux lectures des probabilités : FILTRÉE (ce qu'on savait ce jour-là) et LISSÉE (regarde l'avenir, pour décrire le passé seulement). Les paramètres sont estimés sur tout l'échantillon.",

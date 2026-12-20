@@ -511,6 +511,52 @@
         return box;
     }
 
+    // ------------------------------------------------------------------ multivarié : DCC-GARCH (au clic seulement : quelques secondes de calcul)
+    var DCC_MAX_CHARTS = 6;
+    function renderDcc(res) {
+        var box = h("div", {}), label = {};
+        res.names.forEach(function (sym) { label[sym] = PN.label(sym); });
+        var dyn = res.verdict === "dynamic";
+        box.appendChild(h("p", { class: "exp-meta" }, [chip(fmtStr(tr(dyn ? "exp_dcc_v_dynamic" : "exp_dcc_v_constant"), { d: num(res.delta_bic, 1) }), dyn ? "pos" : "neutral")]));
+        var a = res.params.a, b = res.params.b;
+        var facts = [fmtStr(tr("exp_dcc_ab"), { a: num(a.value, 3), b: num(b.value, 3), p: num(res.persistence, 3) })];
+        if (res.half_life !== null) facts.push(fmtStr(tr("exp_dcc_halflife"), { h: num(res.half_life, 1) }));
+        facts.push(fmtStr(tr("exp_obs"), { n: res.n_obs }));
+        box.appendChild(h("p", { class: "exp-meta", text: facts.join(" · ") }));
+        if (!res.converged) box.appendChild(note(fmtStr(tr("exp_dcc_not_converged"), { m: res.message || "" })));
+        if (res.on_bound) box.appendChild(note(tr("exp_dcc_on_bound")));
+        if (res.b_unidentified) box.appendChild(note(tr("exp_dcc_b_unidentified")));
+        box.appendChild(table([tr("exp_dcc_col_param"), tr("exp_dcc_col_value"), tr("exp_dcc_col_se"), tr("exp_col_p")], [["a", a], ["b", b]].map(function (r) {
+            return [{ cell: r[0], cls: "pk-mono" }, { cell: num(r[1].value, 4), cls: "num pk-mono" }, { cell: num(r[1].se, 4), cls: "num pk-mono" }, { cell: pval(r[1].p), cls: "num pk-mono" }];
+        })));
+        box.appendChild(note(tr("exp_dcc_se_note")));
+        box.appendChild(h("h4", { text: tr("exp_dcc_pairs") }));
+        function rho(v) { return numCell(num(v, 2), v); }
+        box.appendChild(table([tr("exp_dcc_col_pair"), tr("exp_dcc_col_mean"), tr("exp_dcc_col_min"), tr("exp_dcc_col_max"), tr("exp_dcc_col_last"), tr("exp_dcc_col_next"), tr("exp_dcc_col_uncond")],
+            res.pairs.map(function (p) {
+                return [label[p.a] + " × " + label[p.b], rho(p.mean), rho(p.min), rho(p.max), rho(p.last), rho(p.next), rho(p.unconditional)];
+            })));
+        res.pairs.slice(0, DCC_MAX_CHARTS).forEach(function (p) {
+            box.appendChild(lineChart({ dates: res.dates, title: fmtStr(tr("exp_dcc_pair_chart"), { a: label[p.a], b: label[p.b] }), height: 190,
+                series: [{ name: tr("exp_dcc_s_dcc"), values: p.values, color: "--brand" }, { name: fmtStr(tr("exp_dcc_s_rolling"), { w: res.rolling }), values: p.rolling, color: "--text-3", width: 1 }],
+                hlines: [{ y: p.unconditional, dash: "4 3", color: "var(--line-strong)" }], yFmt: function (v) { return num(v, 2); } }));
+        });
+        if (res.pairs.length > DCC_MAX_CHARTS) box.appendChild(note(fmtStr(tr("exp_dcc_max_pairs"), { k: DCC_MAX_CHARTS })));
+        box.appendChild(h("h4", { text: tr("exp_dcc_matrix_last") }));
+        box.appendChild(heatmap(res.matrix_last, { title: tr("exp_dcc_matrix_last") }));
+        box.appendChild(h("h4", { text: tr("exp_dcc_matrix_next") }));
+        box.appendChild(heatmap(res.matrix_next, { title: tr("exp_dcc_matrix_next") }));
+        box.appendChild(h("h4", { text: tr("exp_dcc_univ") }));
+        box.appendChild(table([tr("exp_dcc_col_series"), tr("exp_dcc_col_pers"), tr("exp_dcc_col_conv")], res.univariate.map(function (u) {
+            return [{ cell: label[u.name] || u.name, cls: "pk-mono" }, { cell: num(u.persistence, 3), cls: "num pk-mono" },
+                { cell: u.converged ? chip(tr("exp_dcc_conv_yes"), "pos") : chip(tr("exp_dcc_conv_no"), "neg") }];
+        })));
+        return box;
+    }
+    function loadDcc() {
+        job("exp-dcc-out", "dcc", { model: $("exp-dcc-model").value, dist: $("exp-dcc-dist").value, window: $("exp-dcc-window").value }, renderDcc);
+    }
+
     // ------------------------------------------------------------------ onglets
     function loadPanel(key) {
         if (loaded[key] === runId) return;
@@ -602,6 +648,7 @@
         runId += 1; loaded = {}; lastMeta = null;
         $("exp-status").textContent = tr("exp_running");
         $("exp-warnings").replaceChildren();
+        $("exp-dcc-out").replaceChildren();                             // calculé au clic seulement : un résultat d'une autre sélection ne doit pas rester affiché
         loadPanel(activePanel);
     }
 
@@ -646,6 +693,7 @@
     $("exp-var-run").addEventListener("click", loadVar);
     $("exp-var-shock").addEventListener("change", loadVar);
     $("exp-joh-run").addEventListener("click", loadJohansen);
+    $("exp-dcc-run").addEventListener("click", loadDcc);
     document.querySelectorAll(".exp-tabs [role=tab]").forEach(function (tab, i, all) {
         tab.addEventListener("click", function () { showPanel(tab.dataset.panel); });
         tab.addEventListener("keydown", function (ev) {
