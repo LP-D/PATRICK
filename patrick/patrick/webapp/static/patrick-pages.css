@@ -1031,7 +1031,7 @@ a.visually-hidden[href="#main"]:focus {
 .history-table .hc-check { width: 34px; }
 .history-table .hc-actions { width: 76px; text-align: right; }
 .history-table .hc-date { width: 132px; color: var(--text-2); }
-.history-table .hc-name { font-weight: 500; }
+.history-table td.hc-name { font-weight: 500; }
 /* Le nom se coupe, jamais son repère : « suspect » signale une fuite de données et doit rester lisible. */
 .hc-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .hc-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1048,18 +1048,16 @@ a.visually-hidden[href="#main"]:focus {
 .history-table-cls .hc-balance { width: 84px; }
 .history-table :is(th, td).hc-spark { width: 100px; padding-top: 4px; padding-bottom: 4px; }   /* 84 px de courbe + 2 x 8 px */
 .history-table-cls .kind-badge { padding: 0; background: none; }
-/* tableau RL (ADR 0022) : 1 case, 2 nom, 3 cible, 4 algorithme, 5 moteur, 6 lecture (l'état tant que le run n'est pas terminé),
-   7 Sharpe, 8 Sharpe B&H, 9 écart, 10 vs B&H / an, 11 courbe de capital (VI15), 12 part de l'agent, 13 frais / an, 14 DSR, 15 date,
-   16 actions. On masque d'abord ce qui se déduit d'ailleurs (DSR, date, algorithme, Sharpe B&H : l'écart et la courbe le portent),
-   jamais la lecture ni l'écart annuel ; la courbe cède sa place au nom du run sur les écrans étroits et à côté du volet du run. */
-.history-table-rl th:nth-child(3) { width: 84px; }
-.history-table-rl th:nth-child(4) { width: 54px; }
-.history-table-rl th:nth-child(5) { width: 70px; }
-.history-table-rl th:nth-child(6) { width: 170px; }
-.history-table-rl th:nth-child(n+7):nth-child(-n+9) { width: 66px; }
-.history-table-rl th:nth-child(10) { width: 78px; }
-.history-table-rl th:nth-child(n+12):nth-child(-n+13) { width: 66px; }
-.history-table-rl th:nth-child(14) { width: 58px; }
+/* Tableau RL (ADR 0022) : largeurs par classe de colonne comme le ML ; seul le nom du run est libre. Toutes les colonnes visibles font
+   1 186 px (le nom en plus) ; ce qui ne cède jamais (case, cible, lecture, Sharpe, écart, vs B&H / an, actions) fait 574 px, et sous
+   720 px le tableau défile : le nom garde au moins 146 px. */
+.history-table-rl .hc-target { width: 84px; }
+.history-table-rl .hc-algo { width: 54px; }
+.history-table-rl .hc-engine { width: 70px; }
+.history-table-rl .hc-verdict { width: 170px; }
+.history-table-rl :is(.hc-sharpe, .hc-bh, .hc-gap, .hc-share, .hc-cost) { width: 66px; }
+.history-table-rl .hc-excess { width: 78px; }
+.history-table-rl .hc-dsr { width: 58px; }
 .history-section-title { display: flex; align-items: baseline; gap: 8px; margin: 24px 0 8px; font-size: var(--fs-md); }
 .history-section:first-of-type .history-section-title { margin-top: 8px; }
 .history-empty { margin: 4px 0 8px; }
@@ -1075,7 +1073,12 @@ a.visually-hidden[href="#main"]:focus {
 @container runs (max-width: 1240px) { .history-table-cls .hc-gap { display: none; } }
 @container runs (max-width: 1060px) { .history-table-cls :is(.hc-m2, .hc-m4, .hc-dm) { display: none; } }
 @container runs (max-width: 860px) { .history-table-cls :is(.hc-kind, .hc-spark) { display: none; } }   /* la courbe cède sa place au nom */
-.has-run-panel .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8), :nth-child(11), :nth-child(13), :nth-child(14), :nth-child(15)) { display: none; }
+/* RL : chaque palier masque une paire dès que le nom tomberait sous 140 px ; d'abord ce qui se déduit d'ailleurs (DSR, date : le volet
+   du run ; algorithme, Sharpe B&H : l'écart et la courbe le portent), la courbe en dernier ; jamais la lecture ni l'écart annuel. */
+@container runs (max-width: 1330px) { .history-table-rl :is(.hc-dsr, .hc-date) { display: none; } }
+@container runs (max-width: 1140px) { .history-table-rl :is(.hc-algo, .hc-bh) { display: none; } }
+@container runs (max-width: 1020px) { .history-table-rl :is(.hc-engine, .hc-cost) { display: none; } }
+@container runs (max-width: 880px) { .history-table-rl :is(.hc-share, .hc-spark) { display: none; } }
 
 .history-dialog { border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); color: var(--text); padding: 20px; width: min(420px, 92vw); box-shadow: var(--shadow-xl); }
 .history-dialog::backdrop { background: var(--overlay); }
@@ -1114,16 +1117,6 @@ a.visually-hidden[href="#main"]:focus {
   .run-panel { width: 100%; }
   .has-run-panel .main-column { margin-right: 0; }
 }
-@media (max-width: 1600px) {     /* 1 480 px avant la courbe de capital (VI15, 100 px) : le nom du run garde sa place */
-  .history-table-rl :is(th, td):is(:nth-child(8), :nth-child(15)) { display: none; }     /* Sharpe B&H (la courbe et l'écart le portent), date (panneau du run) */
-}
-@media (max-width: 1180px) {
-  .history-table-rl :is(th, td):is(:nth-child(14), :nth-child(15)) { display: none; }
-}
-@media (max-width: 960px) {
-  .history-table-rl :is(th, td):is(:nth-child(4), :nth-child(8), :nth-child(11)) { display: none; }
-}
-
 /* VI15 : mini-courbes des tableaux (`webapp/sparks.py`). Trait de 1,5 px, référence (hasard, acheter et garder) en gris pointillé. */
 .spark { display: block; overflow: visible; }
 .spark-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
