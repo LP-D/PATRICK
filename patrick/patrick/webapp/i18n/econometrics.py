@@ -112,9 +112,9 @@ ECONOMETRICS_STRINGS: dict[str, dict[str, str]] = {
     "eco_qq": _s("Résidus standardisés : quantiles empiriques contre normaux", "Standardized residuals: sample vs normal quantiles"),
     "eco_arf_title": _s("ARFIMA exact : la mémoire longue estimée par la vraisemblance", "Exact ARFIMA: long memory estimated by likelihood"),
     "eco_arf_hint": _s("Estime d (intégration fractionnaire) avec un petit ARMA, par la vraisemblance gaussienne exacte et non par la régression approchée GPH. "
-                       "Test de d = 0 contre l'ARMA du même ordre. Calcul en n² sur au plus les 4 000 dernières observations : quelques secondes, une vingtaine pour p = q = 2.",
+                       "Test de d = 0 contre l'ARMA du même ordre. Calcul en n² sur au plus les 4 000 dernières observations : quelques secondes, jusqu'à une minute pour p = q = 2.",
                        "Estimates d (fractional integration) together with a small ARMA, by the exact Gaussian likelihood rather than the approximate GPH regression. "
-                       "Test of d = 0 against the ARMA of the same order. Cost grows as n², on at most the last 4,000 observations: a few seconds, about twenty for p = q = 2."),
+                       "Test of d = 0 against the ARMA of the same order. Cost grows as n², on at most the last 4,000 observations: a few seconds, up to a minute for p = q = 2."),
     "eco_arf_p": _s("Ordre AR (p)", "AR order (p)"), "eco_arf_q": _s("Ordre MA (q)", "MA order (q)"), "eco_arf_run": _s("Estimer l'ARFIMA", "Estimate the ARFIMA"),
     "eco_arf_v_long_memory": _s("Mémoire longue : d = {d} ± {se}, d = 0 rejeté (p = {p}).", "Long memory: d = {d} ± {se}, d = 0 rejected (p = {p})."),
     "eco_arf_v_anti_persistent": _s("Anti-persistance : d = {d} ± {se} est négatif, d = 0 rejeté (p = {p}).", "Anti-persistence: d = {d} ± {se} is negative, d = 0 rejected (p = {p})."),
@@ -184,10 +184,13 @@ ECONOMETRICS_STRINGS: dict[str, dict[str, str]] = {
     "eco_gm_u_per_pct_vol": _s("λ : rendement (%) par point de volatilité (%) de la période", "λ: return (%) per point of volatility (%) over the period"),
     "eco_gm_u_per_pct2_var": _s("λ : rendement (%) par unité de variance (%²) de la période", "λ: return (%) per unit of variance (%²) over the period"),
     "eco_gm_u_pct_per_log_var": _s("λ : rendement (%) par unité de ln σ²", "λ: return (%) per unit of ln σ²"),
-    "eco_gm_premium": _s("Prime moyenne : {m} % par an (écart-type {s})", "Mean premium: {m}% per year (std. dev. {s})"),
+    "eco_gm_premium": _s("Prime implicite du modèle (λ × risque) : {m} % par an en moyenne (écart-type {s})",
+                         "Model-implied premium (λ × risk): {m}% per year on average (std. dev. {s})"),
     "eco_gm_dbic": _s("ΔBIC contre le GARCH sans prime : {d}", "ΔBIC vs the GARCH without premium: {d}"),
-    "eco_gm_fragile": _s("Une prime estimée sur un seul actif est fragile : elle change souvent de signe d'une période à l'autre.",
-                         "A premium estimated on a single asset is fragile: it often changes sign from one period to the next."),
+    "eco_gm_fragile": _s("Une prime estimée sur un seul actif est fragile : elle change souvent de signe d'une période à l'autre. "
+                         "Ce n'est pas un rendement mesuré : quand la constante μ est proche de zéro, ce terme porte tout le rendement attendu du modèle.",
+                         "A premium estimated on a single asset is fragile: it often changes sign from one period to the next. "
+                         "It is not a measured return: when the constant μ is close to zero, this term carries the model's whole expected return."),
     "eco_gm_vol_chart": _s("Volatilité conditionnelle (% annualisés)", "Conditional volatility (% annualized)"),
     "eco_gm_prem_chart": _s("Prime de risque implicite λ·g(σ²) (% annualisés)", "Implied risk premium λ·g(σ²) (% annualized)"),
 
