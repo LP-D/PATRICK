@@ -14,7 +14,8 @@ selection method, N, sampler, algorithm, hyperparameters -- on this run's
 data snapshot and pre-holdout bars, with this run's target definition
 (`objective`) and split (`validation`), through the very function that
 scores the challenger (`engine._evaluate_holdout`). Its feature pool is
-rebuilt only if its feature settings differ from this run's.
+rebuilt only if its feature settings differ from this run's, and once per
+end of run for horizons whose champions share them (`_rebuilt_pool`).
 
 At a descriptive horizon (`D.DESCRIPTIVE_HORIZONS`, ADR 0045) the holdout never decides: the champion keeps the title
 (`descriptive_not_compared`) unless a rule that does not compare replaces it.
@@ -36,6 +37,7 @@ import math
 import sqlite3
 import time
 import traceback
+from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
@@ -103,9 +105,45 @@ def _evaluable(evaluation: dict | None) -> bool:
     return evaluation is not None and metric_panel.has_any(metric_panel.panel(evaluation.get("metrics")))
 
 
-def _champion_setup(st, champion: dict, horizon: int):
+# Mémoire des pools du champion, le temps d'UNE fin de run (un appel de `duel_and_promote`). Les champions des horizons d'une même
+# cible viennent souvent du même lancement : mêmes réglages de variables, donc même pool reconstruit sur les données de ce run. Le
+# construire une fois et le resservir aux horizons suivants donne les mêmes variables au bit près (mêmes entrées : données du run,
+# cible, coupes, réglages) ; seules les sections que la construction du pool ne lit jamais sont hors de la clé (test garde-fou
+# `test_the_pool_building_code_never_reads_a_section_left_out_of_the_key`). Deux pools au plus restent en mémoire : un pool pèse
+# plusieurs centaines de Mo (variables de base + cache des plis).
+POOL_MEMO_SIZE = 2
+POOL_FREE_SECTIONS = frozenset({"name", "models", "selection", "sampler", "sampling", "tuning", "preregistration"})
+
+
+def _pool_key(duel_config: RunConfig) -> str:
+    """Clé de la mémoire des pools : la configuration rejouée, sans les sections que la construction du pool ne lit pas."""
+    return duel_config.model_dump_json(exclude=set(POOL_FREE_SECTIONS))
+
+
+def _rebuilt_pool(st, duel_config: RunConfig, pools: OrderedDict | None):
+    """(pool_builder, feature_pool) du champion sur les données de ce run : resservi par `pools` s'il a déjà été construit pendant cette
+    fin de run, sinon construit (et mémorisé). Sans `pools`, toujours construit (comportement d'origine)."""
+    key = None if pools is None else _pool_key(duel_config)
+    if key is not None and key in pools:
+        pools.move_to_end(key)
+        print("[CHAMPION] pool du champion déjà construit à un horizon précédent (mêmes réglages) : resservi")
+        return pools[key]
+    if pools is not None:
+        while len(pools) >= POOL_MEMO_SIZE:
+            pools.popitem(last=False)   # libéré AVANT de construire le suivant : jamais plus de POOL_MEMO_SIZE pools en mémoire
+    base_pool = engine.build_base_feature_pool(st.raw, duel_config, st.target_col)
+    fold_cuts = st.pool_builder.fold_cuts
+    pool_builder = engine._FoldPoolBuilder(st.raw, duel_config, st.target_col, base_pool, fold_cuts,
+                                           conn=st.conn, snapshot_id=st.snapshot_id)
+    feature_pool = [c for c in pool_builder.get(fold_cuts[0]).columns if c != st.target_col]
+    if pools is not None:
+        pools[key] = (pool_builder, feature_pool)
+    return pool_builder, feature_pool
+
+
+def _champion_setup(st, champion: dict, horizon: int, pools: OrderedDict | None = None):
     """(best_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode) replaying
-    the champion's configuration on this run's data."""
+    the champion's configuration on this run's data. `pools` : mémoire des pools de cette fin de run (`_rebuilt_pool`)."""
     run = st.conn.execute("SELECT config_json FROM run WHERE run_id = ?", (champion["run_id"],)).fetchone()
     if run is None:
         raise ValueError(f"champion run {champion['run_id']} not found")
@@ -125,11 +163,7 @@ def _champion_setup(st, champion: dict, horizon: int):
     if duel_config.features.model_dump() == st.config.features.model_dump():
         pool_builder, feature_pool, pool_mode = st.pool_builder, st.feature_pool, "reused"
     else:
-        base_pool = engine.build_base_feature_pool(st.raw, duel_config, st.target_col)
-        fold_cuts = st.pool_builder.fold_cuts
-        pool_builder = engine._FoldPoolBuilder(st.raw, duel_config, st.target_col, base_pool, fold_cuts,
-                                               conn=st.conn, snapshot_id=st.snapshot_id)
-        feature_pool = [c for c in pool_builder.get(fold_cuts[0]).columns if c != st.target_col]
+        pool_builder, feature_pool = _rebuilt_pool(st, duel_config, pools)
         pool_mode = "rebuilt"
     universe = engine._FoldUniverse(st.raw, st.target_col, duel_config)
     return best_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode
@@ -398,7 +432,7 @@ def _champion_live(conn, champion: dict, horizon: int) -> dict | None:
         return None
 
 
-def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | None) -> dict:
+def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | None, *, pools: OrderedDict | None = None) -> dict:
     target = st.config.objective.run_label()
     run_id = st.run_ids[horizon]
     champion = champions.current(st.conn, target, horizon, exclude_run_ids=list(st.run_ids.values()))
@@ -429,13 +463,13 @@ def _duel_one(st, horizon: int, best_h: dict, trial_id: int, known_eval: dict | 
         # Un score pareil est une fuite de données, pas une performance : jamais de titre (data/alignment.py).
         return {"decision": "suspect_not_promoted", "why": chal_reason, "challenger_f1_dir": chal_f1}
     linear = linear_baseline_record(st, horizon, best_h, run_id, chal_eval)
-    decision = _judge(st, target, horizon, run_id, trial_id, best_h, champion, chal_eval, chal_f1, linear)
+    decision = _judge(st, target, horizon, run_id, trial_id, best_h, champion, chal_eval, chal_f1, linear, pools=pools)
     decision.setdefault("linear_baseline", linear)
     return decision
 
 
 def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: dict, champion: dict | None, chal_eval: dict | None,
-           chal_f1: float | None, linear: dict | None) -> dict:
+           chal_f1: float | None, linear: dict | None, *, pools: OrderedDict | None = None) -> dict:
     """Suite du duel, une fois le challenger lu, sain, et mesuré contre la référence linéaire (`linear`)."""
     if champion is None:
         champions.promote(st.conn, target, horizon, run_id, trial_id, reason="first", holdout_f1_dir=chal_f1)
@@ -474,7 +508,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
         # promu : le titulaire garde le titre, sans relire le holdout pour lui.
         return {"decision": "holdout_not_evaluable", "why": "holdout à une seule direction (AUC de direction indéfinie)", "champion": champion["run_id"], "challenger_f1_dir": None}
 
-    champ_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode = _champion_setup(st, champion, horizon)
+    champ_cfg, duel_config, pool_builder, feature_pool, universe, pool_mode = _champion_setup(st, champion, horizon, pools=pools)
     champ_eval = _read_holdout(
         "champion_duel_champion", run_id,
         st.conn, st.snapshot_id, pool_builder, st.target_col, feature_pool, duel_config,
@@ -608,6 +642,7 @@ def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_hor
     evaluations already computed by the run (`_final_holdout`), reused."""
     holdout_evals = holdout_evals or {}
     decisions: dict[int, dict] = {}
+    pools: OrderedDict = OrderedDict()     # pools du champion déjà construits pendant CETTE fin de run (`_rebuilt_pool`)
     for horizon, best_h in final_best_by_horizon.items():
         trial_id = trial_id_by_horizon.get(horizon)
         if trial_id is None:
@@ -615,7 +650,7 @@ def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_hor
         t_start = time.time()
         job_id, tested = _job_of(st, horizon), _tested(st, horizon)      # avant le duel : le run d'un challenger battu est élagué avec lui
         try:
-            decisions[horizon] = _duel_one(st, horizon, best_h, trial_id, holdout_evals.get(horizon))
+            decisions[horizon] = _duel_one(st, horizon, best_h, trial_id, holdout_evals.get(horizon), pools=pools)
         except Exception as exc:  # noqa: BLE001 -- a failed duel keeps the status quo, it never fails a finished run
             traceback.print_exc()
             decisions[horizon] = {"decision": "error", "error": f"{type(exc).__name__}: {exc}"}
