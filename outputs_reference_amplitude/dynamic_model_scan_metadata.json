@@ -1,0 +1,13 @@
+{
+  "data_rows": 6857,
+  "data_start": "2000-08-11",
+  "data_end": "2026-12-18",
+  "feature_count": 988,
+  "horizons": [
+    1,
+    3,
+    5
+  ],
+  "n_wf_splits": 4,
+  "fdr_alpha": 0.05
+}
