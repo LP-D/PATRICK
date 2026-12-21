@@ -16,7 +16,7 @@ from pathlib import Path
 
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
-from patrick.tracking import backup, pooled_signal, relaunch_stats
+from patrick.tracking import backup, jobs as jobs_db, pooled_signal, relaunch_stats
 
 TASK_PREFIX = "Patrick"                 # tâches planifiées installées par `scripts/schtasks_*.ps1` et par l'installeur
 BACKUP_WARN_HOURS, BACKUP_ERROR_HOURS = 36, 96
@@ -154,8 +154,10 @@ def _worker(conn: sqlite3.Connection, now: datetime) -> dict:
     minutes = None if hours is None else max(0.0, round(hours * 60, 1))
     if not busy:
         return _check("worker", "ok", minutes, 0)
-    alive = minutes is not None and minutes < HEARTBEAT_WARN_MINUTES
-    return _check("worker", "ok" if alive else "error", minutes, int(busy))
+    if not jobs_db.worker_is_alive(conn):
+        return _check("worker", "error", minutes, int(busy))
+    status = "warning" if minutes is None or minutes >= HEARTBEAT_WARN_MINUTES else "ok"
+    return _check("worker", status, minutes, int(busy))
 
 
 def _disk(db_file: str | None) -> dict:
@@ -183,8 +185,10 @@ def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_f
 
 
 def overall(items: list[dict]) -> str:
-    """Le pire état de la page (`unknown` ne compte pas comme une alerte)."""
+    """Le pire état de la page; sans aucun contrôle fiable, l'état global reste inconnu."""
     for level in ("error", "warning"):
         if any(i["status"] == level for i in items):
             return level
+    if not any(i["status"] == "ok" for i in items):
+        return "unknown"
     return "ok"

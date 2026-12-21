@@ -584,7 +584,18 @@ def ensure_worker_running() -> None:
     finally:
         conn.close()
     idle_timeout = float(os.environ.get(_IDLE_TIMEOUT_ENV, _DEFAULT_IDLE_TIMEOUT_S))
-    _spawn_worker(idle_timeout)
+    try:
+        _spawn_worker(idle_timeout)
+    except OSError as spawn_error:
+        try:
+            conn = _connect()
+            try:
+                jobs_db.clear_heartbeat(conn, 0)
+            finally:
+                conn.close()
+        except (OSError, sqlite3.Error) as cleanup_error:
+            spawn_error.add_note(f"Impossible de libérer la réservation du worker : {cleanup_error}")
+        raise
 
 
 def _spawn_worker(idle_timeout: float) -> None:

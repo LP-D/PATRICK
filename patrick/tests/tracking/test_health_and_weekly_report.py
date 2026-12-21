@@ -70,6 +70,22 @@ def test_checks_see_stale_signals_lost_series_and_a_dead_worker(conn, monkeypatc
     assert late["signals"]["status"] == "error"                                              # douze jours sans signal
 
 
+def test_health_does_not_treat_an_expired_worker_reservation_as_a_live_worker(conn):
+    conn.execute("INSERT INTO job (job_id, config_json, status) VALUES ('j1', '{}', 'queued')")
+    conn.execute("INSERT INTO worker_heartbeat (id, pid, updated_at) "
+                 "VALUES (1, 0, datetime('now', '-60 seconds'))")
+    conn.commit()
+
+    check = health._worker(conn, datetime.now(UTC))
+
+    assert check["status"] == "error" and check["detail"] == 1
+
+
+def test_health_is_unknown_when_no_check_produced_a_reliable_status():
+    assert health.overall([]) == "unknown"
+    assert health.overall([{"status": "unknown"}] * 9) == "unknown"
+
+
 def test_a_failing_check_never_hides_the_others(conn, monkeypatch, tmp_path):
     monkeypatch.setattr(health, "_backup", lambda now: 1 / 0)
 

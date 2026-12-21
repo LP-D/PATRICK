@@ -73,15 +73,14 @@ ignore = []
 extend-select = ["DTZ"]
 
 [tool.pytest.ini_options]
-# Rapport de correction, D1 : la suite complète (26 fichiers, ~130 tests)
-# prend ~55-60 min -- impraticable pour itérer. `pytest` sans argument
-# n'exécute que les tests rapides (<~10s chacun, mesurés individuellement,
-# cf. rapport de correction) et reste sous les 2 minutes. `pytest -m slow`
-# exécute le reste (entraînements de modèles/pipelines complets/EGARCH-HMM-
-# ARIMA/sous-processus worker réels). Les deux commandes sont documentées
-# dans le README.
-# La suite rapide (3 500 tests) prend ~17 min en série, ~5 min avec `pytest -n 5` (pytest-xdist) : chaque test a sa base, ses caches et sa racine de données
-# (`tests/conftest.py`), donc ils ne partagent rien. `-n` n'est pas dans `addopts` : un poste sans pytest-xdist doit pouvoir lancer `pytest`.
+# Dernière mesure de la suite rapide (Windows, Python 3.14.6, 2026-12-19) :
+# 6 246 réussites, 17 ignorés, 97 désélectionnés en 39 min 56 s; trois
+# échecs du helper Git ont été corrigés ensuite. Ce temps dépend du poste.
+# La durée parallèle n'a pas été remesurée. `pytest -m slow` ajoute les
+# entraînements/pipelines complets et sous-processus worker; `validity`
+# s'exécute séparément. Chaque test isole base, caches et racine de données
+# (`tests/conftest.py`). `-n` n'est pas dans `addopts` afin qu'un poste sans
+# pytest-xdist puisse lancer `pytest`.
 addopts = "-m 'not slow and not validity'"
 # Garde-fou contre un test figé (une slow-suite CI bloquée sans explication, un pytest orphelin sur le poste) : 30 minutes
 # par test, le plus long mesuré en faisant ~5 minutes. `thread` : le mode `signal` n'existe pas sous Windows.
