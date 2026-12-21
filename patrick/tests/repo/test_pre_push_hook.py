@@ -46,8 +46,9 @@ def _commit(work: Path, name: str) -> None:
 
 
 def _remote_branches(remote: Path) -> set[str]:
-    out = _git("for-each-ref", "--format=%(refname)", cwd=remote).stdout
-    return set(out.split())
+    out = _git("--git-dir", str(remote), "for-each-ref", "--format=%(refname)", cwd=remote.parent)
+    assert out.returncode == 0, out.stderr
+    return set(out.stdout.split())
 
 
 def _rewrite_last_commit(work: Path) -> None:

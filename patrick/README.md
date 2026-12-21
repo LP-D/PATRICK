@@ -229,9 +229,12 @@ The assumed limits of each part of the product (deep learning, reinforcement lea
 extras) and the plumbing kept on purpose are documented in [`../KNOWN_ISSUES.md`](../KNOWN_ISSUES.md). The
 methodological guarantees and their measured effect are in [`METHODOLOGY.md`](../docs/METHODOLOGY.md).
 
-- **Test suite**: `pytest` runs the fast suite (about 3,500 tests; `@pytest.mark.slow` tests are excluded)
-  during development, in about 17 minutes serially or about 5 with `pytest -n 5` (pytest-xdist; every test has
-  its own database, caches and data root, see `tests/conftest.py`); `pytest -m slow` (full pipeline runs, worker subprocess, EGARCH, webapp smoke) before a
+- **Test suite**: `pytest` runs the fast suite (`slow` and `validity` tests are excluded by default).
+  Last measured on Windows/Python 3.14.6 (2026-12-19): 6,246 passed, 17 skipped and 97 deselected
+  in 39 min 56 s; three Git-helper environment failures from that run have since been fixed. Treat this
+  as a machine-specific baseline; the previous parallel estimate has not been remeasured. Each test has
+  its own database, caches and data root (see `tests/conftest.py`). Run `pytest -m slow` (full pipeline
+  runs, worker subprocess, EGARCH, webapp smoke) before a
   commit/push or in CI.
   The `run_pipeline` golden master (`tests/pipeline/test_run_pipeline_golden.py`) is
   bit-exact only in the pinned CI environment that generated it: on another

@@ -90,6 +90,21 @@ def test_simultaneous_requests_launch_a_single_worker(db_path, monkeypatch):
     assert len(spawned) == 1
 
 
+def test_failed_worker_spawn_releases_its_reservation(db_path, monkeypatch):
+    monkeypatch.setattr(run_manager.app_update, "handover_running", lambda: False)
+
+    def fail_to_spawn(_idle_timeout):
+        raise OSError("process creation failed")
+
+    monkeypatch.setattr(run_manager, "_spawn_worker", fail_to_spawn)
+    with pytest.raises(OSError, match="process creation failed"):
+        run_manager.ensure_worker_running()
+
+    conn = trackdb.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM worker_heartbeat WHERE id = 1").fetchone()[0] == 0
+    conn.close()
+
+
 def test_a_second_worker_stops_at_once(db_path, monkeypatch):
     monkeypatch.setattr(worker_module, "_LOCK_WAIT_S", 0.0)
     monkeypatch.setattr(worker_module, "_worker_loop", lambda *a: (_ for _ in ()).throw(AssertionError("second worker lancé")))
