@@ -158,13 +158,14 @@ def test_a_task_without_a_next_run_is_listed_but_not_judged():
     assert health._is_recurring({"next_run": "01/12/2026 23:00:00"}) and not health._is_recurring({"next_run": "N/A"})
 
 
-def test_a_heartbeat_written_during_the_checks_is_never_in_the_future(conn):
+def test_a_heartbeat_written_during_the_checks_is_never_in_the_future(conn, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
     now = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
     conn.execute("INSERT OR REPLACE INTO worker_heartbeat (id, pid, updated_at) VALUES (1, 1234, ?)",
                  ((now + timedelta(seconds=24)).strftime("%Y-%m-%d %H:%M:%S"),))
     jobs_db.enqueue_job(conn, json.dumps(_cfg("^VIX")))
+    monkeypatch.setattr(health.jobs_db, "worker_is_alive", lambda _conn: True)
     item = health._worker(conn, now)
     assert item["value"] == 0.0 and item["status"] == "ok"
 

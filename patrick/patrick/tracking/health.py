@@ -16,7 +16,8 @@ from pathlib import Path
 
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
-from patrick.tracking import backup, jobs as jobs_db, pooled_signal, relaunch_stats
+from patrick.tracking import backup, pooled_signal, relaunch_stats
+from patrick.tracking import jobs as jobs_db
 
 TASK_PREFIX = "Patrick"                 # tâches planifiées installées par `scripts/schtasks_*.ps1` et par l'installeur
 BACKUP_WARN_HOURS, BACKUP_ERROR_HOURS = 36, 96
