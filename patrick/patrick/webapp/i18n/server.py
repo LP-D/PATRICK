@@ -171,6 +171,19 @@ _RULES: list[tuple[str, str]] = [
      r"\(ou `patrick data use --none`\) pour changer de racine de données\.",
      "The data disk {p} was not found. Plug it in, or run `patrick data use <folder>` (or `patrick data use --none`) to change "
      "the data root."),
+    # --- sync/ : motifs de report d'un passage de `sync auto`, montrés dans Réglages > Partage (ADR 0047)
+    (r"envoi des runs, laissé de côté : (?P<r>\S+) : (?P<rest>.+)", "sending runs, left aside: {r}: {rest}"),
+    (r"envoi des runs : (?P<rest>.+)", "sending runs: {rest}"),
+    (r"réception des runs de (?P<pc>.+?) : lot n° (?P<n>\d+) : (?P<rest>.+)", "receiving runs from {pc}: batch #{n}: {rest}"),
+    (r"réception des runs : (?P<rest>.+)", "receiving runs: {rest}"),
+    (r"pas encore entièrement recopié par le dossier partagé", "not fully copied by the shared folder yet"),
+    (r"attend le n° (?P<n>\d+), pas encore recopié par le dossier partagé", "waiting for #{n}, not copied by the shared folder yet"),
+    (r"(?P<k>\d+) fichier\(s\) pas encore recopié\(s\) par le dossier partagé, dont (?P<f>.+)",
+     "{k} file(s) not copied by the shared folder yet, including {f}"),
+    (r"vient d'une version plus récente de PATRICK : il sera rangé après la mise à jour de ce PC",
+     "comes from a newer version of PATRICK: it will be stored once this PC is updated"),
+    (r"dossier partagé introuvable \((?P<f>.+)\) : Google Drive est-il lancé \?", "shared folder not found ({f}): is Google Drive running?"),
+    (r"synchronisation reportée : (?P<rest>.+)", "sync postponed: {rest}"),
 ]
 _COMPILED = [(re.compile(pat, re.DOTALL), en) for pat, en in _RULES]
 

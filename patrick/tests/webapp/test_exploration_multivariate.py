@@ -70,3 +70,28 @@ def test_johansen_finds_the_common_trend_and_fits_a_vecm_on_the_chosen_rank(clie
 def test_johansen_reports_a_full_rank_without_a_vecm(client):
     body = client.get("/api/exploration/johansen", params=_q(symbols="^GSPC,^NDX")).json()["result"]
     assert "rank" in body and ("vecm" in body) == (1 <= body["rank"] < 2)
+
+
+# ---------------------------------------------------------------- DCC-GARCH
+def test_the_multivariate_tab_offers_the_dcc(client):
+    assert 'id="exp-dcc-run"' in client.get("/exploration").text
+
+
+def test_dcc_returns_every_pair_and_the_last_matrix_then_comes_from_the_cache(client):
+    first = client.get("/api/exploration/dcc", params=_q(window=40)).json()["result"]
+    assert first["names"] == SYMS and len(first["pairs"]) == 3 and first["verdict"] in ("dynamic", "constant")
+    assert np.array(first["matrix_last"]["matrix"]).shape == (3, 3) and first["rolling"] == 40 and first["cached"] is False
+    pair = first["pairs"][0]
+    assert len(pair["values"]) == len(first["dates"]) and len(pair["rolling"]) == len(first["dates"])
+    second = client.get("/api/exploration/dcc", params=_q(window=40)).json()["result"]
+    assert second["cached"] is True and second["params"] == first["params"]
+
+
+@pytest.mark.parametrize("extra,fragment", [({"model": "egarch"}, "model"), ({"dist": "skewt"}, "dist"), ({"window": 5}, "window")])
+def test_dcc_bad_parameters_are_readable_errors(client, extra, fragment):
+    r = client.get("/api/exploration/dcc", params=_q(**extra))
+    assert r.status_code == 400 and fragment in r.json()["error"]
+
+
+def test_dcc_needs_two_assets(client):
+    assert client.get("/api/exploration/dcc", params=_q(symbols="^GSPC")).status_code == 400

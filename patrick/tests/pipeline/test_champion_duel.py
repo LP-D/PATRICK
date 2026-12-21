@@ -243,9 +243,10 @@ def test_the_champions_pool_is_rebuilt_when_its_feature_settings_differ(setup, m
     built = {}
 
     class FakeBuilder:
-        def __init__(self, raw, config, target_col, base_pool, fold_cuts, conn=None, snapshot_id=None):
+        def __init__(self, raw, config, target_col, base_pool, fold_cuts, conn=None, snapshot_id=None, donor_config=None):
             built["families"] = config.features.families
             built["fold_cuts"] = fold_cuts
+            built["donor_config"] = donor_config
             self.fold_cuts = fold_cuts
 
         def get(self, cut):
@@ -259,6 +260,7 @@ def test_the_champions_pool_is_rebuilt_when_its_feature_settings_differ(setup, m
     champ_call = next(c for c in setup.calls if c["algo"] == "ChampAlgo")
     assert built["families"] == ["technical", "long_cycle"]
     assert built["fold_cuts"] == setup.st.pool_builder.fold_cuts
+    assert built["donor_config"] is setup.st.config         # mêmes données, mêmes coupes : les séries communes sont reprises
     assert isinstance(champ_call["pool_builder"], FakeBuilder)
 
 

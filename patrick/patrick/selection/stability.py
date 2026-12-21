@@ -101,6 +101,10 @@ def feature_selection_stability(fold_feature_sets: dict[int, list[str]]) -> dict
     consecutive = [rank_correlation(list(fold_feature_sets[i]), list(fold_feature_sets[j])) for i, j in pairwise_folds(folds)]
     rank_info = {"mean_rank_spearman": round(sum(rank_pairs) / len(rank_pairs), 4) if rank_pairs else None,
                  "consecutive_rank_spearman": [None if math.isnan(r) else round(r, 4) for r in consecutive]}
+    # VI9 (2026-12-19) : la liste de chaque pli, dans l'ordre du sélecteur (la plus importante d'abord), alignée sur `folds` : la page
+    # d'un run en tire le poids de chaque famille de variables au fil des plis (`analysis.sec_meta.families_by_fold`).
+    fold_features = [[str(f) for f in fold_feature_sets[k]] for k in folds]
     return {"mean_jaccard": mean_jaccard, "pairwise_jaccard": pairwise,
             "selection_freq": selection_freq, "n_folds": n_folds, "warning": warning,
-            "pairwise_matrix": {"folds": [int(f) for f in folds], "matrix": matrix, **rank_info}, **rank_info}
+            "pairwise_matrix": {"folds": [int(f) for f in folds], "matrix": matrix, **rank_info, "fold_features": fold_features},
+            **rank_info}

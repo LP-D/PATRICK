@@ -5,6 +5,11 @@ d'avant la date du modèle), covariance de Ledoit-Wolf (stable avec beaucoup de 
 plus proches du centre que le jour : 0,5 = un jour ordinaire, 1,0 = plus loin que toutes. Au-delà de `ALERT` (99 %), le jour est hors du
 domaine où le modèle a appris : sa prédiction est une extrapolation (`/predictions` l'indique, D12). Descriptif : rien ne change dans la
 décision ni dans les fonds.
+
+Reproductible au bit près à entrée identique, quels que soient le processus, les fils BLAS et la disposition mémoire
+(`tests/live/test_extrapolation_reproducible.py`). Un rang parmi des milliers de lignes reste sensible à des révisions infimes des
+variables : l'OHLC ajusté de Yahoo varie d'environ 1e-6 relatif d'un téléchargement à l'autre, et le score du jour peut bouger d'un ou
+deux rangs (RI.PA, 20/12/2026 : 0,5561 / 0,5563 sur 6 968 lignes). Comparer deux passes au bit près suppose donc l'OHLC figé aussi.
 """
 from __future__ import annotations
 

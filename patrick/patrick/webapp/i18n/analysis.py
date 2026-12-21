@@ -298,6 +298,18 @@ ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_cf_base": _s("taux de hausses", "rise rate"),
     "ra_cf_byfold": _s("Par pli", "By fold"),
     "ra_cf_byfold_hint": _s("Vert : le pli bat le côté majoritaire de sa propre période ; rouge : non.", "Green: the fold beats its own period's majority side; red: not."),
+    # VI7 : curseur de seuil sous la courbe ROC
+    "ra_th_h": _s("Seuil de décision", "Decision threshold"),
+    "ra_th_label": _s("Seuil de P(hausse)", "P(up) threshold"),
+    "ra_th_hint": _s("Hausse annoncée quand P(hausse) atteint le seuil. Le point orange le situe sur les courbes.",
+                     "Up is called when P(up) reaches the threshold. The orange dot marks it on the curves."),
+    "ra_th_above": _s("au-dessus de {v}", "above {v}"),
+    "ra_th_matrix": _s("Haut / bas au seuil", "Up / down at the threshold"),
+    "ra_th_prec": _s("Précision {v}", "Precision {v}"),
+    "ra_th_rec": _s("Rappel {v}", "Recall {v}"),
+    "ra_th_fpr": _s("Faux positifs {v}", "False positives {v}"),
+    "ra_th_up": _s("Annoncé en hausse {v}", "Called up {v}"),
+    "ra_th_cell": _s("{n} cas · {r} des « {tc} »", "{n} cases · {r} of \"{tc}\""),
     # ------------------------------------------------------------------ calibration
     "ra_ca_x": _s("P(hausse) annoncée", "Announced P(up)"),
     "ra_ca_y": _s("Fréquence observée", "Observed frequency"),

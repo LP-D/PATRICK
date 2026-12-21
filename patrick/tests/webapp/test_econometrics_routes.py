@@ -204,3 +204,44 @@ def test_an_unknown_study_is_a_404(client):
 def test_a_too_short_window_is_refused(client):
     r = _get(client, "unitroot", start="2019-12-01")
     assert r.status_code == 400 and "minimum" in r.json()["error"].lower()
+
+
+# ---------------------------------------------------------------- ARFIMA exact, GARCH-M
+def test_exact_arfima_runs_on_the_chosen_transform_and_reports_the_approximate_d(client):
+    log = _get(client, "arfima", p=0, q=0).json()
+    sq = _get(client, "arfima", transform="sqret", p=0, q=0).json()
+    assert log["meta"]["transform"]["kind"] == "logret" and sq["meta"]["transform"]["kind"] == "sqret"
+    assert log["result"]["verdict"] in ("long_memory", "anti_persistent", "short_memory") and "gph_d" in log["result"]
+    assert log["result"]["d"] != sq["result"]["d"] and log["result"]["p"] == 0 and 0 <= log["result"]["lr_d0"]["p"] <= 1
+
+
+def test_the_second_arfima_request_comes_from_the_cache(client):
+    assert _get(client, "arfima", p=0, q=0).json()["cached"] is False
+    assert _get(client, "arfima", p=0, q=0).json()["cached"] is True
+
+
+def test_garch_m_works_on_returns_whatever_the_transform(client):
+    body = _get(client, "garch_m", transform="sqret", risk="var", dist="t").json()
+    res = body["result"]
+    assert body["meta"]["transform"]["kind"] == "logret" and res["risk"] == "var" and res["dist"] == "t" and res["model"] == "garch_m"
+    assert res["verdict"] in ("premium_positive", "premium_negative", "no_premium") and 0 <= res["lr_lambda0"]["p"] <= 1
+    assert len(res["conditional_vol"]["values"]) == len(res["conditional_vol"]["dates"]) == res["n_obs"]
+
+
+def test_garch_m_asymmetric_option_is_the_gjr_variant(client):
+    assert _get(client, "garch_m", asym=1).json()["result"]["model"] == "gjr_m"
+
+
+@pytest.mark.parametrize("study,params,fragment", [
+    ("arfima", {"p": 3}, "p"),
+    ("garch_m", {"risk": "cube"}, "risk"),
+    ("garch_m", {"dist": "skewt"}, "dist"),
+])
+def test_bad_parameters_of_the_new_models_are_readable_errors(client, study, params, fragment):
+    r = _get(client, study, **params)
+    assert r.status_code == 400 and fragment in r.json()["error"]
+
+
+def test_the_page_offers_the_new_models(client):
+    html = client.get("/econometrie").text
+    assert 'id="eco-arf-run"' in html and 'id="eco-gm-run"' in html

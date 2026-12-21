@@ -114,9 +114,10 @@ def test_templates_keep_only_data_driven_inline_styles():
     # paquet 11 : _fund_correlation.html -- largeur des segments de poids et de part du risque de chaque ligne (D36) ;
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
     # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
+    # VI9 (20/12) : run_detail.html -- --j (poids d'une famille de variables dans un pli, rapporté au plus grand poids de la carte)
     assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
-                                                      "_fund_panel.html": 2, "run_detail.html": 4, "_fund_correlation.html": 3,
+                                                      "_fund_panel.html": 2, "run_detail.html": 5, "_fund_correlation.html": 3,
                                                       "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1,
                                                       "patrimoine_account.html": 1, "_home_signals.html": 2}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
 
@@ -154,6 +155,20 @@ def test_topbar_groups_secondary_buttons_in_an_overflow_menu(client):
     assert re.search(r"\.topbar-more\s*\{\s*display:\s*contents", css)
     assert "#nav-vocabulary, #nav-settings, #nav-diagnostics { display: none; }" not in css   # plus aucun bouton retiré sans recours
     assert "topbar-more-btn" in (BASE_DIR / "static" / "shell.js").read_text(encoding="utf-8")
+
+
+def test_a_long_path_in_a_banner_wraps_instead_of_widening_the_page(client, tmp_path, monkeypatch):
+    """320 px : le bandeau « Disque de données introuvable : C:\\…\\data. » portait un chemin sans espace, insécable ; sa ligne finissait
+    à 334 px et toute la page défilait de 14 px sur le côté. Un bandeau coupe désormais un mot trop long (chemin, URL, identifiant)."""
+    missing = tmp_path / ("dossier-de-donnees-introuvable-" * 4 + "fin")
+    monkeypatch.setenv("PATRICK_DATA_ROOT", str(missing))
+    page = client.get("/").text
+    banner = re.search(r'<p class="([^"]*\bdata-root-banner\b[^"]*)"[^>]*>([^<]*)</p>', page)
+    assert banner, "le bandeau du disque de données absent doit s'afficher"
+    assert "banner" in banner.group(1).split() and html_lib.escape(str(missing), quote=False) in banner.group(2)
+    css = (BASE_DIR / "static" / "patrick.css").read_text(encoding="utf-8")
+    start = css.index("\n.banner {")
+    assert "overflow-wrap: anywhere" in css[start:css.index("}", start)]
 
 
 def test_topbar_trail_keeps_its_room_on_a_narrow_desktop():

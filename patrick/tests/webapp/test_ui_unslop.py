@@ -37,9 +37,37 @@ def test_components_with_their_own_display_still_obey_hidden():
 
 
 def test_history_column_widths_follow_classes_not_ranks():
-    assert not re.search(r"\.history-table-cls[^{]*nth-child", CSS)
-    for name in ("kind", "horizon", "state", "m1", "gap", "dm", "date", "actions"):
+    assert not re.search(r"\.history-table-(?:cls|rl)[^{]*nth-child", CSS)
+    for name in ("kind", "horizon", "state", "m1", "gap", "dm", "date", "actions", "verdict", "excess", "dsr"):
         assert f".hc-{name}" in CSS, name
+
+
+def _rl_table_layout():
+    """Colonnes du tableau RL (gabarit), leurs largeurs fixes et les paliers qui les masquent (feuille de style)."""
+    template = (STATIC.parent / "templates" / "runs.html").read_text(encoding="utf-8")
+    head = template.split('history-table-rl">', 1)[1].split("</thead>", 1)[0]
+    columns = re.findall(r'<th class="[^"]*\bhc-([\w-]+)', head)
+    widths: dict[str, int] = {}
+    for selector, value in re.findall(r"^(\.history-table(?:-rl)? [^{]*)\{[^}]*?(?<![-\w])width: (\d+)px", CSS, re.MULTILINE):
+        for name in re.findall(r"\.hc-([\w-]+)", selector):
+            if selector.startswith(".history-table-rl") or name not in widths:   # la règle propre au RL l'emporte
+                widths[name] = int(value)
+    tiers = {int(t): set(re.findall(r"\.hc-([\w-]+)", rule)) for t, rule in
+             re.findall(r"@container runs \(max-width: (\d+)px\) \{ (\.history-table-rl [^{]*)\{ display: none; \}", CSS)}
+    floor = int(re.search(r"^\.history-table \{[^}]*min-width: (\d+)px", CSS, re.MULTILINE).group(1))
+    return columns, widths, tiers, floor
+
+
+def test_the_name_of_an_rl_run_stays_readable_at_every_width():
+    # En `table-layout: fixed`, le nom prend ce que laissent les colonnes fixes : il tombait à 0 px sous ~1 255 px de fenêtre.
+    columns, widths, tiers, floor = _rl_table_layout()
+    assert len(columns) == 16 and columns[1] == "name" and tiers
+    assert all(c in widths for c in columns if c != "name"), "toute colonne RL sauf le nom a une largeur fixe"
+    assert not {"name", "verdict", "excess"} & set().union(*tiers.values())   # jamais le nom, la lecture ni l'écart annuel
+    for room in [floor] + [t + 1 for t in tiers]:   # la place la plus étroite de chaque palier
+        hidden = set().union(*(names for t, names in tiers.items() if room <= t))
+        fixed = sum(widths[c] for c in columns if c != "name" and c not in hidden)
+        assert max(room, floor) - fixed >= 120, (room, fixed)
 
 
 def test_the_suspect_tag_is_never_cut_with_the_name_of_the_run():

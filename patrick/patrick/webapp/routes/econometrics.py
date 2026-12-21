@@ -5,8 +5,9 @@ Les séries viennent des mêmes sources que le reste de l'application (`explorat
 Chaque résultat est mis en cache sur disque (`econometrics_cache`) sous une clé qui contient l'empreinte des données : la même demande ne se recalcule pas.
 
 Les études s'appliquent à :
-- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean` ;
-- les RENDEMENTS (log, ou différences si le niveau n'est pas toujours > 0) quelle que soit la transformation : `variance*`, `har`, `regimes`, `forecast`.
+- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean`, `arfima` (ARFIMA exact) ;
+- les RENDEMENTS (log, ou différences si le niveau n'est pas toujours > 0) quelle que soit la transformation : `variance*`, `garch_m`, `har`,
+  `regimes`, `forecast`.
 """
 from __future__ import annotations
 
@@ -27,7 +28,9 @@ from patrick.webapp import forms
 from patrick.webapp.routes import exploration as E
 
 # A48 (200 idées, 2026-12-09) : les modèles économétriques (statsmodels, arch) ne sont chargés qu'à la première étude demandée.
+AF = lazy_module("patrick.econometrics.arfima")
 F = lazy_module("patrick.econometrics.forecast_eval")
+GM = lazy_module("patrick.econometrics.garch_m")
 M = lazy_module("patrick.econometrics.mean_models")
 RG = lazy_module("patrick.econometrics.regimes")
 SE = lazy_module("patrick.econometrics.serial")
@@ -39,7 +42,8 @@ S = lazy_module("patrick.exploration.studies")
 
 log = logging.getLogger(__name__)
 
-STUDIES = ("series", "unitroot", "dependence", "mean", "variance", "variance_grid", "har", "regimes", "forecast")
+STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast")
+TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima")      # études sur la série transformée ; les autres sur les rendements
 PERIODS_PER_YEAR = {"daily": 252, "weekly": 52, "monthly": 12, "quarterly": 4}
 PROXIES = ("none", "r2", "parkinson", "garman_klass")
 RANGE_PROXIES = ("parkinson", "garman_klass")
@@ -256,6 +260,17 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
         except ValueError as exc:
             res["gph"] = {"error": str(exc)}
         return res
+    if study == "arfima":
+        try:
+            d_start = M.gph_d(x)["d"]                   # départ de d : l'estimation approchée (GPH), affichée à côté de l'estimation exacte
+        except ValueError:
+            d_start = None
+        res = AF.fit_arfima(x, p=p.int("p", 1, 0, AF.MAX_ORDER), q=p.int("q", 0, 0, AF.MAX_ORDER), d_start=d_start)
+        res["gph_d"] = d_start
+        return res
+    if study == "garch_m":
+        return GM.fit_garch_m(ret, p.choice("risk", "vol", GM.RISKS), p.choice("dist", "normal", GM.DISTS), asym=p.bool("asym"),
+                              periods_per_year=prep.ppy)
     if study == "variance":
         model, dist = p.choice("model", "garch", V.MODELS), p.choice("dist", "normal", V.DISTS)
         proxy = proxy_variance(prep, p.choice("proxy", "none", PROXIES))
@@ -328,7 +343,7 @@ def register(app: FastAPI, templates, context) -> None:
 
         def work() -> dict:
             p = Params(q)
-            transform = p.choice("transform", "logret", T.TRANSFORMS) if study in ("series", "unitroot", "dependence", "mean") else "logret"
+            transform = p.choice("transform", "logret", T.TRANSFORMS) if study in TRANSFORMED else "logret"
             prep = prepare(q.get("symbol", ""), start, end, transform, p.float("d_frac", 0.4, 0.05, 0.95), want_ohlc=_wants_ohlc(study, q))
             result, cached = compute_cached(study, prep, q, start, end)
             return {"study": study, "meta": meta_of(prep), "result": result, "cached": cached}

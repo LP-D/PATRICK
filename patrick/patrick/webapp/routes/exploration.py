@@ -22,13 +22,14 @@ from patrick.data.freshness import fred_periodicity
 from patrick.webapp import forms, market_data
 
 # A48 (200 idées, 2026-12-09) : statsmodels et les études ne sont chargés qu'à la première étude demandée.
+DCC = lazy_module("patrick.econometrics.dcc")
 MV = lazy_module("patrick.econometrics.multivariate")
 DEP = lazy_module("patrick.exploration.dependence")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
 
 STUDIES = ("correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag", "granger",
-           "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "seasonality", "var", "johansen")
+           "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "seasonality", "var", "johansen", "dcc")
 PANEL_TTL_S = 900
 PANEL_CACHE_MAX = 12
 _cache: OrderedDict[tuple, tuple[float, P.Panel]] = OrderedDict()
@@ -167,6 +168,31 @@ def _johansen(levels: pd.DataFrame, params: dict) -> dict:
     return res
 
 
+def _choice(params: dict, name: str, default: str, valid) -> str:
+    raw = params.get(name) or default
+    if raw not in valid:
+        raise ValueError(f"« {name} » : {raw} inconnu (attendu : {', '.join(valid)}).")
+    return raw
+
+
+def _dcc(pan: P.Panel, params: dict) -> dict:
+    """DCC-GARCH sur les rendements de la sélection (calcul de quelques secondes) : mis en cache sur disque comme les études de /econometrie,
+    sous une clé qui contient l'empreinte de chaque série ; la même demande ne se recalcule pas, une nouvelle cotation change la clé."""
+    from patrick.webapp import econometrics_cache as EC
+
+    model, dist = _choice(params, "model", "garch", DCC.MODELS), _choice(params, "dist", "normal", DCC.DISTS)
+    rolling = _bounded(params, "window", DCC.ROLLING_DEFAULT, 20, 500)
+    ret = pan.returns
+    key = EC.cache_key(study="exploration_dcc", freq=pan.freq, transforms=sorted(pan.transforms.items()), model=model, dist=dist, rolling=rolling,
+                       series={str(c): EC.fingerprint(ret[c]) for c in ret.columns})
+    hit = EC.load(key)
+    if hit is not None:
+        return {**hit["result"], "cached": True}
+    result = S.clean(DCC.fit_dcc(ret, model, dist, rolling=rolling))
+    EC.save(key, {"study": "exploration_dcc", "result": result})
+    return {**result, "cached": False}
+
+
 def run_study(study: str, pan: P.Panel, params: dict) -> dict:
     cols = list(pan.returns.columns)
     ret, lev = pan.returns, pan.levels
@@ -188,6 +214,8 @@ def run_study(study: str, pan: P.Panel, params: dict) -> dict:
         return MV.var_analysis(ret, maxlag=_bounded(params, "maxlag", 5, 1, 10), irf_periods=_bounded(params, "periods", 10, 2, 30))
     if study == "johansen":
         return _johansen(lev, params)
+    if study == "dcc":
+        return _dcc(pan, params)
     a = _pick("a", params.get("a"), cols, pan.dropped)
     if study == "memory":
         return S.memory(ret[a], int(params.get("nlags", 20)))

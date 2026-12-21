@@ -295,9 +295,46 @@
                 if (isNum(sp.pr.base_rate)) PK.hline(Q, sp.pr.base_rate, { color: "var(--text-3)", label: T("ra_cf_base") });
                 PK.line(Q, sp.pr.recall, sp.pr.precision, { color: "var(--pos)", width: 1.8 });
                 card.appendChild(row2(titled("ROC", R.node), titled(T("ra_cf_pr"), Q.node)));
+                // VI7 : un analyse ancienne (sans seuils ni comptes) garde les courbes seules
+                if (sp.roc.thr && sp.roc.thr.length > 2 && isNum(sp.roc.n_pos) && sp.roc.tp) card.appendChild(thresholdBlock(sp, R, Q));
                 host.appendChild(card);
             });
             host.appendChild(titled(T("ra_cf_byfold"), foldTable(d.by_fold), T("ra_cf_byfold_hint")));
+        }
+        // VI7 : curseur de seuil. Chaque point de la ROC porte son seuil et ses comptes (`stats_core.roc_curve`) : la matrice haut / bas,
+        // la précision et le rappel sont exacts au point choisi, pas interpolés. Curseur vers la droite = seuil plus haut.
+        function thresholdBlock(sp, R, Q) {
+            var rc = sp.roc, L = rc.thr.length, nP = rc.n_pos, nN = rc.n_neg, n = nP + nN, start = 1, gap = Infinity;
+            rc.thr.forEach(function (v, i) { if (v !== null && Math.abs(v - 0.5) < gap) { gap = Math.abs(v - 0.5); start = i; } });
+            var ring = { r: 5, fill: "var(--brand)", stroke: "var(--surface)", "stroke-width": 2 };
+            var dotR = R.add(PK.s("circle", ring)), dotQ = Q.add(PK.s("circle", ring));
+            var slider = h("input", { type: "range", min: 0, max: L - 1, step: 1, value: L - 1 - start, class: "ra-range ra-th-range", "aria-label": T("ra_th_label") });
+            var out = h("output", { class: "pk-mono" }), body = h("div", { class: "ra-th-body" });
+            slider.addEventListener("input", function () { show(L - 1 - +slider.value); });
+            var wrap = h("div", { class: "ra-th" }, [h("div", { class: "ra-controls" }, [h("label", { class: "ra-control" }, [h("span", { text: T("ra_th_label") }), slider, out])]), body]);
+            show(start);
+            return titled(T("ra_th_h"), wrap, T("ra_th_hint"));
+            function show(i) {
+                var tp = rc.tp[i], fp = rc.fp[i], fn = nP - tp, tn = nN - fp, thr = rc.thr[i];
+                var label = thr === null ? T("ra_th_above", { v: num(rc.thr[1], 3) }) : num(thr, 3);
+                out.textContent = label;
+                slider.setAttribute("aria-valuetext", label);
+                dotR.setAttribute("cx", R.X(rc.fpr[i]));
+                dotR.setAttribute("cy", R.Y(rc.tpr[i]));
+                var prec = tp + fp ? tp / (tp + fp) : null, rec = nP ? tp / nP : null;
+                if (prec !== null) { dotQ.setAttribute("cx", Q.X(rec)); dotQ.setAttribute("cy", Q.Y(prec)); dotQ.style.display = ""; } else dotQ.style.display = "none";
+                var lab = [T("ra_down"), T("ra_up")], mat = [[tn, fp], [fn, tp]];
+                var grid = PK.heat(lab, lab, function (r, c) {
+                    var rs = mat[r][0] + mat[r][1], v = mat[r][c];
+                    return { text: int(v) + " (" + pct(rs ? v / rs : null, 0) + ")", intensity: n ? v / n * 2 : 0, base: r === c ? "var(--pos)" : "var(--neg)", cls: r === c ? "ra-diag" : "",
+                        title: T("ra_th_cell", { n: int(v), r: pct(rs ? v / rs : null, 1), tc: lab[r] }) };
+                }, { corner: T("ra_cf_corner") });
+                var chips = h("div", { class: "ra-chips" }, [PK.chip(T("ra_th_prec", { v: pct(prec, 1) })), PK.chip(T("ra_th_rec", { v: pct(rec, 1) })),
+                    PK.chip(T("ra_th_fpr", { v: pct(nN ? fp / nN : null, 1) })), PK.chip(T("ra_th_up", { v: pct(n ? (tp + fp) / n : null, 1) }))]);
+                PK.clear(body);
+                body.appendChild(titled(T("ra_th_matrix"), grid));
+                body.appendChild(chips);
+            }
         }
         function foldTable(rows) {
             return PK.table([T("ra_pr_h_fold"), T("ra_pr_h_test"), T("ra_sc_t_n"), T("ra_m_acc"), T("ra_m_f1dir"), T("ra_m_balacc"), T("ra_m_auc"), T("ra_m_baseup"), T("ra_m_predup")],

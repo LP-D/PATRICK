@@ -125,15 +125,15 @@ plus de 100 Go) ; aucune empreinte de run ni golden ne change sans le dire ; auc
 | VI4 | Carte de corrélation des positions | fait (lot 11 : bloc repliable du panneau d'un fonds, rendements d'un an lus dans les cours du fonds, ordre par regroupement hiérarchique) |
 | VI5 | Calendrier en carte de chaleur | fait (lot 10 : calendrier des rendements quotidiens des 12 derniers mois sous la perte depuis le plus haut d'un fonds) |
 | VI6 | Nuage risque / rendement des fonds | fait (lot 11 : une bulle par stratégie dans chaque catégorie de /fonds, volatilité en x, rendement depuis l'ouverture en y, taille = valeur) |
-| VI7 | Courbe ROC avec curseur de seuil | déjà fait en partie : courbe ROC dans l'analyse d'un run (`analysis/sec_predict.py`) ; le curseur de seuil reste à faire |
+| VI7 | Courbe ROC avec curseur de seuil | fait (20/12 : sous les courbes ROC et précision-rappel de l'analyse d'un run, un curseur de seuil de P(hausse) donne la matrice haut / bas, la précision, le rappel, le taux de faux positifs et la part annoncée en hausse, avec un point orange sur les deux courbes ; seuils et comptes bruts portés par `stats_core.roc_curve`) |
 | VI8 | Entonnoir de sélection des variables | fait (lot 11 : section « Entonnoir » de la page d'un run : séries, séries gardées, variables construites, variables retenues, et familles ; lu dans les métadonnées du modèle exporté) |
-| VI9 | Importance des familles de variables au fil des plis | déjà fait en partie : stabilité des variables d'un pli à l'autre (Jaccard) sur la page d'un run ; vue par famille à faire |
+| VI9 | Importance des familles de variables au fil des plis | fait (20/12 : à côté de la carte des Jaccard de la page d'un run, poids de chaque famille pli par pli, pondéré par le rang du sélecteur ; la liste ordonnée des variables de chaque pli est enregistrée dans `pairwise_json` sans migration : nouveaux runs seulement, les anciens le disent) |
 | VI10 | Frise de la nuit | fait (lot 11 : « Les dernières nuits » sur /sante, une ligne par nuit et une barre par étape ; lecture incrémentale du journal : ~30 s la première fois sur un journal de 2,8 Go, instantané ensuite) |
 | VI11 | Jauge du disque et des caches | déjà fait : disque et tailles des dossiers de données sur /diagnostics (`analysis/diagnostics.py`) |
 | VI12 | Étapes d'un run en frise | fait (lot 10 : frise des étapes en tête de la section « Durées » de la page d'un run) |
 | VI13 | Mur de signaux | déjà fait : grand tableau cibles × horizons de /predictions, couleur par direction et fiabilité |
 | VI14 | Carte du monde des marchés | fait (lot 11 : carte par région en tête de la page Indices, variation de la dernière séance de chaque place, rafraîchie avec le bandeau) |
-| VI15 | Mini-courbes dans les tableaux | déjà fait en partie (mini-courbes de /donnees et des résultats) ; /predictions et /runs à faire |
+| VI15 | Mini-courbes dans les tableaux | fait (20/12 : /runs, mesure de chaque pli de test de l'essai retenu contre le hasard en ML et DL, capital hors échantillon contre acheter et garder en RL ; /predictions, cours des dernières séances vus par les signaux live, dans l'instantané de la page ; SVG écrit côté serveur, `webapp/sparks.py`, une requête groupée pour les lignes affichées) |
 | VI16 | Pastille de fraîcheur sur chaque chiffre | déjà fait en partie : page /data-freshness ; pastille sur chaque chiffre à faire |
 | VI17 | Distribution des rendements d'un actif | déjà fait : distributions des rendements dans /exploration |
 | VI18 | Week-ends et fériés grisés | fait (lot 10 : trous de plus de 4 jours grisés sur tous les graphiques du moteur commun, week-ends ordinaires exclus) |

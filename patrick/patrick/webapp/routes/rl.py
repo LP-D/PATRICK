@@ -6,6 +6,7 @@ l'arrêt et le téléchargement des fichiers passent par les routes génériques
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 
@@ -21,6 +22,7 @@ from patrick.rl.config import RLRunConfig
 from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, is_deleted_rl_job
 from patrick.tracking import db as trackdb
 from patrick.webapp import forms, forms_rl, run_manager
+from patrick.webapp.sparks import thin
 
 LIST_LIMIT = 30
 
@@ -146,6 +148,55 @@ def list_rl_history() -> list[dict]:
         base = dict(zip(keys, row[:len(keys)], strict=True))
         out.append(_with_reading(base, dict(zip(rl_reading.FIELD_KEYS, row[len(keys):], strict=True))))
     return out
+
+
+EQUITY_TRAIL_POINTS = 48
+
+
+def equity_trails(conn: sqlite3.Connection, job_ids: list[str], points: int = EQUITY_TRAIL_POINTS) -> dict[str, dict[str, list[float]]]:
+    """VI15 : courbe de capital hors échantillon (stratégie, acheter-garder) des runs RL donnés, amincie pour la mini-courbe de
+    l'Historique : `{job_id: {"strategy": [...], "buy_hold": [...]}}`. `json_extract` sur ces seuls jobs (jamais dans
+    `list_rl_history`, qui lit tous les runs) ; un résultat illisible fait échouer la requête groupée : on relit alors job par job et
+    celui-là est absent, comme un run sans courbes."""
+    if not job_ids:
+        return {}
+    sql = ("SELECT job_id, json_extract(result_json, '$.curves.strategy'), json_extract(result_json, '$.curves.buy_hold') FROM job "
+           "WHERE status = 'done' AND job_id IN ({})")
+    try:
+        rows = conn.execute(sql.format(",".join("?" for _ in job_ids)), job_ids).fetchall()
+    except sqlite3.Error:
+        rows = []
+        for job_id in job_ids:
+            with contextlib.suppress(sqlite3.Error):
+                rows.extend(conn.execute(sql.format("?"), (job_id,)).fetchall())
+    out = {}
+    for job_id, strategy, buy_hold in rows:
+        s, b = _thinned_numbers(strategy, points), _thinned_numbers(buy_hold, points)
+        if s is not None:
+            out[job_id] = {"strategy": s, "buy_hold": b if b is not None and _array_len(buy_hold) == _array_len(strategy) else None}
+    return out
+
+
+def _array_len(text: str | None) -> int:
+    return text.count(",") + 1 if text and text.strip() not in ("", "[]") else 0
+
+
+def _thinned_numbers(text: str | None, points: int) -> list[float] | None:
+    """Les `points` valeurs régulièrement espacées d'un tableau JSON de nombres (`[1.0, 1.02, ...]`), sans décoder les 1 500 autres :
+    `json.loads` des courbes complètes coûtait 50 ms pour 50 runs, plus que la requête. Un tableau qui n'est pas une simple liste de
+    nombres (texte, imbrication, valeur manquante) donne None : pas de mini-courbe plutôt qu'une fausse."""
+    if not text:
+        return None
+    body = text.strip()
+    if not (body.startswith("[") and body.endswith("]")) or "[" in body[1:-1] or "{" in body:
+        return None
+    items = body[1:-1].split(",")
+    if len(items) < 2:
+        return None
+    try:
+        return [float(items[i]) for i in thin(range(len(items)), points)]
+    except ValueError:
+        return None
 
 
 def _is_deleted(job_id: str) -> bool:
