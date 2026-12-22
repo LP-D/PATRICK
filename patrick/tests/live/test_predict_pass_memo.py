@@ -19,7 +19,7 @@ from sklearn.preprocessing import RobustScaler
 
 from patrick.config.schema import RunConfig
 from patrick.data.store import DataStore
-from patrick.features import column_memo, parametric_parallel
+from patrick.features import column_memo, parametric_parallel, pool_cache
 from patrick.live import predict as predict_module
 from patrick.live.refresh import PredictCandidate, run_daily_predictions
 from patrick.pipeline import engine
@@ -164,6 +164,34 @@ def test_window_model_backfill_bars_skip_the_as_of_pool(pass_setup, monkeypatch)
     rows = _run_pass(SimpleNamespace(**{**vars(pass_setup), "candidates": window}), "window_only")
     assert calls == []                                            # avant : un pool complet par barre de rattrapage, jeté aussitôt
     assert len(rows) == 1 and rows[0][12] == 0                    # la barre du jour est bien écrite
+
+
+def _last_bars(root) -> list[pd.Timestamp]:
+    return sorted(pd.read_parquet(p).index[-1] for p in root.rglob("*.parquet"))
+
+
+def test_pass_stores_the_pools_of_the_day_and_never_those_of_a_backfilled_bar(pass_setup, monkeypatch):
+    """22/12/2026 : 73 % des pools qu'une passe écrivait (30,8 Go le 20/12) étaient ceux de barres rattrapées, jamais relus. Les pools du
+    jour restent écrits : la passe suivante sur des données inchangées (week-end), une explication ou une mesure de dérive les relisent."""
+    today = _raw().index[-1]
+    without_cache = _run_pass(pass_setup, "without_cache")
+
+    root = pass_setup.tmp / "pools"
+    monkeypatch.setenv("PATRICK_FEATURE_CACHE", "1")
+    monkeypatch.setenv("PATRICK_FEATURE_CACHE_ROOT", str(root))
+    pool_cache.take_stats()
+    first = _run_pass(pass_setup, "first")
+    bars = _last_bars(root)
+    assert bars == [today] * (2 * len(pass_setup.candidates))     # base + paramétrique du jour, pour chaque modèle
+
+    pool_cache.take_stats()
+    second = _run_pass(pass_setup, "second")                      # mêmes données, signaux à refaire : les pools du jour sont relus
+    stats = pool_cache.take_stats()
+    assert stats["base"]["hits"] == stats["parametric"]["hits"] == len(pass_setup.candidates)
+    assert _last_bars(root) == bars
+
+    assert sum(r[12] == 1 for r in first) == 3 * 3                # les barres rattrapées sont bien écrites en base
+    assert first == without_cache and second == without_cache     # au bit près, pool écrit, relu ou seulement calculé
 
 
 def test_raw_cache_is_bounded():
