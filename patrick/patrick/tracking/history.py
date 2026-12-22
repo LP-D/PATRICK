@@ -1513,21 +1513,6 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
     trial_by_target = {target: (run_id, trial_id) for target, run_id, trial_id in resolved}
     trial_ids = [trial_id for _, _, trial_id in resolved]
     trial_placeholders = ",".join("?" for _ in trial_ids)
-
-    # INDEXED BY: without it, the query planner picks idx_pred_split
-    # (`split IN (...)`) over the trial_id-leading primary key -- driving
-    # from `split` scans most of the table (test/holdout together are the
-    # bulk of 12M rows) and filters trial_id as a residual check, instead
-    # of the other way around. Measured on the real DB: unindexed forced a
-    # 15s+ hang (same query, no LIMIT to bail out early unlike the
-    # single-row lookups in latest_predictions_by_target); forcing the PK
-    # index -- the same fix a human DBA would reach for first, short of the
-    # ANALYZE this database has never had (`sqlite_stat1` absent, out of
-    # scope for this pass, see "/" build report) -- brought it to 0.01s.
-    # `sqlite_autoindex_prediction_1` is SQLite's own name for `prediction`'s
-    # first (only) auto-generated index, backing the `(trial_id, ts)`
-    # PRIMARY KEY declared in migrations/0001_initial.sql -- stable as long
-    # as that PK's column order doesn't change.
     counts_by_trial = {t: past.directions for t, past in trial_history.read(conn, trial_ids).items()}
 
     auc_rows = conn.execute(

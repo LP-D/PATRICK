@@ -9,7 +9,7 @@ import pytest
 from test_fund_selection import World
 
 from patrick.core.clock import utc_today
-from patrick.fund import autopilot, store
+from patrick.fund import autopilot, selection, store
 from patrick.live import refresh as live_refresh
 from patrick.tracking import db as trackdb
 
@@ -205,6 +205,21 @@ def test_the_cells_a_fund_needs_are_predicted_first(monkeypatch, tmp_path):
 
     assert sorted((c.target, c.horizon) for c in first) == [("AAA", 1), ("DDD", 10)]
     assert [(c.target, c.horizon) for c in rest] == [("BBB", 5), ("CCC", 1)]          # l'ordre d'origine est gardé dans chaque lot
+
+
+def test_two_funds_with_the_same_rules_share_one_selection(monkeypatch, tmp_path):
+    db_path = str(tmp_path / "p.db")
+    conn = trackdb.connect(db_path)
+    World(conn, monkeypatch).cell("AAA", 1, live=[((utc_today() - timedelta(days=1)).isoformat(), 3, 0.6)], dm_p=0.01)
+    for name, capital, horizons in (("Petit", 5_000, [1]), ("Grand", 100_000, [1]), ("Autre", 5_000, [5])):
+        autopilot.configure(conn, store.create_strategy(conn, name, "CTO", capital, "2026-10-01"), {"tier": "dm", "horizons": horizons})
+    conn.close()
+    asked, real = [], selection.select_models
+    monkeypatch.setattr(selection, "select_models", lambda conn, policy: asked.append(policy.horizons) or real(conn, policy))
+
+    first, _ = live_refresh.split_for_funds([_candidate(1, "AAA", 1)], db_path)
+
+    assert len(first) == 1 and sorted(asked) == [(1,), (5,)]
 
 
 def test_without_any_fund_nothing_is_prioritised_and_a_failure_falls_back_to_the_original_order(monkeypatch, tmp_path):

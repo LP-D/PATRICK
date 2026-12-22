@@ -36,6 +36,7 @@ def _columns() -> str:
                                                      f"AVG({scored} y_true >= 2 END)", f"COUNT({scored} 1 END)"])
 
 
+# INDEXED BY (le nom que SQLite donne à l'index de la clé primaire) : sans lui, le planificateur part de `split` et parcourt presque toute la table
 _SQL = (f"SELECT trial_id, {_columns()} FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
         "WHERE trial_id IN ({marks}) AND split IN ('test', 'holdout') GROUP BY trial_id")
 _MEMO: dict[tuple[str, int], History] = {}

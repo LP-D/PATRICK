@@ -609,12 +609,12 @@ def _fund_cells(db_path: str | None = None) -> set[tuple[str, int]]:
 
     conn = trackdb.connect(db_path)
     try:
-        cells: set[tuple[str, int]] = set()
+        policies = {}                          # deux fonds aux mêmes règles (capital ou enveloppe différents) : une seule sélection
         for strategy in store.list_strategies(conn):
             stored = store.get_autopilot(conn, strategy["strategy_id"])
             if stored and stored.get("enabled"):
-                policy = dataclasses.replace(autopilot.Settings.from_dict(stored.get("settings")).selection, fresh_days=365)
-                cells |= {(m["target"], m["horizon"]) for m in selection.select_models(conn, policy)["selected"]}
+                policies[dataclasses.replace(autopilot.Settings.from_dict(stored.get("settings")).selection, fresh_days=365)] = None
+        cells: set[tuple[str, int]] = {(m["target"], m["horizon"]) for policy in policies for m in selection.select_models(conn, policy)["selected"]}
         for (config_json,) in conn.execute("SELECT config_json FROM fund_rule").fetchall():
             trial_id = json.loads(config_json).get("trial_id")
             row = conn.execute("SELECT run.target, run.horizon FROM trial JOIN run ON run.run_id = trial.run_id "
