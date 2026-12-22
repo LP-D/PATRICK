@@ -62,3 +62,15 @@ def test_an_archived_then_restored_history_is_never_stale(conn):
     assert trial_history.read(conn, [trial]) == {}
     conn.executemany("INSERT INTO prediction (trial_id, ts, split, y_true, y_pred, y_proba, p_up) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
     assert trial_history.read(conn, [trial]) == before
+
+
+def test_a_short_list_never_waits_for_a_view_being_computed(conn):
+    trial = _trial(conn, "a")
+    with trial_history._LOCK:          # une vue calcule son relevé : un second `with` sur ce verrou bloquerait le test
+        assert set(trial_history.read(conn, [trial])) == {trial}
+
+
+def test_the_order_is_the_same_from_the_base_and_from_memory(conn):
+    trials = [_trial(conn, name) for name in "abcdefghij"]
+    assert list(trial_history.read(conn, trials[5:])) == trials[5:]
+    assert list(trial_history.read(conn, reversed(trials))) == trials

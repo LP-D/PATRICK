@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from patrick.system import interprocess_lock
 
 _CHUNK = 500
+SHARED_FROM = 150          # en dessous, relire coûte moins que d'attendre une autre vue
 SPLITS = ("test", "holdout")
 
 
@@ -64,24 +65,30 @@ def _still_there(conn: sqlite3.Connection, trial_ids: list[int]) -> set[int]:
         trial_ids)}
 
 
+def _chunk_history(conn: sqlite3.Connection, db: str | None, chunk: list[int]) -> dict[int, History]:
+    known = [t for t in chunk if (db, t) in _MEMO]
+    there = _still_there(conn, known) if known else set()
+    out = {t: _MEMO[(db, t)] for t in there}
+    missing = [t for t in chunk if t not in there]
+    if missing:
+        found = _read(conn, missing)
+        out.update(found)
+        if db is not None:
+            done = conn.execute("SELECT trial.trial_id FROM trial JOIN run ON run.run_id = trial.run_id WHERE run.status = 'done' "
+                                f"AND trial.trial_id IN ({','.join('?' for _ in missing)})", missing)
+            _MEMO.update({(db, t): found[t] for (t,) in done if t in found})
+    return {t: out[t] for t in chunk if t in out}
+
+
 def read(conn: sqlite3.Connection, trial_ids: Iterable[int]) -> dict[int, History]:
-    """`{essai: relevé}` ; un essai sans ligne de test ni de holdout est absent."""
+    """`{essai: relevé}`, dans l'ordre des essais ; un essai sans ligne de test ni de holdout est absent. Une courte liste (fiche d'un actif)
+    n'attend jamais le verrou : une vue en cours de calcul peut le tenir une vingtaine de secondes."""
     db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
     ids = sorted({int(t) for t in trial_ids if t is not None})
+    if len(ids) < SHARED_FROM:
+        return _chunk_history(conn, db, ids) if ids else {}
     out: dict[int, History] = {}
     for start in range(0, len(ids), _CHUNK):
-        chunk = ids[start:start + _CHUNK]
         with _LOCK:
-            known = [t for t in chunk if (db, t) in _MEMO]
-            there = _still_there(conn, known) if known else set()
-            out.update((t, _MEMO[(db, t)]) for t in there)
-            missing = [t for t in chunk if t not in there]
-            if not missing:
-                continue
-            found = _read(conn, missing)
-            out.update(found)
-            if db is not None:
-                done = conn.execute("SELECT trial.trial_id FROM trial JOIN run ON run.run_id = trial.run_id WHERE run.status = 'done' "
-                                    f"AND trial.trial_id IN ({','.join('?' for _ in missing)})", missing)
-                _MEMO.update({(db, t): found[t] for (t,) in done if t in found})
+            out.update(_chunk_history(conn, db, ids[start:start + _CHUNK]))
     return out

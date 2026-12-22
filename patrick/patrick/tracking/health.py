@@ -11,6 +11,7 @@ import io
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,22 +60,42 @@ def _schtasks(run, *options: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+# Les tâches que PATRICK installe (`scripts/schtasks_*.ps1`, installeur) : interrogées par leur nom, 0,1 s chacune.
+KNOWN_TASKS = ("Patrick-Nightly", "PATRICK-Sync", "Patrick-NewsRefresh", "Patrick-Worker", "Patrick-DailyPredict", "Patrick-DailyDBBackup")
 TASK_PATHS_TTL_SECONDS = 600.0
 _task_paths: tuple[float, list[str]] | None = None
+_discovery: threading.Thread | None = None
+
+
+def _listed_task_paths(run) -> list[str]:
+    names = (row[0].strip() for row in _schtasks(run) if row)
+    return list(dict.fromkeys(n for n in names if n.lstrip("\\").lower().startswith(TASK_PREFIX.lower())))
+
+
+def _discover() -> None:
+    global _task_paths
+    try:
+        found = _listed_task_paths(None)
+    except (OSError, subprocess.SubprocessError):
+        found = [] if _task_paths is None else _task_paths[1]
+    _task_paths = (time.monotonic(), found)
 
 
 def _platform_task_paths(run) -> list[str]:
-    """Les tâches de la plateforme (`\\Patrick-Nightly`...), sans détail. Demander d'emblée le détail (`/V`) de toutes les tâches de Windows prenait
-    6 à 14 s (304 tâches, 22/12/2026), presque tout le temps de `/sante` ; la liste des noms, 1,2 s, puis 0,1 s de détail par tâche retenue.
-    La liste ne change qu'à une installation : gardée dix minutes."""
-    global _task_paths
-    if run is None and _task_paths is not None and time.monotonic() - _task_paths[0] < TASK_PATHS_TTL_SECONDS:
-        return _task_paths[1]
-    names = (row[0].strip() for row in _schtasks(run) if row)
-    found = list(dict.fromkeys(n for n in names if n.lstrip("\\").lower().startswith(TASK_PREFIX.lower())))
-    if run is None and found:
-        _task_paths = (time.monotonic(), found)
-    return found
+    """Chemins des tâches de la plateforme (`\\Patrick-Nightly`...). Lister les 304 tâches de Windows prend de 1 à plus de 40 s selon la charge
+    (22/12/2026), presque tout le temps de `/sante` : les tâches connues sont demandées par leur nom, la liste (une tâche ajoutée à la main) est
+    relue en arrière-plan toutes les dix minutes et complète l'affichage suivant."""
+    global _discovery
+    if run is not None:
+        return _listed_task_paths(run)
+    known = _task_paths
+    if (known is None or time.monotonic() - known[0] >= TASK_PATHS_TTL_SECONDS) and (_discovery is None or not _discovery.is_alive()):
+        _discovery = threading.Thread(target=_discover, name="health-tasks", daemon=True)
+        _discovery.start()
+    paths = {name.lower(): f"\\{name}" for name in KNOWN_TASKS}
+    for path in known[1] if known else []:
+        paths.setdefault(path.lstrip("\\").lower(), path)
+    return list(paths.values())
 
 
 def scheduled_tasks(run=None) -> list[dict]:

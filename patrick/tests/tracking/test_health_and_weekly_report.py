@@ -25,6 +25,7 @@ SCHTASKS = (
 def _no_remembered_tasks(monkeypatch):
     """La liste des tâches est gardée dix minutes par le processus : un test ne doit pas hériter de celles du vrai planificateur."""
     monkeypatch.setattr(health, "_task_paths", None)
+    monkeypatch.setattr(health, "_discovery", None)
 
 
 def _fake_run(stdout, calls=None):
@@ -61,16 +62,15 @@ def test_scheduled_tasks_keep_only_the_platforms_and_flag_a_failed_one():
     assert health.scheduled_tasks(missing) == [] and health._tasks(missing)["status"] == "unknown"
 
 
-def test_only_the_platforms_tasks_are_detailed_and_their_names_are_remembered(monkeypatch):
+def test_known_tasks_are_asked_by_name_and_the_others_found_in_the_background(monkeypatch):
     calls = []
     monkeypatch.setattr(health.subprocess, "run", _fake_run(SCHTASKS, calls))
 
-    first, second = health.scheduled_tasks(), health.scheduled_tasks()
-
-    assert first == second and [t["name"] for t in first] == ["Patrick-DailyPredict", "PATRICK-SauvegardeBase"]
-    detailed = [c[c.index("/TN") + 1] for c in calls if "/TN" in c]
-    assert detailed == ["\\Patrick-DailyPredict", "\\PATRICK-SauvegardeBase"] * 2          # jamais la tâche de Windows
+    assert [t["name"] for t in health.scheduled_tasks()] == ["Patrick-DailyPredict"]          # sans attendre la liste de Windows
+    health._discovery.join(10)
+    assert [t["name"] for t in health.scheduled_tasks()] == ["Patrick-DailyPredict", "PATRICK-SauvegardeBase"]
     assert len([c for c in calls if "/TN" not in c]) == 1                                  # la liste n'est relue qu'après dix minutes
+    assert not any("Microsoft" in part for c in calls for part in c)
 
 
 def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
