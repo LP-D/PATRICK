@@ -67,9 +67,13 @@ def test_registry_runs_the_fast_version_and_never_pykalman(monkeypatch):
 
 
 def test_scipy_pinv_of_a_positive_number_is_its_rounded_inverse():
-    """La seule étape opaque de pykalman en dimension 1. Toute la plage que laisse passer `local_level_filter`."""
+    """La seule étape opaque de pykalman en dimension 1. Toute la plage que laisse passer `local_level_filter`, et surtout le voisinage des
+    planchers : 1e-6 pour `kalman`, 1e-12 pour `kalman_mm` (`kalman_variants._FLOOR`)."""
     rng = np.random.default_rng(0)
-    xs = np.exp(rng.uniform(np.log(1e-6), np.log(kalman_fast._MAX_MAGNITUDE), 2000)).tolist()
+    lo, hi = kalman_fast._MIN_MAGNITUDE, kalman_fast._MAX_MAGNITUDE
+    xs = [1e-12, 2e-12, 1.0 + 1e-12, 1e-6]
+    for a, b, n in [(1e-13, 1e-6, 2000), (1e-6, 1e6, 2000), (lo, 1e-13, 1000), (1e6, hi, 1000)]:
+        xs += np.exp(rng.uniform(np.log(a), np.log(b), n)).tolist()
     assert [float(linalg.pinv(np.array([[x]]))[0, 0]).hex() for x in xs] == [(1.0 / x).hex() for x in xs]
 
 
@@ -150,7 +154,8 @@ def test_overflowing_variance_raises_like_the_original():
 
 def test_filter_refuses_parameters_outside_the_verified_range():
     v = np.arange(5.0)
-    for r, q in [(np.nan, 1.0), (1.0, np.nan), (np.inf, 1.0), (1.0, np.inf), (0.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (1e101, 1.0)]:
+    for r, q in [(np.nan, 1.0), (1.0, np.nan), (np.inf, 1.0), (1.0, np.inf), (0.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (1e101, 1.0), (1e-101, 1.0),
+                 (1e-101, 0.0)]:
         assert kalman_fast.local_level_filter(v, 0.0, r, q) is None
     assert kalman_fast.local_level_filter(np.array([1.0, np.inf, 2.0]), 0.0, 1.0, 1.0) is None
 
