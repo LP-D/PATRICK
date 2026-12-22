@@ -620,10 +620,20 @@ def _reserved(symbol: str, db_path: str | None) -> Iterator[bool]:
             lock.__exit__(None, None, None)
 
 
+def _venue(target: str) -> tuple[str, str]:
+    """Place de cotation d'une cible, pour savoir si d'autres actifs y ont coté : dans une même région du calendrier (Tokyo et Hong Kong, Paris et
+    Francfort), les jours fériés diffèrent. Un indice hors des États-Unis n'a pas de suffixe de place : il est seul dans la sienne."""
+    symbol = split_run_label(target)[0]
+    asset_class = classify_asset_class(symbol)
+    if symbol.startswith("^") and asset_class not in ("equities_us", "volatility_index"):
+        return asset_class, symbol
+    return asset_class, symbol.rpartition(".")[2] if "." in symbol else ""
+
+
 def predict_for_funds(candidates: list[PredictCandidate], run, db_path: str | None = None) -> RunSummary:
     """Les prédictions utiles aux fonds, juste avant leur cycle : `run(candidats)` une fois, puis une seconde pour les modèles qui n'ont toujours
     pas la dernière clôture de leur marché. Deux cas : le marché a clôturé pendant la phase (minuit UTC pour les cryptos et les devises), ou la
-    source n'avait pas encore la barre de cet actif alors que d'autres du même marché l'ont eue (sinon : jour férié, rien à redemander)."""
+    source n'avait pas encore la barre de cet actif alors que d'autres de la même place l'ont eue (sinon : jour férié, rien à redemander)."""
     begun = utc_now()
     summary = run(candidates)
     if getattr(summary, "aborted", None) or getattr(summary, "stopped", None):
@@ -633,9 +643,6 @@ def predict_for_funds(candidates: list[PredictCandidate], run, db_path: str | No
     def closed(candidate: PredictCandidate, now: datetime) -> date:
         return last_closed_session(split_run_label(candidate.target)[0], "yfinance", now)
 
-    def market(candidate: PredictCandidate) -> str:
-        return classify_asset_class(split_run_label(candidate.target)[0])
-
     conn = _open_failure_tracker(db_path)
     try:
         due = [c for c in candidates if _is_due(conn, c, ended)]
@@ -643,8 +650,8 @@ def predict_for_funds(candidates: list[PredictCandidate], run, db_path: str | No
         if conn is not None:
             conn.close()
     still_due = {c.run_id for c in due}
-    open_markets = {market(c) for c in candidates if c.run_id not in still_due}
-    late = [c for c in due if closed(c, ended) > closed(c, begun) or market(c) in open_markets]
+    open_venues = {_venue(c.target) for c in candidates if c.run_id not in still_due}
+    late = [c for c in due if closed(c, ended) > closed(c, begun) or _venue(c.target) in open_venues]
     if late:
         logger.info("%d modèle(s) des fonds sans la dernière clôture de leur marché : repris avant le cycle.", len(late))
         again = run(late)

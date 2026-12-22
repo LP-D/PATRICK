@@ -89,7 +89,7 @@ partant du même cours. Désormais :
 - un actif n'est calculé que par un processus à la fois (`~/.patrick/patrick.db.live-locks/`, un petit fichier vide par actif ; le système libère
   le verrou d'un processus arrêté). L'autre passe continue avec l'actif suivant et y revient à la fin ;
 - avant le cycle des fonds, sont repris une fois les modèles dont le marché a clôturé pendant la phase (cryptos et devises à minuit UTC), et
-  ceux dont la clôture manquait à la source alors que d'autres actifs du même marché l'avaient.
+  ceux dont la clôture manquait à la source alors que d'autres actifs de la même place l'avaient.
 
 Pour tout refaire : `python scripts/daily_predict.py --force-predictions`, combinable avec `--funds-only` et `--skip-funds`. La première passe
 après la mise à jour calcule tout une fois (aucune trace encore). Les jours fériés ne sont pas connus : les modèles de la place fermée sont refaits à

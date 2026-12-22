@@ -34,7 +34,7 @@ L'application et la tâche de nuit font chacune leur passe de prédictions, sans
    réservé continue avec le suivant et y revient à la fin, où il n'y a le plus souvent plus rien à faire.
 4. **Le cycle des fonds garde ses signaux frais** : il part quand chaque modèle des fonds a été calculé après sa dernière clôture, ou
    tenté. Juste avant, sont repris une fois les modèles dont le marché a clôturé pendant la phase, et ceux dont la clôture manquait à la source
-   alors que d'autres actifs du même marché l'avaient.
+   alors que d'autres actifs de la même place l'avaient (si aucun ne l'a, c'est un jour férié).
 5. **Une passe terminée depuis moins de 12 h ne dispense plus d'une nouvelle passe** si un modèle est en retard d'une clôture. Sans cela, une
    passe de l'application finie à 17 h aurait fait manquer le signal du soir.
 6. `--force-predictions` recalcule tout, y compris avec `--funds-only` et `--skip-funds`.
@@ -44,8 +44,8 @@ L'application et la tâche de nuit font chacune leur passe de prédictions, sans
 La barre Yahoo `=X` datée J porte le cours du DÉBUT de J (ADR 0007). Vérifié sur 629 instantanés de 12 paires : téléchargé entre 0 h et 4 h UTC
 le jour J, le cours est à 4 points de base de la barre finale de J ; entre 20 h et 24 h, il est à 25 points de base de celle de J et à 4 de
 celle de J+1. Attendre 22 h UTC donnerait un signal sur un mouvement déjà passé. Une paire se lit donc dès minuit UTC le jour J : c'est
-l'heure de la passe de l'application (0 h à 0 h 30 UTC), et la barre de J est alors déjà publiée dans 48 instantanés sur 54. Un seuil à 1 h
-l'aurait laissée à la nuit suivante, à 22 h. `DX-Y.NYB` cote une vraie clôture et suit la règle générale.
+l'heure de la passe de l'application (0 h à 0 h 30 UTC). La barre de J est alors le plus souvent déjà publiée : 48 instantanés sur 54 entre
+0 h et 0 h 30 UTC, 77 sur 107 entre 0 h et 2 h (petits effectifs après 0 h 30). Un seuil à 1 h l'aurait laissée à la nuit suivante, à 22 h. `DX-Y.NYB` cote une vraie clôture et suit la règle générale.
 
 ## Conséquences
 
@@ -62,6 +62,8 @@ l'aurait laissée à la nuit suivante, à 22 h. `DX-Y.NYB` cote une vraie clôtu
 - Jours fériés : chaque passe refait les modèles de la place fermée, sans rien écrire. Et comme ils restent « à faire », une passe récente ne
   dispense plus la suivante ce jour-là (décision 5).
 - Une série explicative peut elle aussi manquer sa dernière barre ; la protection ne porte que sur la cible.
+- Si la barre d'une paire `=X` des fonds manque encore à la reprise faite avant le cycle, la paire n'est revue qu'à la nuit suivante, à 22 h
+  UTC, quand sa barre porte déjà presque le cours du lendemain.
 - Une devise calculée tard dans la journée lit un cours éloigné du début de journée, et le jugement de ce signal est flatté d'autant. Déjà le cas
   avant : du 8 au 22/12, 833 des 2 264 signaux de devises écrits le jour même l'ont été après midi UTC.
 - Les ordres simulés des fonds sont datés du lendemain du signal, à l'ouverture, quelle que soit l'heure du calcul. Si la nuit n'a pas tourné et que

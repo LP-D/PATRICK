@@ -201,6 +201,23 @@ def test_a_close_missing_at_the_source_is_asked_again_before_the_fund_cycle(worl
     assert batches == [["AAA_1", "BBB_1"], *again] and len(summary.outcomes) == 2
 
 
+@pytest.mark.parametrize(("closed_today", "open_today"), [("0700.HK", "7203.T"), ("^HSI", "7203.T"), ("MC.PA", "SAP.DE"), ("^FCHI", "^GDAXI"),
+                                                          ("DX-Y.NYB", "EURUSD=X")])
+def test_a_holiday_on_one_exchange_is_not_taken_for_a_missing_close(world, closed_today, open_today):
+    """Le 25/12, Tokyo cote et Hong Kong non : même région du calendrier, places différentes. Sans cela, tous les modèles de la place fermée
+    seraient calculés deux fois avant le cycle."""
+    batches = []
+
+    def run(batch):
+        batches.append([c.target for c in batch])
+        for c in batch:
+            world.mark(c.run_id, through="2026-12-18" if c.target == closed_today else None)
+        return refresh.RunSummary(outcomes=[refresh.PredictOutcome(c, True) for c in batch])
+
+    refresh.predict_for_funds([_cand(closed_today), _cand(open_today)], run, world.db)
+    assert batches == [[closed_today, open_today]]
+
+
 def _recent(now: datetime, hours: float = 3) -> None:
     refresh.pass_state_path().write_text(json.dumps(
         {"running": False, "finished_at": (now - timedelta(hours=hours)).isoformat(), "finished_source": "app", "total": 2, "done": 2}),
