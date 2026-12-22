@@ -58,6 +58,12 @@ def test_the_frame_opens_with_metrics_and_lazy_blocks(env):
     assert "earn-textarea" in resp.text and 'type="date"' in resp.text
 
 
+def test_title_fragment_with_no_history_renders_empty_state(env):
+    response = TestClient(app).get("/fragments/earn-title?symbol=EMPTY")
+    assert response.status_code == 200
+    assert "Aucun événement mesuré pour ce titre" in response.text
+
+
 def test_the_page_is_registered_in_the_navigation(env):
     from patrick.webapp import nav_registry
     assert "/resultats" in nav_registry.registered_routes()
