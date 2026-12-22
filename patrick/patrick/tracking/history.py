@@ -27,7 +27,7 @@ from patrick.config.targets import is_withdrawn_target
 from patrick.data import quality as quality_module
 from patrick.selection import stability as stability_module
 from patrick.tracking import champions as trackchampions
-from patrick.tracking import class_balance, live_rows, method_tags
+from patrick.tracking import class_balance, live_rows, method_tags, trial_history
 from patrick.tracking import db as trackdb
 from patrick.tracking import holdout_diagnostic as trackholdout
 from patrick.tracking import stats as trackstats
@@ -1039,39 +1039,10 @@ def holdout_brier_skill(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[
     holdout : > 0, les probabilités en disent plus que le taux de base ; < 0, moins (une P(hausse) affichée à lire avec prudence).
     `{trial_id: {"skill", "brier", "n"}}`, essais d'au moins `RELIABILITY_MIN_ROWS` lignes avec P(hausse) seulement."""
     out: dict[int, dict] = {}
-    ids = sorted({int(t) for t in trial_ids if t is not None})
-    for start in range(0, len(ids), 500):
-        chunk = ids[start:start + 500]
-        for trial_id, brier, base, n in conn.execute(
-                "SELECT trial_id, AVG((p_up - (y_true >= 2)) * (p_up - (y_true >= 2))), AVG(y_true >= 2), COUNT(*) "
-                "FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-                f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split = 'holdout' AND p_up IS NOT NULL AND y_true IS NOT NULL "
-                "GROUP BY trial_id", chunk):
-            if n < RELIABILITY_MIN_ROWS or base is None or not 0 < base < 1:
-                continue
-            out[int(trial_id)] = {"skill": round(1 - brier / (base * (1 - base)), 4), "brier": round(brier, 4), "n": int(n)}
-    return out
-
-
-def _direction_counts(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, tuple[int, int, int, int]]]:
-    """`{essai: {"test" | "holdout": (n, n_hausse, n_prédit_hausse, n_hausse_bien_prédite)}}` des prédictions dont l'issue est connue ; un
-    segment sans ligne est absent.
-
-    SQLite compte lui-même, essai par essai dans l'ordre de la clé primaire. Rapporter chaque ligne à Python pour en tirer ces quatre nombres
-    créait une vingtaine de millions de tuples sur la vraie base (plusieurs Go de mémoire, 142 s, le 22/12/2026)."""
-    up_true, up_pred = "y_true >= 1.5", "y_pred >= 1.5"          # classe arrondie à 2 ou 3 (`_CLASS_DIRECTION`)
-    sums = ", ".join(f"TOTAL(split = '{split}'), TOTAL(split = '{split}' AND {up_true}), TOTAL(split = '{split}' AND {up_pred}), "
-                     f"TOTAL(split = '{split}' AND {up_true} AND {up_pred})" for split in ("test", "holdout"))
-    out: dict[int, dict[str, tuple[int, int, int, int]]] = {}
-    ids = sorted(set(trial_ids))
-    for start in range(0, len(ids), 500):
-        chunk = ids[start:start + 500]
-        for trial_id, *values in conn.execute(
-                f"SELECT trial_id, {sums} FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-                f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split IN ('test', 'holdout') AND y_true IS NOT NULL "
-                "GROUP BY trial_id", chunk):
-            test, holdout = tuple(int(v) for v in values[:4]), tuple(int(v) for v in values[4:])
-            out[trial_id] = {name: c for name, c in (("test", test), ("holdout", holdout)) if c[0]}
+    for trial_id, past in trial_history.read(conn, trial_ids).items():
+        brier, base, n = past.brier or (0.0, 0.0, 0)
+        if n >= RELIABILITY_MIN_ROWS and 0 < base < 1:
+            out[trial_id] = {"skill": round(1 - brier / (base * (1 - base)), 4), "brier": round(brier, 4), "n": n}
     return out
 
 
@@ -1134,7 +1105,7 @@ def direction_metrics_by_target_and_horizon(conn: sqlite3.Connection, targets: l
     trial_placeholders = ",".join("?" for _ in trial_ids)
     run_placeholders = ",".join("?" for _ in run_ids)
 
-    counts_by_trial = _direction_counts(conn, trial_ids)
+    counts_by_trial = {t: past.directions for t, past in trial_history.read(conn, trial_ids).items()}
 
     auc_rows = conn.execute(
         f"SELECT trial_id, AVG(value) FROM fold_metric "
@@ -1520,7 +1491,7 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
        instead of one `_avg_metric()` call per target.
 
     Precision, recall and F1 come from counts SQLite makes itself
-    (`_direction_counts`): the rows never reach Python."""
+    (`trial_history`): the rows never reach Python."""
     if not targets:
         return {}
     placeholders = ",".join("?" for _ in targets)
@@ -1557,7 +1528,7 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
     # first (only) auto-generated index, backing the `(trial_id, ts)`
     # PRIMARY KEY declared in migrations/0001_initial.sql -- stable as long
     # as that PK's column order doesn't change.
-    counts_by_trial = _direction_counts(conn, trial_ids)
+    counts_by_trial = {t: past.directions for t, past in trial_history.read(conn, trial_ids).items()}
 
     auc_rows = conn.execute(
         f"SELECT trial_id, AVG(value) FROM fold_metric "

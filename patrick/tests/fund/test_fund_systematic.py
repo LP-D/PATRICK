@@ -285,7 +285,7 @@ def test_the_selector_counts_a_finished_models_history_once_but_sees_new_signals
     def segments():
         statements.clear()
         found = [(m["segments"], m["pup_segments"]) for m in systematic.available_models(conn)]
-        return found, sum("GROUP BY split" in s for s in statements)
+        return found, sum("AVG(" in s and "FROM prediction" in s for s in statements)
 
     first, counted = segments()
     assert counted == 1 and first == [({"holdout": len(SCORES)}, {"holdout": len(SCORES)})]
