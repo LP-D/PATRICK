@@ -46,8 +46,24 @@ def _apply_session_lag(yf_df: pd.DataFrame, tickers: list[str], objective: Objec
     return out
 
 
+def _follow_served_bars(store: DataStore, yf_df: pd.DataFrame, yf_reported: pd.DataFrame, partial: dict, symbols: dict[str, str]) -> None:
+    """Séries tronquées par le lot et gardées par le repli de `download_universe` : leur copie en cache a jusqu'à 7 jours, et le lot vient
+    de servir la barre du jour. Elles suivent les vraies barres (`history_repair.known_bars`), sur place, avant le décalage de séance.
+    Aucune requête de plus : les barres sont déjà là. Un échec laisse la copie telle quelle, il ne casse jamais une ingestion."""
+    for col in [c for c in partial if c in yf_df.columns]:
+        try:
+            bars = history_repair.known_bars(store, col, symbols.get(col, col), partial[col])
+            if bars.empty:
+                continue
+            yf_df[col] = history_repair.follow_bars(yf_df[col], bars, yf_df.index, lagged=False)
+            yf_reported[col] = yf_reported[col].fillna(bars.reindex(yf_reported.index))
+        except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
+            print(f"  [REPAIR] {col}: cached copy kept as is ({type(exc).__name__}: {exc}).")
+
+
 def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[str, str], partial: dict,
-                         objective: ObjectiveConfig, requested_end: pd.Timestamp, issues: list) -> dict[str, pd.Series]:
+                         objective: ObjectiveConfig, requested_end: pd.Timestamp, calendar: pd.DatetimeIndex,
+                         issues: list) -> dict[str, pd.Series]:
     """Reprend dans les instantanés du magasin l'historique des séries que le fournisseur ne sert plus en entier
     (`data/history_repair.py`) ; leurs exclusions sortent de `issues`. Une panne de la reprise ne casse jamais une ingestion :
     les séries restent alors exclues, comme avant."""
@@ -56,7 +72,7 @@ def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[
         lagged = {c for c, t in lost.items() if session_lag_days(t, "yfinance", objective.target_symbol, objective.target_source,
                                                                  rule=objective.session_rule)}
     try:
-        restored, observed = history_repair.restore(store, cache_key, pit, lost, partial, lagged, requested_end)
+        restored, observed = history_repair.restore(store, cache_key, pit, lost, partial, lagged, requested_end, calendar)
     except Exception as exc:  # noqa: BLE001 -- la reprise est un secours, jamais une cause d'échec
         print(f"  [REPAIR] history repair failed ({type(exc).__name__}: {exc}) -- series stay excluded.")
         return {}
@@ -421,6 +437,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # Séries que le fournisseur ne sert plus (ou plus en entier) : relevées AVANT les portes de qualité, qui écartent pour une
         # autre raison (contenu de la série) et dont les exclusions ne sont jamais reprises.
         lost = {c: t for c, t in reverse.items() if c not in yf_df.columns and c != target.name}
+        _follow_served_bars(store, yf_df, yf_reported, partial, reverse)
         store.record_series_observations(
             {reverse.get(c, c): _last_date(yf_reported[c]) for c in yf_reported.columns}, source="yfinance")
         if dq.ingest_version >= 1:
@@ -443,7 +460,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                                                 window_start=window_start)
             yf_df = yf_df.drop(columns=[c for c in to_drop if c in yf_df.columns])
         if lost:
-            repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end, issues)
+            repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end,
+                                            yf_df.index if len(yf_df) else df.index, issues)
             for series in repaired.values():
                 yf_df = yf_df.join(series, how="outer")
         df = df.join(yf_df, how="outer")

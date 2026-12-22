@@ -426,6 +426,23 @@ class DataStore:
     def series_observation(self, symbol: str) -> dict | None:
         return self._read_series_index().get(symbol)
 
+    def _provider_bars_path(self) -> str:
+        return os.path.join(self.root, "_provider_bars.json")
+
+    def provider_bars(self, symbol: str) -> pd.Series:
+        """Les barres enregistrées d'une série que le fournisseur tronque (`data/history_repair.py`), par date ; vide si aucune."""
+        bars = _read_json(self._provider_bars_path()).get(symbol) or {}
+        return pd.Series(list(bars.values()), index=pd.DatetimeIndex(list(bars)), dtype=float).sort_index()
+
+    def record_provider_bars(self, symbol: str, bars: pd.Series) -> None:
+        """Ajoute `bars` à celles de la série : pour une même date, la dernière captée gagne (la barre du jour bouge jusqu'à la clôture).
+        Au plus `history_repair.KEEP_BARS` par série."""
+        from patrick.data.history_repair import KEEP_BARS
+
+        with update_json(self._provider_bars_path(), sort_keys=True) as idx:
+            merged = {**(idx.get(symbol) or {}), **{str(d.date()): float(v) for d, v in bars.items()}}
+            idx[symbol] = {day: merged[day] for day in sorted(merged)[-KEEP_BARS:]}
+
     def info(self) -> dict:
         return self._read_index()
 
