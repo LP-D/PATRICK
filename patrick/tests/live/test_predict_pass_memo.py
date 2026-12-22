@@ -242,7 +242,7 @@ def _bounds_at(setup, t) -> tuple[float, float]:
 
 def test_window_value_model_backfill_bars_skip_the_as_of_pool(window_value_pass, monkeypatch):
     """22/12/2026 : un GRU « valeur exacte » reconstruisait à chaque passe le pool de chacune de ses barres de rattrapage (jusqu'à 30),
-    réglait ses bornes, puis sautait la barre sans rien écrire (2,7 h de la passe du 20/12 pour 110 modèles)."""
+    réglait ses bornes, puis sautait la barre sans rien écrire."""
     today = window_value_pass.raw.index[-1]
     expected = _bounds_at(window_value_pass, today)
     built, used = _spy_as_of(monkeypatch), _spy_bounds(monkeypatch)
