@@ -147,7 +147,7 @@ jamais le dossier partagé : il s'affiche même quand Google Drive est arrêté.
   `~/.patrick/backups`); la publication est refusée si le partage contient des données pas encore fusionnées;
   `patrick sync push --to <dossier>` manuel est refusé dans ce cas (`--force` pour écraser).
 
-### Modèles manquants (ADR 0050)
+### Modèles manquants (ADR 0049)
 
 Un run peut arriver sans son fichier de modèle, si l'autre PC ne l'a pas trouvé au moment de l'envoi. Son champion ne prend alors la place
 d'aucun champion d'ici : il attend son modèle. **Santé** > « Fichiers des champions » compte ceux qui n'ont pas le leur.

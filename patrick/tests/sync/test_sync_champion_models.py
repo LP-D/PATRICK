@@ -184,3 +184,20 @@ def test_a_restoration_cut_short_leaves_our_champion_in_title(pc1, pc2, share, m
     assert not _path(pc2, "a").exists() and sync_merge.apply_pending_champions(str(pc2.db)) == ([], 0)
     assert _in_title(pc2.db) == [("b", OLD, 1)]
     assert [r[:3] for r in _rows(pc2.db, "sync_champion_pending")] == [("CELLULE", 5, "a")]
+
+
+@pytest.mark.parametrize(("path", "published"), [
+    ("runs\\mon_run\\X_best_model_h5.joblib", "runs/mon_run/X_best_model_h5.joblib"),
+    ("D:\\Donnees de jeanne\\models\\12\\x.joblib", "absent/x.joblib"),
+    ("/srv/jeanne/models/12/x.joblib", "absent/x.joblib"),
+])
+def test_the_folder_of_a_lost_model_never_leaves_the_pc(pc1, path, published):  # noqa: F811
+    """Le chemin complet d'un modèle perdu peut porter le nom d'utilisateur hors du dossier personnel : la publication était refusée."""
+    pc1.seed(["a"])
+    _exec(pc1.db, "UPDATE trial SET artifact_path = CASE is_best WHEN 1 THEN ? END", path)
+    conn = sync.sqlite3.connect(pc1.db)
+    try:
+        assert sync._collect_models_by_content(conn, []) == ([], {}, [published])
+    finally:
+        conn.close()
+    assert _q(pc1.db, "SELECT artifact_path FROM trial WHERE artifact_path IS NOT NULL") == [(published,)]

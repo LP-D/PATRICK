@@ -1,8 +1,7 @@
-"""Rapporte du partage les fichiers de modèle qui manquent sur ce PC (`patrick champions restore-models`, ADR 0050).
+"""Rapporte du partage les fichiers de modèle qui manquent sur ce PC (`patrick champions restore-models`, ADR 0049).
 
 Le 22/12/2026, 432 des 5 601 champions en titre ici n'avaient pas leur fichier. 394 étaient arrivés par les lots 1 à 14 de l'autre PC, partis
-d'une copie de PATRICK qui ne voyait pas ses entraînements : les runs sont venus sans leur modèle. La publication complète du même PC, faite
-depuis la bonne copie, les contient tous.
+sans aucun modèle. La publication complète du même PC les contient tous.
 
 Un modèle n'est rapporté que s'il est prouvé être le bon :
 

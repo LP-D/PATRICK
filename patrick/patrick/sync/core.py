@@ -48,7 +48,7 @@ import time
 import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from patrick.core import paths
 from patrick.core import settings as settings_mod
@@ -177,10 +177,10 @@ def _neutralise_runtime_state(conn: sqlite3.Connection) -> None:
 
 
 def _anonymise(path: str) -> str:
-    """Chemin sans séparateur Windows ni dossier personnel (pour le manifeste)."""
+    """Chemin publié d'un modèle introuvable ici. Relatif (`runs/...`), il reste le même ; complet, il ne garde que son nom de fichier : le
+    dossier d'un PC ne sert à rien à l'autre, et le nom d'utilisateur qu'il porte parfois ferait refuser toute la publication."""
     norm = path.replace("\\", "/")
-    home = str(Path.home()).replace("\\", "/")
-    return norm.replace(home, "~") if home else norm
+    return f"absent/{norm.rsplit('/', 1)[-1]}" if norm.startswith("/") or PureWindowsPath(norm).drive else norm
 
 
 def _gzip_file(src: Path, dest: Path) -> None:

@@ -1,4 +1,4 @@
-# ADR 0050 — Un champion garde son fichier de modèle
+# ADR 0049 — Un champion garde son fichier de modèle
 
 Date : 2026-12-23. Statut : proposée (restauration à appliquer par Léon). Code : `sync/merge.py` (`_can_take_the_title`, `_merge_champions`,
 `_apply_pending`), `sync/core.py` (`_point_nowhere`), `sync/packets.py` (`send`), `tracking/export.py` (`_model_path`),
@@ -15,7 +15,7 @@ des prédictions saute un modèle sans fichier sans le compter en échec. Trois 
 - **394 : jamais arrivés, par les lots 1 à 14 du PC 2**, écrits d'un trait le 18/12 à 10 h 02 UTC. Les lots 1 à 15 portent 704 runs et aucun modèle : `models.included`
   vaut 0, chaque fichier est noté introuvable chez l'expéditeur. Ces lots ont été écrits par une copie de PATRICK plus ancienne que celle
   qui entraînait (schéma 71 pour des runs entraînés sous le schéma 72). Un chemin relatif (`runs/...`) se cherche dans le dossier du code
-  qui tourne : cette copie ne voyait pas les entraînements de l'autre. Depuis le lot 19 (12 h 33 UTC), l'expéditeur est à jour et les
+  qui tourne : cette copie ne voyait sans doute pas les entraînements de l'autre (à confirmer sur le PC 2). Depuis le lot 19 (12 h 33 UTC), l'expéditeur est à jour et les
   modèles arrivent.
   La réception acceptait un run sans modèle et couronnait son champion. 148 cellules ont ainsi perdu un champion qui avait son fichier
   (141 remplacements le 18/12, 27 le 19/12 par un lot qui couronnait des runs déjà reçus, dont 20 cellules deux fois).
@@ -36,7 +36,8 @@ Aucun ménage n'a effacé ces fichiers. Les lots 23 et suivants ne risquent rien
 2. **Un run fusionné sans son modèle reçoit un chemin qui ne mène à rien**, comme par un lot. Son chemin relatif pouvait désigner ici le
    modèle d'un autre run.
 3. **L'envoi dit combien de modèles il n'a pas trouvés**, et depuis quel dossier (Réglages > Partage). Le run part quand même : ses
-   résultats restent utiles.
+   résultats restent utiles. Le dossier local d'un modèle introuvable ne sort plus du PC : le nom d'utilisateur qu'il porte parfois
+   faisait refuser toute la publication.
 4. **Un run n'écrase plus le modèle d'un autre** : la fin de l'identifiant du run est toujours dans le nom du fichier, même si le nom
    habituel est libre. C'est peut-être celui que cite un champion dont le fichier a disparu : le ré-entraîner lui donnerait, sans rien
    dire, le modèle de son challenger. L'élagage ne supprime plus un fichier qu'un autre essai cite encore.
