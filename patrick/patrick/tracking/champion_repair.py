@@ -48,12 +48,7 @@ def _successor(conn: sqlite3.Connection, run_id: str) -> tuple[str, float | None
 
 def model_here(artifact_path: str | None) -> bool:
     """Le modèle est-il sur ce PC ? Un chemin relatif l'est au dossier de travail du worker (`usage.artifact_roots`)."""
-    if not artifact_path:
-        return False
-    rel = Path(artifact_path.replace("\\", "/"))
-    if rel.is_absolute():
-        return rel.is_file()
-    return any((root / rel).is_file() for root in usage.artifact_roots())
+    return usage.find_model(artifact_path) is not None
 
 
 def _heir(conn: sqlite3.Connection, zombie: str, present: set[str], discarded: set[str]) -> tuple[str | None, float | None, int]:

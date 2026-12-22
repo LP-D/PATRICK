@@ -440,6 +440,10 @@ def send(folder: str, db_path: str, out: dict, *, store_root: str | None = None,
     except Exception as exc:  # noqa: BLE001 -- un défaut d'ici ne doit retenir ni les fonds, ni le patrimoine, ni la publication complète
         out["skipped"].append(f"envoi des runs, erreur inattendue : {type(exc).__name__} : {exc}")
     out["skipped"] += [f"envoi des runs, laissé de côté : {line}" for line in refused]
+    if lost := sum(len(m["models"]["missing"]) for m in sent):
+        # Le 18/12/2026, une copie de PATRICK qui ne voyait pas les entraînements a envoyé 704 runs sans un seul modèle, et rien ne le disait.
+        out["skipped"].append(f"envoi des runs : {lost} modèle(s) introuvable(s) depuis {core._project_dir()}, runs envoyés sans leur fichier "
+                              "(l'autre PC garde ses champions). Vérifier que la synchronisation est lancée depuis le PATRICK qui entraîne")
     if sent:
         size = f"{sum(m['uploaded'] for m in sent) / 1e6:.1f}".replace(".", ",")
         runs, jobs = sum(len(m["runs"]) for m in sent), sum(len(m["jobs"]) for m in sent)

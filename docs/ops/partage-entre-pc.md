@@ -147,6 +147,19 @@ jamais le dossier partagé : il s'affiche même quand Google Drive est arrêté.
   `~/.patrick/backups`); la publication est refusée si le partage contient des données pas encore fusionnées;
   `patrick sync push --to <dossier>` manuel est refusé dans ce cas (`--force` pour écraser).
 
+### Modèles manquants (ADR 0050)
+
+Un run peut arriver sans son fichier de modèle, si l'autre PC ne l'a pas trouvé au moment de l'envoi. Son champion ne prend alors la place
+d'aucun champion d'ici : il attend son modèle. **Santé** > « Fichiers des champions » compte ceux qui n'ont pas le leur.
+
+```
+patrick champions restore-models            # simulation : ce que le partage peut rendre, rien n'est écrit
+patrick champions restore-models --apply    # copie les fichiers, contrôlés un par un
+patrick champions restore-models --all      # tous les runs, pas seulement les champions
+```
+
+La commande lit la publication complète du partage. Elle ne remplace et ne supprime rien ; interrompue, elle reprend où elle en était.
+
 ## Partage manuel (GitHub ou dossier)
 
 `patrick sync` copie un état **assaini** de `~/.patrick` vers un partage, et le restaure sur l'autre PC.

@@ -48,7 +48,7 @@ import time
 import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from patrick.core import paths
 from patrick.core import settings as settings_mod
@@ -510,11 +510,27 @@ def _restore_store_any(files: dict, manifest: dict, store_root: str, snapshot_id
 
 def _restore_models_merged_any(files: dict, manifest: dict, models_dir: str, work_db: str, offset: int,
                                new_src_ids: set[int]) -> int:
+    _point_nowhere(work_db, models_dir, offset, new_src_ids)
     if sync_tree.is_tree(manifest):
         return (_restore_models_merged_tree(files[TREE_ROOT], manifest, models_dir, work_db, offset, new_src_ids)
                 if sync_tree.MODELS_INDEX_REL in manifest["files"] else 0)
     return (_restore_models_merged(files[MODELS_ASSET], models_dir, work_db, offset, new_src_ids)
             if MODELS_ASSET in files else 0)
+
+
+def _point_nowhere(work_db: str, models_dir: str, offset: int, new_src_ids: set[int]) -> None:
+    """Avant la copie des modèles d'une fusion, chaque essai importé reçoit le chemin où le sien sera rangé. Celui dont l'autre PC n'avait plus
+    le fichier garde ce chemin, qui ne mène à rien : l'ancien (`runs/mon_run/X/X_best_model_h5.joblib`) désigne parfois, ici, le modèle d'un
+    autre run. Même règle que la réception des lots (`reception._models`)."""
+    conn = sqlite3.connect(work_db)
+    try:
+        rows = conn.execute("SELECT trial_id, artifact_path FROM trial WHERE artifact_path IS NOT NULL AND trial_id > ?", (offset,)).fetchall()
+        with conn:
+            conn.executemany("UPDATE trial SET artifact_path = ? WHERE trial_id = ?",
+                             [(str(Path(models_dir) / str(trial_id) / PurePosixPath(path.replace("\\", "/")).name), trial_id)
+                              for trial_id, path in rows if trial_id - offset in new_src_ids])
+    finally:
+        conn.close()
 
 
 # --------------------------------------------------------------------------
@@ -1276,6 +1292,7 @@ def _merge_in_place(files: dict, manifest: dict, incoming: Path, *, db_path: str
                 if adopt_personal and manifest.get("personal_included") else {})
     models = _restore_models_merged_any(files, manifest, models_dir or str(paths.models_dir()),
                                         db_path, report["trial_offset"], set(report["new_trial_ids"]))
+    report["added"]["champion"] += sync_merge.apply_pending_champions(db_path)[1]       # ils attendaient leur modèle, copié à l'instant
     return {"runs_before": runs_before, "runs_after": _count_runs(db_path), "new_runs": report["new_runs"],
             "new_run_ids": report["new_run_ids"], "local_only_runs": report["local_only_runs"], "models": models,
             "store_files": 0, "backup": backup, "backup_skipped": backup_skipped, "champion_snapshot": champions,

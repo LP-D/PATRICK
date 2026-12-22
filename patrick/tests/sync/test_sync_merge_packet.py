@@ -269,9 +269,10 @@ def test_a_champion_without_its_run_waits_for_it(sender, tmp_path):
 
     _champion(sender, "r1", "2026-12-01 00:00:00")           # la publication complète montre un état plus ancien de la cellule
     sync_merge.merge_databases(str(here), str(sender))
-    assert _in_title(here)[0][0] == "r1"
+    assert _in_title(here)[0][0] == "ici"                    # leurs modèles ne sont pas encore copiés : ils attendent tous les deux
+    _exec(here, "UPDATE trial SET artifact_path = NULL")     # plus rien à attendre
     replaced, applied = sync_merge.apply_pending_champions(str(here))
-    assert (applied, [c["run_id"] for c in replaced]) == (1, ["r1"])
+    assert (applied, [c["run_id"] for c in replaced]) == (2, ["ici", "r1"])
     assert _in_title(here) == [("r2", "2026-12-05 00:00:00", 1)] and _rows(here, "sync_champion_pending") == []
 
 

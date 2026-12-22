@@ -13,12 +13,13 @@ import sqlite3
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
-from patrick.tracking import backup, live_rows, pooled_signal, relaunch_stats
+from patrick.tracking import backup, live_rows, pooled_signal, relaunch_stats, usage
 from patrick.tracking import jobs as jobs_db
 
 TASK_PREFIX = "Patrick"                 # tâches planifiées installées par `scripts/schtasks_*.ps1` et par l'installeur
@@ -26,6 +27,7 @@ BACKUP_WARN_HOURS, BACKUP_ERROR_HOURS = 36, 96
 SIGNAL_WARN_HOURS, SIGNAL_ERROR_HOURS = 48, 120
 POOLED_WARN_DAYS = 10
 DRIFT_WARN_SHARE = 0.25
+LOST_MODELS_ERROR_SHARE = 0.01          # part des champions sans fichier de modèle au-delà de laquelle c'est « à corriger »
 FREE_WARN_GB, FREE_ERROR_GB = 50, 15
 HEARTBEAT_WARN_MINUTES = 15
 
@@ -158,6 +160,24 @@ def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
     return _check("signals", _graded(hours, SIGNAL_WARN_HOURS + 48, SIGNAL_ERROR_HOURS + 48), str(latest)[:10] if latest else None, len(followed))
 
 
+def _champion_models(conn: sqlite3.Connection) -> dict:
+    """Champions suivis dont le fichier de modèle n'est pas sur ce PC : ils ne prédisent plus, et la passe les saute sans les compter en échec
+    (`refresh.find_predictable_candidates`). 432 sur 5 601 le 22/12/2026, que rien ne montrait."""
+    if problem := paths.data_root_problem():                 # disque des données débranché : aucun fichier n'est perdu
+        return _check("champion_models", "unknown", None, problem)
+    rows = [(target, h, path) for target, h, path in conn.execute(
+        "SELECT c.target, c.horizon, t.artifact_path FROM champion c LEFT JOIN trial t USING (trial_id) ORDER BY c.target, c.horizon")
+        if not is_withdrawn_target(target)]
+    if not rows:
+        return _check("champion_models", "unknown", None, 0)
+    roots = usage.artifact_roots()
+    with ThreadPoolExecutor(max_workers=8) as pool:          # des milliers de petites questions au disque, qui passe son temps à attendre
+        found = list(pool.map(lambda row: usage.find_model(row[2], roots), rows, chunksize=100))
+    lost = [{"series": target, "horizon": int(h)} for (target, h, _path), file in zip(rows, found, strict=True) if file is None]
+    status = "ok" if not lost else ("error" if len(lost) >= LOST_MODELS_ERROR_SHARE * len(rows) else "warning")
+    return _check("champion_models", status, len(lost), {"total": len(rows), "examples": lost[:5]})
+
+
 def _live_failures(conn: sqlite3.Connection) -> dict:
     # les notes des modèles supprimés depuis (champion remplacé pendant la passe) ne comptent plus : 46 des 55 « échecs » du 01/12/2026
     n = relaunch_stats.recent_failure_count(conn)
@@ -216,6 +236,7 @@ def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_f
     """Tous les contrôles, dans l'ordre de la page."""
     now = now or datetime.now(UTC)
     readers = (("tasks", lambda: _tasks(run)), ("backup", lambda: _backup(now)), ("signals", lambda: _signals(conn, now)),
+               ("champion_models", lambda: _champion_models(conn)),
                ("live_failures", lambda: _live_failures(conn)), ("job_errors", lambda: _job_errors(conn)),
                ("worker", lambda: _worker(conn, now)), ("pooled", lambda: _pooled(conn, now)), ("drift", lambda: _drift(conn)),
                ("disk", lambda: _disk(db_file)))

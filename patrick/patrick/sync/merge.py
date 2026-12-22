@@ -323,17 +323,35 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
     """Le champion le plus récent gagne pour une même (cible, horizon). Seuls les champions dont le
     run est importé sont repris : leur `trial_id` est connu (décalé), alors que celui d'un run déjà
     présent localement n'a pas de correspondance sûre entre les deux bases. Un run écarté ici n'est
-    pas importé (`discarded_here`) : il ne reprend donc jamais son titre par ce chemin."""
+    pas importé (`discarded_here`) : il ne reprend donc jamais son titre par ce chemin.
+
+    Les fichiers de modèle sont copiés APRÈS cette transaction : un champion qui remplacerait celui d'ici est donc d'abord mis de côté
+    (`sync_champion_pending`), et l'appelant le couronne une fois les modèles copiés (`apply_pending_champions`), si le sien est arrivé."""
     cols = _shared_columns(conn, "champion")
     exprs = [f"s.trial_id + {off}" if c == "trial_id" else f's."{c}"' for c in cols]
+    conn.execute(
+        "INSERT OR REPLACE INTO main.sync_champion_pending (target, horizon, run_id, promoted_at, reason, holdout_f1_dir) "
+        "SELECT s.target, s.horizon, s.run_id, s.promoted_at, s.reason, s.holdout_f1_dir FROM src.champion s "
+        "JOIN src.trial t ON t.trial_id = s.trial_id AND t.artifact_path IS NOT NULL "
+        "JOIN main.champion m ON m.target = s.target AND m.horizon = s.horizon AND m.promoted_at < s.promoted_at "
+        "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs)")
     before = conn.total_changes
     conn.execute(
         f'INSERT OR REPLACE INTO main.champion ({", ".join(chr(34) + c + chr(34) for c in cols)}) '
         f'SELECT {", ".join(exprs)} FROM src.champion AS s '
         "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs) AND NOT EXISTS ("
         "SELECT 1 FROM main.champion m WHERE m.target = s.target AND m.horizon = s.horizon "
-        "AND m.promoted_at >= s.promoted_at)")
+        "AND m.promoted_at >= s.promoted_at) AND NOT EXISTS ("
+        "SELECT 1 FROM main.sync_champion_pending p WHERE p.target = s.target AND p.horizon = s.horizon AND p.run_id = s.run_id)")
     return conn.total_changes - before
+
+
+def _can_take_the_title(artifact_path: str | None) -> bool:
+    """Un champion d'un autre PC peut-il remplacer celui d'ici ? Pas tant que son modèle n'est pas ici : il ne saurait pas prédire, et celui
+    qu'il remplace, si. Le 18/12/2026, 141 champions d'ici ont perdu leur titre ainsi. Un essai qui n'a jamais eu de fichier n'attend rien."""
+    from patrick.tracking import usage
+
+    return not artifact_path or usage.find_model(artifact_path) is not None
 
 
 # --------------------------------------------------------------------------
@@ -464,7 +482,8 @@ def _add_register_rows(conn: sqlite3.Connection, table: str, added: dict) -> Non
 
 
 def apply_pending_champions(dst_path: str) -> tuple[list[dict], int]:
-    """Réessaie les champions mis de côté : leur run a pu arriver depuis, par un autre lot ou par la publication complète."""
+    """Réessaie les champions mis de côté : leur run ou leur modèle a pu arriver depuis, par un autre lot, par la publication complète ou par
+    `patrick champions restore-models`."""
     conn = sqlite3.connect(dst_path, isolation_level=None, timeout=120)
     try:
         if conn.execute("SELECT 1 FROM sync_champion_pending LIMIT 1").fetchone() is None:
@@ -478,7 +497,8 @@ def apply_pending_champions(dst_path: str) -> tuple[list[dict], int]:
 
 def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
     """Le champion le plus récent gagne, avec sa date d'origine (une date neuve le ferait repartir vers le PC qui l'a annoncé). Son essai se
-    retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend. Celui dont le run est
+    retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend, de même que celui qui
+    remplacerait le champion d'ici sans avoir son modèle sur ce PC (`_can_take_the_title`). Celui dont le run est
     écarté ici (`discarded_here`) est oublié : ce run ne reviendra pas, et ne reprend pas un titre perdu ici. Rend les champions d'ici
     remplacés et le nombre de champions appliqués."""
     from patrick.tracking import champions
@@ -493,9 +513,9 @@ def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
         here = conn.execute("SELECT run_id, trial_id, promoted_at, reason, holdout_f1_dir FROM main.champion "
                             "WHERE target = ? AND horizon = ?", cell).fetchone()
         if run_id not in discarded and (here is None or here[2] < promoted_at):
-            trial = conn.execute("SELECT trial_id FROM main.trial WHERE run_id = ? AND is_best = 1 ORDER BY trial_id DESC LIMIT 1",
-                                 (run_id,)).fetchone()
-            if trial is None:
+            trial = conn.execute("SELECT trial_id, artifact_path FROM main.trial WHERE run_id = ? AND is_best = 1 "
+                                 "ORDER BY trial_id DESC LIMIT 1", (run_id,)).fetchone()
+            if trial is None or (here is not None and here[0] != run_id and not _can_take_the_title(trial[1])):
                 continue
             conn.execute("INSERT OR REPLACE INTO main.champion (target, horizon, run_id, trial_id, promoted_at, reason, holdout_f1_dir) "
                          "VALUES (?, ?, ?, ?, ?, ?, ?)", (*cell, run_id, trial[0], promoted_at, reason, f1))

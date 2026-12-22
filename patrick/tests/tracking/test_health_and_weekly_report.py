@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from test_fund_selection import World
 
 from patrick.live import refresh as live_refresh
+from patrick.tracking import champions, health, relaunch_stats, weekly_report
 from patrick.tracking import db as trackdb
-from patrick.tracking import health, relaunch_stats, weekly_report
 from patrick.webapp.app import app
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)          # un lundi
@@ -76,10 +76,44 @@ def test_known_tasks_are_asked_by_name_and_the_others_found_in_the_background(mo
 def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert set(items) == {"tasks", "backup", "signals", "live_failures", "job_errors", "worker", "pooled", "drift", "disk"}
+    assert set(items) == {"tasks", "backup", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift",
+                          "disk"}
     assert items["signals"]["status"] == "unknown" and items["live_failures"]["status"] == "ok" and items["job_errors"]["status"] == "ok"
     assert items["worker"]["status"] == "ok" and items["pooled"]["status"] == "warning" and items["drift"]["status"] == "unknown"
-    assert items["disk"]["value"] > 0
+    assert items["disk"]["value"] > 0 and items["champion_models"]["status"] == "unknown"
+
+
+def _crown(conn, target: str, horizon: int, artifact: str) -> None:
+    run_id = f"{target}_{horizon}"
+    trackdb.upsert_snapshot(conn, "snap", "h", 0, 0, "api")
+    trackdb.create_run(conn, run_id, target=target, horizon=horizon, snapshot_id="snap", config_json="{}", config_hash="h", git_sha="s", seed=1)
+    trial = trackdb.create_trial(conn, run_id, "GLOBAL", "XGBoost", "none", 3, "shap")
+    trackdb.mark_best_trial(conn, trial, artifact_path=artifact)
+    champions.promote(conn, target, horizon, run_id, trial, reason="won_duel")
+
+
+def test_champions_without_their_model_file_are_shown(conn, tmp_path, monkeypatch):
+    """22/12/2026 : 432 champions sur 5 601 n'avaient plus de fichier ; ils ne prédisaient plus, sans compter comme des échecs."""
+    monkeypatch.setenv("PATRICK_ARTIFACT_BASE", str(tmp_path))
+    (tmp_path / "runs").mkdir()
+    for horizon in range(1, 121):
+        (tmp_path / "runs" / f"h{horizon}.joblib").write_bytes(b"modele")
+        _crown(conn, "AAPL", horizon, f"runs\\h{horizon}.joblib")
+    complete = health._champion_models(conn)
+    assert (complete["status"], complete["value"], complete["detail"]["total"]) == ("ok", 0, 120)
+
+    (tmp_path / "runs" / "h7.joblib").unlink()
+    one = health._champion_models(conn)
+    assert (one["status"], one["value"], one["detail"]["examples"]) == ("warning", 1, [{"series": "AAPL", "horizon": 7}])
+    (tmp_path / "runs" / "h8.joblib").unlink()
+    assert health._champion_models(conn)["status"] == "error"                        # plus d'un champion sur cent
+
+
+def test_an_unplugged_data_disk_is_not_a_loss_of_models(conn, monkeypatch):
+    _crown(conn, "AAPL", 1, "D:/absent/x.joblib")
+    monkeypatch.setattr(health.paths, "data_root_problem", lambda: "Disque D: absent")
+    check = health._champion_models(conn)
+    assert (check["status"], check["detail"]) == ("unknown", "Disque D: absent")
 
 
 def test_checks_see_stale_signals_lost_series_and_a_dead_worker(conn, monkeypatch, tmp_path):
@@ -124,7 +158,7 @@ def test_a_failing_check_never_hides_the_others(conn, monkeypatch, tmp_path):
 
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 9
+    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 10
 
 
 # --------------------------------------------------------------------------- rapport hebdomadaire
@@ -185,6 +219,12 @@ def test_the_health_page_renders_with_its_reports(tmp_path, monkeypatch):
     weekly_report.write_if_due(conn, dt.date(2026, 11, 16))
     conn.close()
     assert "hebdo-2026-11-09.md" in client.get("/sante").text
+    assert "aucun champion" in checks.text
+    conn = trackdb.connect(str(tmp_path / "patrick.db"))
+    _crown(conn, "AAPL", 5, "runs/perdu.joblib")
+    conn.close()
+    shown = client.get("/fragments/health-checks").text
+    assert "1 champion sur 1 sans fichier de modèle" in shown and "AAPL h5" in shown and "patrick champions restore-models" in shown
     shown = client.get("/sante/rapport/hebdo-2026-11-09.md")
     assert shown.status_code == 200 and "Rapport hebdomadaire" in shown.text
     assert client.get("/sante/rapport/inconnu.md").status_code == 404

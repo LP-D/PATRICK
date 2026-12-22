@@ -80,7 +80,7 @@ SETTINGS_STRINGS: dict[str, dict[str, str]] = {
     "app_xchg_received": _s("Lots reçus", "Batches received"),
     "app_xchg_received_sub": _s("dernier {ago}, de {pc}", "latest {ago}, from {pc}"),
     "app_xchg_received_none": _s("aucun pour l'instant", "none yet"),
-    "app_xchg_pending": _s("{n} champion(s) (attend son|attendent leur) run", "{n} champion(s) (waits for its|wait for their) run"),
+    "app_xchg_pending": _s("{n} champion(s) (attend son|attendent leur) run ou modèle", "{n} champion(s) (waits for its|wait for their) run or model"),
     "app_xchg_full": _s("Publication complète", "Full publication"),
     "app_xchg_full_daily": _s("au plus une par jour", "at most one a day"),
     "app_xchg_full_every": _s("au plus une toutes les {n} heure(s)", "at most one every {n} hour(s)"),
