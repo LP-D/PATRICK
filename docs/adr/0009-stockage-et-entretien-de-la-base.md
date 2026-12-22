@@ -110,3 +110,13 @@ Tests : `tests/data/test_store_concurrent_writes.py`, `tests/system/test_store_i
   n'est rendu au disque que par `vacuum`. Les gains sont mesurés après exécution dans `docs/modelisation/triage-critique-2026-10-28.md`.
 - Une prédiction de scan archivée n'est plus relue par l'application (page d'un essai hors tête) : `restore_run` la remet.
 - Aucun résultat de modèle ne change.
+
+## Mise à jour du 22/12/2026 : une barre rattrapée n'écrit plus son pool
+
+Une barre rattrapée reconstruit son pool « à la date t » (`live/predict.py::_pool_as_of`), en lit une ligne et n'y revient jamais. Mesure sur la passe du 20/12 (1 387 prédictions) :
+6 872 des 9 403 pools écrits étaient de ceux-là, 30,8 Go sur 42,3, 1 615 s d'écriture (compression zstd surtout), aucun relu. Ils sont maintenant calculés sans être écrits
+(`pool_cache.read_only`). Les pools du jour restent écrits : la passe suivante sur des données inchangées les relit (336 pools du samedi 19/12 relus par la nuit suivante, environ 30 min de calcul
+évitées), comme une explication ou une mesure de dérive.
+
+L'éviction n'a retiré aux entraînements aucun pool encore utile sur la période observée : leurs relectures arrivent au plus 1 h 15 après leur création, le plus ancien fichier en cache a 3,7 jours.
+Tests : `tests/live/test_predict_pass_memo.py`, `tests/features/test_feature_pool_cache.py`.
