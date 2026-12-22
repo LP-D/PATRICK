@@ -6,7 +6,6 @@ unstable in batch, so one broken ticker doesn't lose the whole lot.
 from __future__ import annotations
 
 import time
-from functools import lru_cache
 
 import pandas as pd
 
@@ -39,8 +38,7 @@ def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
     return raw
 
 
-@lru_cache(maxsize=256)
-def _download_one_cached(ticker: str, start: str) -> pd.Series | None:
+def _fetch_one(ticker: str, start: str) -> pd.Series | None:
     try:
         s = yf.download(ticker, start=start, auto_adjust=True, progress=False)["Close"]
         if isinstance(s, pd.DataFrame):
@@ -66,8 +64,9 @@ def request_fresh(ticker: str, start: str) -> None:
 
 
 def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | None:
-    """Une série, par le cache disque de 7 jours puis le cache du processus. `fresh=True` : retéléchargée quoi qu'il arrive (les deux
-    caches sont contournés, le cache disque est réécrit) ; si le fournisseur ne répond pas, la copie en cache sert de secours."""
+    """Une série, par le cache disque de 7 jours. `fresh=True` : retéléchargée quoi qu'il arrive (le cache disque est réécrit) ; si le
+    fournisseur ne répond pas, la copie en cache sert de secours. Pas de second cache dans le processus : sans expiration, il rendait
+    l'ancienne série à l'expiration de la copie sur disque, réenregistrée avec une date neuve (`serve` et le worker vivent des jours)."""
     if (ticker, start) in _FRESH_REQUESTS:
         _FRESH_REQUESTS.discard((ticker, start))
         fresh = True
@@ -76,7 +75,7 @@ def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | No
     cached = cache.load_dataframe(key, max_age_days=7)
     if cached is not None and not fresh:
         return cached.iloc[:, 0].copy()
-    s = _download_one_cached.__wrapped__(ticker, start) if fresh else _download_one_cached(ticker, start)
+    s = _fetch_one(ticker, start)
     if s is not None and (not fresh or not s.dropna().empty):
         cache.save_dataframe(key, s.to_frame(), max_age_days=7)
         return s.copy()
@@ -119,7 +118,9 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
 
     `rejected`: if provided, receives `{column: reported closes}` of every
     ticker dropped for low coverage -- what the provider still serves of a
-    series whose history it truncated (`data/history_repair.py`).
+    series whose history it truncated (`data/history_repair.py`). A ticker
+    the fallback then keeps from the 7-day disk cache stays in it: that copy
+    is older than the bars just served (`ingest._follow_served_bars`).
 
     `window_start` (ADR 0035) : la couverture se mesure sur les jours ouvrés depuis cette date seulement (fenêtre récente), pas
     depuis `start` -- une série qui commence en 2014 (BTC) n'est plus écartée pour ses années d'avant. `None` : tout l'index.

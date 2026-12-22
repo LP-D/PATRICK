@@ -72,9 +72,7 @@ def _yahoo(monkeypatch, cut: str | None = None) -> list:
 def _frozen_today(monkeypatch):
     monkeypatch.setattr(freshness, "utc_today", lambda: TODAY)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
-    yfinance_source._download_one_cached.cache_clear()           # cache du processus : d'un essai à l'autre, même symbole et même début
     yield
-    yfinance_source._download_one_cached.cache_clear()
 
 
 def _objective(symbol: str, source: str = "yfinance") -> ObjectiveConfig:

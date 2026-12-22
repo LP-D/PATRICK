@@ -35,6 +35,7 @@ from patrick.features import alpha_target
 from patrick.fund import instruments, prices, service, store
 from patrick.simulate import engine as sim_engine
 from patrick.tracking import db as trackdb
+from patrick.tracking import live_rows, trial_history
 from patrick.validation import suspicion
 from patrick.validation.diebold_mariano import one_sided_better_p
 
@@ -581,6 +582,16 @@ def _signal_segments(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int
     return out
 
 
+def _finished_segments(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, tuple[int, int]]]:
+    """Ce que rend `_signal_segments`, pour une longue liste : l'historique vient du relevé partagé (`tracking/trial_history.py`), les signaux
+    réels de leur seul index. Relire toutes les prédictions de 5 600 modèles prenait 182 s à chaque actualisation du sélecteur (22/12/2026)."""
+    out = {t: dict(past.signals) for t, past in trial_history.read(conn, trial_ids).items() if past.signals}
+    for trial_id, with_p in live_rows.fetch(conn, "p_up IS NOT NULL", trial_ids, "y_proba IS NOT NULL"):
+        n, n_p = out.setdefault(trial_id, {}).get("live", (0, 0))
+        out[trial_id]["live"] = (n + 1, n_p + with_p)
+    return out
+
+
 def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
     """TOUS les modèles qu'une règle peut rejouer : un par cellule (cible x horizon), le champion en titre ou, à défaut, le
     meilleur essai du dernier run terminé ; jamais un horizon descriptif ; au moins un signal. Les champions d'abord.
@@ -604,7 +615,7 @@ def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
             seen.add((row[3], row[4]))
             cells.append(row)
     cells = cells[:limit]
-    segments = _signal_segments(conn, [c[0] for c in cells])
+    segments = _finished_segments(conn, [c[0] for c in cells])
     run_ids = [c[1] for c in cells]
     headline: dict = {}
     dm_p: dict[str, float] = {}

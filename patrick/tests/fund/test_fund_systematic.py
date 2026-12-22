@@ -275,6 +275,32 @@ def test_a_suspect_model_is_flagged_in_the_list_and_refused_at_creation(conn):
         systematic.create_rule(conn, sid, "x", _config(tid))
 
 
+def test_the_selector_counts_a_finished_models_history_once_but_sees_new_signals_and_archiving(tmp_path):
+    conn = trackdb.connect(str(tmp_path / "selector.db"))
+    tid = _model(conn)
+    _score_the_best_trial(conn, tid, f1_dir=0.54, auc=0.58)
+    statements = []
+    conn.set_trace_callback(statements.append)
+
+    def segments():
+        statements.clear()
+        found = [(m["segments"], m["pup_segments"]) for m in systematic.available_models(conn)]
+        return found, sum("AVG(" in s and "FROM prediction" in s for s in statements)
+
+    first, counted = segments()
+    assert counted == 1 and first == [({"holdout": len(SCORES)}, {"holdout": len(SCORES)})]
+    assert segments() == (first, 0)                                              # l'historique n'est pas recompté
+
+    conn.executemany("INSERT INTO prediction (trial_id, ts, split, y_pred, y_proba, p_up) VALUES (?, ?, 'live', 3, 0.6, ?)",
+                     [(tid, "2030-01-02", 0.6), (tid, "2030-01-03", None)])
+    ((by_split, with_p),), counted = segments()
+    assert counted == 0 and by_split == {"holdout": len(SCORES), "live": 2} and "live" not in with_p          # un signal sans P(hausse)
+
+    conn.execute("DELETE FROM prediction WHERE split = 'holdout'")                # ce que fait l'archivage d'un run
+    assert segments()[0] == [({"live": 2}, {})]
+    conn.close()
+
+
 def test_the_simulation_page_offers_ml_models_split_by_family(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 

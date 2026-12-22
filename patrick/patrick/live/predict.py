@@ -281,6 +281,17 @@ def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
         return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas)
 
 
+def _row_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str, interaction_formulas: list[str],
+               feature_names: list[str], t: pd.Timestamp) -> np.ndarray | None:
+    """Feature row of bar `t` in its as-of pool (`_pool_as_of`), None when a feature is missing: reconstituted rows only from
+    complete feature vectors."""
+    pool_t = _pool_as_of(model_raw, config, target_col, interaction_formulas, t)
+    if t not in pool_t.index or any(c not in pool_t.columns for c in feature_names):
+        return None
+    row_values = pool_t.loc[[t], feature_names].values
+    return row_values if np.isfinite(row_values).all() else None
+
+
 def predict_live(run_id: str, db_path: str | None = None, store: DataStore | None = None,
                  raw_cache: dict | None = None, max_backfill: int = 30, split: str = "live") -> dict:
     """Records today's signal and every bar since the model's training date
@@ -365,41 +376,48 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         classes = list(getattr(model, "classes_", []))
         series = raw[target_col]
         alpha_forward = _alpha_forward_returns(raw, config, target_col, horizon)   # None pour une cible brute
+        needs_history = getattr(model, "needs_history", False)
+        is_value = getattr(model, "is_value_model", False)
+
+        def set_value_bounds(t: pd.Timestamp) -> bool:
+            """Valeur exacte : les probabilités de classes se lisent avec les bornes du régime DU JOUR (jamais celles du futur). False : seuils
+            en échec, le modèle garde ses bornes."""
+            try:
+                if alpha_forward is not None:
+                    lo_v, hi_v = _alpha_live_thresholds(raw, config, target_col, t, horizon)
+                else:
+                    lo_v, hi_v = live_class_thresholds(series.loc[:t].dropna(), horizon, config.objective.flat_thr, spec=spec_for(config))
+                model.bounds_ = (float(lo_v), float(hi_v))
+                return True
+            except Exception:
+                logger.exception("live thresholds failed for %s at %s (value model keeps its previous bounds)", target_col, t)
+                return False
+
         n_written = 0
         new_signal = False
+        skipped: list[pd.Timestamp] = []
         for t, is_backfill in _bars_to_record(full_pool, already, model_date, max_backfill):
-            if is_backfill and getattr(model, "needs_history", False) and not getattr(model, "is_value_model", False):
-                # Réseau à fenêtre : ses barres de rattrapage sont sautées plus bas, sans rien écrire. Le pool « à la date t » était pourtant
-                # reconstruit avant (une dizaine de secondes par barre), à chaque passe puisque la barre restait non écrite. Seul un modèle de
-                # valeur garde l'ancien chemin : il règle ses bornes sur chaque barre parcourue, et la suivante peut en dépendre.
+            if is_backfill and needs_history:
+                # Réseau à fenêtre : il lit les `lookback` dernières lignes réelles, pas une ligne isolée. Les barres de rattrapage (lignes
+                # reconstituées « à la date t ») n'ont pas d'historique reconstitué : elles sont sautées, jamais approximées, AVANT leur pool
+                # (plusieurs secondes par barre, à chaque passe puisque la barre reste non écrite).
+                skipped.append(t)
                 continue
             if is_backfill:
-                pool_t = _pool_as_of(model_raw, config, target_col, interaction_formulas, t)
-                if t not in pool_t.index or any(c not in pool_t.columns for c in feature_names):
+                row_values = _row_as_of(model_raw, config, target_col, interaction_formulas, feature_names, t)
+                if row_values is None:
                     continue
-                row_values = pool_t.loc[[t], feature_names].values
-                if not np.isfinite(row_values).all():
-                    continue  # reconstituted rows only from complete feature vectors
             else:
                 row_values = full_pool.loc[[t], feature_names].values
             X_sel = finite_scaled(scale_selected(scaler, finite_features(row_values, "live"), sel_idx), "live")
-            is_value = getattr(model, "is_value_model", False)
             y_value = None
-            if is_value:
-                # Valeur exacte : les probabilités de classes se lisent avec les bornes du régime DU JOUR (jamais celles du futur).
-                try:
-                    if alpha_forward is not None:
-                        lo_v, hi_v = _alpha_live_thresholds(raw, config, target_col, t, horizon)
-                    else:
-                        lo_v, hi_v = live_class_thresholds(series.loc[:t].dropna(), horizon, config.objective.flat_thr, spec=spec_for(config))
-                    model.bounds_ = (float(lo_v), float(hi_v))
-                except Exception:
-                    logger.exception("live thresholds failed for %s at %s (value model keeps its training bounds)", target_col, t)
-            if getattr(model, "needs_history", False):
-                # Réseau à fenêtre : il lit les `lookback` dernières lignes réelles, pas une ligne isolée. Les barres de rattrapage
-                # (lignes reconstituées « à la date t ») n'ont pas d'historique reconstitué : elles sont sautées, jamais approximées.
-                if is_backfill:
-                    continue
+            if is_value and not set_value_bounds(t):
+                # Seuils du jour en échec (jamais vu au 22/12/2026) : un réseau à fenêtre prend les bornes de la dernière barre sautée qui les
+                # donne, celles qu'il aurait eues en les parcourant toutes. Seul cas où leur pool sert encore.
+                for s in reversed(skipped):
+                    if _row_as_of(model_raw, config, target_col, interaction_formulas, feature_names, s) is not None and set_value_bounds(s):
+                        break
+            if needs_history:
                 history = full_pool.loc[:t, feature_names].tail(model.window)
                 if len(history) < model.window:
                     continue
@@ -427,7 +445,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
             p_up = float(calibration_lib.p_up_from_proba(proba_row[None, :], cls_list)[0])
             proba4 = align_proba(np.asarray(proba_row, dtype=float)[None, :], cls_list)       # I3 (migration 0066)
             p_up_calibrated = False
-            if calibrator is not None and not getattr(model, "needs_history", False):
+            if calibrator is not None and not needs_history:
                 # P(hausse) calibrée (export-time) ; la classe prédite et sa confiance restent celles du modèle exporté.
                 p_up = float(calibration_lib.p_up_from_proba(cal_row[None, :], cal_classes)[0])
                 proba4 = align_proba(np.asarray(cal_row, dtype=float)[None, :], cal_classes)

@@ -7,6 +7,7 @@ modèles sont des faux déterministes (aucun entraînement) dont la sortie dépe
 """
 from __future__ import annotations
 
+import copy
 import shutil
 import sqlite3
 from functools import partial
@@ -49,6 +50,26 @@ class _WindowModel(_LinearModel):
 
     needs_history = True
     window = 3
+
+
+class _WindowValueModel(_WindowModel):
+    """Réseau à fenêtre « valeur exacte » : ses probabilités de classes dépendent des bornes (`bounds_`) réglées par `predict_live`."""
+
+    is_value_model = True
+    TRAINING_BOUNDS = (-0.5, 0.5)
+
+    def __init__(self, n_features: int, seed: int):
+        super().__init__(n_features, seed)
+        self.bounds_ = self.TRAINING_BOUNDS
+
+    def predict_value(self, X, context=None):
+        return np.tanh(np.asarray(X, dtype=float) @ self.w[:, 0]) / 100
+
+    def predict_proba(self, X, context=None):
+        lo, hi = self.bounds_
+        r = self.predict_value(X)
+        z = np.exp(np.column_stack([lo - r, r - lo, hi - r, r - hi]))
+        return z / z.sum(axis=1, keepdims=True)
 
 
 def _raw(n=260, seed=11) -> pd.DataFrame:
@@ -112,9 +133,10 @@ def pass_setup(tmp_path, monkeypatch):
         candidates.append(PredictCandidate(target="^TGT", horizon=h, run_id=run_id, trial_id=tid, artifact_path=path))
     conn.commit()
     conn.close()
-    monkeypatch.setattr(predict_module, "joblib", SimpleNamespace(load=lambda path: bundles[path]))
+    monkeypatch.setattr(predict_module, "joblib", SimpleNamespace(load=lambda path: copy.deepcopy(bundles[path])))   # comme un fichier relu
     monkeypatch.setattr(predict_module, "ingest", lambda objective, universe, *a, **k: raw.loc[universe.start_date:].copy())
-    return SimpleNamespace(tmp=tmp_path, template=db_path, candidates=candidates, store=DataStore(root=str(tmp_path / "store")))
+    return SimpleNamespace(tmp=tmp_path, template=db_path, candidates=candidates, bundles=bundles, raw=raw,
+                           store=DataStore(root=str(tmp_path / "store")))
 
 
 def _run_pass(setup, name: str) -> list[tuple]:
@@ -164,6 +186,105 @@ def test_window_model_backfill_bars_skip_the_as_of_pool(pass_setup, monkeypatch)
     rows = _run_pass(SimpleNamespace(**{**vars(pass_setup), "candidates": window}), "window_only")
     assert calls == []                                            # avant : un pool complet par barre de rattrapage, jeté aussitôt
     assert len(rows) == 1 and rows[0][12] == 0                    # la barre du jour est bien écrite
+
+
+@pytest.fixture
+def window_value_pass(pass_setup):
+    """La même passe, réduite au réseau à fenêtre, devenu un modèle « valeur exacte » (GRU sur une cible `__val`)."""
+    window = [c for c in pass_setup.candidates if c.horizon == 20]
+    bundle = pass_setup.bundles[window[0].artifact_path]
+    bundle["model"] = _WindowValueModel(len(bundle["feature_names"]), seed=3)
+    return SimpleNamespace(**{**vars(pass_setup), "candidates": window})
+
+
+def _spy_as_of(monkeypatch) -> list[pd.Timestamp]:
+    bars: list[pd.Timestamp] = []
+    real = predict_module._pool_as_of
+
+    def spying(model_raw, config, target_col, formulas, t):
+        bars.append(t)
+        return real(model_raw, config, target_col, formulas, t)
+
+    monkeypatch.setattr(predict_module, "_pool_as_of", spying)
+    return bars
+
+
+def _spy_bounds(monkeypatch) -> list[tuple[float, float]]:
+    """Bornes avec lesquelles le modèle a vraiment prédit."""
+    used: list[tuple[float, float]] = []
+    real = _WindowValueModel.predict_proba
+
+    def spying(self, X, context=None):
+        used.append(self.bounds_)
+        return real(self, X, context)
+
+    monkeypatch.setattr(_WindowValueModel, "predict_proba", spying)
+    return used
+
+
+def _thresholds_fail_on(monkeypatch, bars) -> None:
+    """Le calcul des seuils lève une erreur aux barres `bars`, et seulement là."""
+    real = predict_module.live_class_thresholds
+
+    def failing(series, *a, **k):
+        if series.index[-1] in bars:
+            raise RuntimeError("seuils impossibles à cette barre")
+        return real(series, *a, **k)
+
+    monkeypatch.setattr(predict_module, "live_class_thresholds", failing)
+
+
+def _bounds_at(setup, t) -> tuple[float, float]:
+    config = _config(20)
+    return predict_module.live_class_thresholds(setup.raw["TGT"].loc[:t], 20, config.objective.flat_thr,
+                                                spec=predict_module.spec_for(config))
+
+
+def test_window_value_model_backfill_bars_skip_the_as_of_pool(window_value_pass, monkeypatch):
+    """22/12/2026 : un GRU « valeur exacte » reconstruisait à chaque passe le pool de chacune de ses barres de rattrapage (jusqu'à 30),
+    réglait ses bornes, puis sautait la barre sans rien écrire."""
+    today = window_value_pass.raw.index[-1]
+    expected = _bounds_at(window_value_pass, today)
+    built, used = _spy_as_of(monkeypatch), _spy_bounds(monkeypatch)
+    rows = _run_pass(window_value_pass, "window_value")
+    assert built == []
+    assert [r[1] for r in rows] == [str(today)] and rows[0][12] == 0          # la barre du jour, seule
+    assert used == [expected]                                                 # lue avec les bornes du jour
+
+
+@pytest.mark.parametrize("n_failing", [1, 2, 4])
+def test_window_value_model_keeps_the_bounds_of_the_last_good_bar(window_value_pass, monkeypatch, n_failing):
+    """Seuils en échec à la dernière barre (et à la précédente) : le modèle lit ses probabilités avec les bornes de la dernière barre de
+    rattrapage qui les donne, comme quand toutes étaient parcourues ; aucune ne les donne : les bornes de l'entraînement."""
+    index = window_value_pass.raw.index
+    training = _WindowValueModel.TRAINING_BOUNDS
+    expected = training if n_failing == 4 else _bounds_at(window_value_pass, index[-1 - n_failing])
+    assert n_failing == 4 or expected != training
+    used = _spy_bounds(monkeypatch)
+    _thresholds_fail_on(monkeypatch, set(index[-n_failing:]))
+    rows = _run_pass(window_value_pass, f"failing_{n_failing}")
+    assert len(rows) == 1
+    assert used == [expected]
+
+
+def test_window_value_model_ignores_the_bounds_of_an_incomplete_bar(window_value_pass, monkeypatch):
+    """Une barre de rattrapage où une variable manque n'a jamais réglé les bornes : le repli remonte à la précédente."""
+    index = window_value_pass.raw.index
+    expected = _bounds_at(window_value_pass, index[-3])
+    real = predict_module._pool_as_of
+
+    def holed(model_raw, config, target_col, formulas, t):
+        pool = real(model_raw, config, target_col, formulas, t)
+        if t == index[-2]:
+            pool = pool.copy()
+            pool.loc[t] = np.nan
+        return pool
+
+    monkeypatch.setattr(predict_module, "_pool_as_of", holed)
+    used = _spy_bounds(monkeypatch)
+    _thresholds_fail_on(monkeypatch, {index[-1]})
+    _run_pass(window_value_pass, "incomplete")
+    assert used == [expected]
 
 
 def _last_bars(root) -> list[pd.Timestamp]:

@@ -89,6 +89,8 @@ def _merge(root, store):
 WRITES = {
     "save": ("_index.json", lambda root, store: store.save("raw_VIX", _df())),
     "observations": ("_series_observations.json", lambda root, store: store.record_series_observations({"VIX": "2026-08-18"}, source="yfinance")),
+    "provider_bars": ("_provider_bars.json",
+                      lambda root, store: store.record_provider_bars("VIX", pd.Series([15.0], index=[pd.Timestamp("2026-08-18")]))),
     "sync_index": ("_index.json", _merge),
     "sync_series": ("_series_observations.json", _merge),
 }
