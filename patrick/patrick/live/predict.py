@@ -38,6 +38,7 @@ import pandas as pd
 from patrick.config.schema import RunConfig
 from patrick.core.clock import utc_now
 from patrick.data import alignment, session_calendar
+from patrick.data.freshness import short_history_error
 from patrick.data.ingest import check_target_fresh, ingest
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
@@ -339,6 +340,18 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         # chaque jour un signal (et jugerait des issues) sur un cours figé. La passe live la saute (`live/refresh.py`).
         check_target_fresh(raw, config.objective, config.data_quality)
 
+        horizon = int(run["horizon"])
+        # Classe de marché de la cible : sert à dire, à l'instant du signal, si la barre du jour est la clôture ou un cours en séance.
+        asset_class = session_calendar.classify_asset_class(config.objective.target_symbol, config.objective.target_source)
+        # Cible fraîche mais tronquée par le fournisseur (CT=F depuis le 10/12/2026 : une seule barre) : toutes les variables manquent, elles
+        # seraient remplacées par 0. Sautée comme une cible arrêtée ; son dernier cours, lui, est bon et reste noté.
+        too_short = short_history_error(config.objective.target_symbol, int(raw[target_col].notna().sum()), horizon,
+                                        config.validation.min_train_rows)
+        if too_short is not None:
+            if split == "live":
+                _record_last_value(conn, run["target"], raw[target_col], asset_class, store, config.objective.target_symbol)
+            raise too_short
+
         # Same look-ahead alignment as at training time (`data/alignment.py`); empty for runs that predate it.
         raw = alignment.apply_spec(raw, config.objective.alignment)
         model_raw = restrict_to_required_series(raw, feature_names, target_col)
@@ -350,7 +363,6 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                 f"Training pool columns missing from the fresh data: {missing[:5]}"
                 f"{'...' if len(missing) > 5 else ''} -- the config may have changed since export.")
 
-        horizon = int(run["horizon"])
         try:
             if split != "live":
                 raise _SkipDrift
@@ -368,8 +380,6 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         model_date_raw = run.get("finished_at") or run.get("started_at")
         model_date = pd.Timestamp(model_date_raw).tz_localize(None).normalize() if model_date_raw else None
 
-        # Classe de marché de la cible : sert à dire, à l'instant du signal, si la barre du jour est la clôture ou un cours en séance.
-        asset_class = session_calendar.classify_asset_class(config.objective.target_symbol, config.objective.target_source)
         sel_idx = [feature_pool.index(n) for n in feature_names]
         domain = _domain_score(full_pool, feature_names, scaler, sel_idx, model_date)
         past_ts, past_p, past_y = _oos_direction_history(conn, best["trial_id"])
@@ -402,6 +412,20 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                 # reconstituées « à la date t ») n'ont pas d'historique reconstitué : elles sont sautées, jamais approximées, AVANT leur pool
                 # (plusieurs secondes par barre, à chaque passe puisque la barre reste non écrite).
                 skipped.append(t)
+                continue
+            try:
+                if alpha_forward is not None:
+                    lo, hi = _alpha_live_thresholds(raw, config, target_col, t, horizon)
+                else:
+                    lo, hi = live_class_thresholds(series.loc[:t].dropna(), horizon, config.objective.flat_thr,
+                                                   spec=spec_for(config))
+            except Exception:
+                logger.exception("live thresholds failed for %s at %s", target_col, t)
+                lo = hi = None
+            if lo is not None and not np.isfinite([lo, hi]).all():
+                # Aucun rendement exploitable avant cette barre (série tronquée ou figée, benchmark compris) : pas de bornes, pas de signal.
+                logger.warning("NO SIGNAL target=%s horizon=%s run_id=%s : bornes de classe incalculables au %s, historique de la cible trop "
+                               "court ou figé", run["target"], horizon, run_id, t.date())
                 continue
             if is_backfill:
                 row_values = _row_as_of(model_raw, config, target_col, interaction_formulas, feature_names, t)
@@ -464,15 +488,6 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                                      ts=[str(t)], y_true=[None], y_pred=[pred_class],
                                      y_proba=[confidence], p_up=[p_up], p_up_calibrated=p_up_calibrated or None,
                                      y_value=[y_value] if y_value is not None else None, proba4=proba4)
-            try:
-                if alpha_forward is not None:
-                    lo, hi = _alpha_live_thresholds(raw, config, target_col, t, horizon)
-                else:
-                    lo, hi = live_class_thresholds(series.loc[:t].dropna(), horizon, config.objective.flat_thr,
-                                                   spec=spec_for(config))
-            except Exception:
-                logger.exception("live thresholds failed for %s at %s", target_col, t)
-                lo = hi = None
             trackdb.set_live_signal_context(conn, best["trial_id"], str(t), _finite_or_none(lo),
                                             _finite_or_none(hi), is_backfill,
                                             bar_final=True if is_backfill else session_calendar.bar_is_final(

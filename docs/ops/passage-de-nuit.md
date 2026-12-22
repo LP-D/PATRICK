@@ -74,6 +74,17 @@ Réglage : `PATRICK_LIVE_REFRESH_MIN_GAP_H` (12 par défaut ; `0` = toujours ref
 `--funds-only` / `--skip-funds` de la tâche `Patrick-Nightly` ne marquent pas de passe complète ; un PC qui utilise ce découpage garde la passe
 de l'app au lancement.
 
+## Cibles sautées par la passe
+
+Un modèle dont la cible n'est pas exploitable n'écrit rien : une ligne `SKIP` au journal, pas d'échec compté, pas de relance proposée.
+
+- **Cible arrêtée** (`StaleTargetError`) : plus de cotation depuis plus de 10 jours ouvrés (MTF=F).
+- **Historique tronqué** (`ShortHistoryError`, 22/12/2026) : la cible cote toujours, mais le fournisseur n'en sert plus qu'un bout (CT=F depuis
+  le 10/12, CC=F depuis le 18/12 : 1 à 3 barres). Toutes les variables manquaient, elles étaient remplacées par 0, et la passe écrivait chaque
+  jour le même faux signal. Il faut désormais `min_train_rows` lignes étiquetées (100 par défaut, plus l'horizon), ce que l'entraînement
+  exige déjà. Le dernier cours reste noté. Les barres manquées sont rattrapées quand l'historique revient (30 au plus par modèle).
+- **Bornes de classe incalculables** (cours constant, benchmark tronqué) : ligne `NO SIGNAL`, pour la barre concernée seulement.
+
 ## Chaque série calculée une fois par passe (01/12/2026)
 
 Constat : la tâche lancée le 30/11 à 23 h tournait encore le 01/12 à 16 h (2 105 modèles en 22,3 h, 38 s par modèle en moyenne). Le
