@@ -29,7 +29,8 @@ import json
 import os
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from pathlib import Path
 
 import pandas as pd
@@ -88,6 +89,21 @@ def stats_line(stats: dict[str, dict]) -> str:
 
 def enabled() -> bool:
     return os.environ.get("PATRICK_FEATURE_CACHE", "1") != "0"
+
+
+_READ_ONLY: ContextVar[bool] = ContextVar("patrick_pool_cache_read_only", default=False)
+
+
+@contextlib.contextmanager
+def read_only() -> Iterator[None]:
+    """Dans ce bloc, `cached` relit un pool déjà écrit mais n'en écrit aucun : pour un pool qui ne servira qu'une fois. La valeur rendue est la
+    même, au bit près. Mesuré le 22/12/2026 : sur la passe du 20/12, 6 872 des 9 403 pools (30,8 Go, 1 615 s d'écriture) étaient ceux de barres
+    rattrapées (`live/predict.py::_pool_as_of`), et aucun n'a été relu."""
+    token = _READ_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _READ_ONLY.reset(token)
 
 
 def float32_enabled() -> bool:
@@ -220,7 +236,6 @@ def cached(stage: str, raw: pd.DataFrame, payload: dict, compute: Callable[[], p
     _count(stage, hit=False, compute_s=elapsed)
     if compact:
         out = _to_float32(out)
+    if not _READ_ONLY.get():
         save(key, out, compute_s=elapsed)
-        return _to_float64(out)             # même valeur arrondie au premier calcul et aux lectures suivantes
-    save(key, out, compute_s=elapsed)
-    return out
+    return _to_float64(out) if compact else out     # compact : même valeur arrondie au premier calcul et aux lectures suivantes

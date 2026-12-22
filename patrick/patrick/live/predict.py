@@ -41,7 +41,7 @@ from patrick.data import alignment, session_calendar
 from patrick.data.ingest import check_target_fresh, ingest
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
-from patrick.features import alpha_target
+from patrick.features import alpha_target, pool_cache
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.features.target import classify_return, live_class_thresholds, spec_for
 from patrick.live import drift_measure
@@ -272,8 +272,12 @@ def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
     fits included (vol models are fitted on the whole history they are given,
     so a pool built on today's history is not the pool of an earlier day:
     measured, 4 of 12 features of a real model differ slightly). ~14 s per
-    model and per bar -- the price of a backfill without data leakage."""
-    return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas)
+    model and per bar -- the price of a backfill without data leakage.
+
+    Never stored in the disk cache (`pool_cache.read_only`): once the bar has its row, nothing asks for this pool again. The pool of
+    the day, on the other hand, is stored: a later pass on unchanged data, an explanation or a drift check reads it back."""
+    with pool_cache.read_only():
+        return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas)
 
 
 def predict_live(run_id: str, db_path: str | None = None, store: DataStore | None = None,

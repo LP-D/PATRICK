@@ -122,3 +122,50 @@ def test_a_key_written_at_the_same_moment_by_another_process_is_not_an_error(mon
     with pytest.raises(PermissionError):                                  # sans fichier en place, l'erreur est réelle
         pool_cache.save("cd" + "0" * 62, df)
     assert not list(pool_cache._path("cd" + "0" * 62).parent.glob(".*.tmp"))
+
+
+# --- Lecture seule (22/12/2026) : un pool consommé une seule fois (barre rattrapée d'une passe) n'est plus écrit -------------------------
+
+def _stored() -> list[str]:
+    return sorted(p.stem for p in pool_cache._root().rglob("*.parquet"))
+
+
+def _frame() -> pd.DataFrame:
+    return pd.DataFrame({"x": [0.1, 1 / 3, 2e-9]}, index=pd.bdate_range("2020-01-01", periods=3))
+
+
+def test_read_only_returns_the_computed_pool_without_storing_it():
+    raw, pool = _frame(), _frame() * 7
+    with pool_cache.read_only():
+        out = pool_cache.cached("base", raw, {}, lambda: pool)
+    pd.testing.assert_frame_equal(out, pool, check_exact=True)
+    assert _stored() == [] and not list(pool_cache._root().rglob("*.cost"))
+
+
+def test_read_only_still_serves_a_stored_pool():
+    raw, pool = _frame(), _frame() * 7
+    pool_cache.cached("base", raw, {}, lambda: pool)
+    with pool_cache.read_only():
+        out = pool_cache.cached("base", raw, {}, lambda: pytest.fail("déjà en cache : jamais recalculé"))
+    pd.testing.assert_frame_equal(out, pool, check_exact=True)
+
+
+def test_writing_resumes_after_a_read_only_block_even_on_error():
+    raw = _frame()
+    with pytest.raises(RuntimeError), pool_cache.read_only():
+        raise RuntimeError
+    pool_cache.cached("base", raw, {}, lambda: raw)
+    assert len(_stored()) == 1
+
+
+def test_read_only_compact_mode_returns_what_a_stored_pool_would_give(monkeypatch):
+    """Mode float32 : la valeur rendue est arrondie, que le pool soit écrit ou non (sinon le résultat dépendrait de l'état du cache)."""
+    monkeypatch.setenv("PATRICK_FEATURE_CACHE_FLOAT32", "1")
+    raw, pool = _frame(), _frame() * 7
+    with pool_cache.read_only():
+        unsaved = pool_cache.cached("base", raw, {}, lambda: pool)
+    assert _stored() == []
+    pool_cache.cached("base", raw, {}, lambda: pool)
+    reread = pool_cache.cached("base", raw, {}, lambda: pytest.fail("déjà en cache"))
+    pd.testing.assert_frame_equal(unsaved, reread, check_exact=True)
+    assert not unsaved.equals(pool)                                       # l'arrondi a bien eu lieu
