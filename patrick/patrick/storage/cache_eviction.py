@@ -10,10 +10,12 @@ Les suppressions en masse dans la base ne se font jamais avec un worker vivant.
 """
 from __future__ import annotations
 
+import heapq
+import os
 import sqlite3
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -56,16 +58,45 @@ def _cost_s(path: Path) -> float:
         return 0.0
 
 
-def _cache_files(root: Path) -> list[tuple[float, int, Path]]:
-    """(date effective, taille, chemin) : la date de dernière lecture, rajeunie selon le coût du calcul (voir `COST_BONUS_S`)."""
+def _cache_files(root: Path) -> list[tuple[float, int, str]]:
+    """(date de dernière lecture, taille, chemin) de chaque pool. Le dossier donne déjà la date et la taille : sous Windows, aucun fichier n'est
+    ouvert (0,2 s pour 2 168 pools à froid, contre 17 s en les interrogeant un par un ; mêmes valeurs)."""
     out = []
-    for path in root.rglob("*.parquet"):
+    stack = [str(root)]
+    while stack:
         try:
-            st = path.stat()
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    elif entry.name.endswith(".parquet"):
+                        try:
+                            st = entry.stat()
+                        except OSError:
+                            continue
+                        out.append((st.st_mtime, st.st_size, entry.path))
         except OSError:
             continue
-        out.append((st.st_mtime + min(COST_BONUS_MAX_S, COST_BONUS_S * _cost_s(path)), st.st_size, path))
     return out
+
+
+def _eviction_order(files: list[tuple[float, int, str]]) -> Iterator[tuple[int, Path]]:
+    """(taille, chemin) dans l'ordre d'éviction : par date effective, celle de dernière lecture rajeunie selon le coût (voir `COST_BONUS_S`).
+
+    Lire un `.cost` coûte 10 à 80 ms sur un disque dur, et il y en a autant que de pools : tous les lire prenait 4 à 5 minutes après chaque
+    entraînement (22/12/2026). Le coût ne fait que rajeunir : un pool lu plus récemment que le premier de la file ne peut pas passer devant lui.
+    Son `.cost` n'est donc lu que lorsque la file arrive à sa date. L'ordre est celui du tri complet par (date effective, taille, chemin)."""
+    files = sorted(files)
+    queue: list[tuple[float, int, Path]] = []
+    following = 0
+    while queue or following < len(files):
+        while following < len(files) and (not queue or files[following][0] <= queue[0][0]):     # `<=` : à égalité, la taille départage
+            mtime, size, name = files[following]
+            path = Path(name)
+            heapq.heappush(queue, (mtime + min(COST_BONUS_MAX_S, COST_BONUS_S * _cost_s(path)), size, path))
+            following += 1
+        _, size, path = heapq.heappop(queue)
+        yield size, path
 
 
 def evict_feature_cache(max_bytes: int | None = None, root: Path | None = None, dry_run: bool = False,
@@ -77,12 +108,12 @@ def evict_feature_cache(max_bytes: int | None = None, root: Path | None = None, 
     out = {"root": str(root), "files": 0, "bytes": 0, "cap": cap, "removed_files": 0, "removed_bytes": 0}
     if not root.is_dir():
         return out
-    files = sorted(_cache_files(root))
+    files = _cache_files(root)
     total = sum(size for _, size, _ in files)
     out.update(files=len(files), bytes=total)
-    for effective, size, path in files:
-        if total <= cap:
-            break
+    order = _eviction_order(files)
+    while total > cap and (candidate := next(order, None)) is not None:         # sous le plafond : aucun `.cost` n'est lu
+        size, path = candidate
         try:
             if now - path.stat().st_mtime < MIN_AGE_S:      # la vraie date de lecture, pas la date rajeunie par le coût
                 continue
