@@ -70,11 +70,11 @@ des champions écrit le holdout après la fin du run est relu.
 
 ## Relevé par l'audit, hors vitesse
 
-Non revérifié ce jour.
+Non revérifié ce jour, sauf la première ligne.
 
 | Point | Statut |
 |---|---|
-| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit) | à faire |
+| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC (lots 1 à 22, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage | à faire, en premier |
 | Changer la liste des séries d'une cible n'invalide pas toujours les cours déjà enregistrés (`raw_cache_key`) | à faire |
 | Aperçu périmé du ticket sur `/simulate` si deux réponses se croisent | à faire |
 | Santé ne surveille que le disque de la base, pas D: ; la fraîcheur affichée est celle du signal le plus récent, qui peut masquer des modèles en retard | à faire |
