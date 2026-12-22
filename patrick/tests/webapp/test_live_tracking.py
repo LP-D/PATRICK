@@ -144,7 +144,7 @@ def test_backfilled_bar_is_simulated_as_of_its_own_date(monkeypatch):
     a cette barre (les ajustements parametriques sont refaits sur la coupe)."""
     seen = []
 
-    def fake_pool(raw, config, target_col, formulas=None):
+    def fake_pool(raw, config, target_col, formulas=None, base_pool=None):
         seen.append(raw.index.max())
         return pd.DataFrame({"f": range(len(raw))}, index=raw.index)
 
@@ -153,6 +153,29 @@ def test_backfilled_bar_is_simulated_as_of_its_own_date(monkeypatch):
     t = raw.index[12]
     pool = predict_module._pool_as_of(raw, None, "X", [], t)
     assert seen == [t] and pool.index.max() == t
+
+
+def test_rolling_part_read_first_is_cut_at_the_bar_too(monkeypatch):
+    """Anti-fuite : la partie glissante, calculee en premier pour ecarter les barres incompletes, voit la meme coupe a la date t que le
+    pool complet, et c'est elle que le pool complet reprend."""
+    seen, handed = [], []
+
+    def fake_base(raw, config, target_col):
+        seen.append(raw.index.max())
+        return pd.DataFrame({"f": [float(i) for i in range(len(raw))]}, index=raw.index)
+
+    def fake_pool(raw, config, target_col, formulas=None, base_pool=None):
+        seen.append(raw.index.max())
+        handed.append(base_pool)
+        return base_pool
+
+    monkeypatch.setattr(predict_module, "build_base_feature_pool", fake_base)
+    monkeypatch.setattr(predict_module, "build_full_feature_pool", fake_pool)
+    raw = pd.DataFrame({"X": range(20)}, index=pd.bdate_range("2026-09-01", periods=20))
+    t = raw.index[12]
+    row = predict_module._row_as_of(raw, None, "X", [], ["f"], t)
+    assert seen == [t, t] and handed[0].index.max() == t
+    assert row.ravel().tolist() == [12.0]
 
 
 def test_tally_separates_the_direction_error_from_the_intensity_error(tmp_path):

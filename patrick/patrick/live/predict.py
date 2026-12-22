@@ -47,7 +47,11 @@ from patrick.features.target import classify_return, live_class_thresholds, spec
 from patrick.live import drift_measure
 from patrick.live import extrapolation as extrapolation_lib
 from patrick.models import calibration as calibration_lib
-from patrick.pipeline.engine import build_full_feature_pool
+from patrick.pipeline.engine import (
+    build_base_feature_pool,
+    build_full_feature_pool,
+    rolling_row_complete,
+)
 from patrick.selection.universe_reduction import restrict_to_required_series
 from patrick.tracking import db as trackdb
 from patrick.tracking.export import scale_selected
@@ -266,7 +270,7 @@ def _bars_to_record(full_pool: pd.DataFrame, already: set[str], model_date: pd.T
 
 
 def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
-                interaction_formulas: list[str], t: pd.Timestamp) -> pd.DataFrame:
+                interaction_formulas: list[str], t: pd.Timestamp, base_pool: pd.DataFrame | None = None) -> pd.DataFrame:
     """Feature pool exactly as it would have been computed ON bar `t`: the raw
     series are cut at `t` and EVERYTHING is rebuilt from that cut, parametric
     fits included (vol models are fitted on the whole history they are given,
@@ -274,18 +278,28 @@ def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
     measured, 4 of 12 features of a real model differ slightly). ~14 s per
     model and per bar -- the price of a backfill without data leakage.
 
-    Never stored in the disk cache (`pool_cache.read_only`): once the bar has its row, nothing asks for this pool again (a bar that
-    never gets one is rebuilt at each pass). The pool of the day, on the other hand, is stored: a later pass on unchanged data, an
-    explanation or a drift check reads it back."""
+    `base_pool`: the base pool of that same cut, when already built (`_row_as_of`).
+
+    Never stored in the disk cache (`pool_cache.read_only`): once the bar has its row, nothing asks for this pool again. The pool of
+    the day, on the other hand, is stored: a later pass on unchanged data, an explanation or a drift check reads it back."""
     with pool_cache.read_only():
-        return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas)
+        return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas, base_pool=base_pool)
 
 
 def _row_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str, interaction_formulas: list[str],
                feature_names: list[str], t: pd.Timestamp) -> np.ndarray | None:
     """Feature row of bar `t` in its as-of pool (`_pool_as_of`), None when a feature is missing: reconstituted rows only from
-    complete feature vectors."""
-    pool_t = _pool_as_of(model_raw, config, target_col, interaction_formulas, t)
+    complete feature vectors.
+
+    The rolling part of the pool is built and read first: a bar it already leaves incomplete is dropped before the parametric fits. Such
+    a bar never gets a row, so every pass comes back to it, for as long as it is among the `max_backfill` last missing ones -- months for
+    a champion that stays (22/12/2026: `NFCI_Leverage` at exactly 0 from 2 to 8/12 makes its returns undefined; the Hurst exponent of an
+    index below 0, the z-score of a policy rate that has not moved)."""
+    with pool_cache.read_only():
+        base_pool = build_base_feature_pool(model_raw.loc[:t], config, target_col)
+    if not rolling_row_complete(base_pool, feature_names, interaction_formulas, t):
+        return None
+    pool_t = _pool_as_of(model_raw, config, target_col, interaction_formulas, t, base_pool)
     if t not in pool_t.index or any(c not in pool_t.columns for c in feature_names):
         return None
     row_values = pool_t.loc[[t], feature_names].values

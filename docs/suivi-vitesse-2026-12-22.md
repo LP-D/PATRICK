@@ -66,6 +66,7 @@ des champions écrit le holdout après la fin du run est relu.
 | Duels | fait | variables du champion partagées (PR 177), filtre particulaire repris (PR 181) |
 | Ancien filtre de Kalman | en cours | PR 192, ouverte |
 | Pools des barres rattrapées, jamais relus | fait | PR 189 |
+| Barres rattrapées incomplètes, reprises à chaque passe | en cours | 1 043 barres chez 168 modèles au 22/12 ; abandonnées avant l'ajustement des modèles de volatilité ; gain modeste depuis la PR 192 |
 | Choix des modèles des fonds avant la passe (`split_for_funds`) | fait en partie | 264 s à l'audit ; 42 sélections au lieu de 56, environ 2 min (estimé sur 12) ; les modèles sans holdout sont encore relus à chaque fois |
 | Aperçu d'un ordre (`/api/fund/quote`) | à faire | la simulation est faite deux fois |
 
