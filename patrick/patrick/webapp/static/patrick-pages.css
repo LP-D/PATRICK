@@ -1843,6 +1843,15 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 /* ---- Fiche d'un actif (/targets/{symbole}) et signaux des pages de classes d'actifs ------------------------------------ */
 .asset-meta a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .asset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+/* Description de l'instrument (haut de la fiche) : faits en colonnes, puis l'activité. */
+.asset-profile { margin-bottom: 16px; }
+.ip-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; margin: 0; }
+.ip-facts dt { font-size: var(--fs-sm); color: var(--text-3); }
+.ip-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ip-about, .ip-summary, .ip-more p { max-width: 90ch; margin: 12px 0 0; }
+.ip-more { margin-top: 8px; }
+.ip-more > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
+.ip-source { margin: 12px 0 0; font-size: var(--fs-sm); }
 .asset-hero > .asset-panel > h2 { display: none; }
 .asset-hero > .asset-panel { display: flex; flex-direction: column; height: 100%; margin-bottom: 0; }
 .asset-hero .asset-panel-body { display: flex; flex: 1; flex-direction: column; }

@@ -697,6 +697,10 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
                                            sources=forms.TARGET_SOURCE_BY_SYMBOL, evidence=evidence, stale=stale)
         tradable = [s for s in symbols if is_launchable(s) and s not in stale]
         top_signal = [] if family == "rl" else launch_batches.top_signal(conn, tradable)
+        rl = None
+        if family == "rl":
+            candidates = [s for group in overview["by_class"] for s in group["symbols"]]
+            rl = launch_batches.rl_batches(conn, overview["never"], candidates, forms_rl.untradable_targets())
         # Valeur exacte (ADR 0032) : mêmes lots, comptés pour cet objectif, plus « là où la direction a un signal » et « déjà essayées
         # dans l'autre famille ». Le RL n'a pas cet objectif.
         value = None
@@ -714,7 +718,7 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
     return templates.TemplateResponse(
         request, "_launch_batches.html",
         {"family": family, "by_class": overview["by_class"], "missing": missing, "top_signal": top_signal, "value": value,
-         "stale": overview["stale"],
+         "rl": rl, "stale": overview["stale"],
          "missing_horizons": sorted({h for gaps in missing.values() for h in gaps}),
          "n_missing_pairs": sum(len(gaps) for gaps in missing.values()), **_i18n_context(request)},
     )

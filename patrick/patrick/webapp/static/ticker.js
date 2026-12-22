@@ -3,8 +3,8 @@
    Données : `/api/movers` (calculées côté serveur toutes les 30 min). Le gabarit pose la liste ; ce script la répète pour une boucle sans
    coupure, règle la durée sur la largeur réelle (vitesse constante) et ne reconstruit la liste que si le classement a changé.
 
-   Un clic sur un symbole : sur /ml, /dl et /rl il AJOUTE la cible à la sélection en cours (on compose un lot depuis le bandeau) ;
-   ailleurs le lien ouvre la fiche de la cible. */
+   Un clic sur un symbole ouvre toujours la fiche de la cible (lien ordinaire) : jusqu'au 22/12/2026, /ml, /dl et /rl l'interceptaient
+   pour ajouter la cible à la sélection, ce qui empêchait d'aller voir de quoi il s'agit. */
 (function () {
     "use strict";
     var bar = document.getElementById("market-ticker");
@@ -89,22 +89,6 @@
             setTimeout(refresh, apply(data) ? REFRESH_MS : RETRY_MS);
         }).catch(function () { setTimeout(refresh, RETRY_MS); });
     }
-
-    // Clic : sur une page de lancement, ajouter la cible à la sélection (additif, jamais un remplacement) ; sinon le lien fait son travail.
-    bar.addEventListener("click", function (ev) {
-        var link = ev.target.closest ? ev.target.closest(".ticker-item") : null;
-        if (!link) return;
-        var select = document.getElementById("target_symbols") || document.getElementById("rl-targets");
-        if (!select) return;
-        var symbol = link.dataset.symbol;
-        var option = Array.prototype.find.call(select.options, function (o) { return o.value === symbol; });
-        if (!option || option.disabled) return;
-        ev.preventDefault();
-        option.selected = true;
-        // `change` : recharge l'aperçu de marché, le récapitulatif et l'aperçu du nom ; poser `.selected` seul ne prévient personne.
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-        select.focus({ preventScroll: false });
-    });
 
     // Au clavier, le lien visé peut être hors du champ : la piste, arrêtée par le focus, se cale pour l'amener au bord gauche. Jamais à la
     // souris : le lien se déroberait sous le pointeur au milieu du clic.

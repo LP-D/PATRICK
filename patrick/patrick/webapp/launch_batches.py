@@ -102,6 +102,39 @@ def rl_executed_targets(conn: sqlite3.Connection) -> set[str]:
     return out
 
 
+def rl_redo_targets(conn: sqlite3.Connection) -> set[str]:
+    """Cibles dont le DERNIER run RL terminé est à refaire : moteur 1 (avant la refonte du 16/11/2026, ADR 0022 : ni validation ni repli
+    sur l'achat-conservation) ou alerte de fuite (`rl/reading.leak_reason`). Le test du décalage n'est pas rejoué ici : un run qui ne l'a
+    pas enregistré est du moteur 1, déjà compté."""
+    from patrick.rl import reading
+
+    try:
+        rows = conn.execute(
+            # SQLite rend les autres colonnes de la ligne qui porte MAX(created_at) : le dernier run de chaque cible.
+            f"SELECT json_extract(config_json, '$.objective.target_symbol'), MAX(created_at), {reading.sql_columns()} FROM job "
+            "WHERE config_json LIKE ? AND phase != ? AND status = 'done' GROUP BY 1", (RL_JOB_FILTER, DELETED_PHASE)).fetchall()
+    except sqlite3.Error:
+        return set()
+    out = set()
+    for row in rows:
+        symbol, fields = row[0], dict(zip(reading.FIELD_KEYS, row[2:], strict=True))
+        engine = fields.get("engine_version")
+        if symbol and (not engine or int(engine) < 2 or reading.leak_reason(symbol, fields, fields.get("delay_suspect"))):
+            out.add(symbol)
+    return out
+
+
+def rl_batches(conn: sqlite3.Connection, never: Iterable[str], candidates: Iterable[str], untradable: Iterable[str]) -> dict:
+    """Les deux lots du RL : `never` (aucun run) et `redo` (dernier run à refaire, hors cibles déjà en file). Les cibles non négociables
+    (indices de volatilité ou de taux) sont écartées : leur résultat ne peut pas être joué."""
+    skip = set(untradable)
+    queued = set()
+    for (raw,) in conn.execute("SELECT config_json FROM job WHERE config_json LIKE ? AND status IN ('queued', 'running')", (RL_JOB_FILTER,)):
+        queued.add((_loads(raw).get("objective") or {}).get("target_symbol"))
+    old = rl_redo_targets(conn) - queued
+    return {"never": [s for s in never if s not in skip], "redo": [s for s in candidates if s in old and s not in skip]}
+
+
 def _long_enough(symbol: str, first_dates: dict[str, str], today: date, min_years: float) -> bool:
     """Faux seulement si on SAIT que l'historique est trop court (première date connue plus récente que le seuil)."""
     first = first_dates.get(symbol)
@@ -333,8 +366,10 @@ LOST_DUELS = frozenset({"champion_wins", "holdout_not_evaluable", "descriptive_n
 
 
 def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
-    """`{cible: {"n", "last_key", "last_lost", "last_at"}}` des relances déjà faites depuis une proposition du conseiller (lot ou page du run,
-    table `relaunch_log`) : `n` relances, la proposition de la dernière, et si celle-ci a perdu tous ses duels tranchés (le champion est resté)."""
+    """`{cible: {"n", "last_key", "last_lost", "last_at", "failed"}}` des relances déjà faites depuis une proposition du conseiller (lot ou page
+    du run, table `relaunch_log`) : `n` relances, la proposition de la dernière, si celle-ci a perdu tous ses duels tranchés (le champion est
+    resté), et `failed` : TOUTES les propositions qui ont perdu depuis le dernier changement de champion de la cible. Ne retenir que la
+    dernière laissait une cible alterner entre deux idées perdantes."""
     try:
         rows = conn.execute(
             "SELECT l.job_id, COALESCE(r.target, json_extract(j.config_json, '$.objective.target_symbol')), l.suggestion_key, l.created_at "
@@ -342,6 +377,7 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
             "ORDER BY l.created_at, l.rowid").fetchall()
         duels = conn.execute("SELECT job_id, decision FROM duel_outcome WHERE job_id IS NOT NULL "
                              "AND decision IN ('challenger_wins', 'champion_wins', 'holdout_not_evaluable', 'descriptive_not_compared')").fetchall()
+        promoted = dict(conn.execute("SELECT target, MAX(promoted_at) FROM champion GROUP BY target").fetchall())
     except sqlite3.Error:
         return {}
     decided: dict[str, set[str]] = {}
@@ -351,9 +387,12 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
     for job_id, target, key, created_at in rows:
         if not target:
             continue
-        entry = out.setdefault(target, {"n": 0, "last_key": None, "last_lost": False, "last_at": None})
+        entry = out.setdefault(target, {"n": 0, "last_key": None, "last_lost": False, "last_at": None, "failed": set()})
         entry["n"] += 1
-        entry.update(last_key=key, last_at=created_at, last_lost=bool(decided.get(job_id)) and decided[job_id] <= LOST_DUELS)
+        lost = bool(decided.get(job_id)) and decided[job_id] <= LOST_DUELS
+        entry.update(last_key=key, last_at=created_at, last_lost=lost)
+        if lost and str(created_at) >= str(promoted.get(target) or ""):
+            entry["failed"].add(key)
     return out
 
 
@@ -383,7 +422,7 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1, stale
     ex. `^EVZ` ; historique devenu trop court…) : un seul refus annulant tout le lot à la mise en file, aucun run conseillé ne
     partirait. Le calcul (~0,07 s par run) se fait à la demande, pas au chargement de la page. Une cible sans cotation récente
     (`stale`, par défaut lu dans le magasin : `data_health.stale_targets`) n'est jamais conseillée : le run serait refusé."""
-    from patrick.tracking import data_health
+    from patrick.tracking import data_health, relaunch_stats
     from patrick.webapp import forms
 
     stale = data_health.stale_targets() if stale is None else stale
@@ -407,24 +446,26 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1, stale
         finally:
             _progress["running"] = False
     past = relaunch_history(conn)
+    record = relaunch_stats.champion_record(conn)
     for target, (run_id, horizon) in latest.items():
         if target in busy:
             continue
         advice = _advice(conn, run_id, history)
         before = past.get(target) or {}
-        failed_idea = {before["last_key"]} if before.get("last_lost") and before.get("last_key") else set()
-        suggestion = best_suggestion(advice, exclude=NOT_IN_BATCH | failed_idea)
+        suggestion = best_suggestion(advice, exclude=NOT_IN_BATCH | before.get("failed", set()))
         if suggestion is None:
             continue
         config, _ = _ml_run_config(conn, run_id)
-        if config is None or _refit(config, suggestion, name="validation")[0] is None:
+        refitted = None if config is None else _refit(config, suggestion, name="validation")[0]
+        if refitted is None:
             continue
         signal = signals.get(target)
         diag = (advice or {}).get("diagnosis")
         result = None if diag is None else (diag.auc_holdout if diag.auc_holdout is not None else diag.auc_test)
+        resisted = relaunch_stats.streak_factor(record, target, refitted.objective.horizons)
         out.append({"run_id": run_id, "target": target, "horizon": horizon, "key": suggestion.key, "score": round(suggestion.score),
                     "cost": suggestion.cost, "est_minutes": suggestion.est_minutes, "signal": signal,
-                    "value": round(expected_value(suggestion.score, suggestion.est_minutes, signal), 1),
+                    "value": round(expected_value(suggestion.score, suggestion.est_minutes, signal, resisted), 1),
                     "relaunched": int(before.get("n") or 0), "result": None if result is None else round(float(result), 4)})
     mark_worst(out)
     return sorted(out, key=rolling_order)
@@ -433,12 +474,13 @@ def recommended(conn: sqlite3.Connection, history: dict, workers: int = 1, stale
 SIGNAL_BOOST = {True: 1.25, False: 0.8, None: 1.0}      # cible à signal regroupé significatif / mesurée sans signal / jamais mesurée
 
 
-def expected_value(score: float, est_minutes: float | None, signal: bool | None) -> float:
+def expected_value(score: float, est_minutes: float | None, signal: bool | None, resisted: float = 1.0) -> float:
     """Ce qu'une relance vaut pour son temps de calcul : le score du conseiller (déjà pondéré par le taux de victoire au duel de sa
     suggestion), relevé pour une cible dont le signal regroupé est significatif (`tracking/pooled_signal.py`), abaissé pour une cible
-    mesurée sans signal, puis divisé par la durée (une heure de calcul divise la valeur par deux). Un lot conseillé dépasse 300 h : il
-    n'est jamais mené au bout, l'ordre décide donc de ce qui tourne."""
-    return float(score) * SIGNAL_BOOST[signal] / (1.0 + max(0.0, float(est_minutes or 0.0)) / 60.0)
+    mesurée sans signal, abaissé encore quand ses champions ont déjà repoussé plusieurs challengers d'affilée (`resisted`,
+    `relaunch_stats.streak_factor`), puis divisé par la durée (une heure de calcul divise la valeur par deux). Un lot conseillé dépasse
+    300 h : il n'est jamais mené au bout, l'ordre décide donc de ce qui tourne."""
+    return float(score) * SIGNAL_BOOST[signal] * resisted / (1.0 + max(0.0, float(est_minutes or 0.0)) / 60.0)
 
 
 TOP_SIGNAL_N = 50
