@@ -62,6 +62,7 @@ HEALTH_STRINGS: dict[str, dict[str, str]] = {
     "hl_champion_models_why": _s("Un champion sans son fichier de modèle ne prédit plus.", "A champion without its model file no longer predicts."),
     "hl_champion_models_all": _s("les {total} champions ont leur fichier", "all {total} champions have their file"),
     "hl_champion_models_fact": _s("{n} champion(s) sur {total} sans fichier de modèle", "{n} champion(s) out of {total} without a model file"),
+    "hl_champion_models_waiting": _s("{n} champion(s) d'un autre PC (attend son|attendent leur) modèle", "{n} champion(s) from another PC (waits for its|wait for their) model"),
     "hl_champion_models_do": _s("Chercher ces fichiers sur le partage (simulation, rien n'est écrit) :",
                                 "Look for these files on the share (dry run, nothing is written):"),
     "hl_live_failures": _s("Prédictions en échec", "Failing predictions"),

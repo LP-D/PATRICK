@@ -162,7 +162,8 @@ def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
 
 def _champion_models(conn: sqlite3.Connection) -> dict:
     """Champions suivis dont le fichier de modèle n'est pas sur ce PC : ils ne prédisent plus, et la passe les saute sans les compter en échec
-    (`refresh.find_predictable_candidates`). 432 sur 5 601 le 22/12/2026, que rien ne montrait."""
+    (`refresh.find_predictable_candidates`). 432 sur 5 601 le 22/12/2026, que rien ne montrait. `waiting` : champions d'un autre PC dont le run
+    est ici sans son modèle ; ils attendent, et rien d'autre que `patrick champions restore-models` n'ira le chercher."""
     if problem := paths.data_root_problem():                 # disque des données débranché : aucun fichier n'est perdu
         return _check("champion_models", "unknown", None, problem)
     rows = [(target, h, path) for target, h, path in conn.execute(
@@ -174,8 +175,10 @@ def _champion_models(conn: sqlite3.Connection) -> dict:
     with ThreadPoolExecutor(max_workers=8) as pool:          # des milliers de petites questions au disque, qui passe son temps à attendre
         found = list(pool.map(lambda row: usage.find_model(row[2], roots), rows, chunksize=100))
     lost = [{"series": target, "horizon": int(h)} for (target, h, _path), file in zip(rows, found, strict=True) if file is None]
-    status = "ok" if not lost else ("error" if len(lost) >= LOST_MODELS_ERROR_SHARE * len(rows) else "warning")
-    return _check("champion_models", status, len(lost), {"total": len(rows), "examples": lost[:5]})
+    waiting = sum(usage.find_model(path, roots) is None for (path,) in conn.execute(
+        "SELECT t.artifact_path FROM sync_champion_pending p JOIN trial t ON t.run_id = p.run_id AND t.is_best = 1"))
+    status = "ok" if not lost and not waiting else ("error" if len(lost) >= LOST_MODELS_ERROR_SHARE * len(rows) else "warning")
+    return _check("champion_models", status, len(lost), {"total": len(rows), "examples": lost[:5], "waiting": waiting})
 
 
 def _live_failures(conn: sqlite3.Connection) -> dict:

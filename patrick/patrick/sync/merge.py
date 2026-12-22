@@ -348,7 +348,7 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
 
 def _can_take_the_title(artifact_path: str | None) -> bool:
     """Un champion d'un autre PC peut-il remplacer celui d'ici ? Pas tant que son modèle n'est pas ici : il ne saurait pas prédire, et celui
-    qu'il remplace, si. Le 18/12/2026, 141 champions d'ici ont perdu leur titre ainsi. Un essai qui n'a jamais eu de fichier n'attend rien."""
+    qu'il remplace, si. Les 18 et 19/12/2026, 148 champions d'ici ont perdu leur titre ainsi. Un essai qui n'a jamais eu de fichier n'attend rien."""
     from patrick.tracking import usage
 
     return not artifact_path or usage.find_model(artifact_path) is not None

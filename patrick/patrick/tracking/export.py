@@ -78,12 +78,10 @@ def _fit_live_calibrator(config: RunConfig, X_n: np.ndarray, y: np.ndarray, samp
 
 
 def _model_path(out_dir: str, stem: str, run_id: str | None) -> str:
-    """Two runs of the same configuration share their output folder and file name. Writing over the first model left its run, sometimes the
-    champion in title, with the model of the second, then with none once the second was pruned (CL__val, ^EVZ h10, 2026-12-22)."""
-    path = os.path.join(out_dir, f"{stem}.joblib")
-    if run_id and os.path.exists(path):
-        path = os.path.join(out_dir, f"{stem}_{run_id.rsplit('_', 1)[-1]}.joblib")
-    return path
+    """Two runs of the same configuration share their output folder: the end of `run_id` tells their files apart. Under a common name, the
+    second model replaced the one of the first run, sometimes the champion in title, which was then left with none once the second run was
+    pruned (CL__val, ^EVZ h10, 2026-12-22). Always added, even when the name is free: it may be the name of a champion whose file is lost."""
+    return os.path.join(out_dir, f"{stem}_{run_id.rsplit('_', 1)[-1]}.joblib" if run_id else f"{stem}.joblib")
 
 
 def export_best_model(pool, target_col: str, feature_pool: list[str], config: RunConfig,
@@ -91,9 +89,8 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
                        interaction_formulas: list[str] | None = None,
                        conn=None, symbol: str | None = None,
                        universe_reduction: dict | None = None, run_id: str | None = None) -> str:
-    """`run_id`: the run the model belongs to. When its usual file name is
-    already taken in `out_dir`, the end of `run_id` is added to it: a run
-    never overwrites the model of another one (`_model_path`).
+    """`run_id`: the run the model belongs to. The end of it goes in the file
+    name: a run never writes over the model of another one (`_model_path`).
 
     `universe_reduction`: the whole-history reduction decision the
     caller already applied to `feature_pool` (kept/dropped series,

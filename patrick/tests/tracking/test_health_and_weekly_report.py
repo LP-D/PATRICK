@@ -102,6 +102,14 @@ def test_champions_without_their_model_file_are_shown(conn, tmp_path, monkeypatc
     complete = health._champion_models(conn)
     assert (complete["status"], complete["value"], complete["detail"]["total"]) == ("ok", 0, 120)
 
+    conn.execute("INSERT INTO sync_champion_pending (target, horizon, run_id, promoted_at, reason) VALUES ('AAPL', 3, 'recu', '2026-12-18', 'duel')")
+    conn.commit()
+    assert health._champion_models(conn)["status"] == "ok"                           # son run n'est pas encore ici : rien à chercher
+    trackdb.create_run(conn, "recu", target="AAPL", horizon=3, snapshot_id="snap", config_json="{}", config_hash="h", git_sha="s", seed=1)
+    trackdb.mark_best_trial(conn, trackdb.create_trial(conn, "recu", "GLOBAL", "XGBoost", "none", 3, "shap"), artifact_path="runs/recu.joblib")
+    waits = health._champion_models(conn)
+    assert (waits["status"], waits["value"], waits["detail"]["waiting"]) == ("warning", 0, 1)
+
     (tmp_path / "runs" / "h7.joblib").unlink()
     one = health._champion_models(conn)
     assert (one["status"], one["value"], one["detail"]["examples"]) == ("warning", 1, [{"series": "AAPL", "horizon": 7}])

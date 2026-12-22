@@ -1,5 +1,5 @@
 """Un champion reçu sans son fichier de modèle (22/12/2026 : 394 champions des lots 1 à 14, partis de l'autre PC sans aucun modèle, avaient
-pris le titre ici ; 141 d'entre eux à la place d'un champion qui, lui, avait le sien). Deux PC simulés sous `tmp_path`."""
+pris le titre ici ; 148 d'entre eux à la place d'un champion qui, lui, avait le sien). Deux PC simulés sous `tmp_path`."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -165,14 +165,22 @@ def test_a_run_merged_without_its_model_never_takes_the_file_of_another_run(pc1,
 
 
 def test_a_restoration_cut_short_leaves_our_champion_in_title(pc1, pc2, share, monkeypatch):  # noqa: F811
-    """La base est fusionnée avant que les fichiers soient copiés : une coupure entre les deux ne doit pas laisser un champion muet."""
+    """La base est fusionnée avant que les fichiers soient copiés : une coupure en pleine copie ne doit pas laisser un champion muet, ni un
+    modèle à moitié écrit qui passerait pour présent au passage suivant."""
     _duel(pc1, pc2, model_there=True)
+    real = sync.sync_tree.copy_file
 
-    def cut(*_a, **_kw):
+    def cut(src, dest, **kw):
+        if src.suffix != ".joblib" or not dest.is_relative_to(pc2.dir):
+            return real(src, dest, **kw)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"mod")
         raise OSError("Drive arrêté")
 
-    monkeypatch.setattr(sync, "_copy_model_dir", cut)
+    monkeypatch.setattr(sync.sync_tree, "copy_file", cut)
     with pytest.raises(OSError, match="Drive arrêté"):
         _full(pc1, pc2, share)
+    monkeypatch.setattr(sync.sync_tree, "copy_file", real)
+    assert not _path(pc2, "a").exists() and sync_merge.apply_pending_champions(str(pc2.db)) == ([], 0)
     assert _in_title(pc2.db) == [("b", OLD, 1)]
     assert [r[:3] for r in _rows(pc2.db, "sync_champion_pending")] == [("CELLULE", 5, "a")]

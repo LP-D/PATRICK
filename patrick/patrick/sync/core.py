@@ -396,12 +396,16 @@ def _merge_store_indexes(root: Path, remote_index: dict, remote_series: dict) ->
 # Lecture d'un partage en clair (format 2). Les chemins viennent du manifeste d'un autre PC : `sync_tree.safe_rel` les contrôle.
 
 def _copy_from_share(src: Path, target: Path, size: int | None = None) -> bool:
-    """Copie `src` (dans le partage) vers `target` (ce PC) sauf si `target` existe déjà avec la bonne taille ; vrai si copié. Un
-    fichier local coupé par une interruption est donc recopié."""
+    """Copie `src` (dans le partage) vers `target` (ce PC) sauf si `target` existe déjà avec la bonne taille ; vrai si copié. Écrit sous un nom
+    provisoire puis renommé : un modèle coupé en route, laissé sous son nom, passerait pour présent et son champion prendrait le titre."""
     if target.exists() and (size is None or target.stat().st_size == size):
         return False
-    sync_tree.copy_file(src, target, free_bytes=_free_bytes, floor=MIN_FREE_BYTES,
-                        low_space=lambda: _disk_full_message(target.parent))
+    partial = target.with_name(target.name + ".partial")
+    try:
+        sync_tree.copy_file(src, partial, free_bytes=_free_bytes, floor=MIN_FREE_BYTES, low_space=lambda: _disk_full_message(target.parent))
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
     return True
 
 

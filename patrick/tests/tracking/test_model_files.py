@@ -11,9 +11,9 @@ import pandas as pd
 import pytest
 
 from patrick.config.schema import RunConfig
-from patrick.tracking import champions
+from patrick.tracking import champions, usage
 from patrick.tracking import db as trackdb
-from patrick.tracking.export import export_best_model
+from patrick.tracking.export import _model_path, export_best_model
 
 
 @pytest.fixture
@@ -46,9 +46,14 @@ def _meta(path: str) -> Path:
     return Path(path[: -len(".joblib")] + "_meta.json")
 
 
-def test_the_first_run_of_a_folder_keeps_the_usual_name(tmp_path):
-    path = _export(tmp_path / "sortie", "TGT_1_h5_aaaaaaaa")
-    assert Path(path).name.endswith("_best_model_h5.joblib") and _meta(path).exists()
+def test_a_new_run_never_lends_its_model_to_a_champion_whose_file_is_lost(conn, tmp_path):
+    """Le nom habituel est libre, mais c'est celui que cite un champion dont le fichier a disparu : le ré-entraîner lui aurait donné, sans rien
+    dire, le modèle de son challenger."""
+    lost = tmp_path / "TGT_1_best_model_h5.joblib"
+    _trial(conn, "champion", str(lost))
+    path = Path(_model_path(str(tmp_path), "TGT_1_best_model_h5", "TGT_1_h5_aaaaaaaa"))
+    path.write_bytes(b"modele du challenger")
+    assert path.name == "TGT_1_best_model_h5_aaaaaaaa.joblib" and usage.find_model(str(lost)) is None
 
 
 def test_a_second_run_never_overwrites_the_model_of_the_first(conn, tmp_path):
@@ -63,12 +68,6 @@ def test_a_second_run_never_overwrites_the_model_of_the_first(conn, tmp_path):
     champions.prune_run(conn, "TGT_1_h5_bbbbbbbb")                  # le second perd son duel
     assert not Path(second).exists() and not _meta(second).exists()
     assert joblib.load(first)["feature_names"] and _meta(first).exists()
-
-
-def test_a_run_exported_again_replaces_its_own_file(tmp_path):
-    _export(tmp_path / "sortie", "TGT_1_h5_aaaaaaaa")
-    second = _export(tmp_path / "sortie", "TGT_1_h5_bbbbbbbb")
-    assert _export(tmp_path / "sortie", "TGT_1_h5_bbbbbbbb") == second
 
 
 @pytest.mark.parametrize("written", [str, lambda p: str(p).replace("\\", "/")])

@@ -17,7 +17,8 @@ des prédictions saute un modèle sans fichier sans le compter en échec. Trois 
   qui entraînait (schéma 71 pour des runs entraînés sous le schéma 72). Un chemin relatif (`runs/...`) se cherche dans le dossier du code
   qui tourne : cette copie ne voyait pas les entraînements de l'autre. Depuis le lot 19 (12 h 33 UTC), l'expéditeur est à jour et les
   modèles arrivent.
-  La réception acceptait un run sans modèle et couronnait son champion : 141 ont pris la place d'un champion d'ici.
+  La réception acceptait un run sans modèle et couronnait son champion. 148 cellules ont ainsi perdu un champion qui avait son fichier
+  (141 remplacements le 18/12, 27 le 19/12 par un lot qui couronnait des runs déjà reçus, dont 20 cellules deux fois).
 - **7 : écrasés puis supprimés** (CL__val à six horizons, ^EVZ h10). Deux runs de la même configuration écrivent dans le même dossier, sous
   le même nom. Le second a écrit par-dessus le modèle du premier, a perdu son duel, et son élagage a supprimé le fichier commun.
   DGS10 h1 a gardé le fichier du second : son modèle n'est pas celui que la base décrit.
@@ -30,14 +31,17 @@ Aucun ménage n'a effacé ces fichiers. Les lots 23 et suivants ne risquent rien
 
 1. **Un champion reçu sans son modèle ne remplace personne.** Il attend dans `sync_champion_pending`, réessayé à chaque réception. Une
    cellule que personne ne tient l'accepte quand même : rien n'est perdu, et Santé le montre. La fusion complète suit la même règle : les
-   champions qui en remplacent un autre attendent que les modèles soient copiés. Une coupure entre les deux laisse le champion d'ici.
+   champions qui en remplacent un autre attendent que les modèles soient copiés. Une coupure entre les deux laisse le champion d'ici, et
+   un modèle n'a son nom qu'une fois copié en entier.
 2. **Un run fusionné sans son modèle reçoit un chemin qui ne mène à rien**, comme par un lot. Son chemin relatif pouvait désigner ici le
    modèle d'un autre run.
 3. **L'envoi dit combien de modèles il n'a pas trouvés**, et depuis quel dossier (Réglages > Partage). Le run part quand même : ses
    résultats restent utiles.
-4. **Un run n'écrase plus le modèle d'un autre** : si le nom habituel est pris, la fin de l'identifiant du run s'y ajoute. L'élagage ne
-   supprime plus un fichier qu'un autre essai cite encore.
-5. **Santé compte les champions sans fichier** : « à surveiller » dès le premier, « à corriger » à partir d'un sur cent.
+4. **Un run n'écrase plus le modèle d'un autre** : la fin de l'identifiant du run est toujours dans le nom du fichier, même si le nom
+   habituel est libre. C'est peut-être celui que cite un champion dont le fichier a disparu : le ré-entraîner lui donnerait, sans rien
+   dire, le modèle de son challenger. L'élagage ne supprime plus un fichier qu'un autre essai cite encore.
+5. **Santé compte les champions sans fichier** : « à surveiller » dès le premier, « à corriger » à partir d'un sur cent. Il compte aussi
+   les champions reçus qui attendent leur modèle.
 6. **`patrick champions restore-models`** cherche les fichiers manquants dans la publication complète. Elle simule par défaut. Un modèle
    n'est rapporté que si son contenu porte son empreinte et si sa fiche décrit l'essai d'ici. Rien n'est remplacé ni supprimé.
 
@@ -53,4 +57,5 @@ Aucun ménage n'a effacé ces fichiers. Les lots 23 et suivants ne risquent rien
 - La restauration doit précéder la prochaine publication complète de ce PC : ne voyant pas ces 394 modèles, elle les retirerait de l'index
   du partage. Les fichiers y resteraient, mais plus rien ne dirait à quel run ils appartiennent, jusqu'à la publication suivante du PC 2.
 - Les 38 autres demandent de retrouver le dossier sur l'autre PC, ou un nouvel entraînement. DGS10 h1 demande un nouvel entraînement.
-- Les 141 champions remplacés le 18/12 ne reprennent pas leur titre : leurs remplaçants, une fois restaurés, sont les plus récents.
+- Les 148 champions remplacés ne reprennent pas leur titre : leurs remplaçants, une fois restaurés, sont les plus récents. Ils sont
+  toujours dans la base avec leur fichier.
