@@ -1,6 +1,6 @@
 """Éviction du cache de variables sans relire tous les fichiers `.cost` (ADR 0009, mise à jour du 22/12/2026).
 
-Lire les ~34 000 `.cost` sur un disque dur prenait 4 à 5 minutes après chaque entraînement. Le parcours lit maintenant tailles et dates dans
+Ouvrir les ~34 500 pools et lire leurs `.cost` sur un disque dur occupait l'essentiel des cinq minutes entre deux entraînements. Le parcours lit maintenant tailles et dates dans
 les dossiers, et un `.cost` seulement quand il peut changer l'ordre. `_reference` est l'ancien code, recopié tel quel : mêmes fichiers
 retirés, dans le même ordre.
 """

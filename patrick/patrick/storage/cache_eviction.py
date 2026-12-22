@@ -83,8 +83,8 @@ def _cache_files(root: Path) -> list[tuple[float, int, str]]:
 def _eviction_order(files: list[tuple[float, int, str]]) -> Iterator[tuple[int, Path]]:
     """(taille, chemin) dans l'ordre d'éviction : par date effective, celle de dernière lecture rajeunie selon le coût (voir `COST_BONUS_S`).
 
-    Lire un `.cost` coûte 10 à 80 ms sur un disque dur, et il y en a autant que de pools : tous les lire prenait 4 à 5 minutes après chaque
-    entraînement (22/12/2026). Le coût ne fait que rajeunir : un pool lu plus récemment que le premier de la file ne peut pas passer devant lui.
+    Il y a autant de `.cost` que de pools (34 500 le 22/12/2026), sur un disque dur : ouvrir les pools et lire tous leurs `.cost` occupait
+    l'essentiel des cinq minutes entre deux entraînements. Le coût ne fait que rajeunir : un pool lu plus récemment que le premier de la file ne peut pas passer devant lui.
     Son `.cost` n'est donc lu que lorsque la file arrive à sa date. L'ordre est celui du tri complet par (date effective, taille, chemin)."""
     files = sorted(files)
     queue: list[tuple[float, int, Path]] = []

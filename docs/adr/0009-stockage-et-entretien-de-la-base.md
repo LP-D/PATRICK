@@ -129,7 +129,7 @@ Tests : `tests/live/test_predict_pass_memo.py`, `tests/features/test_feature_poo
 
 Entre la fin d'un entraînement et le début du suivant, le worker restait occupé 290 s (médiane de 377 intervalles, du 02/12 au 22/12). Sur les 30 jobs où rien n'a été archivé ni retiré, la médiane
 est de 326 s : ce temps est celui du parcours du cache, pas des suppressions. Les autres étapes de `worker._tidy_storage`, mesurées à part en lecture seule : archivage 0,02 s, cache de volatilité
-0,00 s quand il n'y a rien à retirer, statistiques SQLite environ 0,1 s (lectures seules, sans l'écriture), recherche d'une mise à jour 0,7 s au plus tous les quarts d'heure.
+0,00 s quand il n'y a rien à retirer (sur les 23 jobs qui en retirent, l'intervalle médian est plus long d'environ 165 s, par différence et non chronométré), statistiques SQLite environ 0,1 s (lectures seules, sans l'écriture), recherche d'une mise à jour 0,7 s au plus tous les quarts d'heure.
 
 Le parcours ouvrait chaque pool (`stat`) puis lisait son fichier `.cost`, soit 34 500 fois sur un disque dur. Maintenant :
 
@@ -139,7 +139,7 @@ Le parcours ouvrait chaque pool (`stat`) puis lisait son fichier `.cost`, soit 3
 
 Mêmes fichiers retirés, dans le même ordre : les tests comparent avec l'ancien code, recopié comme référence. La date est toujours relue juste avant chaque suppression.
 
-Mesure sur le vrai cache sans rien supprimer, à la priorité du worker, sur des groupes disjoints de pools pas encore lus ce soir-là : 14,6 ms par pool avant, 1,4 ms après, soit environ 505 s contre 49 s
-pour 34 500 pools. Pour ramener 168 Go à 150 Go, 4 111 `.cost` lus au lieu de 34 527. Ce qui reste : le listage des dossiers (0,2 s en mémoire, 263 s dans le pire cas mesuré, machine saturée) et les
+Mesure sur le vrai cache sans rien supprimer, à la priorité du worker, sur des groupes disjoints de pools pas encore lus ce soir-là : 14,6 ms par pool avant, 1,4 ms après, soit environ dix fois
+moins, listage des dossiers non compris. Ces durées ne se multiplient pas par le nombre de pools : la machine était chargée, alors que l'intervalle complet en service était de 290 s. Pour ramener 168 Go à 150 Go, 4 111 `.cost` lus au lieu de 34 527. Ce qui reste : le listage des dossiers (0,2 s en mémoire, 263 s dans le pire cas mesuré, machine saturée) et les
 suppressions elles-mêmes (au moins 4 ms par pool). Le gain en service se lira dans l'intervalle entre deux jobs.
 Tests : `tests/system/test_feature_eviction_order.py`.
