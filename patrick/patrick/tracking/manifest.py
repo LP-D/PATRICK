@@ -42,8 +42,10 @@ def platform_fingerprint() -> dict:
             "cpu_count": os.cpu_count() or 1, "numpy": np.__version__, "blas": blas, "numpy_simd": simd}
 
 
+@functools.lru_cache(maxsize=1)
 def installed_packages() -> dict[str, str]:
-    """{nom normalisé: version} de tout ce qui est installé dans l'environnement courant."""
+    """{nom normalisé: version} de tout ce qui est installé dans l'environnement courant. Lu une fois par processus (0,5 à 2 s, à chaque création
+    de run) : un processus garde de toute façon les versions qu'il a chargées."""
     out: dict[str, str] = {}
     for dist in importlib_metadata.distributions():
         name = dist.metadata["Name"]

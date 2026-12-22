@@ -14,7 +14,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 from patrick.analysis import stats_core as sc
-from patrick.tracking import champions
+from patrick.tracking import champions, live_rows
 from patrick.validation import metric_panel
 
 STALE_MODEL_DAYS = 90
@@ -54,12 +54,13 @@ def _panels(m: dict) -> dict:
 
 
 def _live(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict]:
-    if not trial_ids:
-        return {}
-    ph = ",".join("?" for _ in trial_ids)
-    return {tid: {"n": int(n), "judged": int(j or 0), "hits": int(hits or 0)} for tid, n, j, hits in conn.execute(
-        f"SELECT trial_id, COUNT(*), SUM(y_true IS NOT NULL), SUM(CASE WHEN y_true IS NOT NULL AND ((y_pred >= 2) = (y_true >= 0.5)) THEN 1 ELSE 0 END) "
-        f"FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id IN ({ph}) AND split = 'live' GROUP BY trial_id", trial_ids)}
+    out: dict[int, dict] = {}
+    for tid, judged, hit in live_rows.fetch(conn, "y_true IS NOT NULL, y_true IS NOT NULL AND (y_pred >= 2) = (y_true >= 0.5)", trial_ids):
+        row = out.setdefault(tid, {"n": 0, "judged": 0, "hits": 0})
+        row["n"] += 1
+        row["judged"] += judged
+        row["hits"] += hit or 0
+    return out
 
 
 def overview(conn: sqlite3.Connection) -> dict:

@@ -36,7 +36,7 @@ from patrick.fund import signal_score, store
 from patrick.simulate import engine as sim_engine
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
-from patrick.tracking import live_record
+from patrick.tracking import live_record, live_rows
 from patrick.tracking import stats as trackstats
 from patrick.validation import suspicion
 from patrick.validation.diebold_mariano import one_sided_better_p
@@ -172,15 +172,6 @@ def _fred_symbols() -> frozenset[str]:
     return frozenset(sym for sym, _, src in D.DEFAULT_TARGET_CHOICES if src == "fred")
 
 
-def _latest_live(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, str]:
-    out: dict[int, str] = {}
-    for chunk in _chunks(trial_ids):
-        marks = ",".join("?" for _ in chunk)
-        out.update(conn.execute(f"SELECT trial_id, MAX(ts) FROM prediction WHERE split = 'live' "
-                                f"AND trial_id IN ({marks}) GROUP BY trial_id", chunk).fetchall())
-    return out
-
-
 def _dm_results(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, dict]:
     """Test de Diebold-Mariano de chaque run, lu comme la famille BH le lit (ADR 0003) : `p_value` = p UNILATÉRALE « le modèle fait mieux
     que sa baseline », calculée sur le holdout seulement. La p stockée est bilatérale : prise telle quelle (jusqu'au 24/11), un modèle
@@ -229,7 +220,7 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
     metrics = {}
     for chunk in _chunks(run_ids):
         metrics.update(trackdb.batch_best_metrics(conn, chunk))
-    latest_live = _latest_live(conn, [c[3] for c in champions])
+    latest_live = live_rows.latest_ts(conn, [c[3] for c in champions])
     realised = live_record.records(conn, [c[3] for c in champions]) if policy.live_gate else {}
     legacy_alignment = trackdb.alignment_reasons(conn, run_ids)
     dm = _dm_results(conn, run_ids)
