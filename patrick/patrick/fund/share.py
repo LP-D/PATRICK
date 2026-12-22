@@ -7,7 +7,9 @@ retrouvent avec la réunion des deux. La stratégie est l'unité d'échange (ave
 
 - absente d'ici : importée;
 - présente des deux côtés : la version modifiée en dernier (`fund_strategy.updated_at`) l'emporte, l'autre est
-  d'abord sauvegardée en JSON; à date égale, ce PC garde la sienne;
+  d'abord sauvegardée en JSON; à date égale, ce PC garde la sienne. Exception (`keep_piloted`, ADR 0048) : un PC qui pilote
+  ses fonds garde toujours sa version d'un fonds dont le pilote automatique est activé ici ; celle de l'autre PC est
+  seulement sauvegardée en JSON (deux PC qui font le cycle des mêmes fonds se défaisaient l'un l'autre à chaque fusion);
 - supprimée quelque part (`fund_deleted`) : supprimée partout, sauf si elle a été modifiée après la suppression;
 - cotations (`fund_price`) : l'union des jours; pour un titre dont l'autre PC a rafraîchi l'historique plus
   récemment, ses valeurs remplacent celles de ce PC.
@@ -95,23 +97,32 @@ def _stamp(value) -> str:
     return value or ""
 
 
-def _strategy_dump(conn: sqlite3.Connection, strategy_id: str) -> dict:
-    """Une stratégie de `main` avec ses règles et ses ordres, pour la sauvegarde JSON."""
+def _strategy_dump(conn: sqlite3.Connection, strategy_id: str, schema: str = "main") -> dict:
+    """Une stratégie de `schema` (`main` : ce PC, `src` : le fichier de l'autre) avec ses règles et ses ordres, pour la sauvegarde JSON."""
     out: dict = {}
     for table in ("fund_strategy", "fund_rule", "fund_order"):
-        cols = _columns(conn, "main", table)
-        rows = conn.execute(f'SELECT {_csv(cols)} FROM main."{table}" WHERE strategy_id = ?', (strategy_id,)).fetchall()
+        cols = _columns(conn, schema, table)
+        rows = conn.execute(f'SELECT {_csv(cols)} FROM {schema}."{table}" WHERE strategy_id = ?', (strategy_id,)).fetchall()
         out[table] = [dict(zip(cols, r, strict=False)) for r in rows]
     return out
 
 
-def _backup(conn: sqlite3.Connection, strategy_id: str, backup_dir: str | Path, why: str) -> str:
+def _backup(conn: sqlite3.Connection, strategy_id: str, backup_dir: str | Path, why: str, schema: str = "main") -> str:
     os.makedirs(backup_dir, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     path = Path(backup_dir) / f"fonds_{why}_{strategy_id}_{stamp}.json"
-    path.write_text(json.dumps(_strategy_dump(conn, strategy_id), indent=1, ensure_ascii=False, default=str),
+    path.write_text(json.dumps(_strategy_dump(conn, strategy_id, schema), indent=1, ensure_ascii=False, default=str),
                     encoding="utf-8")
     return str(path)
+
+
+def _piloted_here(conn: sqlite3.Connection, strategy_id: str) -> bool:
+    """Le pilote automatique de cette stratégie est-il activé sur ce PC ?"""
+    row = conn.execute("SELECT autopilot_json FROM main.fund_strategy WHERE strategy_id = ?", (strategy_id,)).fetchone()
+    try:
+        return bool(row and row[0] and json.loads(row[0]).get("enabled"))
+    except (ValueError, AttributeError):
+        return False
 
 
 def _drop_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
@@ -154,10 +165,11 @@ def _merge_prices(conn: sqlite3.Connection) -> int:
         conn.execute("DROP TABLE IF EXISTS temp.newer_symbols")
 
 
-def merge_funds(db_path: str, incoming: str | Path, *, backup_dir: str | Path | None = None) -> dict:
+def merge_funds(db_path: str, incoming: str | Path, *, backup_dir: str | Path | None = None, keep_piloted: bool = False) -> dict:
     """Fusionne dans `db_path` (modifiée en place, en UNE transaction) les fonds du fichier `incoming` (voir le
-    module). Renvoie `imported`, `replaced`, `deleted` (identifiants de stratégie), `orders` (ordres ajoutés),
-    `prices_newer` (titres rafraîchis par l'autre PC) et `backups` (fichiers JSON des versions écartées)."""
+    module). Renvoie `imported`, `replaced`, `kept` (fonds pilotés ici dont la version de l'autre PC, plus récente, est écartée :
+    `keep_piloted`), `deleted` (identifiants de stratégie), `orders` (ordres ajoutés), `prices_newer` (titres rafraîchis par
+    l'autre PC) et `backups` (fichiers JSON des versions écartées)."""
     backup_dir = backup_dir or paths.backups_dir()
     conn = sqlite3.connect(_uri(db_path, "rw"), uri=True, isolation_level=None, timeout=60)
     try:
@@ -171,7 +183,7 @@ def merge_funds(db_path: str, incoming: str | Path, *, backup_dir: str | Path | 
         if theirs < MIN_SCHEMA:
             raise FundShareError(f"Les fonds du partage viennent d'une version trop ancienne de PATRICK (schéma {theirs}) : "
                                  "mets PATRICK à jour sur l'autre PC.")
-        out: dict = {"imported": [], "replaced": [], "deleted": [], "orders": 0, "backups": []}
+        out: dict = {"imported": [], "replaced": [], "kept": [], "deleted": [], "orders": 0, "backups": []}
         conn.execute("BEGIN IMMEDIATE")
         try:
             local = {r[0]: _stamp(r[1]) for r in conn.execute("SELECT strategy_id, updated_at FROM main.fund_strategy")}
@@ -193,6 +205,10 @@ def merge_funds(db_path: str, incoming: str | Path, *, backup_dir: str | Path | 
             for sid, updated in remote.items():            # 2) stratégies de l'autre PC
                 if sid in local:
                     if updated <= local[sid]:
+                        continue
+                    if keep_piloted and _piloted_here(conn, sid):      # ce PC pilote ce fonds : sa version fait foi
+                        out["backups"].append(_backup(conn, sid, backup_dir, "ecarte", schema="src"))
+                        out["kept"].append(sid)
                         continue
                     out["backups"].append(_backup(conn, sid, backup_dir, "remplace"))
                     _drop_strategy(conn, sid)

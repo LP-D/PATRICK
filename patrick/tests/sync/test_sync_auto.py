@@ -581,3 +581,25 @@ def test_auto_command_reports_a_missing_share_drive_as_postponed_not_failed(tmp_
     result = CliRunner().invoke(cli_app, ["sync", "auto", "--folder", str(missing), "--log-file", str(log)])
     assert result.exit_code == 0, result.output
     assert "dossier de partage introuvable" in result.output and "dossier de partage introuvable" in log.read_text(encoding="utf-8")
+
+
+def test_a_pc_that_pilots_its_funds_keeps_them_when_the_other_pc_publishes_a_newer_version(pcs):
+    pc1, pc2, share = pcs
+    pc1.seed(["a1"])
+    pc2.seed(["b1"])
+    sid = _fund(pc1, "Fonds piloté par PC1")
+    conn = trackdb.connect(pc1.db)
+    fund_store.set_autopilot(conn, sid, {"enabled": True, "settings": {}})
+    conn.close()
+    pc1.auto(share)
+    pc2.auto(share)                                                 # PC2 reçoit le fonds...
+    conn = trackdb.connect(pc2.db)
+    conn.execute("UPDATE fund_strategy SET name = 'Réécrit par PC2', updated_at = '2999-01-01 00:00:00.000' WHERE strategy_id = ?", (sid,))
+    conn.commit()
+    conn.close()
+    pc2.auto(share)                                                 # ...le réécrit (plus récent) et le publie
+
+    out = pc1.auto(share)
+
+    assert _funds(pc1)[sid] == "Fonds piloté par PC1"
+    assert any(a.startswith("fonds de pc2") and "gardée" in a for a in out["actions"]), out["actions"]

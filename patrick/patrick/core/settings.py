@@ -14,6 +14,9 @@ from pathlib import Path
 
 KEY_PARAMETRIC_JOBS = "parametric_jobs"
 KEY_SCAN_JOBS = "scan_jobs"
+# Ce PC fait-il le cycle du pilote automatique des fonds ? Un seul PC doit piloter un fonds : deux PC qui font chacun le cycle des mêmes
+# fonds (avec leurs propres champions) se défont mutuellement à chaque fusion (incident de décembre 2026, ADR 0048). Absent = oui.
+KEY_FUND_PILOT = "fund_pilot"
 
 
 def settings_path() -> Path:
@@ -26,6 +29,11 @@ def load() -> dict:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def fund_pilot() -> bool:
+    """Vrai si ce PC fait le cycle des fonds (réglage absent : oui). Un PC qui ne pilote pas reçoit les fonds de l'autre sans les rejouer."""
+    return load().get(KEY_FUND_PILOT, True) is not False
 
 
 def save(updates: dict) -> dict:
