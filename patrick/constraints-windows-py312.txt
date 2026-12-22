@@ -275,7 +275,7 @@ scipy==1.18.1
     #   shap
     #   statsmodels
     #   xgboost
-setuptools==84.0.0
+setuptools==84.2.1
     # via
     #   pandas-datareader
     #   torch
