@@ -2,8 +2,11 @@
 
 Ces lignes ne changent plus une fois le run terminé, mais la page Signaux (mesures de direction, fiabilité des probabilités), l'accueil et le
 sélecteur des fonds les relisaient chacun à chaque actualisation : une vingtaine de millions de lignes, trois à quatre fois (22/12/2026 : 142 s,
-130 s et 182 s). SQLite fait ici tous les comptages d'un coup, et le relevé d'un run terminé est gardé par le processus. Seuls l'archivage et
-l'élagage retirent ces lignes, toujours pour l'essai entier : une sonde sur la clé primaire le voit."""
+130 s et 182 s). SQLite fait ici tous les comptages d'un coup, et le relevé d'un run terminé est gardé par le processus.
+
+Deux choses changent encore l'historique d'un run terminé : l'archivage et l'élagage le retirent, toujours pour l'essai entier ; et le duel des
+champions écrit le holdout des horizons autres que le meilleur APRÈS avoir marqué le run terminé (`engine.persist_holdout`). Le holdout suit le
+test : la date de la dernière ligne, relue à chaque appel par la clé primaire, suffit à voir les deux."""
 from __future__ import annotations
 
 import sqlite3
@@ -24,6 +27,7 @@ class History:
     signals: dict[str, tuple[int, int]]                       # {segment: (lignes avec une confiance, dont celles qui portent une P(hausse))}
     directions: dict[str, tuple[int, int, int, int]]          # {segment: (issues connues, hausses, hausses prédites, hausses bien prédites)}
     brier: tuple[float, float, int] | None                    # holdout : (score de Brier de P(hausse), taux de hausse, lignes)
+    last_ts: str                                              # date de la dernière ligne de test ou de holdout
 
 
 def _columns() -> str:
@@ -34,7 +38,7 @@ def _columns() -> str:
         out += [signal, f"{signal} AND p_up IS NOT NULL", judged, f"{judged} AND {up}", f"{judged} AND {called_up}", f"{judged} AND {up} AND {called_up}"]
     scored = "CASE WHEN split = 'holdout' AND p_up IS NOT NULL AND y_true IS NOT NULL THEN"
     return ", ".join([f"TOTAL({c})" for c in out] + [f"AVG({scored} (p_up - (y_true >= 2)) * (p_up - (y_true >= 2)) END)",
-                                                     f"AVG({scored} y_true >= 2 END)", f"COUNT({scored} 1 END)"])
+                                                     f"AVG({scored} y_true >= 2 END)", f"COUNT({scored} 1 END)", "MAX(ts)"])
 
 
 # INDEXED BY (le nom que SQLite donne à l'index de la clé primaire) : sans lui, le planificateur part de `split` et parcourt presque toute la table
@@ -54,20 +58,21 @@ def _read(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, History]:
                 signals[split] = (n, with_p)
             if judged[0]:
                 directions[split] = tuple(judged)
-        out[trial_id] = History(signals, directions, tuple(values[12:]) if values[14] else None)
+        out[trial_id] = History(signals, directions, tuple(values[12:15]) if values[14] else None, values[15])
     return out
 
 
-def _still_there(conn: sqlite3.Connection, trial_ids: list[int]) -> set[int]:
-    return {t for (t,) in conn.execute(
-        f"SELECT trial_id FROM trial WHERE trial_id IN ({','.join('?' for _ in trial_ids)}) AND EXISTS ("
-        "SELECT 1 FROM prediction p INDEXED BY sqlite_autoindex_prediction_1 WHERE p.trial_id = trial.trial_id AND p.split IN ('test', 'holdout'))",
-        trial_ids)}
+def _unchanged(conn: sqlite3.Connection, db: str | None, trial_ids: list[int]) -> set[int]:
+    """Les essais dont la dernière ligne de test ou de holdout est encore celle du relevé gardé."""
+    return {t for t, last in conn.execute(
+        "SELECT trial_id, (SELECT p.ts FROM prediction p INDEXED BY sqlite_autoindex_prediction_1 WHERE p.trial_id = trial.trial_id "
+        "AND p.split IN ('test', 'holdout') ORDER BY p.ts DESC LIMIT 1) "
+        f"FROM trial WHERE trial_id IN ({','.join('?' for _ in trial_ids)})", trial_ids) if last == _MEMO[(db, t)].last_ts}
 
 
 def _chunk_history(conn: sqlite3.Connection, db: str | None, chunk: list[int]) -> dict[int, History]:
     known = [t for t in chunk if (db, t) in _MEMO]
-    there = _still_there(conn, known) if known else set()
+    there = _unchanged(conn, db, known) if known else set()
     out = {t: _MEMO[(db, t)] for t in there}
     missing = [t for t in chunk if t not in there]
     if missing:

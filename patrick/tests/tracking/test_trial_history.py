@@ -54,6 +54,18 @@ def test_a_finished_run_is_read_once_and_a_running_one_every_time(conn):
     assert _scans(conn, lambda: trial_history.read(conn, [running]))[1] == 1
 
 
+def test_a_holdout_written_after_the_run_is_finished_is_seen(conn):
+    """Le duel des champions l'écrit après `finish_run` : une page ouverte entre les deux ne doit pas garder un relevé sans holdout."""
+    trial = _trial(conn, "a")
+    rows = conn.execute("SELECT trial_id, ts, split, y_true, y_pred, y_proba, p_up FROM prediction WHERE split = 'holdout'").fetchall()
+    conn.execute("DELETE FROM prediction WHERE split = 'holdout'")
+    early = trial_history.read(conn, [trial])[trial]
+    assert early.brier is None and set(early.signals) == {"test"}
+    conn.executemany("INSERT INTO prediction (trial_id, ts, split, y_true, y_pred, y_proba, p_up) VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+    late = trial_history.read(conn, [trial])[trial]
+    assert late.brier == (0.0625, 0.5, 2) and set(late.signals) == {"test", "holdout"}
+
+
 def test_an_archived_then_restored_history_is_never_stale(conn):
     trial = _trial(conn, "a")
     before = trial_history.read(conn, [trial])
