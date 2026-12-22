@@ -15,14 +15,30 @@ Garde-fous :
 
 La colonne d'un instantané est déjà décalée d'une barre quand sa séance ferme après celle de la cible (`ingest._apply_session_lag`) :
 `lagged` dit d'appliquer le même décalage aux barres fraîches.
+
+Yahoo ne sert alors que la barre du jour D, et une cible décalée a besoin de celle de la veille, que plus personne ne sert. Chaque barre
+servie est donc enregistrée (`DataStore.record_provider_bars`) et `follow_bars` les remet à leur place. Avant le 22/12/2026, décaler une
+barre unique ne laissait rien : `CT=F` est restée figée jusqu'à 13 séances pour toutes les cibles qui la lisent avec un retard.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+from functools import cache
+
+import numpy as np
 import pandas as pd
+
+from patrick.config.target_label import ALPHA_SEP
+from patrick.data.session_calendar import session_lag_days
+from patrick.data.store import NOISE_RTOL
 
 MAX_GAP_DAYS = 10          # jours calendaires tolérés entre la dernière observation réelle et la barre suivante (ou la fin demandée)
 MAX_SNAPSHOTS = 40         # instantanés remontés au plus, du plus récent au plus ancien
 PROVIDER_REASONS = ("couverture_insuffisante", "echec_telechargement")
+KEEP_BARS = 250            # barres enregistrées par série tronquée ; une série dont le fournisseur en sert plus n'est pas tronquée
+SEED_DAYS = 40             # jours relus chez les autres cibles la première fois qu'une série est tronquée...
+SEED_READS = 15            # ... et instantanés ouverts au plus, par cible puis par séance
+SEED_GAP_DAYS = 4          # au-delà (week-end prolongé), les barres enregistrées datent d'une panne précédente
 
 
 def _columns_of(path: str) -> set[str]:
@@ -31,10 +47,101 @@ def _columns_of(path: str) -> set[str]:
     return set(pq.read_schema(path).names)
 
 
+def _distinct(bars: pd.Series) -> pd.Series:
+    bars = bars.dropna()
+    return bars[~bars.index.duplicated(keep="last")].sort_index()
+
+
+def _bars_seen_by_other_targets(store, column: str, symbol: str, since: pd.Timestamp, until: pd.Timestamp) -> pd.Series:
+    """Les barres déjà passées, relues dans les instantanés des cibles qui lisent `column` SANS retard : une ligne qui bouge y est une
+    vraie barre, une ligne égale à la précédente peut être une valeur reportée. Pour chaque séance :
+    - la valeur que porte plus de la moitié des cibles (trois au moins) : la clôture définitive, servie à toutes avant la troncature ;
+    - sinon, chacune recopie le cours qu'elle a capté en passant : le dernier capté ce jour-là, le plus proche de la clôture.
+    C'est la meilleure valeur disponible, pas toujours la clôture officielle."""
+    by_target: dict[str, list[dict]] = defaultdict(list)
+    by_day: dict[pd.Timestamp, list[dict]] = defaultdict(list)
+    for entry in sorted(store.list_snapshots(), key=lambda e: e.get("created_at", ""), reverse=True):
+        target = entry["key"].removeprefix("raw_")
+        if not entry.get("date_max") or ALPHA_SEP in target:
+            continue
+        day = pd.Timestamp(entry["date_max"]).normalize()
+        if since <= day <= until and not any(session_lag_days(symbol, "yfinance", target, "yfinance", rule=rule) for rule in (1, 2)):
+            by_target[target].append(entry)
+            by_day[day].append(entry)
+
+    @cache
+    def moved(path: str) -> pd.Series | None:
+        try:
+            closes = pd.read_parquet(path, columns=[column])[column].dropna()
+        except (OSError, ValueError, KeyError):           # fichier retiré du disque, ou cible qui ne lit pas cette série
+            return None
+        return closes[closes.ne(closes.shift())].loc[since:]
+
+    carried: dict[pd.Timestamp, list[float]] = defaultdict(list)
+    for entries in by_target.values():
+        latest = next((closes for e in entries[:SEED_READS] if (closes := moved(e["path"])) is not None), None)
+        if latest is not None:
+            for date, close in latest.items():
+                carried[date].append(float(close))
+    bars = {}
+    for date, closes in carried.items():
+        bars[date] = float(np.median(closes))
+        agreed = int(np.isclose(closes, bars[date], rtol=NOISE_RTOL, atol=0.0).sum())
+        if agreed < 3 or 2 * agreed <= len(closes):
+            bars[date] = next((float(m.iloc[-1]) for e in by_day[date][:SEED_READS]
+                               if (m := moved(e["path"])) is not None and len(m) and m.index[-1] == date), closes[0])
+    return pd.Series(bars, dtype=float).sort_index()
+
+
+def known_bars(store, column: str, symbol: str, served: pd.Series) -> pd.Series:
+    """Les vraies clôtures récentes d'une série tronquée, non décalées : celles que le fournisseur sert à l'instant (`served`), enregistrées
+    au passage, et celles qu'il a servies les jours d'avant à n'importe quelle cible."""
+    served = _distinct(served)
+    if len(served) > KEEP_BARS:
+        return served
+    seen = store.provider_bars(symbol)
+    if served.empty:
+        return seen
+    new = served
+    if seen.empty or (served.index[0] - seen.index[-1]).days > SEED_GAP_DAYS:
+        since = served.index[0] - pd.Timedelta(days=SEED_DAYS)
+        new = _distinct(pd.concat([_bars_seen_by_other_targets(store, column, symbol, since, served.index[-1]), served]))
+    bars = _distinct(pd.concat([seen, new])).tail(KEEP_BARS)
+    if not bars.equals(seen):
+        store.record_provider_bars(symbol, new)
+    return bars
+
+
+def follow_bars(history: pd.Series, bars: pd.Series, calendar: pd.DatetimeIndex, *, lagged: bool) -> pd.Series:
+    """`history` (une colonne d'instantané, déjà décalée si `lagged`) prolongée jusqu'à la fin de `calendar`, les séances du lot, et suivant
+    les vraies clôtures `bars` (jamais décalées). Une barre décalée va sur la séance suivante : celle du jour n'est donc pas lue.
+
+    Une barre remplace une ligne figée (égale à la précédente : une valeur reportée) ou la dernière ligne qui a bougé, captée en séance.
+    Un cours plus ancien de l'historique reste : c'est une clôture définitive, alors que la barre enregistrée a pu l'être avant (2 % d'écart
+    sur `CT=F` le 07/12/2026). Une série servie en entier (plus de `KEEP_BARS` barres) n'a pas de ligne figée à combler : un jour sans
+    variation y est un vrai jour, et ses cours, réajustés des dividendes depuis, ne sont plus à l'échelle de l'historique."""
+    rows = history.index.union(calendar[calendar > history.index.max()])
+    real = history.where(history.ne(history.shift()))
+    newest = real.last_valid_index()
+    dates = bars.index
+    if lagged:
+        following = calendar.searchsorted(dates, side="right")
+        bars = bars[following < len(calendar)]
+        dates = calendar[following[following < len(calendar)]]
+    position = rows.searchsorted(dates)
+    inside = position < len(rows)
+    placed = pd.Series(bars.to_numpy(dtype=float)[inside], index=rows[position[inside]]).groupby(level=0).last()
+    real = real.reindex(rows)
+    frozen = real.loc[placed.index].isna() if len(bars) <= KEEP_BARS else False
+    placed = placed[frozen | (placed.index >= newest)]
+    real.loc[placed.index] = placed
+    return real.ffill()
+
+
 def restore(store, cache_key: str, pit: str, symbols: dict[str, str], partial: dict[str, pd.Series], lagged: set[str],
-            requested_end: pd.Timestamp) -> tuple[dict[str, pd.Series], dict[str, str]]:
+            requested_end: pd.Timestamp, calendar: pd.DatetimeIndex) -> tuple[dict[str, pd.Series], dict[str, str]]:
     """`symbols` : {colonne perdue: symbole d'origine} ; `partial` : {colonne: clôtures encore servies par le fournisseur} ; `lagged` :
-    colonnes décalées d'une barre. Renvoie `(reprises, dernières observations réelles)` : `{colonne: série recollée}` et
+    colonnes décalées d'une barre ; `calendar` : les séances du lot. Renvoie `(reprises, dernières observations réelles)` : `{colonne: série recollée}` et
     `{symbole: date ISO}` pour les séries dont le fournisseur sert de nouvelles barres. Une série qui ne peut pas être reprise est
     simplement absente du résultat (elle reste exclue, comme avant)."""
     wanted = dict(symbols)
@@ -57,15 +164,12 @@ def restore(store, cache_key: str, pit: str, symbols: dict[str, str], partial: d
                 continue
             last_real = pd.Timestamp(known["date_max"])
             fresh = partial.get(col)
-            fresh = fresh.dropna() if fresh is not None else pd.Series(dtype=float)
-            fresh = fresh[~fresh.index.duplicated(keep="last")].sort_index()
+            fresh = _distinct(fresh) if fresh is not None else pd.Series(dtype=float)
             new_bars = fresh[fresh.index > last_real]
             next_real = new_bars.index.min() if len(new_bars) else pd.Timestamp(requested_end)
             if (next_real - last_real).days > MAX_GAP_DAYS:
                 continue                                  # trop longtemps sans barre réelle : la série reste exclue
-            tail = fresh.shift(1) if col in lagged else fresh
-            tail = tail[tail.index > stored.index.max()].dropna()
-            restored[col] = pd.concat([stored, tail]).rename(col)
+            restored[col] = follow_bars(stored, known_bars(store, col, symbol, fresh), calendar, lagged=col in lagged).rename(col)
             if len(new_bars):
                 observed[symbol] = str(new_bars.index.max().date())
     return restored, observed

@@ -52,9 +52,7 @@ def provider(monkeypatch) -> Provider:
     fake = Provider()
     monkeypatch.setattr(yfinance_source.yf, "download", fake.download)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
-    yfinance_source._download_one_cached.cache_clear()
     yield fake
-    yfinance_source._download_one_cached.cache_clear()
 
 
 def _forced_ingestion_then_ohlc(symbol: str) -> pd.DataFrame:
