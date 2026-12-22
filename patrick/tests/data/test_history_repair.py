@@ -29,10 +29,10 @@ LOST = "LOST=F"
 
 class Provider:
     """Faux Yahoo : `days` séances servies ; `LOST=F` ne garde que ses `keep_last` dernières barres une fois tronquée, et sa barre du
-    jour manque encore quand `lost_is_late` (sa place n'a pas ouvert). `intraday` : écart de sa dernière barre, captée en séance."""
+    jour manque encore quand `lost_is_late` (sa place n'a pas ouvert)."""
 
     def __init__(self):
-        self.days, self.keep_last, self.lost_is_late, self.intraday = N, None, False, 0.0
+        self.days, self.keep_last, self.lost_is_late = N, None, False
 
     def closes(self, symbol: str) -> np.ndarray:
         """Les vraies clôtures, séance par séance, y compris celles à venir."""
@@ -47,8 +47,6 @@ class Provider:
             for s in syms:
                 rng = np.random.default_rng(sum(map(ord, field + s)))
                 values = 100 + np.cumsum(rng.normal(0, 1, N + 50))[: self.days]
-                if s == LOST:
-                    values = values + np.where(np.arange(self.days) == self.days - 1, self.intraday, 0.0)
                 if s == LOST and self.keep_last is not None:
                     end = self.days - self.lost_is_late
                     day = np.arange(self.days)
@@ -201,18 +199,42 @@ def test_sessions_frozen_before_the_bars_were_recorded_are_rebuilt_from_the_othe
     np.testing.assert_array_equal(after.iloc[N:], true[N - 1: N + 3])
 
 
-def test_the_definitive_close_is_preferred_to_the_bar_captured_that_day(two_targets):
-    """`CT=F` le 07/12/2026 : 89,66 captée le soir, 87,73 une fois la séance close. L'instantané du lendemain porte la bonne."""
-    provider, _, ingest = two_targets
-    true, provider.intraday = provider.closes(LOST), 0.5
-    ingest("TEST")
-    for day, keep_last in ((0, None), (1, None), (2, 1)):
-        provider.days, provider.keep_last = N + day, keep_last
-        ingest("BTC-USD")
+def test_past_bars_are_the_agreed_close_then_the_last_bar_captured_that_day(tmp_path):
+    """Ce que portent les instantanés d'avant l'enregistrement des barres. Avant la troncature, presque toutes les cibles ont la même
+    clôture, la définitive (`CT=F` le 07/12/2026 : 87,73 pour 30 cibles sur 35, 89,66 captée le soir même). Après, chacune recopie le cours
+    qu'elle a capté, à l'heure de son passage : le plus tardif est le plus proche de la clôture (le 11/12 : 88,87 à 5 h, 92,23 à 1 h)."""
+    store = DataStore(root=str(tmp_path / "store"))
+    days = pd.bdate_range("2026-12-03", periods=6)
 
-    after = ingest("TEST")
+    def snapshot(target: str, closes: list[float]) -> None:
+        store.save(f"raw_{target}", pd.DataFrame({"S=F": closes}, index=days[: len(closes)]))
 
-    assert after.iloc[N:].tolist() == [true[N - 1], true[N] + 0.5]                    # la 2e n'a été vue qu'en séance : rien de mieux
+    snapshot("BTC-USD", [10.0, 11.0, 12.5])                                          # 3e séance, captée le soir même
+    for target in ("ETH-USD", "SOL-USD", "XRP-USD"):
+        snapshot(target, [10.0, 11.0, 12.0])                                         # sa clôture définitive
+    snapshot("ETH-USD", [10.0, 11.0, 12.0, 20.5])                                    # tronquée : la 4e, captée à midi...
+    snapshot("SOL-USD", [10.0, 11.0, 12.0, 21.0])                                    # ... et après la clôture
+    snapshot("XRP-USD", [10.0, 11.0, 12.0, 12.0])                                    # place pas encore ouverte : valeur reportée
+    snapshot("ETH-USD", [10.0, 11.0, 12.0, 20.5, 30.0])                              # recopie midi, plus récente que la bonne
+    snapshot("AAPL", [1.0, 2.0, 3.0, 4.0, 5.0])                                      # cible décalée : jamais lue
+
+    bars = history_repair.known_bars(store, "S=F", "S=F", pd.Series([40.0], index=days[5:]))
+
+    assert bars.tolist() == [10.0, 11.0, 12.0, 21.0, 30.0, 40.0] and list(bars.index) == list(days)
+    pd.testing.assert_series_equal(store.provider_bars("S=F"), bars, check_freq=False, check_index_type=False)
+
+
+def test_a_series_served_in_full_never_rewrites_the_flat_days_of_the_history():
+    """`GLD` ou `DBC`, reprises alors que Yahoo sert encore des milliers de barres : ajustées des dividendes depuis, elles ne sont plus à
+    l'échelle de l'historique en magasin, et un vrai jour sans variation n'est pas un trou."""
+    days = pd.bdate_range("2025-01-06", periods=history_repair.KEEP_BARS + 10)
+    history = pd.Series(np.arange(1.0, len(days)), index=days[:-1])
+    history.iloc[100] = history.iloc[99]
+
+    rebuilt = history_repair.follow_bars(history, pd.Series(np.arange(1.0, len(days) + 1), index=days) * 0.95, days, lagged=False)
+
+    pd.testing.assert_series_equal(rebuilt.iloc[:-2], history.iloc[:-1], check_freq=False)
+    assert rebuilt.iloc[-1] == len(days) * 0.95
 
 
 def test_a_recorded_bar_never_replaces_a_real_close_of_the_history():
