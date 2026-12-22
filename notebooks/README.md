@@ -1,16 +1,29 @@
 # Notebooks
 
-Recherche d'origine sur le VIX (Colab / local). Le pipeline actuel vit dans le package `patrick/` ; ces notebooks sont
-conservés comme historique de la démarche et ne sont pas exécutés par l'application.
+Recherche sur le VIX, menée avant l'application. Le pipeline actuel vit dans le package `patrick/` ; l'application n'exécute pas ce dossier.
 
-| Dossier | Contenu |
+| Fichier | Contenu |
 |---|---|
-| `VIX_ML3.ipynb` | notebook de machine learning principal d'origine (version corrigée) |
-| `archive/` | versions antérieures et variantes d'exploration (amplitude, stacking, deep learning, EGARCH, régimes…), dont `VIX_ML3_original_uncorrected.ipynb` (avant correctifs) et `RAPPORT_VIX.pdf` ; les copies identiques ont été fusionnées |
-| `final_campaign/` | campagne finale : variables, scan ML, Optuna, TFT |
-| `production/` | notebook de production et simulation de portefeuille |
-| `research/` | benchmarks VAR / VECM |
-| `validation/` | validations : seuil calibré, champion walk-forward, sélection de variables, volatilité OHLC, CV purgée, routage de régime, détection de pics, stacking, TFT |
-| `VIX_RESEARCH_CONSOLIDATED.ipynb` | exploration complète du VIX sans champion présélectionné : découverte automatique des classifieurs, sélection walk-forward par horizon et calcul des Sharpe/Sortino d'une stratégie VXX explicite. Les estimateurs à mise à l'échelle cubique sont consignés comme exclus; CatBoost est plafonné à 100 arbres, comme les autres boosters, pour garder le scan réalisable sur des plis expansifs. |
+| `VIX_RESEARCH_CONSOLIDATED.ipynb` | notebook maître : toute la recherche, recalculée avec un protocole unique et corrigé |
+| `reference/RAPPORT_VIX.pdf` | rapport d'origine (chiffres historiques) |
+| `reference/vix_models_metadata.parquet` | scores des 7 435 modèles entraînés pendant la recherche |
+| `reference/alfred_premieres_publications.csv` | NFCI et STLFSI4 tels que publiés à l'origine (source : ALFRED, relevé du 22/12/2026) |
 
-Le notebook sauvegarde les plis dans `outputs_reference_amplitude/` et peut reprendre un scan interrompu lorsque les métadonnées des checkpoints correspondent aux données et paramètres courants. La variable d'environnement facultative `VIX_DATA_END_DATE` fixe la date de fin exclusive des téléchargements; sans elle, le notebook prend la date du jour plus un jour.
+## Lancer le notebook maître
+
+1. L'ouvrir dans VS Code et choisir le noyau de `patrick/.venv`.
+2. Cliquer sur **Tout exécuter**. Aucune clé ni saisie n'est nécessaire, seulement une connexion Internet au premier lancement.
+
+Le profil `rapide` est celui des résultats enregistrés. Le profil `complet` (variable `PROFIL` dans la première cellule de code, ou variable
+d'environnement `VIX_PROFIL`) élargit l'univers et les grilles ; il demande plusieurs heures.
+
+Les données téléchargées vont dans `.cache_vix/` et le tableau de synthèse dans `sorties_vix/`. Git ignore ces deux dossiers.
+
+## Anciens notebooks
+
+Les 45 notebooks d'origine ont été retirés une fois leur logique reprise dans le notebook maître. Sa dernière partie indique où se trouve chacun.
+Ils restent dans l'historique git. Pour en récupérer un :
+
+```
+git checkout 0b84c3fc -- notebooks/validation/VIX_STACKING_WF.ipynb
+```
