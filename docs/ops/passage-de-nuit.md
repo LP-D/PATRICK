@@ -95,7 +95,8 @@ Ce qui change :
   aurait redonné. Les variables qui croisent plusieurs séries (macro, Guida, contexte actions, texte, OHLC) sont toujours recalculées.
   Bornée à 1 Go (`PATRICK_PREDICT_MEMO_MB`), le moins récemment servi part d'abord ; le journal finit par
   `variables par série : N relues, M calculées` ;
-- **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe ;
+- **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe
+  (depuis le 22/12/2026, ceux qui prédisent une valeur exacte, `__val`, aussi) ;
 - **données brutes bornées** (`predict.RawCache`, 8 téléchargements) : le dictionnaire d'avant gardait les données de toutes les cibles
   jusqu'à la fin (5,6 Go de mémoire privée pour la tâche à mi-passe, sur un PC de 16 Go à 0,6 Go libre).
 
