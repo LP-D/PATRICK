@@ -14,22 +14,18 @@ from __future__ import annotations
 import math
 import sqlite3
 
+from patrick.tracking import live_rows
+
 MIN_JUDGED = 20          # jugements réels minimaux avant de conclure
 Z_FAIL = -1.645          # seuil unilatéral à 5 % : nettement sous une chance sur deux
-_CHUNK = 500
 
 
 def records(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, tuple[int, int]]:
     """`{essai: (jugements, bonnes directions)}` des essais qui ont au moins une prédiction réelle jugée."""
     out: dict[int, tuple[int, int]] = {}
-    ids = sorted(set(trial_ids))
-    for start in range(0, len(ids), _CHUNK):
-        chunk = ids[start:start + _CHUNK]
-        # INDEXED BY : sans lui SQLite part de l'index sur `split` et parcourt toutes les lignes `live` de la base
-        for trial_id, n, hits in conn.execute(
-                "SELECT trial_id, COUNT(*), SUM((y_pred >= 2) = (y_true >= 0.5)) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-                f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split = 'live' AND y_true IS NOT NULL GROUP BY trial_id", chunk):
-            out[int(trial_id)] = (int(n), int(hits or 0))
+    for trial_id, hit in live_rows.fetch(conn, "(y_pred >= 2) = (y_true >= 0.5)", trial_ids, "y_true IS NOT NULL"):
+        n, hits = out.get(trial_id, (0, 0))
+        out[trial_id] = (n + 1, hits + int(hit or 0))
     return out
 
 

@@ -21,8 +21,29 @@ SCHTASKS = (
     '"PC","\\Microsoft\\Windows\\Autre","N/A","Prêt","Interactif","N/A","0","SYSTEM"\r\n')
 
 
-def _fake_run(stdout):
-    return lambda *args, **kwargs: SimpleNamespace(stdout=stdout)
+@pytest.fixture(autouse=True)
+def _no_remembered_tasks(monkeypatch):
+    """La liste des tâches est gardée dix minutes par le processus : un test ne doit pas hériter de celles du vrai planificateur."""
+    monkeypatch.setattr(health, "_task_paths", None)
+
+
+def _fake_run(stdout, calls=None):
+    """`schtasks` : la liste sans détail (nom, prochaine exécution, état), puis le détail de la seule tâche demandée par `/TN`."""
+    text = stdout.decode("cp850") if isinstance(stdout, bytes) else stdout
+
+    def run(command, **_kwargs):
+        if calls is not None:
+            calls.append(command)
+        lines = text.splitlines(keepends=True)
+        if "/TN" in command:
+            wanted = command[command.index("/TN") + 1]
+            lines = [line for line in lines if line.split('","')[1] == wanted]
+        else:
+            assert "/V" not in command, "le détail de toutes les tâches de Windows prend 6 à 14 s"
+            lines = ['"' + '","'.join(line.split('","')[1:4]) + '"\r\n' for line in lines]
+        out = "".join(lines)
+        return SimpleNamespace(stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
+    return run
 
 
 def _by_key(items):
@@ -38,6 +59,18 @@ def test_scheduled_tasks_keep_only_the_platforms_and_flag_a_failed_one():
     def missing(*args, **kwargs):
         raise OSError("schtasks absent")
     assert health.scheduled_tasks(missing) == [] and health._tasks(missing)["status"] == "unknown"
+
+
+def test_only_the_platforms_tasks_are_detailed_and_their_names_are_remembered(monkeypatch):
+    calls = []
+    monkeypatch.setattr(health.subprocess, "run", _fake_run(SCHTASKS, calls))
+
+    first, second = health.scheduled_tasks(), health.scheduled_tasks()
+
+    assert first == second and [t["name"] for t in first] == ["Patrick-DailyPredict", "PATRICK-SauvegardeBase"]
+    detailed = [c[c.index("/TN") + 1] for c in calls if "/TN" in c]
+    assert detailed == ["\\Patrick-DailyPredict", "\\PATRICK-SauvegardeBase"] * 2          # jamais la tâche de Windows
+    assert len([c for c in calls if "/TN" not in c]) == 1                                  # la liste n'est relue qu'après dix minutes
 
 
 def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):

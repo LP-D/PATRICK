@@ -27,10 +27,11 @@ from patrick.config.targets import is_withdrawn_target
 from patrick.data import quality as quality_module
 from patrick.selection import stability as stability_module
 from patrick.tracking import champions as trackchampions
-from patrick.tracking import class_balance, method_tags
+from patrick.tracking import class_balance, live_rows, method_tags
 from patrick.tracking import db as trackdb
 from patrick.tracking import holdout_diagnostic as trackholdout
 from patrick.tracking import stats as trackstats
+from patrick.tracking.prediction_archive import live_index_hint
 from patrick.tracking.run_queries import dm_reading
 from patrick.validation import metric_panel, suspicion
 from patrick.validation.cpcv import n_paths as cpcv_n_paths
@@ -854,6 +855,47 @@ def latest_prediction_for_target(conn: sqlite3.Connection, target: str) -> dict 
     }
 
 
+GROUPED_LATEST_FROM = 20          # à partir de ce nombre de cibles, `_latest_rowids` ; en dessous (fiche d'un actif), une sous-requête par cible
+
+
+def _latest_rowids(conn: sqlite3.Connection, targets: list[str], horizons: list[int] | None) -> list[int]:
+    """Les lignes que `latest_predictions_by_target` (`horizons=None`) et `latest_predictions_by_target_and_horizon` retiennent, pour une
+    longue liste de cibles : le dernier signal réel, sinon la dernière ligne de test ou de holdout. À date égale, le run le plus ancien
+    (l'ordre dans lequel la sous-requête par cible rencontre les lignes : `idx_run_target`, puis l'essai, puis le chemin).
+
+    La sous-requête relit et trie toutes les prédictions de tous les modèles de chaque cible (201 s sur la vraie base le 22/12/2026). Ici, les
+    signaux réels viennent de leur seul index ; les autres cibles lisent la fin de la clé primaire de chaque essai, sans rien trier."""
+    order = "run.horizon, run.started_at, run.rowid, trial.trial_id"
+    scope = f"run.target IN ({','.join('?' for _ in targets)})"
+    params: list = list(targets)
+    if horizons is not None:
+        scope += f" AND run.horizon IN ({','.join('?' for _ in horizons)})"
+        params += horizons
+    key = (lambda target, horizon: target) if horizons is None else (lambda target, horizon: (target, horizon))
+    chosen: dict = {}
+    for target, horizon, rowid in conn.execute(
+            "WITH last AS MATERIALIZED (SELECT trial_id, MAX(ts) AS ts, rowid AS rid FROM prediction "
+            f"INDEXED BY {live_index_hint(conn)} WHERE split = 'live' GROUP BY trial_id) "
+            "SELECT run.target, run.horizon, last.rid FROM last "
+            "CROSS JOIN trial ON trial.trial_id = last.trial_id CROSS JOIN run ON run.run_id = trial.run_id "
+            f"WHERE {scope} ORDER BY last.ts DESC, {order}", params):
+        chosen.setdefault(key(target, horizon), rowid)
+    pairs = conn.execute(f"SELECT DISTINCT target, horizon FROM run WHERE {scope}", params).fetchall()
+    missing = sorted({(t, h) for t, h in pairs if key(t, h) not in chosen})
+    for start in range(0, len(missing), 400):
+        chunk = missing[start:start + 400]
+        for target, horizon, rowid in conn.execute(
+                "WITH last AS MATERIALIZED (SELECT run.target, run.horizon, run.started_at, run.rowid AS run_rowid, trial.trial_id, "
+                "  (SELECT p.rowid FROM prediction p INDEXED BY sqlite_autoindex_prediction_1 "
+                "   WHERE p.trial_id = trial.trial_id AND p.split != 'shadow' ORDER BY p.ts DESC, p.path_id LIMIT 1) AS rid "
+                "  FROM run JOIN trial ON trial.run_id = run.run_id "
+                f" WHERE (run.target, run.horizon) IN (VALUES {','.join('(?, ?)' for _ in chunk)})) "
+                "SELECT last.target, last.horizon, last.rid FROM last JOIN prediction p ON p.rowid = last.rid "
+                "ORDER BY p.ts DESC, last.horizon, last.started_at, last.run_rowid, last.trial_id", [v for pair in chunk for v in pair]):
+            chosen.setdefault(key(target, horizon), rowid)
+    return list(chosen.values())
+
+
 def latest_predictions_by_target(conn: sqlite3.Connection, targets: list[str]) -> dict[str, dict]:
     """P8.1 perf fix -- grouped equivalent of calling
     `latest_prediction_for_target()` once per target: same rule (prefer
@@ -884,28 +926,30 @@ def latest_predictions_by_target(conn: sqlite3.Connection, targets: list[str]) -
     is simply absent (same as the old function returning `None` for it)."""
     if not targets:
         return {}
-    placeholders = ",".join("?" for _ in targets)
-    rows = conn.execute(
-        "WITH target_list AS (SELECT DISTINCT target FROM run "
-        f"                    WHERE target IN ({placeholders})), "
-        "winner AS ("
-        "  SELECT tl.target, ("
-        "    SELECT p.rowid FROM prediction p "
-        "    JOIN trial t2 ON t2.trial_id = p.trial_id "
-        "    JOIN run r2 ON r2.run_id = t2.run_id "
-        "    WHERE r2.target = tl.target AND p.split != 'shadow' "
-        "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
-        "  ) AS pred_rowid "
-        "  FROM target_list tl"
-        ") "
-        "SELECT winner.target, prediction.ts, prediction.split, prediction.y_pred, prediction.y_proba, "
-        "       trial.trial_id, run.run_id, run.horizon "
-        "FROM winner "
-        "JOIN prediction ON prediction.rowid = winner.pred_rowid "
-        "JOIN trial ON trial.trial_id = prediction.trial_id "
-        "JOIN run ON run.run_id = trial.run_id",
-        tuple(targets),
-    ).fetchall()
+    columns = ("prediction.ts, prediction.split, prediction.y_pred, prediction.y_proba, trial.trial_id, run.run_id, run.horizon")
+    joins = "JOIN trial ON trial.trial_id = prediction.trial_id JOIN run ON run.run_id = trial.run_id"
+    if len(targets) >= GROUPED_LATEST_FROM:
+        rowids = _latest_rowids(conn, targets, None)
+        rows = conn.execute(f"SELECT run.target, {columns} FROM prediction {joins} "
+                            f"WHERE prediction.rowid IN ({','.join('?' for _ in rowids)})", rowids).fetchall()
+    else:
+        placeholders = ",".join("?" for _ in targets)
+        rows = conn.execute(
+            "WITH target_list AS (SELECT DISTINCT target FROM run "
+            f"                    WHERE target IN ({placeholders})), "
+            "winner AS ("
+            "  SELECT tl.target, ("
+            "    SELECT p.rowid FROM prediction p "
+            "    JOIN trial t2 ON t2.trial_id = p.trial_id "
+            "    JOIN run r2 ON r2.run_id = t2.run_id "
+            "    WHERE r2.target = tl.target AND p.split != 'shadow' "
+            "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
+            "  ) AS pred_rowid "
+            "  FROM target_list tl"
+            ") "
+            f"SELECT winner.target, {columns} FROM winner JOIN prediction ON prediction.rowid = winner.pred_rowid {joins}",
+            tuple(targets),
+        ).fetchall()
     out: dict[str, dict] = {}
     for target, ts, split, y_pred, y_proba, trial_id, run_id, horizon in rows:
         cls = round(y_pred)
@@ -935,32 +979,35 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
     prediction row at all is simply absent."""
     if not targets or not horizons:
         return {}
-    target_placeholders = ",".join("?" for _ in targets)
-    horizon_placeholders = ",".join("?" for _ in horizons)
-    rows = conn.execute(
-        "WITH target_horizon_list AS ("
-        "  SELECT DISTINCT run.target, run.horizon FROM run "
-        f"   WHERE run.target IN ({target_placeholders}) AND run.horizon IN ({horizon_placeholders})"
-        "), "
-        "winner AS ("
-        "  SELECT thl.target, thl.horizon, ("
-        "    SELECT p.rowid FROM prediction p "
-        "    JOIN trial t2 ON t2.trial_id = p.trial_id "
-        "    JOIN run r2 ON r2.run_id = t2.run_id "
-        "    WHERE r2.target = thl.target AND r2.horizon = thl.horizon AND p.split != 'shadow' "
-        "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
-        "  ) AS pred_rowid "
-        "  FROM target_horizon_list thl"
-        ") "
-        "SELECT winner.target, winner.horizon, prediction.ts, prediction.split, prediction.y_pred, "
-        "       prediction.y_proba, trial.trial_id, run.run_id, prediction.live_bar_final, prediction.live_ref_price, "
-        "       prediction.live_extrapolation, prediction.live_conformal "
-        "FROM winner "
-        "JOIN prediction ON prediction.rowid = winner.pred_rowid "
-        "JOIN trial ON trial.trial_id = prediction.trial_id "
-        "JOIN run ON run.run_id = trial.run_id",
-        tuple(targets) + tuple(horizons),
-    ).fetchall()
+    columns = ("prediction.ts, prediction.split, prediction.y_pred, prediction.y_proba, trial.trial_id, run.run_id, "
+               "prediction.live_bar_final, prediction.live_ref_price, prediction.live_extrapolation, prediction.live_conformal")
+    joins = "JOIN trial ON trial.trial_id = prediction.trial_id JOIN run ON run.run_id = trial.run_id"
+    if len(targets) >= GROUPED_LATEST_FROM:
+        rowids = _latest_rowids(conn, targets, horizons)
+        rows = conn.execute(f"SELECT run.target, run.horizon, {columns} FROM prediction {joins} "
+                            f"WHERE prediction.rowid IN ({','.join('?' for _ in rowids)})", rowids).fetchall()
+    else:
+        target_placeholders = ",".join("?" for _ in targets)
+        horizon_placeholders = ",".join("?" for _ in horizons)
+        rows = conn.execute(
+            "WITH target_horizon_list AS ("
+            "  SELECT DISTINCT run.target, run.horizon FROM run "
+            f"   WHERE run.target IN ({target_placeholders}) AND run.horizon IN ({horizon_placeholders})"
+            "), "
+            "winner AS ("
+            "  SELECT thl.target, thl.horizon, ("
+            "    SELECT p.rowid FROM prediction p "
+            "    JOIN trial t2 ON t2.trial_id = p.trial_id "
+            "    JOIN run r2 ON r2.run_id = t2.run_id "
+            "    WHERE r2.target = thl.target AND r2.horizon = thl.horizon AND p.split != 'shadow' "
+            "    ORDER BY (p.split = 'live') DESC, p.ts DESC LIMIT 1"
+            "  ) AS pred_rowid "
+            "  FROM target_horizon_list thl"
+            ") "
+            f"SELECT winner.target, winner.horizon, {columns} FROM winner "
+            f"JOIN prediction ON prediction.rowid = winner.pred_rowid {joins}",
+            tuple(targets) + tuple(horizons),
+        ).fetchall()
     out: dict[tuple[str, int], dict] = {}
     for target, horizon, ts, split, y_pred, y_proba, trial_id, run_id, bar_final, ref_price, extrapolation, conformal_set in rows:
         cls = round(y_pred)
@@ -1004,6 +1051,41 @@ def holdout_brier_skill(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[
                 continue
             out[int(trial_id)] = {"skill": round(1 - brier / (base * (1 - base)), 4), "brier": round(brier, 4), "n": int(n)}
     return out
+
+
+def _direction_counts(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, tuple[int, int, int, int]]]:
+    """`{essai: {"test" | "holdout": (n, n_hausse, n_prédit_hausse, n_hausse_bien_prédite)}}` des prédictions dont l'issue est connue ; un
+    segment sans ligne est absent.
+
+    SQLite compte lui-même, essai par essai dans l'ordre de la clé primaire. Rapporter chaque ligne à Python pour en tirer ces quatre nombres
+    créait une vingtaine de millions de tuples sur la vraie base (plusieurs Go de mémoire, 142 s, le 22/12/2026)."""
+    up_true, up_pred = "y_true >= 1.5", "y_pred >= 1.5"          # classe arrondie à 2 ou 3 (`_CLASS_DIRECTION`)
+    sums = ", ".join(f"TOTAL(split = '{split}'), TOTAL(split = '{split}' AND {up_true}), TOTAL(split = '{split}' AND {up_pred}), "
+                     f"TOTAL(split = '{split}' AND {up_true} AND {up_pred})" for split in ("test", "holdout"))
+    out: dict[int, dict[str, tuple[int, int, int, int]]] = {}
+    ids = sorted(set(trial_ids))
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        for trial_id, *values in conn.execute(
+                f"SELECT trial_id, {sums} FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+                f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split IN ('test', 'holdout') AND y_true IS NOT NULL "
+                "GROUP BY trial_id", chunk):
+            test, holdout = tuple(int(v) for v in values[:4]), tuple(int(v) for v in values[4:])
+            out[trial_id] = {name: c for name, c in (("test", test), ("holdout", holdout)) if c[0]}
+    return out
+
+
+def _direction_scores(n: int, n_up: int, n_pred_up: int, n_up_right: int) -> tuple[int, int, dict[str, dict | None]]:
+    """`(n_hausse, n_baisse, par direction)` à partir des comptages : précision, rappel et F1 de
+    `precision_recall_fscore_support(labels=["DOWN", "UP"], zero_division=0)`, arrondis à 4 décimales."""
+    n_down, n_pred_down = n - n_up, n - n_pred_up
+    n_down_right = n_pred_down - (n_up - n_up_right)
+    by_direction: dict[str, dict | None] = {}
+    for direction, real, predicted, right in (("DOWN", n_down, n_pred_down, n_down_right), ("UP", n_up, n_pred_up, n_up_right)):
+        by_direction[direction] = None if real < _MIN_DIRECTION_SAMPLES else {
+            "n": real, "precision": round(right / predicted, 4) if predicted else 0.0,
+            "recall": round(right / real, 4), "f1": round(2 * right / (real + predicted), 4)}
+    return n_up, n_down, by_direction
 
 
 def direction_metrics_by_target_and_horizon(conn: sqlite3.Connection, targets: list[str],
@@ -1052,15 +1134,7 @@ def direction_metrics_by_target_and_horizon(conn: sqlite3.Connection, targets: l
     trial_placeholders = ",".join("?" for _ in trial_ids)
     run_placeholders = ",".join("?" for _ in run_ids)
 
-    pred_rows = conn.execute(
-        f"SELECT trial_id, split, y_true, y_pred FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-        f"WHERE trial_id IN ({trial_placeholders}) AND split IN ('test', 'holdout') "
-        "AND y_true IS NOT NULL",
-        tuple(trial_ids),
-    ).fetchall()
-    by_trial_split: dict[int, dict[str, list[tuple[float, float]]]] = {}
-    for trial_id, split, y_true, y_pred in pred_rows:
-        by_trial_split.setdefault(trial_id, {}).setdefault(split, []).append((y_true, y_pred))
+    counts_by_trial = _direction_counts(conn, trial_ids)
 
     auc_rows = conn.execute(
         f"SELECT trial_id, AVG(value) FROM fold_metric "
@@ -1080,34 +1154,15 @@ def direction_metrics_by_target_and_horizon(conn: sqlite3.Connection, targets: l
 
     out: dict[tuple[str, int], dict | None] = {}
     for key, (run_id, trial_id) in pair_by_key.items():
-        splits = by_trial_split.get(trial_id, {})
-        rows = splits.get("test") or []
-        split_used = "test"
-        if not rows:
-            rows = splits.get("holdout") or []
-            split_used = "holdout"
-        if not rows:
+        splits = counts_by_trial.get(trial_id, {})
+        split_used = "test" if "test" in splits else "holdout"
+        if split_used not in splits:
             out[key] = None
             continue
-
-        y_true = [_CLASS_DIRECTION[round(t)] for t, _ in rows]
-        y_pred = [_CLASS_DIRECTION[round(p)] for _, p in rows]
-        counts = {"UP": y_true.count("UP"), "DOWN": y_true.count("DOWN")}
-        precision, recall, f1, support = precision_recall_fscore_support(
-            y_true, y_pred, labels=["DOWN", "UP"], average=None, zero_division=0,
-        )
-        by_direction: dict[str, dict | None] = {}
-        for i, direction in enumerate(["DOWN", "UP"]):
-            if counts[direction] < _MIN_DIRECTION_SAMPLES:
-                by_direction[direction] = None
-                continue
-            by_direction[direction] = {
-                "n": int(support[i]), "precision": round(float(precision[i]), 4),
-                "recall": round(float(recall[i]), 4), "f1": round(float(f1[i]), 4),
-            }
+        up, down, by_direction = _direction_scores(*splits[split_used])
         out[key] = {
-            "run_id": run_id, "trial_id": trial_id, "split_used": split_used, "n": len(rows),
-            "n_up": counts["UP"], "n_down": counts["DOWN"],
+            "run_id": run_id, "trial_id": trial_id, "split_used": split_used, "n": up + down,
+            "n_up": up, "n_down": down,
             "by_direction": by_direction,
             "auc_overall": auc_by_trial.get(trial_id),
             "dm_result": dm_by_run.get(run_id),
@@ -1287,13 +1342,7 @@ def live_hit_rate_by_target_and_horizon(conn: sqlite3.Connection, targets: list[
         trial_ids_by_key.setdefault((target, horizon), []).append(trial_id)
         all_trial_ids.add(trial_id)
 
-    trial_placeholders = ",".join("?" for _ in all_trial_ids)
-    pred_rows = conn.execute(
-        f"SELECT trial_id, ts, y_true, y_pred, y_proba FROM prediction "
-        f"INDEXED BY sqlite_autoindex_prediction_1 "
-        f"WHERE trial_id IN ({trial_placeholders}) AND split = 'live' AND y_true IS NOT NULL",
-        tuple(all_trial_ids),
-    ).fetchall()
+    pred_rows = live_rows.fetch(conn, "ts, y_true, y_pred, y_proba", all_trial_ids, "y_true IS NOT NULL")
     rows_by_trial: dict[int, list[tuple]] = {}
     for trial_id, ts, y_true, y_pred, y_proba in pred_rows:
         rows_by_trial.setdefault(trial_id, []).append((ts, y_true, y_pred, y_proba))
@@ -1363,13 +1412,7 @@ def live_class_tally_by_target_and_horizon(conn: sqlite3.Connection, targets: li
     for target, horizon, trial_id in resolved:
         trial_ids_by_key.setdefault((target, horizon), []).append(trial_id)
     all_trial_ids = {t for ids in trial_ids_by_key.values() for t in ids}
-    trial_placeholders = ",".join("?" for _ in all_trial_ids)
-    pred_rows = conn.execute(
-        "SELECT trial_id, ts, y_true, y_pred, y_class FROM prediction "
-        "INDEXED BY sqlite_autoindex_prediction_1 "
-        f"WHERE trial_id IN ({trial_placeholders}) AND split = 'live'",
-        tuple(all_trial_ids),
-    ).fetchall()
+    pred_rows = live_rows.fetch(conn, "ts, y_true, y_pred, y_class", all_trial_ids)
     rows_by_trial: dict[int, list[tuple]] = {}
     for row in pred_rows:
         rows_by_trial.setdefault(row[0], []).append(row[1:])
@@ -1476,11 +1519,8 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
     3. ALL AUC_ovr_4cls averages for those trial_ids in one GROUP BY query
        instead of one `_avg_metric()` call per target.
 
-    The sklearn `precision_recall_fscore_support` call itself stays
-    per-target in Python (CPU-bound, not a DB round trip -- it was never
-    part of the bottleneck; the faulthandler dumps that found this
-    function stuck were always inside a `conn.execute(...)` call, not
-    inside sklearn)."""
+    Precision, recall and F1 come from counts SQLite makes itself
+    (`_direction_counts`): the rows never reach Python."""
     if not targets:
         return {}
     placeholders = ",".join("?" for _ in targets)
@@ -1517,15 +1557,7 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
     # first (only) auto-generated index, backing the `(trial_id, ts)`
     # PRIMARY KEY declared in migrations/0001_initial.sql -- stable as long
     # as that PK's column order doesn't change.
-    pred_rows = conn.execute(
-        f"SELECT trial_id, split, y_true, y_pred FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-        f"WHERE trial_id IN ({trial_placeholders}) AND split IN ('test', 'holdout') "
-        "AND y_true IS NOT NULL",
-        tuple(trial_ids),
-    ).fetchall()
-    by_trial_split: dict[int, dict[str, list[tuple[float, float]]]] = {}
-    for trial_id, split, y_true, y_pred in pred_rows:
-        by_trial_split.setdefault(trial_id, {}).setdefault(split, []).append((y_true, y_pred))
+    counts_by_trial = _direction_counts(conn, trial_ids)
 
     auc_rows = conn.execute(
         f"SELECT trial_id, AVG(value) FROM fold_metric "
@@ -1537,34 +1569,15 @@ def direction_metrics_by_target(conn: sqlite3.Connection, targets: list[str]) ->
 
     out: dict[str, dict | None] = {}
     for target, (run_id, trial_id) in trial_by_target.items():
-        splits = by_trial_split.get(trial_id, {})
-        rows = splits.get("test") or []
-        split_used = "test"
-        if not rows:
-            rows = splits.get("holdout") or []
-            split_used = "holdout"
-        if not rows:
+        splits = counts_by_trial.get(trial_id, {})
+        split_used = "test" if "test" in splits else "holdout"
+        if split_used not in splits:
             out[target] = None
             continue
-
-        y_true = [_CLASS_DIRECTION[round(t)] for t, _ in rows]
-        y_pred = [_CLASS_DIRECTION[round(p)] for _, p in rows]
-        counts = {"UP": y_true.count("UP"), "DOWN": y_true.count("DOWN")}
-        precision, recall, f1, support = precision_recall_fscore_support(
-            y_true, y_pred, labels=["DOWN", "UP"], average=None, zero_division=0,
-        )
-        by_direction: dict[str, dict | None] = {}
-        for i, direction in enumerate(["DOWN", "UP"]):
-            if counts[direction] < _MIN_DIRECTION_SAMPLES:
-                by_direction[direction] = None
-                continue
-            by_direction[direction] = {
-                "n": int(support[i]), "precision": round(float(precision[i]), 4),
-                "recall": round(float(recall[i]), 4), "f1": round(float(f1[i]), 4),
-            }
+        up, down, by_direction = _direction_scores(*splits[split_used])
         out[target] = {
-            "run_id": run_id, "trial_id": trial_id, "split_used": split_used, "n": len(rows),
-            "n_up": counts["UP"], "n_down": counts["DOWN"],
+            "run_id": run_id, "trial_id": trial_id, "split_used": split_used, "n": up + down,
+            "n_up": up, "n_down": down,
             "by_direction": by_direction,
             "auc_overall": auc_by_trial.get(trial_id),
             "auc_note": ("non calculable par direction : la probabilité stockée est celle de la classe "

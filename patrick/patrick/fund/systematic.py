@@ -34,7 +34,9 @@ from patrick.config.targets import is_withdrawn_target
 from patrick.features import alpha_target
 from patrick.fund import instruments, prices, service, store
 from patrick.simulate import engine as sim_engine
+from patrick.system import interprocess_lock
 from patrick.tracking import db as trackdb
+from patrick.tracking import live_rows
 from patrick.validation import suspicion
 from patrick.validation.diebold_mariano import one_sided_better_p
 
@@ -581,6 +583,34 @@ def _signal_segments(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int
     return out
 
 
+_SCORED: dict[tuple[str, int], dict[str, tuple[int, int]]] = {}
+
+
+def _finished_segments(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, tuple[int, int]]]:
+    """Ce que rend `_signal_segments`, pour les essais de runs TERMINÉS. Leurs lignes de test et de holdout ne bougent plus : elles sont comptées
+    une fois par processus (toute la liste : 182 s le 22/12/2026, à chaque actualisation du sélecteur), seuls les signaux réels sont recomptés.
+    Seul l'archivage (`tracking/prediction_archive.py`) retire ces lignes, toujours pour l'essai entier : une sonde sur la clé primaire le voit."""
+    db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
+    out: dict[int, dict[str, tuple[int, int]]] = {}
+    for trial_id in trial_ids:
+        scored = _SCORED.get((db, trial_id)) if db is not None else None
+        if scored and conn.execute("SELECT 1 FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? "
+                                   "AND split IN ('test', 'holdout') LIMIT 1", (trial_id,)).fetchone() is None:
+            scored = None
+        if not scored:
+            scored = {split: (int(n), int(with_p or 0)) for split, n, with_p in conn.execute(
+                "SELECT split, COUNT(*), SUM(p_up IS NOT NULL) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+                "WHERE trial_id = ? AND y_proba IS NOT NULL AND split IN ('test', 'holdout') GROUP BY split", (trial_id,))}
+            if db is not None:
+                _SCORED[(db, trial_id)] = scored
+        if scored:
+            out[trial_id] = dict(scored)
+    for trial_id, with_p in live_rows.fetch(conn, "p_up IS NOT NULL", trial_ids, "y_proba IS NOT NULL"):
+        n, n_p = out.setdefault(trial_id, {}).get("live", (0, 0))
+        out[trial_id]["live"] = (n + 1, n_p + with_p)
+    return out
+
+
 def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
     """TOUS les modèles qu'une règle peut rejouer : un par cellule (cible x horizon), le champion en titre ou, à défaut, le
     meilleur essai du dernier run terminé ; jamais un horizon descriptif ; au moins un signal. Les champions d'abord.
@@ -604,7 +634,7 @@ def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
             seen.add((row[3], row[4]))
             cells.append(row)
     cells = cells[:limit]
-    segments = _signal_segments(conn, [c[0] for c in cells])
+    segments = _finished_segments(conn, [c[0] for c in cells])
     run_ids = [c[1] for c in cells]
     headline: dict = {}
     dm_p: dict[str, float] = {}

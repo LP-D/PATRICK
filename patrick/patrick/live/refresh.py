@@ -47,7 +47,7 @@ from patrick.storage import cache_eviction
 from patrick.system import priority
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
-from patrick.tracking import relaunch_stats
+from patrick.tracking import live_rows, relaunch_stats
 
 logger = logging.getLogger("patrick.live.refresh")
 
@@ -144,8 +144,8 @@ def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None 
     try:
         conn = trackdb.connect(db_path)
         try:
-            last = {c.trial_id: (conn.execute("SELECT MAX(ts) FROM prediction WHERE trial_id = ? AND split = 'live'",
-                                              (c.trial_id,)).fetchone()[0] or "")[:10] for c in candidates}
+            latest = live_rows.latest_ts(conn, [c.trial_id for c in candidates])
+            last = {c.trial_id: latest.get(c.trial_id, "")[:10] for c in candidates}
         finally:
             conn.close()
     except Exception:

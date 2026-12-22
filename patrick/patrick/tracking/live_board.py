@@ -22,6 +22,7 @@ from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_today
 from patrick.data.session_calendar import classify_asset_class
+from patrick.tracking import live_rows
 
 _CHUNK = 500
 MIN_GROUP = 30               # jugements en dessous desquels une ligne de tableau n'est pas affichée
@@ -54,15 +55,7 @@ def _champions(conn: sqlite3.Connection) -> dict[int, dict]:
 
 
 def _rows(conn: sqlite3.Connection, trial_ids: list[int], where: str, params: tuple = ()) -> list[tuple]:
-    out: list[tuple] = []
-    ids = sorted(trial_ids)
-    for start in range(0, len(ids), _CHUNK):
-        chunk = ids[start:start + _CHUNK]
-        # INDEXED BY : sans lui SQLite part de l'index sur `split` et parcourt toutes les lignes `live` de la base
-        out += conn.execute(
-            "SELECT trial_id, ts, y_pred, y_true, p_up, p_up_calibrated FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
-            f"WHERE trial_id IN ({','.join('?' for _ in chunk)}) AND split = 'live' AND {where}", (*chunk, *params)).fetchall()
-    return out
+    return live_rows.fetch(conn, "ts, y_pred, y_true, p_up, p_up_calibrated", trial_ids, where, params)
 
 
 def _stat(n: int, hits: int, ups: int, pred_ups: int) -> dict:
