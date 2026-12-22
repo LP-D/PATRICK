@@ -15,8 +15,8 @@ produit de matrices de pykalman est un seul produit, et `scipy.linalg.pinv([[s]]
 `p / s` (deux arrondis, comme l'original), et les `+ 0.0` des décalages nuls de pykalman, qui changent -0.0 en 0.0. Python calcule chaque
 opération séparément : aucune fusion multiplication-addition possible.
 
-Cas laissés au calcul d'origine : covariance ou résultat non fini, ou hors de `_MAX_MAGNITUDE` (pykalman lève une erreur sur un infini, et
-LAPACK change d'échelle sur les nombres extrêmes).
+Cas laissés au calcul d'origine : covariance ou résultat non fini, ou hors de `_MIN_MAGNITUDE`-`_MAX_MAGNITUDE` (pykalman lève une erreur sur un
+infini, et LAPACK change d'échelle sur les nombres extrêmes).
 
 Garde-fou : la version rapide ne s'installe que si le code source de `vol_models.kalman_filtered_level` est celui contre lequel elle a été
 vérifiée (`_REFERENCE_SOURCE_SHA256`). Sinon le calcul d'origine reprend la main et `tests/features/test_kalman_fast.py` échoue jusqu'à une
@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -34,7 +35,10 @@ import pandas as pd
 from patrick.features import vol_models
 
 _REFERENCE_SOURCE_SHA256 = "81abea2f981a4f622a9a6b3a776292a5df03ed5d65c78612fe428a47ee8e4e0e"
-_MAX_MAGNITUDE = 1e100          # au-delà, LAPACK met la matrice à l'échelle avant de la décomposer (seuil ~1e138) : calcul d'origine
+# Hors de ces bornes, LAPACK met la matrice à l'échelle avant de la décomposer (seuils ~1e-138 et ~1e138) et `pinv([[s]])` n'est plus toujours
+# `1.0 / s` : calcul d'origine. La borne basse ne concerne que `kalman_em` (planchers : 1e-6 pour `kalman`, 1e-12 pour `kalman_mm`).
+_MIN_MAGNITUDE = 1e-100
+_MAX_MAGNITUDE = 1e100
 _INITIAL_COVARIANCE = 1.0       # valeur par défaut de pykalman (`np.eye(1)`), que `kalman_filtered_level` ne change pas
 
 _reference = vol_models.kalman_filtered_level    # le calcul d'origine
@@ -45,7 +49,7 @@ def local_level_filter(values: np.ndarray, initial_mean: float, observation_cov:
     `KalmanFilter(transition_matrices=[1], observation_matrices=[1], ...).filter(values)`, au bit près. None si le calcul sort du domaine
     vérifié (voir le module) ; `values` : float64 finis, un par jour."""
     r, q = float(observation_cov), float(transition_cov)
-    if not (0.0 < r < _MAX_MAGNITUDE and 0.0 <= q < _MAX_MAGNITUDE):
+    if not (_MIN_MAGNITUDE < r < _MAX_MAGNITUDE and 0.0 <= q < _MAX_MAGNITUDE):
         return None
     out = []
     mean_pred, cov_pred = float(initial_mean), _INITIAL_COVARIANCE
@@ -81,14 +85,15 @@ def kalman_filtered_level(series: pd.Series, fit_end_idx: int | None = None) -> 
     return pd.Series(state_means, index=series.index, name="kalman_filtered")
 
 
-def _reference_source_sha256() -> str | None:
+def source_sha256(function: Callable) -> str | None:
+    """Empreinte du code source d'une fonction, sans tenir compte des fins de ligne ; None si la source est illisible."""
     try:
-        source = inspect.getsource(_reference)
+        source = inspect.getsource(function)
     except (OSError, TypeError):
         return None
     return hashlib.sha256(source.replace("\r\n", "\n").encode()).hexdigest()
 
 
-INSTALLED = _reference_source_sha256() == _REFERENCE_SOURCE_SHA256
+INSTALLED = source_sha256(_reference) == _REFERENCE_SOURCE_SHA256
 if INSTALLED:
     vol_models.kalman_filtered_level = kalman_filtered_level
