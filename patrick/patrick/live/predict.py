@@ -274,8 +274,9 @@ def _pool_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str,
     measured, 4 of 12 features of a real model differ slightly). ~14 s per
     model and per bar -- the price of a backfill without data leakage.
 
-    Never stored in the disk cache (`pool_cache.read_only`): once the bar has its row, nothing asks for this pool again. The pool of
-    the day, on the other hand, is stored: a later pass on unchanged data, an explanation or a drift check reads it back."""
+    Never stored in the disk cache (`pool_cache.read_only`): once the bar has its row, nothing asks for this pool again (a bar that
+    never gets one is rebuilt at each pass). The pool of the day, on the other hand, is stored: a later pass on unchanged data, an
+    explanation or a drift check reads it back."""
     with pool_cache.read_only():
         return build_full_feature_pool(model_raw.loc[:t], config, target_col, interaction_formulas)
 
