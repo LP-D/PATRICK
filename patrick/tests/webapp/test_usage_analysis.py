@@ -96,6 +96,23 @@ def test_a_model_without_a_detail_file_is_counted_but_has_no_features(seeded, tm
     assert a["n_sane"] == 2 and a["n_with_features"] == 1
 
 
+def test_a_detail_file_is_read_once_until_it_changes(seeded, tmp_path, monkeypatch):
+    reads = []
+    real = type(tmp_path).read_text
+    monkeypatch.setattr(type(tmp_path), "read_text", lambda self, *a, **k: (reads.append(self.name), real(self, *a, **k))[1])
+    def details():
+        return [r for r in reads if r.endswith("_meta.json")]
+
+    first = usage.analyse(seeded)
+    n_files = len(details())
+    assert n_files == first["n_with_features"] + first["n_suspect"] and usage.analyse(seeded) == first and len(details()) == n_files
+
+    path = tmp_path / "runs" / "r1" / "r1_best_model_h1_meta.json"
+    path.write_text(json.dumps({"algo": "XGBoost", "feature_names": ["IDX_GSPC_ret_1d"], "note": "réécrit"}))
+    changed = usage.analyse(seeded)
+    assert len(details()) == n_files + 1 and changed["n_features_distinct"] < first["n_features_distinct"]
+
+
 def test_the_page_renders_and_collapses_long_tables(seeded):
     html = TestClient(app).get("/analysis").text
     assert "Séries, features et modèles" in html and "IDX_GSPC_ret_1d" in html
