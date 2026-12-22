@@ -181,8 +181,11 @@ def week_rows(conn, batch_id: int, cfg: EarningsConfig, panel: Panel | None = No
 # ------------------------------------------------------------------------------------------------------------------ fiche titre
 
 def title_sheet(conn, symbol: str, cfg: EarningsConfig, panel: Panel | None = None) -> dict:
-    panel = panel or load_panel(conn, cfg)
-    frame = panel.frame[panel.frame["symbol"] == symbol].sort_values("day0", ascending=False)
+    panel = panel or load_panel(conn, cfg, [symbol])
+    frame = panel.frame
+    if frame.empty:
+        frame = frame.reindex(columns=[*frame.columns, "symbol", "day0"])
+    frame = frame[frame["symbol"] == symbol].sort_values("day0", ascending=False)
     rows_by_ann = {r["ann_date"]: r for r in panel.rows if r["symbol"] == symbol}
     history = []
     for r in frame.itertuples():
