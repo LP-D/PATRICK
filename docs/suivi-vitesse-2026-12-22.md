@@ -36,11 +36,12 @@ Avant toute lecture, le relevé de l'historique est fait une fois après chaque 
 | Fiabilité live | 111 s | 4 s | 0,6 s | identique, 5 637 cellules |
 | Mesures de direction (accueil) * | 57 s | 1,1 s | 0,1 s | identique, 769 cibles |
 | Dernier signal par champion | 6,6 s | 0,5 s | 0,2 s | identique, 5 332 modèles |
-| Utilisation des variables | 154 s (audit) | 196 s | 12 s | identique ; **aucun gain au premier calcul** |
+| Utilisation des variables | 154 s (audit), 47 s (même banc, disque déjà en mémoire) | 196 s | 12 s | identique ; **aucun gain au premier calcul** |
 
 « Ensuite » : deuxième calcul dans le même processus, le cas normal du serveur. Mesures prises pendant que le worker, la passe de prédictions et
 d'autres sessions tournaient (processeur à 100 %). Les durées dépendent beaucoup de ce que Windows garde déjà en mémoire : l'ancienne lecture de
 la fiabilité, 135 s ce matin, n'en prenait plus que 15 juste après que le nouveau code avait tout relu. L'égalité des résultats, elle, n'en dépend pas.
+Après la dernière correction du relevé, seule la fiabilité a été recomparée : elle change le moment où il est relu, pas les comptages.
 
 Le relevé gardé en mémoire est revérifié à chaque appel par la date de la dernière ligne du modèle : un run archivé, restauré, ou dont le duel
 des champions écrit le holdout après la fin du run est relu.
@@ -49,7 +50,7 @@ des champions écrit le holdout après la fin du run est relu.
 
 | Point | Statut | Détail |
 |---|---|---|
-| `/sante` : 3 à 6 s | fait | presque tout venait de `schtasks`, qui détaillait les 304 tâches de Windows (6 à 14 s sous charge) ; celles de PATRICK sont demandées par leur nom (0,1 s chacune), le reste est listé en arrière-plan ; page complète : 5,0 s puis 3,1 s, processeur à 100 % |
+| `/sante` : 3 à 6 s | fait en partie | presque tout venait de `schtasks`, qui détaillait les 304 tâches de Windows (6 à 14 s sous charge) ; celles de PATRICK sont demandées par leur nom (0,1 s chacune), le reste est listé en arrière-plan ; la page n'attend plus cette liste, qui a pris de 12 à plus de 40 s ce jour ; page complète : 5,0 s puis 3,1 s, processeur à 100 %, donc pas de gain démontré sur la durée ordinaire |
 | Recalcul des vues historiques | fait en partie | voir le tableau ci-dessus ; restent `launch-advice` (135 s) et `fund-overview` (197 s, dont 54 s pour un seul fonds) |
 | `/data-quality` : 645 à 878 ms | à faire | compter dans SQLite plutôt qu'en Python ne gagne rien (mesuré, liste identique) : il faut mettre la vue en cache comme les autres |
 | Cache FRED / Yahoo périmé | à faire | servir la copie de moins de 7 jours tout de suite, télécharger en arrière-plan |
@@ -74,7 +75,7 @@ Non revérifié ce jour, sauf la première ligne.
 
 | Point | Statut |
 |---|---|
-| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC (lots 1 à 22, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage | à faire, en premier |
+| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC le 18/12 (lots 1 à 14, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage | à faire, en premier |
 | Changer la liste des séries d'une cible n'invalide pas toujours les cours déjà enregistrés (`raw_cache_key`) | à faire |
 | Aperçu périmé du ticket sur `/simulate` si deux réponses se croisent | à faire |
 | Santé ne surveille que le disque de la base, pas D: ; la fraîcheur affichée est celle du signal le plus récent, qui peut masquer des modèles en retard | à faire |
