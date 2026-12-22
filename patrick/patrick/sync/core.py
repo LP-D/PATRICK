@@ -1588,13 +1588,14 @@ def _funds_merge_others(folder: str, db_path: str, backup_dir: str | None, out: 
             with tempfile.TemporaryDirectory() as tmp_s:
                 incoming = Path(tmp_s) / "incoming.db"
                 _gunzip_file(gz, incoming)
-                res = fund_share.merge_funds(db_path, incoming, backup_dir=backup_dir)
+                res = fund_share.merge_funds(db_path, incoming, backup_dir=backup_dir, keep_piloted=settings_mod.fund_pilot())
         except (SyncError, fund_share.FundShareError, sqlite3.Error, OSError, EOFError) as exc:
             out["skipped"].append(f"fonds de {who} reportés : {exc}")
             continue
         seen[meta_path.name] = sha
         parts = [f"{len(res[key])} stratégie(s) {label}" for key, label in
                  (("imported", "importée(s)"), ("replaced", "remplacée(s) par une version plus récente"),
+                  ("kept", "gardée(s) : ce PC les pilote, la version de l'autre est sauvegardée"),
                   ("deleted", "supprimée(s)")) if res[key]]
         if parts:
             out["actions"].append(f"fonds de {who} : " + ", ".join(parts))

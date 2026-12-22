@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 from test_fund_selection import World
 
+from patrick.core import settings as settings_mod
 from patrick.fund import autopilot, service, store, systematic
 
 TODAY = dt.date(2026, 1, 16)
@@ -493,3 +494,17 @@ def test_every_settings_change_is_dated_in_the_history(conn):
     assert [h["action"] for h in history] == ["disable", "update", "enable"]
     assert history[1]["changes"]["gross"] == (0.5, 0.8) and history[1]["changes"]["tier"] == ("large", "strict")
     assert autopilot.status(conn, sid)["history"][0]["action"] == "disable"
+
+
+def test_run_all_does_nothing_on_a_pc_that_does_not_pilot_the_funds(conn, world, monkeypatch, tmp_path):
+    monkeypatch.setenv("PATRICK_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    world.cell("AAPL", 3, live=AAPL_SIGNALS)
+    sid = _strategy(conn)
+    autopilot.configure(conn, sid, {})
+    settings_mod.save({settings_mod.KEY_FUND_PILOT: False})
+
+    assert autopilot.run_all(conn, DAY0) == []
+    assert store.get_autopilot(conn, sid).get("last_run") is None and autopilot.managed_rules(conn, sid) == []
+
+    settings_mod.save({settings_mod.KEY_FUND_PILOT: None})                               # réglage absent : ce PC pilote (défaut)
+    assert [r["strategy_id"] for r in autopilot.run_all(conn, DAY0)] == [sid]

@@ -2176,6 +2176,20 @@ def fund_rule_roll_cmd(today: str = typer.Option(None, "--today", help="Date AAA
             typer.echo(f"  {r['retired']} supprimée avec {r['purged_orders']} ordre(s) de l'ancien modèle, {r['created']} créée avec le champion (essai {r['trial_id']}).")
 
 
+@fund_app.command(name="pilot")
+def fund_pilot_cmd(
+    on: bool = typer.Option(None, "--on/--off", help="Ce PC fait (--on) ou ne fait pas (--off) le cycle des fonds ; sans option : l'état"),
+) -> None:
+    """Ce PC pilote-t-il les fonds (ADR 0048) ? Un seul PC doit faire le cycle du pilote automatique : celui qui pilote garde sa version
+    des fonds à la synchro, l'autre (`--off`) les reçoit sans les rejouer."""
+    from patrick.core import settings as settings_mod
+
+    if on is not None:
+        settings_mod.save({settings_mod.KEY_FUND_PILOT: None if on else False})
+    typer.echo("Ce PC pilote les fonds : il fait leur cycle et garde sa version à la synchronisation." if settings_mod.fund_pilot() else
+               "Ce PC ne pilote pas les fonds : il reçoit ceux de l'autre PC par la synchronisation sans faire leur cycle.")
+
+
 @fund_app.command(name="autopilot-off")
 def fund_autopilot_off_cmd(strategy: str = typer.Option(..., "--strategy", help="Identifiant de la stratégie (str_...)")) -> None:
     """Désactive le pilote : ses règles sont supprimées ; les ordres passés et les positions ouvertes restent."""
