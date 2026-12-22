@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -66,7 +67,7 @@ import pandas as pd
 import shap
 
 from patrick.config.schema import RunConfig
-from patrick.data import alignment
+from patrick.data import alignment, session_calendar
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore, earliest_covering
 from patrick.features.pool_cache import FEATURE_CODE_HASH
@@ -126,7 +127,7 @@ def _find_best_trial_for_horizon(conn: sqlite3.Connection, target: str, horizon:
 
 
 def _load_snapshot_for_prediction(store: DataStore, target: str, run_snapshot_id: str,
-                                   ts: pd.Timestamp) -> pd.DataFrame | None:
+                                   ts: pd.Timestamp, created_from: datetime | None = None) -> pd.DataFrame | None:
     """Raw data the explained prediction was computed on -- local data lake
     only, never a network fetch.
 
@@ -137,7 +138,9 @@ def _load_snapshot_for_prediction(store: DataStore, target: str, run_snapshot_id
       which ingests with `force=True` and therefore saves a new snapshot
       ending on the prediction date): the EARLIEST stored snapshot whose
       last date covers `ts` -- the closest available state to what
-      `predict_live` saw, rather than today's revised data.
+      `predict_live` saw, rather than today's revised data. `created_from`
+      (a signal computed after the close, ADR 0049): among those taken from
+      that moment on -- a morning snapshot holds a price of the session.
 
     `None` when no local snapshot covers `ts`."""
     key = f"raw_{target}"
@@ -147,7 +150,7 @@ def _load_snapshot_for_prediction(store: DataStore, target: str, run_snapshot_id
         run_raw = None
     if run_raw is not None and ts in run_raw.index:
         return run_raw
-    earliest = earliest_covering(store.list_snapshots(key), ts)
+    earliest = earliest_covering(store.list_snapshots(key), ts, created_from)
     if earliest is None:
         return None
     raw = store.load(key, snapshot_id=earliest["snapshot_id"])
@@ -226,10 +229,14 @@ def explain_last_prediction(target: str, horizon: int, db_path: str | None = Non
         # The snapshot the prediction was computed on (see
         # `_load_snapshot_for_prediction`) -- never `ingest()`, which returns
         # the latest stored snapshot (or downloads on a cold data lake).
-        raw = _load_snapshot_for_prediction(store, target, run["snapshot_id"], ts)
+        after_close = latest["split"] in ("live", "shadow") and latest.get("bar_final")
+        raw = _load_snapshot_for_prediction(store, target, run["snapshot_id"], ts, session_calendar.signal_ready_utc(
+            config.objective.target_symbol, config.objective.target_source, ts.date()) if after_close else None)
         if raw is None:
             return None
         data_snapshot_id = raw.attrs.get("snapshot_id")
+        if latest["split"] in ("live", "shadow"):
+            raw = raw.loc[:ts]                     # le modèle n'a rien vu après la date du signal (`predict_live` coupe de même)
         raw = alignment.apply_spec(raw, config.objective.alignment)
         # SHAP cache (ported from feature/replay-cache-universe): same trial,
         # same prediction date, same data snapshot, same code -> the payload

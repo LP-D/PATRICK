@@ -203,6 +203,25 @@ def bar_is_final(asset_class: str, session_date: date, now: datetime, symbol: st
     return now >= session_close_utc(asset_class, session_date, symbol)
 
 
+def signal_ready_utc(symbol: str, source: str, session_date: date) -> datetime:
+    """Moment (UTC) à partir duquel un signal daté `session_date` peut être calculé (ADR 0049) : la clôture de la séance
+    (`session_close_utc`), sauf pour une paire `=X`. Sa barre porte le cours du DÉBUT de la journée (`CURRENT_SESSION_RULE`) : elle se lit
+    dès minuit UTC, et à 22 h elle donne déjà le cours du lendemain, donc le mouvement à prédire."""
+    if is_yahoo_fx_pair(symbol, source):
+        return datetime.combine(session_date, time.min, tzinfo=UTC)
+    return session_close_utc(classify_asset_class(symbol, source), session_date, symbol)
+
+
+def last_closed_session(symbol: str, source: str, now: datetime) -> date:
+    """La dernière séance de `symbol` dont le signal peut être calculé à `now` (avec fuseau). Les jours fériés ne sont pas connus : un jour
+    férié en semaine compte pour une séance, l'appelant doit vérifier que la cible a coté."""
+    weekends = classify_asset_class(symbol, source) == "crypto"
+    day = now.astimezone(UTC).date()
+    while (day.weekday() >= 5 and not weekends) or now < signal_ready_utc(symbol, source, day):
+        day -= timedelta(days=1)
+    return day
+
+
 # --- Marché ouvert maintenant ? ------------------------------------------------------------------------------------
 # Horaires datés par place ou par classe d'actifs dans `data/trading_hours.py` (heure locale, heure d'été gérée par le fuseau,
 # changements d'horaires compris : séance de nuit américaine depuis le 06/12/2026...). Une actualisation faite au moins une heure

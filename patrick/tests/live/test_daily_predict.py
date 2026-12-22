@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from live_computed_support import mark_up_to_date
 
 from patrick.tracking import db as trackdb
 
@@ -343,7 +344,7 @@ def _two_batches(tmp_path, monkeypatch):
     events: list = []
     monkeypatch.setattr(mod, "find_predictable_candidates", lambda conn: [other, needed])
     monkeypatch.setattr(mod, "split_for_funds", lambda candidates, db_path=None: ([needed], [other]))
-    monkeypatch.setattr(mod, "run_daily_predictions", lambda candidates, db_path=None, on_item=None: (
+    monkeypatch.setattr(mod, "run_daily_predictions", lambda candidates, db_path=None, on_item=None, once_per_close=None: (
         events.append(("predictions", [c.target for c in candidates])), mod.RunSummary())[1])
     monkeypatch.setattr(mod, "run_autopilots", lambda path=None: events.append("autopilot") or [])
     monkeypatch.setattr(mod, "remeasure_stale_drift", lambda *a, **k: events.append("drift") or {
@@ -409,12 +410,24 @@ def _app_finished_a_pass(hours_ago: float = 3) -> None:
 
 def test_the_night_skips_the_predictions_the_app_just_made_but_still_runs_the_fund_cycle_and_the_rest(tmp_path, monkeypatch, capsys):
     mod, db_path, events = _two_batches(tmp_path, monkeypatch)
+    mark_up_to_date(db_path, "run_a", "run_b")
     _app_finished_a_pass()
 
     assert mod.main(["--db-path", db_path]) == 0
 
     assert events == ["autopilot", "drift"]
     assert "Prédictions non refaites" in capsys.readouterr().out
+
+
+def test_the_night_predicts_again_after_a_recent_app_pass_when_a_market_closed_since(tmp_path, monkeypatch):
+    """ADR 0049 : une passe de l'app finie à 17 h ne dispense pas la nuit de calculer les clôtures du soir."""
+    mod, db_path, events = _two_batches(tmp_path, monkeypatch)
+    mark_up_to_date(db_path, "run_a")                                            # run_b n'a pas la dernière clôture
+    _app_finished_a_pass()
+
+    assert mod.main(["--db-path", db_path]) == 0
+
+    assert events == [("predictions", ["AAA"]), "autopilot", ("predictions", ["BBB"]), "drift"]
 
 
 def test_force_predictions_redoes_them_despite_a_recent_pass(tmp_path, monkeypatch):
@@ -524,3 +537,24 @@ def test_the_night_bounds_the_other_predictions_and_orders_them_stalest_first(tm
 
     assert code == 0 and seen["order"] == ["BBB", "AAA"]
     assert seen["stop_at"].isoformat() == "2026-12-19T21:30:00+01:00"
+
+
+# --- ADR 0049 : un calcul par modèle après chaque clôture ----------------------------------------------------------------
+
+def test_force_predictions_recomputes_everything_in_each_half_of_the_night(tmp_path, monkeypatch):
+    mod, db_path, _ = _two_batches(tmp_path, monkeypatch)
+    asked = []
+    monkeypatch.setattr(mod, "run_daily_predictions", lambda candidates, **k: asked.append(k.get("once_per_close")) or mod.RunSummary())
+
+    for half in ("--funds-only", "--skip-funds"):
+        mod.main(["--db-path", db_path, half])
+        mod.main(["--db-path", db_path, half, "--force-predictions"])
+
+    assert asked == [None, False, None, False]                                   # None : la règle par défaut, un calcul par clôture
+
+
+def test_the_summary_tells_how_many_models_were_already_up_to_date(capsys):
+    done = daily_predict.PredictOutcome(_candidate("^A", 1, "a"), False, skipped=True, up_to_date=True)
+    daily_predict.print_summary(daily_predict.RunSummary(outcomes=[done, daily_predict.PredictOutcome(_candidate("^B", 1, "b"), True, detail={})]))
+    out = capsys.readouterr().out
+    assert "1 succès / 0 échec(s) sur 2" in out and "1 déjà calculé(s) depuis la dernière clôture" in out

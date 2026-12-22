@@ -6,6 +6,7 @@ import os
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from live_computed_support import mark_up_to_date
 from test_fund_selection import World
 
 from patrick.core.clock import utc_today
@@ -321,14 +322,14 @@ def test_the_app_does_not_redo_a_pass_the_nightly_task_just_finished_and_shows_i
     live_refresh._refresh_once(db_path)
 
     status = live_refresh.refresh_status()
-    assert calls == []
+    assert calls == ["candidates"]                                               # lus pour savoir si l'un attend une clôture plus récente (ADR 0049)
     assert (status["running"], status["total"], status["done"], status["failed"], status["judged"], status["judged_right"]) == (False, 2958, 2950, 8, 40, 24)
     assert status["finished_at"] == live_refresh.read_pass_state()["finished_at"]
 
 
 def test_a_finished_app_pass_leaves_its_marker_and_a_second_one_is_skipped(monkeypatch, tmp_path):
     db_path = str(tmp_path / "p.db")
-    trackdb.connect(db_path).close()
+    mark_up_to_date(db_path, "r1")
     cand = live_refresh.PredictCandidate("^VIX", 5, "r1", 1, "a.joblib")
     monkeypatch.setattr(live_refresh, "find_predictable_candidates", lambda conn: [cand])
     runs: list = []

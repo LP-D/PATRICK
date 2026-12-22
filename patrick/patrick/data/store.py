@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core import paths
-from patrick.core.clock import utc_today
+from patrick.core.clock import parse_utc, utc_today
 from patrick.system.interprocess_lock import file_lock
 
 
@@ -180,10 +180,15 @@ def snapshot_rel(snapshot_id: str) -> str:
     return f"snapshot={day}/{rest}.parquet"
 
 
-def earliest_covering(entries: list[dict], ts: str | pd.Timestamp) -> dict | None:
+def earliest_covering(entries: list[dict], ts: str | pd.Timestamp, created_from: datetime | None = None) -> dict | None:
     """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
-    (`live.explain` la relit, `storage.price_history` la garde)."""
+    (`live.explain` la relit, `storage.price_history` la garde).
+
+    `created_from` : la première version prise à partir de ce moment (la clôture de `ts`, pour un signal calculé après elle : une version du
+    matin porte à cette date un cours en séance) ; s'il n'y en a pas, la première tout court."""
     covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= pd.Timestamp(ts)]
+    if created_from is not None:
+        covering = [e for e in covering if e.get("created_at") and parse_utc(e["created_at"]) >= created_from] or covering
     return min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", ""))) if covering else None
 
 

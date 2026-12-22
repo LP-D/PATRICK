@@ -24,8 +24,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from patrick.config.target_label import split_run_label
 from patrick.core import settings
 from patrick.data.history_repair import MAX_GAP_DAYS
+from patrick.data.session_calendar import signal_ready_utc
 from patrick.data.store import DataStore, earliest_covering, snapshot_rel, update_json
 from patrick.storage.store_index import _when
 from patrick.sync import core as sync
@@ -103,8 +105,10 @@ def _reasons(key: str, entries: list[dict], cited: set[str], signals: set[str], 
     configs = {(e.get("pit_version"), e.get("cols")): e for e in by_age if _last_use(e) >= now - timedelta(days=CONFIG_DAYS)}
     for e in configs.values():
         keep(e, CONFIG)
+    symbol = split_run_label(key.removeprefix("raw_"))[0]
     for ts in signals:
-        keep(earliest_covering(entries, ts), EXPLAIN)
+        keep(earliest_covering(entries, ts), EXPLAIN)                                       # signal écrit pendant la séance (avant l'ADR 0049)
+        keep(earliest_covering(entries, ts, signal_ready_utc(symbol, "yfinance", datetime.fromisoformat(str(ts)[:10]).date())), EXPLAIN)
     for e in {_when(e).strftime("%Y-%m"): e for e in by_age}.values():
         keep(e, MONTH)
     return out

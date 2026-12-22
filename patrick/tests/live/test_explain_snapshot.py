@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 from patrick.config.schema import RunConfig
-from patrick.data.store import DataStore
+from patrick.data.store import DataStore, update_json
 from patrick.live import explain as explain_module
 from patrick.tracking import db as trackdb
 
@@ -86,7 +86,8 @@ def test_live_prediction_after_the_run_snapshot_uses_the_earliest_snapshot_cover
     with pytest.raises(_Captured):
         explain_module.explain_last_prediction(TARGET, 1, db_path=db_path, store=store)
     assert seen["raw"].attrs["snapshot_id"] != snap_a
-    assert seen["raw"].index.max() == pd.Timestamp("2021-12-31")
+    assert seen["raw"].index.max() == pd.Timestamp("2021-09-01")           # coupé à la date du signal, comme dans `predict_live` (ADR 0049)
+    assert seen["raw"].iloc[0, 0] == 500.0
 
 
 def test_missing_snapshot_returns_none_instead_of_downloading(tmp_path, monkeypatch):
@@ -94,3 +95,24 @@ def test_missing_snapshot_returns_none_instead_of_downloading(tmp_path, monkeypa
     empty_store = DataStore(root=str(tmp_path / "empty_store"))
     _capture_raw(monkeypatch)
     assert explain_module.explain_last_prediction(TARGET, 1, db_path=db_path, store=empty_store) is None
+
+
+def test_a_signal_computed_after_the_close_is_explained_on_a_snapshot_taken_after_it(tmp_path, monkeypatch):
+    """ADR 0049 : la passe du matin range un instantané dont la dernière ligne est un cours en séance ; le signal du soir ne l'a pas lu."""
+    store, db_path, _ = _setup(tmp_path, "2021-12-31", "live")
+    with update_json(store._index_path()) as idx:
+        idx[KEY]["snapshots"][-1]["created_at"] = "2021-12-31T10:00:00+00:00"                # en séance
+    after = store.save(KEY, _frame("2021-12-31", 900.0))
+    seen = _capture_raw(monkeypatch)
+
+    def explained_on() -> str:
+        with pytest.raises(_Captured):
+            explain_module.explain_last_prediction(TARGET, 1, db_path=db_path, store=store)
+        return seen["raw"].attrs["snapshot_id"]
+
+    assert explained_on() != after                                         # signal d'avant la règle : la première version, comme avant
+    conn = trackdb.connect(db_path)
+    conn.execute("UPDATE prediction SET live_bar_final = 1")
+    conn.commit()
+    conn.close()
+    assert explained_on() == after

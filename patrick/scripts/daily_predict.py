@@ -58,8 +58,8 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     describe_pass,
     find_predictable_candidates,
     order_stalest_first,
+    predict_for_funds,
     promote_shadows,
-    recent_pass,
     refresh_metric_panel,
     refresh_pooled_signal,
     refresh_predictions_snapshot,
@@ -71,6 +71,7 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     summary_figures,
     tracked_pass,
     trim_feature_cache,
+    useless_pass,
     write_weekly_report,
 )
 from patrick.system.keep_awake import keep_awake
@@ -127,6 +128,9 @@ def print_summary(summary: RunSummary) -> None:
     n_ok, n_fail = len(summary.successes), len(summary.failures)
     print(f"\n=== Résumé : {n_ok} succès / {n_fail} échec(s) sur {len(summary.outcomes)} "
           "(ticker, horizon) ===")
+    n_done = sum(o.up_to_date for o in summary.outcomes)
+    if n_done:
+        print(f"  {n_done} déjà calculé(s) depuis la dernière clôture de leur marché, pas refait(s) (--force-predictions pour tout refaire)")
     for o in summary.successes:
         d = o.detail or {}
         print(f"  OK   {o.candidate.target:12s} h={o.candidate.horizon:<3} run_id={o.candidate.run_id} "
@@ -183,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
                          help="Nombre maximal de (ticker, horizon) dont le PSI est re-mesuré par exécution "
                               "(~30 s chacun ; les suivants sont reportés).")
     parser.add_argument("--force-predictions", action="store_true",
-                         help="Refait les prédictions même si l'app ou une exécution précédente a terminé une passe complète depuis moins de "
+                         help="Refait toutes les prédictions, même celles des modèles déjà calculés depuis la dernière clôture de leur marché, et "
+                              "même si l'app ou une exécution précédente a terminé une passe complète depuis moins de "
                               "PATRICK_LIVE_REFRESH_MIN_GAP_H heures (12 par défaut) ou en fait une en ce moment.")
     only = parser.add_mutually_exclusive_group()
     only.add_argument("--funds-only", action="store_true",
@@ -276,9 +281,11 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
     logger.info("%d prédiction(s) utiles aux fonds d'abord, %d ensuite", len(first), len(rest))
     # Une passe complète = une douzaine d'heures de processeur, déjà faite par l'app (ou par la nuit d'avant) : pas refaite (elle n'écrirait aucune
     # nouvelle ligne), mais le pilote automatique et la suite (dérive, AUC regroupée, rapport) tournent comme d'habitude. Seul le passage complet
-    # est concerné : `--funds-only` et `--skip-funds` sont des moitiés de passe, toujours faites.
+    # est concerné : `--funds-only` et `--skip-funds` sont des moitiés de passe, toujours faites. Dans tous les cas, un modèle déjà calculé depuis
+    # la dernière clôture de son marché est sauté (ADR 0049), sauf avec `--force-predictions`.
     full_pass = not (args.funds_only or args.skip_funds)
-    other = recent_pass() if full_pass and not args.force_predictions else None
+    redo = {"once_per_close": False} if args.force_predictions else {}
+    other = useless_pass(candidates, args.db_path) if full_pass and not args.force_predictions else None
     if other is not None:
         message = f"Prédictions non refaites : une autre passe complète est {describe_pass(other)} (--force-predictions pour les refaire)."
         logger.info(message)
@@ -288,7 +295,7 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
     with tracking as figures:
         if not args.skip_funds:
             if other is None:
-                summary = run_daily_predictions(first, db_path=args.db_path)
+                summary = predict_for_funds(first, lambda batch: run_daily_predictions(batch, db_path=args.db_path, **redo), args.db_path)
                 print_summary(summary)
                 if summary.aborted:
                     return EXIT_DISK_FULL
@@ -309,7 +316,7 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
             if args.stop_at is not None:
                 # Plus de 4 000 modèles ne tiennent plus dans une nuit (18/12/2026) : heure limite, les plus en retard d'abord.
                 rest, bounded = order_stalest_first(rest, args.db_path), {"stop_at": args.stop_at}
-            later = run_daily_predictions(rest, db_path=args.db_path, **bounded)
+            later = run_daily_predictions(rest, db_path=args.db_path, **bounded, **redo)
             print_summary(later)
             summary.outcomes.extend(later.outcomes)
             if later.aborted:
