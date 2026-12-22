@@ -124,3 +124,22 @@ passe refaite sur des données inchangées.
 Rien n'indique que l'éviction retire aux entraînements des pools encore utiles : leurs relectures observées arrivent au plus 1 h 15 après la création, et le plus ancien fichier en cache a
 3,7 jours. Limite : un fichier déjà évincé ne se voit pas.
 Tests : `tests/live/test_predict_pass_memo.py`, `tests/features/test_feature_pool_cache.py`.
+
+## Mise à jour du 22/12/2026 (2) : l'éviction du cache de variables ne lit plus tous les fichiers de coût
+
+Entre la fin d'un entraînement et le début du suivant, le worker restait occupé 290 s (médiane de 377 intervalles, du 02/12 au 22/12). Sur les 30 jobs où rien n'a été archivé ni retiré, la médiane
+est de 326 s : ce temps est celui du parcours du cache, pas des suppressions. Les autres étapes de `worker._tidy_storage`, mesurées à part en lecture seule : archivage 0,02 s, cache de volatilité
+0,00 s quand il n'y a rien à retirer, statistiques SQLite environ 0,1 s (lectures seules, sans l'écriture), recherche d'une mise à jour 0,7 s au plus tous les quarts d'heure.
+
+Le parcours ouvrait chaque pool (`stat`) puis lisait son fichier `.cost`, soit 34 500 fois sur un disque dur. Maintenant :
+
+- dates et tailles viennent du dossier (`os.scandir`) : sous Windows, aucun fichier n'est ouvert, et les valeurs sont les mêmes (0 écart sur 4 254 pools du vrai cache) ;
+- sous le plafond, aucun `.cost` n'est lu ;
+- au-dessus, un `.cost` n'est lu que lorsque la file d'éviction arrive à la date de son pool. Le coût ne fait que rajeunir un pool : un pool lu plus récemment ne peut pas passer devant.
+
+Mêmes fichiers retirés, dans le même ordre : les tests comparent avec l'ancien code, recopié comme référence. La date est toujours relue juste avant chaque suppression.
+
+Mesure sur le vrai cache sans rien supprimer, à la priorité du worker, sur des groupes disjoints de pools pas encore lus ce soir-là : 14,6 ms par pool avant, 1,4 ms après, soit environ 505 s contre 49 s
+pour 34 500 pools. Pour ramener 168 Go à 150 Go, 4 111 `.cost` lus au lieu de 34 527. Ce qui reste : le listage des dossiers (0,2 s en mémoire, 263 s dans le pire cas mesuré, machine saturée) et les
+suppressions elles-mêmes (au moins 4 ms par pool). Le gain en service se lira dans l'intervalle entre deux jobs.
+Tests : `tests/system/test_feature_eviction_order.py`.
