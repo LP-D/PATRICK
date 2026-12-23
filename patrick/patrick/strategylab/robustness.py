@@ -82,14 +82,19 @@ def random_timing(weights: pd.DataFrame, returns: pd.DataFrame, n: int = 300, se
             "hist": {"counts": counts.tolist(), "edges": edges.tolist()}, "n": len(sims)}
 
 
-def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: float, bench_cagr: float | None = None) -> dict:
-    """Rendements recalculés avec des frais multipliés : `net_k = brut - k x frais` (les ordres restent les mêmes, approximation au premier ordre)."""
-    rows = []
+def _cagr_of(ret: pd.Series) -> float:
+    return metrics.cagr(pd.concat([pd.Series([1.0], index=[ret.index[0] - pd.Timedelta(days=1)]), (1 + ret).cumprod()]))
+
+
+def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: float, bench_cagr: float | None = None,
+                     since: pd.Timestamp | None = None) -> dict:
+    """Rendements recalculés avec des frais multipliés : `net_k = brut - k x frais` (les ordres restent les mêmes, approximation au premier ordre).
+    `since` : premier cours d'une référence qui commence après l'étude ; le seuil face à elle se lit alors sur les séances qui suivent."""
+    rows, against = [], []
     for k in COST_MULTIPLIERS:
         r = ret_gross - k * cost_frac
-        eq = (1 + r).cumprod()
-        rows.append({"mult": k, "cagr": metrics.cagr(pd.concat([pd.Series([1.0], index=[r.index[0] - pd.Timedelta(days=1)]), eq])),
-                     "sharpe": _sharpe(r.to_numpy(), cash_rate / TD)})
+        rows.append({"mult": k, "cagr": _cagr_of(r), "sharpe": _sharpe(r.to_numpy(), cash_rate / TD)})
+        against.append(rows[-1]["cagr"] if since is None else _cagr_of(r[r.index > since]))
     breakeven = None
     for a, b in itertools.pairwise(rows):
         if a["sharpe"] > 0 >= b["sharpe"]:
@@ -99,11 +104,11 @@ def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: floa
         breakeven = 0.0
     beat = None
     if bench_cagr is not None:
-        for a, b in itertools.pairwise(rows):
-            if a["cagr"] > bench_cagr >= b["cagr"]:
-                beat = a["mult"] + (b["mult"] - a["mult"]) * (a["cagr"] - bench_cagr) / (a["cagr"] - b["cagr"])
+        for (ka, a), (kb, b) in itertools.pairwise(zip(COST_MULTIPLIERS, against, strict=True)):
+            if a > bench_cagr >= b:
+                beat = ka + (kb - ka) * (a - bench_cagr) / (a - b)
                 break
-        if beat is None and rows[0]["cagr"] <= bench_cagr:
+        if beat is None and against[0] <= bench_cagr:
             beat = 0.0
     return {"rows": rows, "breakeven_sharpe": breakeven, "breakeven_benchmark": beat, "annual_cost": float(cost_frac.sum() / max(len(cost_frac) / TD, 1e-9))}
 
@@ -314,16 +319,18 @@ def walk_forward(returns: pd.DataFrame, labels: list[str], min_train_years: int 
             "equity": [float(v) for v in eq.iloc[::5]], "start": oos.index[0].date().isoformat()}
 
 
-def verdict(core: dict, bench: dict | None, rand: dict | None, oos: dict | None, cost: dict | None, dsr: dict | None, n_trades: int) -> dict:
-    """Une lecture en clair : chaque épreuve passée, échouée ou non jouée, puis un état d'ensemble (robuste, fragile, pas d'avantage)."""
+def verdict(core: dict, bench: dict | None, rand: dict | None, oos: dict | None, cost: dict | None, dsr: dict | None, n_trades: int,
+            common: dict | None = None) -> dict:
+    """Une lecture en clair : chaque épreuve passée, échouée ou non jouée, puis un état d'ensemble (robuste, fragile, pas d'avantage).
+    `common` : la stratégie mesurée depuis les premiers cours d'une référence plus courte que l'étude ; c'est elle qui est comparée."""
     checks = []
 
     def add(key: str, ok: bool | None, value=None):
         checks.append({"key": key, "ok": ok, "value": value})
 
     if bench:
-        add("beats_benchmark", bool(core.get("sharpe") is not None and bench.get("sharpe") is not None and core["sharpe"] > bench["sharpe"]),
-            [core.get("sharpe"), bench.get("sharpe")])
+        own = (common or core).get("sharpe")
+        add("beats_benchmark", bool(own is not None and bench.get("sharpe") is not None and own > bench["sharpe"]), [own, bench.get("sharpe")])
     else:
         add("beats_benchmark", None)
     add("positive_sharpe", bool((core.get("sharpe") or 0) > 0), core.get("sharpe"))

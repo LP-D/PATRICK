@@ -136,9 +136,15 @@
         });
     }
 
+    // Référence dont les cours commencent après l'étude : « since » (dates communes), « old » (étude enregistrée avant la correction), sinon null.
+    function lateBenchmark(r) {
+        if (r.benchmark && r.benchmark.since) return "since";
+        var curve = r.series && r.series.benchmark;
+        return (r.version || 0) < 4 && curve && curve.length && curve[0] === null ? "old" : null;
+    }
     var api = { operandText: operandText, conditionText: conditionText, groupText: groupText, gridMatrix: gridMatrix, signedIntensity: signedIntensity,
                 toCsv: toCsv, tradesCsv: tradesCsv, parseSymbols: parseSymbols, specOf: specOf, verdictTone: verdictTone, checkTone: checkTone, rebase: rebase,
-                shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue };
+                shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue, lateBenchmark: lateBenchmark };
     if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
     // ------------------------------------------------------------------ page
@@ -661,15 +667,21 @@
         return h("p", { class: "st-row" }, [badge(t("st_few_badge"), "warning"), h("span", { text: t("st_few_line", { n: ts.independent, c: ts.count, m: ts.independent_min }) })]);
     }
 
+    function benchNotice(r) {
+        var late = lateBenchmark(r);
+        return late ? hint(late === "old" ? t("st_old_bench") : t("st_since", { d: r.benchmark.since })) : null;
+    }
+
     function kpis(r) {
         var s = r.summary, b = r.benchmark && r.benchmark.metrics, ts = r.trade_stats || {};
-        function vs(x, y, f) { return b ? t("st_vs_bench", { v: f(y) }) : ""; }
+        var same = b && r.benchmark.strategy;                              // référence plus courte que l'étude : la stratégie sur les mêmes dates
+        function vs(key, f) { return !b ? "" : (same ? t("st_vs_bench_since", { s: f(same[key]), v: f(b[key]) }) : t("st_vs_bench", { v: f(b[key]) })); }
         return h("div", { class: "st-kpis" }, [
             kpi(t("st_k_pnl"), money(s.pnl), t("st_k_final", { v: money(s.final_equity) }), s.pnl >= 0 ? "pos" : "neg"),
-            kpi(t("st_k_cagr"), pct(s.cagr), vs(s.cagr, b && b.cagr, pct)),
-            kpi(t("st_k_sharpe"), num(s.sharpe), vs(s.sharpe, b && b.sharpe, num)),
-            kpi(t("st_k_mdd"), pct(s.max_dd), vs(s.max_dd, b && b.max_dd, pct), "neg"),
-            kpi(t("st_k_vol"), pct(s.vol), vs(s.vol, b && b.vol, pct)),
+            kpi(t("st_k_cagr"), pct(s.cagr), vs("cagr", pct)),
+            kpi(t("st_k_sharpe"), num(s.sharpe), vs("sharpe", num)),
+            kpi(t("st_k_mdd"), pct(s.max_dd), vs("max_dd", pct), "neg"),
+            kpi(t("st_k_vol"), pct(s.vol), vs("vol", pct)),
             kpi(t("st_k_trades"), fmt(ts.count || 0, 0), ts.count ? t("st_k_winrate", { v: pct(ts.win_rate, 0) }) : ""),
             kpi(t("st_k_exposure"), pct(s.exposure, 0), t("st_k_invested", { v: pct(s.time_invested, 0) })),
             kpi(t("st_k_costs"), money(s.costs_total), t("st_k_costs_year", { v: pct(s.costs_annual_share, 2) }))]);
@@ -696,7 +708,7 @@
         var eqHost = paint(chartBox(t("st_equity_h"), "st-chart-tall"), { type: "line", xKind: "time", xs: xs, series: series, height: 320, legend: true, markers: false, finance: false, vlines: vlines,
             yFmt: function (v, d) { return useLog ? money(Math.pow(10, v)) : money(v); }, tipFmt: function (v) { return useLog ? money(Math.pow(10, v)) : money(v); } });
         var ddSeries = [{ name: r.spec.name, color: "--neg", width: 1.6, values: se.drawdown.map(function (v) { return v * 100; }) }];
-        if (se.bench_drawdown) ddSeries.push({ name: t("st_bench"), color: "--text-3", width: 1.2, dash: "5 4", values: se.bench_drawdown.map(function (v) { return v * 100; }) });
+        if (se.bench_drawdown) ddSeries.push({ name: t("st_bench"), color: "--text-3", width: 1.2, dash: "5 4", values: se.bench_drawdown.map(function (v) { return v === null ? null : v * 100; }) });
         var ddHost = paint(chartBox(t("st_dd_h")), { type: "line", xKind: "time", xs: xs, series: ddSeries, height: 180, legend: true, markers: false, finance: false, vlines: vlines,
             yFmt: function (v, d) { return fmt(v, d) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
         var expHost = paint(chartBox(t("st_exposure_h")), { type: "line", xKind: "time", xs: xs, height: 160, legend: true, markers: false, finance: false,
@@ -809,9 +821,12 @@
             ["st_r_calmar", "calmar", num], ["st_r_mdd", "max_dd", pct], ["st_r_ulcer", "ulcer", pct], ["st_r_martin", "martin", num], ["st_r_longest", "longest_dd_days", function (v) { return fmt(v, 0); }], ["st_r_best_day", "best_day", pct],
             ["st_r_worst_day", "worst_day", pct], ["st_r_var", "var95", function (v) { return pct(v, 2); }], ["st_r_cvar", "cvar95", function (v) { return pct(v, 2); }],
             ["st_r_skew", "skew", num], ["st_r_kurt", "kurtosis", num], ["st_r_hit", "hit_days", pct]];
-        var head = h("tr", {}, [h("th", { text: "" }), h("th", { class: "n", text: r.spec.name }), b ? h("th", { class: "n", text: t("st_bench") + " · " + r.benchmark.label }) : null]);
+        var same = b && r.benchmark.strategy;
+        var head = h("tr", {}, [h("th", { text: "" }), h("th", { class: "n", text: r.spec.name }),
+            same ? h("th", { class: "n", text: t("st_since_col", { n: r.spec.name, d: r.benchmark.since }) }) : null, b ? h("th", { class: "n", text: t("st_bench") + " · " + r.benchmark.label }) : null]);
         var body = rows.map(function (row) {
             return h("tr", {}, [h("td", { text: t(row[0]) }), h("td", { class: "n", text: shown(s, row[1], row[2], t("st_not_computed")) }),
+                same ? h("td", { class: "n", text: shown(same, row[1], row[2], t("st_not_computed")) }) : null,
                 b ? h("td", { class: "n", text: shown(b, row[1], row[2], t("st_not_computed")) }) : null]);
         });
         var vs = (r.benchmark && r.benchmark.versus) || {};
@@ -1034,6 +1049,8 @@
         var few = fewTrades(r);
         if (few) box.appendChild(few);
         box.appendChild(kpis(r));
+        var late = benchNotice(r);
+        if (late) box.appendChild(late);
         box.appendChild(tabs(r));
         var pane = { perf: perfTab, trades: tradesTab, risk: riskTab, robust: robustTab, compare: compareTab }[state.tab](r);
         box.appendChild(pane);

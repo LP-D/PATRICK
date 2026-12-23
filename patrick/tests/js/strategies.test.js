@@ -69,6 +69,12 @@ assert.equal(S.isOnGrid({ axes: [{ param: "z", values: [0.2, 0.30000000000000004
 assert.equal(S.sameValue(0.3, 0.31), false);
 assert.equal(S.sameValue(undefined, 0.3), false);
 
+// ---- référence qui commence après l'étude : dates communes, ou mention sur une étude enregistrée avant la correction
+assert.equal(S.lateBenchmark({ version: 4, benchmark: { since: "2010-01-01" }, series: { benchmark: [null, 1] } }), "since");
+assert.equal(S.lateBenchmark({ version: 3, benchmark: {}, series: { benchmark: [null, 1] } }), "old");
+assert.equal(S.lateBenchmark({ version: 3, benchmark: {}, series: { benchmark: [1, 1] } }), null);
+assert.equal(S.lateBenchmark({ benchmark: { metrics: null }, series: {} }), null);
+
 // ---- tons et courbes rebasées
 assert.equal(S.verdictTone("robust"), "ok");
 assert.equal(S.verdictTone("none"), "error");

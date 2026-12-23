@@ -232,6 +232,51 @@ def test_a_benchmark_that_starts_later_is_compared_on_common_dates_only():
     assert out["available"] and out["start"] >= "2010-01-01" and out["days"] <= len(late)
 
 
+def test_a_late_benchmark_is_measured_from_its_first_price_against_the_strategy_on_the_same_dates():
+    late = _ohlc(9, start="2010-01-01")
+    book = {"AAA": _ohlc(1), "BBB": _ohlc(2), "LATE": late}
+    out = service.run(_spec(benchmark="LATE"), _book(**book))
+    bench, px = out["benchmark"], late["close"]
+    alone = metrics.core(px.pct_change().fillna(0.0), px, out["spec"]["costs"]["cash_rate"] / 100)
+    assert bench["since"] == px.index[0].date().isoformat()
+    for key in ("sharpe", "vol", "cagr", "skew", "var95", "years", "max_dd"):
+        assert bench["metrics"][key] == pytest.approx(alone[key]), key          # aucun rendement nul inventé avant 2010
+    assert bench["strategy"]["years"] == pytest.approx(alone["years"]) and out["summary"]["years"] > alone["years"] + 3
+    check = {c["key"]: c for c in out["verdict"]["checks"]}["beats_benchmark"]
+    assert check["value"] == [bench["strategy"]["sharpe"], bench["metrics"]["sharpe"]]
+    curve = dict(zip(out["series"]["dates"], zip(out["series"]["benchmark"], out["series"]["equity"], strict=True), strict=True))
+    assert all((v[0] is None) == (d < bench["since"]) for d, v in curve.items())
+
+
+def test_a_late_benchmark_gives_the_beta_of_the_common_dates():
+    aaa = _ohlc(1)
+    twin = aaa[aaa.index >= "2010-01-01"]                                       # même instrument, cours connus depuis 2010 seulement
+    kw = {"symbols": ["AAA"], "template": "buy_hold", "params": {}, "benchmark": "TWIN", "costs": dict.fromkeys(service.COST_DEFAULTS, 0)}
+    vs = service.run(_spec(**kw), _book(AAA=aaa, TWIN=twin))["benchmark"]["versus"]
+    assert vs["beta"] == pytest.approx(1.0, abs=1e-6) and vs["correlation"] == pytest.approx(1.0, abs=1e-6)
+    assert vs["tracking_error"] < 1e-6
+
+
+def test_the_cost_break_even_against_a_late_benchmark_uses_the_common_dates():
+    idx = pd.bdate_range("2010-01-01", periods=1000)
+    ret = pd.Series(np.r_[np.full(500, 0.002), np.full(500, -0.0002)], index=idx)       # le gain précède la référence
+    free = pd.Series(0.0001, index=idx)
+    assert robustness.cost_sensitivity(ret, free, 0.0, 0.01)["breakeven_benchmark"] != 0.0
+    assert robustness.cost_sensitivity(ret, free, 0.0, 0.01, since=idx[500])["breakeven_benchmark"] == 0.0
+
+
+def test_a_benchmark_with_too_few_common_sessions_is_not_judged():
+    late = _ohlc(9, start="2015-10-01")
+    out = service.run(_spec(benchmark="LATE"), _book(AAA=_ohlc(1), BBB=_ohlc(2), LATE=late))
+    assert {c["key"]: c["ok"] for c in out["verdict"]["checks"]}["beats_benchmark"] is None
+
+
+def test_a_benchmark_known_from_the_start_keeps_the_whole_study():
+    out = service.run(_spec(benchmark="BBB"), _book())
+    assert out["benchmark"]["since"] is None and out["benchmark"]["strategy"] is None
+    assert out["benchmark"]["metrics"]["years"] == pytest.approx(out["summary"]["years"])
+
+
 # ------------------------------------------------------------------ QT9 : plateau autour du réglage
 def test_neighbourhood_axes_are_centred_bounded_and_skip_inert_parameters():
     axes = dict(service.neighbourhood_axes(service.normalise(_spec())))
