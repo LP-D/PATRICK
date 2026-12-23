@@ -811,4 +811,29 @@
             if (send && send.disabled) { baseline = signature(); setDirty(false); }
         });
     });
+
+    /* --- Retour arrière (RA17) -------------------------------------------------------------------------------------------------
+       Le navigateur garde la page quittée en mémoire et la rend telle quelle, sans rien recalculer. Seul cas où elle serait fausse :
+       la langue ou l'affichage ont changé entre-temps. On compare alors ces réglages, et la page se recharge s'ils diffèrent. */
+    function displayState() {
+        return ["theme", "density", "contrast", "palette", "fontsize", "sidebar"].map(function (key) {
+            try { return localStorage.getItem("patrick-" + key) || ""; } catch (e) { return ""; }
+        }).join("|");
+    }
+    /* La langue se compare à celle du document : quand la page se ferme, la réponse suivante a déjà changé le témoin (cookie). */
+    function otherLang() {
+        var lang = (document.cookie.match(/(?:^|; )patrick_lang=([^;]*)/) || [])[1];
+        return !!lang && lang !== root.lang && !/[?&]lang=/.test(window.location.search);
+    }
+    var leftWith = null;
+    window.addEventListener("pagehide", function () { leftWith = displayState(); });
+    window.addEventListener("pageshow", function (ev) {
+        var nav = performance.getEntriesByType("navigation")[0];
+        // page non gardée : « Précédent » peut aussi ressortir l'ancien HTML du cache du navigateur
+        if ((ev.persisted || (nav && nav.type === "back_forward")) && otherLang()) { window.location.reload(); return; }
+        if (!ev.persisted) return;
+        if (leftWith !== null && leftWith !== displayState()) { window.location.reload(); return; }
+        renderPins();
+        syncPinButton();
+    });
 })();

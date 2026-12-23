@@ -119,3 +119,9 @@ def test_empty_states_that_a_page_can_fill_link_to_it():
         if not re.search(r"'(/\w+|#[\w-]+)", line) and "dialog=" not in line:
             missing.append(name)
     assert not missing
+
+
+def test_a_page_restored_by_the_back_button_follows_the_current_settings():
+    """RA17 : le navigateur restaure la page telle qu'on l'a quittée ; la langue ou le thème ont pu changer entre-temps."""
+    block = _read("shell.js").split("RA17", 1)[1]
+    assert '"pageshow"' in block and "persisted" in block and "patrick_lang" in block

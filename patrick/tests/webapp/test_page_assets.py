@@ -18,7 +18,7 @@ TEMPLATES, STATIC = WEBAPP / "templates", WEBAPP / "static"
 # Gabarits qu'une autre branche modifie au 23/12/2026 : leurs scripts gardent l'ancienne forme, à passer en `defer` ensuite.
 STILL_BLOCKING = {"simulate.html", "risque.html", "donnees.html"}
 PAGES = ["/", "/runs", "/runs?vue=analyses", "/predictions", "/fonds", "/simulate", "/risque", "/donnees", "/ml", "/dl", "/rl", "/news", "/resultats",
-         "/exploration", "/econometrie", "/garde-fous", "/connaissances/dictionnaire", "/reglages", "/commodities", "/targets/AAPL", "/a-faire/duels"]
+         "/exploration", "/econometrie", "/garde-fous", "/connaissances/dictionnaire", "/reglages", "/commodities", "/targets/AAPL", "/a-faire/failures"]
 
 
 @pytest.fixture
