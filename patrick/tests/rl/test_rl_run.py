@@ -65,7 +65,7 @@ def test_a_full_run_writes_its_result_and_every_metric_is_finite_or_none(tmp_pat
 
 def test_a_run_cheaper_than_a_fund_says_so_in_its_result(tmp_path, monkeypatch):
     monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
-    cfg = _config(tmp_path, cost_bps=0.0, slippage_bps=0.0, total_timesteps=200)
+    cfg = _config(tmp_path, cost_bps=0.0, slippage_bps=0.0, total_timesteps=1000)
     result = rl_run.run_rl(cfg, store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
     assert any("Frais supposés trop bas" in w for w in result["warnings"])
 
@@ -89,11 +89,11 @@ def test_a_continuous_sac_run_and_a_two_seed_ensemble_work_end_to_end(tmp_path, 
 def test_prior_runs_on_the_same_target_count_as_trials(tmp_path):
     db = tmp_path / "patrick.db"
     conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE job (job_id TEXT, status TEXT, config_json TEXT)")
+    conn.execute("CREATE TABLE job (job_id TEXT, status TEXT, config_json TEXT, phase TEXT DEFAULT '')")
     rl = '{"kind":"rl","objective":{"target_symbol":"^TEST","target_source":"yfinance"}}'
     ml = '{"objective":{"target_symbol":"^TEST","target_kind":"raw"}}'
     other = '{"kind":"rl","objective":{"target_symbol":"AAPL"}}'
-    conn.executemany("INSERT INTO job VALUES (?, ?, ?)", [("1", "done", rl), ("2", "error", rl), ("3", "queued", rl), ("4", "done", ml),
+    conn.executemany("INSERT INTO job (job_id, status, config_json) VALUES (?, ?, ?)", [("1", "done", rl), ("2", "error", rl), ("3", "queued", rl), ("4", "done", ml),
                                                          ("5", "done", other), ("6", "done", rl), ("7", "running", rl)])
     conn.commit()
     conn.close()

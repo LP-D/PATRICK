@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from patrick.config import defaults as D
 from patrick.config import rl_profiles
 from patrick.rl import agents
+from patrick.rl import partial as rl_partial
 from patrick.rl import reading as rl_reading
 from patrick.rl.config import RLRunConfig
 from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, is_deleted_rl_job
@@ -232,7 +233,12 @@ def get_rl_run(run_id: str) -> dict | None:
         config = json.loads(job["config_json"])
     except (TypeError, ValueError):
         config = {}
-    return {"row": _summary(job), "view": _panel_view(result), "error": job.get("error"), "result": result, "config": config}
+    view = _panel_view(result)
+    if job["status"] == "error":                 # run arrêté : ses plis terminés, annoncés comme partiels (CO36)
+        partial = rl_partial.load(config, run_id)
+        if partial:
+            view = {**_panel_view(partial), "partial": {"done": partial.get("folds_done"), "total": partial.get("n_folds")}}
+    return {"row": _summary(job), "view": view, "error": job.get("error"), "result": result, "config": config}
 
 
 def _panel_view(result: dict) -> dict:
@@ -255,7 +261,7 @@ def _panel_view(result: dict) -> dict:
     lines.append(("rlh_p_flat", baselines.get("flat") or {}))
     folds = [f for f in result.get("folds") or [] if isinstance(f, dict)]
     return {
-        "done": bool(strategy),
+        "done": bool(strategy), "partial": None,
         "lines": lines,
         "reading": rl_reading.of_result(result),
         "dsr": sub(stats, "dsr", "dsr"), "psr": stats.get("psr"), "n_trials": stats.get("n_trials"),

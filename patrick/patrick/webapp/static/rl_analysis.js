@@ -217,4 +217,13 @@
         m.appendChild(row2(titled(T("ra_rl_fe_usage"), bars(d.usage.slice(0, 25).map(function (u) { return { label: u.feature, value: u.folds / (d.n_folds || 1) }; }), { fmt: function (v) { return pct(v, 0); }, max: 1 }), T("ra_rl_fe_usage_hint")),
             titled(T("ra_fe_fam"), bars(d.families.map(function (f) { return { label: T("ra_fam_" + f.family), value: f.share }; }), { fmt: function (v) { return pct(v, 0); } }), T("ra_fe_fam_hint"))));
     };
+
+    // Run arrêté (CO36) : chaque section dit que ses chiffres ne portent que sur les plis terminés.
+    Object.keys(RA.render).forEach(function (name) {
+        var draw = RA.render[name];
+        RA.render[name] = function (m, d) {
+            if (d.partial) m.appendChild(h("p", { class: "banner banner-warning", role: "status", text: T("ra_rl_partial", d.partial) }));
+            draw(m, d);
+        };
+    });
 })();

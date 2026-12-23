@@ -51,6 +51,8 @@ RL_ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_rl_s_delay_sub": _s("Sharpe brut {g} ; décalé, il doit garder l'essentiel, sinon fuite", "gross Sharpe {g}; delayed, it must keep most of it, otherwise leak"),
 
     "ra_rl_bh": _s("Achat-garde", "Buy and hold"),
+    "ra_rl_partial": _s("Chiffres partiels : run arrêté après {k} plis sur {n}. Ni test ni verdict.",
+                        "Partial figures: run stopped after {k} of {n} folds. No test, no verdict."),
     "ra_rl_mom": _s("Momentum", "Momentum"),
     "ra_rl_flat": _s("À plat", "Flat"),
     "ra_rl_k_sharpe_sub": _s("achat-garde : {bh}", "buy-and-hold: {bh}"),

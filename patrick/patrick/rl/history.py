@@ -7,7 +7,8 @@ Un run RL est une ligne de la table `job` (pas de table `run`). Deux cas, selon 
   (`rl.run.count_prior_rl_runs`) : un Sharpe choisi parmi N tentatives est gonflé, et supprimer les tentatives décevantes ne doit pas
   le cacher -- même règle que `trial_registry` côté ML, qu'on n'élague jamais. La colonne `status` est contrainte à
   queued/running/done/error (migration 0002) : on ne touche pas au schéma d'une base partagée avec un worker en cours, d'où la phase ;
-- **en échec (`error`)** : aucun Sharpe, rien à conserver, la ligne disparaît.
+- **en échec (`error`)** : aucun Sharpe, rien à conserver, la ligne disparaît -- sauf si le run interrompu a laissé un résultat partiel
+  (`rl.partial`) : son Sharpe a pu être vu, la ligne reste donc comptée comme un essai.
 
 Les fichiers du run (résultat, CSV hors échantillon, modèles du dernier pli) sont supprimés eux aussi, mais seulement ceux listés dans
 son propre résultat ET situés dans son dossier de sortie ; rien n'est supprimé si un autre run RL utilise le même dossier.
@@ -17,6 +18,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+
+from patrick.rl import partial as rl_partial
 
 RL_JOB_FILTER = '%"kind":"rl"%'
 DELETED_PHASE = "deleted"
@@ -100,15 +103,22 @@ def delete_rl_run(conn: sqlite3.Connection, job_id: str) -> dict:
     status, config_json, result_json = row
     if status not in ("done", "error"):
         raise ValueError(f"Un run RL {status} ne peut pas être supprimé : arrête-le d'abord.")
+    try:
+        leftover = rl_partial.find(json.loads(config_json or "{}"), job_id) if status == "error" else None
+    except ValueError:
+        leftover = None
+    kept = status == "done" or leftover is not None
     with conn:
-        if status == "done":
-            changed = conn.execute("UPDATE job SET phase = ?, result_json = NULL, log_tail = '[]' WHERE job_id = ? AND status = 'done'",
-                                   (DELETED_PHASE, job_id)).rowcount
+        if kept:
+            changed = conn.execute("UPDATE job SET phase = ?, result_json = NULL, log_tail = '[]' WHERE job_id = ? AND status = ?",
+                                   (DELETED_PHASE, job_id, status)).rowcount
         else:
             changed = conn.execute("DELETE FROM job WHERE job_id = ? AND status = 'error'", (job_id,)).rowcount
     if changed != 1:
         raise ValueError("Ce run RL vient de changer d'état : réessaie.")
-    return {"kept_as_trial": status == "done", "files_removed": _remove_files(conn, job_id, config_json, result_json)}
+    if leftover is not None:
+        os.remove(leftover)
+    return {"kept_as_trial": kept, "files_removed": _remove_files(conn, job_id, config_json, result_json) + (leftover is not None)}
 
 
 FX_ALIGNMENT_WARNING = (

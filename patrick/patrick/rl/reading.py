@@ -226,7 +226,10 @@ def of_result(result: dict | None, target: str | None = None) -> dict:
     done = bool(result.get("strategy"))
     stored = (result.get("stats") or {}).get("delay")
     delay = stored if isinstance(stored, dict) else (delay_from_csv(fields.get("oos_csv")) if done else None)
-    return derive(fields, target, done=done, delay=delay)
+    out = derive(fields, target, done=done, delay=delay)
+    if result.get("partial"):                       # run interrompu : une période plus courte, sans test ; aucun verdict
+        out.update(verdict=None, verdict_state=VERDICT_STATE.get("", "neutral"))
+    return out
 
 
 def is_credible_win(reading: dict) -> bool:

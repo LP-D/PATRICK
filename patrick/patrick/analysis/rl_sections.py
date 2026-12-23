@@ -92,8 +92,10 @@ def load_run(conn: sqlite3.Connection, job_id: str) -> RLRun | None:
     config: dict = {}
     with contextlib.suppress(TypeError, ValueError):
         config = json.loads(r["config_json"]) or {}
-    run = RLRun(r, result, config)
-    return run
+    if result is None and r["status"] == "error":           # run arrêté : ses plis terminés, annoncés comme partiels (CO36)
+        from patrick.rl import partial
+        result = partial.load(config, job_id)
+    return RLRun(r, result, config)
 
 
 def _summ(net, pos, cost, dates) -> dict:
@@ -267,7 +269,10 @@ def build(conn: sqlite3.Connection, job_id: str, section: str) -> dict | None:
         ids = {n["note_id"] for n in mine}
         related = [n for n in research_notes.list_notes(conn, target=target, horizon=horizon) if n["note_id"] not in ids]
         return sc.jsonable({"available": True, "run_id": job_id, "target": target, "horizon": horizon, "notes": mine, "related": related[:50]})
-    return sc.jsonable(_BUILDERS[section](run))
+    out = _BUILDERS[section](run)
+    if run.result and run.result.get("partial"):
+        out["partial"] = {"k": run.result.get("folds_done"), "n": run.result.get("n_folds")}
+    return sc.jsonable(out)
 
 
 def is_rl_job(conn: sqlite3.Connection, job_id: str) -> bool:
