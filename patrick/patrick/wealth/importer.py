@@ -22,7 +22,10 @@ As tolerant as possible on the format -- a broker export goes in as it is:
 - symbols resolved to a Yahoo quote by `wealth.symbols` (crypto `AXS` ->
   `AXS-EUR`, ISIN -> its EUR listing), so every position gets a price;
 - an account column (`account_type`: DEFAULT / PEA) splits the file into
-  sources the caller maps onto accounts (`plan_import`);
+  sources the caller maps onto accounts (`plan_import`); inside one of them
+  the bonds and the crypto-assets become sources of their own (`DEFAULT ·
+  Obligations`, `DEFAULT · Crypto`), `suggest_mapping` finds their accounts
+  and the shared cash is balanced by internal transfers;
 - a net amount column (`Montant net`, LCL) includes the fees: the unit
   price is derived from it net of fees, not gross;
 - bonds (`asset_class` BOND, an `O.A.T.` in the label): quantity = nominal,
@@ -124,6 +127,11 @@ _NET_AMOUNT_HEADERS = {"montant net", "net amount"}
 # A column beaten for the symbol becomes the name when nothing claims it (LCL: ISIN + "Valeur").
 _FALLBACK_FIELD = {"symbol": "name"}
 _UNKNOWN_COUPON = "coupon inconnu"
+# Pockets split out of a broker account that mixes everything: name -> words
+# of the name of the account that holds it (`suggest_mapping`).
+_POCKET_SEP = " · "
+POCKETS = {"Obligations": ("obligat", "bond"), "Crypto": ("crypto",)}
+_POCKET_TRANSFER = "Virement interne entre poches"
 _NUMERIC = ("quantity", "price", "amount", "debit", "credit", "fees", "tax", "rate")
 
 
@@ -221,6 +229,24 @@ def _classify(label: str, note: str) -> tuple[str | None, bool]:
     return None, False
 
 
+def _pocket(raw: dict) -> str | None:
+    """Pocket of the ASSET of a line (its coupon follows a bond), None for
+    the rest: shares, funds and cash stay in the broker account."""
+    if not (raw.get("symbol") or raw.get("asset_class")):
+        return None
+    if symbols.is_crypto(raw.get("asset_class"), raw.get("symbol"), raw.get("note")):
+        return "Crypto"
+    if bonds.looks_like_bond(raw.get("asset_class"), raw.get("name"), raw.get("note")):
+        return "Obligations"
+    return None
+
+
+def _base_source(source: str | None) -> str | None:
+    """`DEFAULT · Crypto` -> `DEFAULT`; None when the source is not a pocket."""
+    base, sep, pocket = (source or "").rpartition(_POCKET_SEP)
+    return base if sep and pocket in POCKETS else None
+
+
 def _find_header(rows: list[list[str]]) -> int:
     for i, cells in enumerate(rows[:HEADER_SCAN_LINES]):
         if any(_HEADER_RANK.get(_fold(c), (None,))[0] == "ts" for c in cells):
@@ -307,6 +333,9 @@ def parse_csv(data: bytes | str, resolve=None) -> dict:
             out["errors"].append({"line": line_no, "error": str(exc)})
             continue
         source = raw.get("account") or None
+        pocket = _pocket(raw) if source else None
+        if pocket:
+            source = f"{source}{_POCKET_SEP}{pocket}"
         for row in rows:
             row.update(line=line_no, source=source)
             out["rows"].append(row)
@@ -467,6 +496,77 @@ def movement_key(mv: dict) -> tuple:
 
 
 NEAR_DUPLICATE_DAYS = 5
+GAP_QUANTITY_TOLERANCE = 1e-3
+
+
+def is_pocket_transfer(mv: dict) -> bool:
+    """Written by `plan_import` to balance the pockets: in no statement."""
+    return (mv.get("note") or "").startswith(_POCKET_TRANSFER)
+
+
+def suggest_mapping(rows: list[dict], accounts: list[dict], default_account: str,
+                    existing: dict[str, list[dict]]) -> dict[str, str]:
+    """{source: account_id, or "" to skip it} proposed before the user
+    chooses: the account already holding most of the source's trades, else
+    (pockets) the only account named after it, else its broker account. PEA
+    lines never fall into an account that is not a PEA: skipped, and shown.
+    Only accounts of the same mode (real / fictive) as the default one."""
+    by_id = {a["account_id"]: a for a in accounts}
+    default = by_id[default_account]
+    peers = [a for a in accounts if a["mode"] == default["mode"]]
+    known = {a["account_id"]: {movement_key(m) for m in existing.get(a["account_id"], [])} for a in peers}
+    out: dict[str, str] = {}
+    sources = {r["source"] for r in rows if r.get("source") is not None}
+    for source in sorted(sources, key=lambda s: (_base_source(s) is not None, s)):       # a pocket after its account
+        keys = [movement_key(r) for r in rows if r.get("source") == source and r["kind"] in ("buy", "sell")]
+        votes = {acc: sum(k in seen for k in keys) for acc, seen in known.items()}
+        best = max(votes, key=votes.get)
+        base = _base_source(source)
+        if votes[best]:
+            out[source] = best
+        elif base is not None:
+            words = POCKETS[source.rpartition(_POCKET_SEP)[2]]
+            named = [a["account_id"] for a in peers if any(w in _fold(a["name"]) for w in words)]
+            out[source] = named[0] if len(named) == 1 else out.get(base, default_account)
+        elif _fold(source) == "pea" and default["kind"] != "PEA":
+            out[source] = ""
+        else:
+            out[source] = default_account
+    return out
+
+
+def _target(source: str | None, mapping: dict, default_account: str) -> str:
+    if source is None:
+        return default_account
+    if source in mapping:
+        return mapping[source]
+    base = _base_source(source)
+    return mapping.get(base, default_account) if base is not None else default_account
+
+
+def _pocket_transfers(plan: list[dict], mapping: dict, default_account: str) -> list[dict]:
+    """The broker has ONE cash balance: what a pocket newly spends or earns on
+    a day comes from, or goes back to, the account of the other lines. Only
+    for the lines to write, so a re-import adds nothing."""
+    nets: dict[tuple, float] = {}
+    for p in plan:
+        base = _base_source(p.get("source"))
+        if p["status"] or base is None:
+            continue
+        cash_account = _target(base, mapping, default_account)
+        if cash_account and cash_account != p["target"]:
+            key = (p["ts"], p["source"], p["target"], cash_account)
+            nets[key] = nets.get(key, 0.0) + p["amount"]
+    out = []
+    for (ts, source, target, cash_account), net in nets.items():
+        net = round(net, 6)
+        if not net:
+            continue
+        payer, payee = (cash_account, target) if net < 0 else (target, cash_account)
+        for account, kind in ((payer, "withdrawal"), (payee, "deposit")):
+            row = normalize_movement({"ts": ts, "kind": kind, "amount": abs(net), "note": f"{_POCKET_TRANSFER} ({source})"})
+            out.append({**row, "line": None, "source": source, "target": account, "status": ""})
+    return out
 
 
 def plan_import(rows: list[dict], mapping: dict, default_account: str, existing: dict[str, list[dict]]) -> list[dict]:
@@ -479,11 +579,16 @@ def plan_import(rows: list[dict], mapping: dict, default_account: str, existing:
     idempotent), "doublon probable" (the same movement, amount and quantity
     included, already there at most `NEAR_DUPLICATE_DAYS` days apart and not
     matched otherwise: a statement dated by value date against a movement
-    typed by hand -- not written, shown). `existing` = {account_id: its
-    movements}."""
+    typed by hand -- not written, shown), "doublon autre compte" (the same
+    movement on the same day in another account of `existing`: the deposit
+    that paid for bonds, booked with the bonds), "écart de saisie" (the same
+    trade a few days apart at most, typed with a slightly different quantity
+    or amount: writing it would sell twice). `existing` = {account_id: its
+    movements}. Transfers balancing the pockets are appended."""
+    existing = {acc: [m for m in mvs if not is_pocket_transfer(m)] for acc, mvs in existing.items()}
     plan = []
     for row in rows:
-        target = mapping.get(row.get("source"), default_account) if row.get("source") is not None else default_account
+        target = _target(row.get("source"), mapping, default_account)
         plan.append({**row, "target": target or None, "status": "" if target else "ignoré"})
 
     legs: dict[tuple, list[int]] = {}
@@ -506,8 +611,16 @@ def plan_import(rows: list[dict], mapping: dict, default_account: str, existing:
             if counter[key] > 0:
                 counter[key] -= 1
                 p["status"] = "doublon"
-    # What the exact pass left unmatched, by identity without the date.
+    for p in plan:
+        if p["status"] == "":
+            key = movement_key(p)
+            other = next((c for acc, c in seen.items() if acc != p["target"] and c[key] > 0), None)
+            if other is not None:
+                other[key] -= 1
+                p["status"] = "doublon autre compte"
+    # What the exact passes left unmatched, by identity without the date.
     unmatched: dict[tuple, list[pd.Timestamp]] = {}
+    trades: list[tuple[str, dict]] = []
     for acc, mvs in existing.items():
         left = Counter(seen.get(acc, {}))
         for m in mvs:
@@ -515,6 +628,8 @@ def plan_import(rows: list[dict], mapping: dict, default_account: str, existing:
             if left[key] > 0:
                 left[key] -= 1
                 unmatched.setdefault((acc, *key[1:]), []).append(pd.Timestamp(m["ts"]))
+                if m["kind"] in ("buy", "sell"):
+                    trades.append((acc, m))
     for p in plan:
         if p["status"] == "":
             days = unmatched.get((p["target"], *movement_key(p)[1:]), [])
@@ -522,5 +637,15 @@ def plan_import(rows: list[dict], mapping: dict, default_account: str, existing:
             near = next((d for d in days if abs((d - ts).days) <= NEAR_DUPLICATE_DAYS), None)
             if near is not None:
                 days.remove(near)
+                trades = [(acc, m) for acc, m in trades
+                          if not (acc == p["target"] and pd.Timestamp(m["ts"]) == near and movement_key(m)[1:] == movement_key(p)[1:])]
                 p["status"] = "doublon probable"
-    return plan
+    for p in plan:
+        if p["status"] == "" and p["kind"] in ("buy", "sell"):
+            hit = next((i for i, (_, m) in enumerate(trades) if m["kind"] == p["kind"] and m["symbol"] == p["symbol"]
+                        and abs((pd.Timestamp(m["ts"]) - pd.Timestamp(p["ts"])).days) <= NEAR_DUPLICATE_DAYS
+                        and abs(m["quantity"] - p["quantity"]) <= GAP_QUANTITY_TOLERANCE * p["quantity"]), None)
+            if hit is not None:
+                trades.pop(hit)
+                p["status"] = "écart de saisie"
+    return plan + _pocket_transfers(plan, mapping, default_account)

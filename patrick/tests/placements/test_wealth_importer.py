@@ -48,7 +48,7 @@ def _search(calls=None):
 
 def test_trade_republic_export_is_imported_whole_with_priced_symbols():
     out = importer.parse_csv(TR_CSV.encode(), resolve=symbols.make_resolver("EUR", search=_search()))
-    assert out["errors"] == [] and out["sources"] == {"DEFAULT": 8, "PEA": 5}
+    assert out["errors"] == [] and out["sources"] == {"DEFAULT": 7, "DEFAULT · Crypto": 1, "PEA": 5}
     by_line = {}
     for r in out["rows"]:
         by_line.setdefault(r["line"], []).append(r)
@@ -132,3 +132,84 @@ def test_reimporting_a_file_skips_what_is_already_there():
     existing = {"acc": [{**ledger.normalize_movement({"kind": "deposit", "ts": "2024-01-02", "amount": 100})}]}
     plan = importer.plan_import(rows, {}, "acc", existing)
     assert [p["status"] for p in plan] == ["doublon", ""]    # two identical deposits, one already booked
+
+
+# ------------------------------------------------------------------ pockets (CTO / bonds / crypto)
+
+BOND_LINES = """\
+"2024-04-02T09:00:00Z","2024-04-02","DEFAULT","CASH","TRANSFER_INBOUND","","Jane Doe","","","","1000.000000","","","EUR","Incoming transfer"
+"2024-04-02T10:00:00Z","2024-04-02","DEFAULT","TRADING","BUY","BOND","Nov. 2032","FR001400BKZ3","1000.0000000000","0.9000000000","-907.00","-1.00","","EUR","Buy trade FR001400BKZ3 FRANKREICH 22/32 O.A.T."
+"2024-11-25T10:00:00Z","2024-11-25","DEFAULT","CASH","INTEREST_PAYMENT","BOND","Nov. 2032","FR001400BKZ3","1000.0000000000","","20.000000","","","EUR","Interest payment"
+"2024-12-02T10:00:00Z","2024-12-02","DEFAULT","TRADING","SELL","CRYPTO","Axie Infinity","AXS","-10.0000000000","0.5000000000","5.00","-1.00","","EUR","Sell trade XF000AXS0014 Axie Infinity"
+"""
+ACCOUNTS = [{"account_id": "cto", "name": "Compte titres", "kind": "CTO", "mode": "real"},
+            {"account_id": "bonds", "name": "Obligataire", "kind": "CTO", "mode": "real"},
+            {"account_id": "coins", "name": "Crypto", "kind": "AUTRE", "mode": "real"},
+            {"account_id": "pea", "name": "PEA d'une autre banque", "kind": "PEA", "mode": "real"},
+            {"account_id": "sandbox", "name": "Crypto bis", "kind": "AUTRE", "mode": "fictive"}]
+
+
+def _pocket_rows():
+    out = importer.parse_csv((TR_CSV + BOND_LINES).encode(), resolve=symbols.make_resolver("EUR", search=_search()))
+    assert out["errors"] == []
+    return out["rows"]
+
+
+def _written(plan):
+    books = {}
+    for p in plan:
+        if not p["status"]:
+            books.setdefault(p["target"], []).append(p)
+    return books
+
+
+def test_bonds_and_crypto_get_their_own_account_and_no_pocket_goes_negative():
+    rows = _pocket_rows()
+    mapping = importer.suggest_mapping(rows, ACCOUNTS, "cto", {})
+    # The PEA of the export is not the PEA held elsewhere: skipped until the user chooses.
+    assert mapping == {"DEFAULT": "cto", "DEFAULT · Crypto": "coins", "DEFAULT · Obligations": "bonds", "PEA": ""}
+    books = _written(importer.plan_import(rows, mapping, "cto", {}))
+    assert {r["symbol"] for r in books["coins"] if r["symbol"]} == {"AXS-EUR"}
+    assert {r["symbol"] for r in books["bonds"] if r["symbol"]} == {"FR001400BKZ3"}      # the coupon follows the bond
+    assert not {"AXS-EUR", "FR001400BKZ3"} & {r["symbol"] for r in books["cto"]}
+    for acc in ("coins", "bonds"):
+        assert sum(r["amount"] for r in books[acc]) == pytest.approx(0.0, abs=1e-6)
+    # The split moves cash around, it neither creates nor destroys any.
+    merged = _written(importer.plan_import(rows, {"DEFAULT": "cto", "PEA": ""}, "cto", {}))
+    assert set(merged) == {"cto"} and not any(importer.is_pocket_transfer(r) for r in merged["cto"])
+    assert sum(r["amount"] for b in books.values() for r in b) == pytest.approx(sum(r["amount"] for r in merged["cto"]), abs=1e-6)
+
+
+def test_reimporting_a_split_file_writes_nothing():
+    rows = _pocket_rows()
+    books = _written(importer.plan_import(rows, importer.suggest_mapping(rows, ACCOUNTS, "cto", {}), "cto", {}))
+    mapping = importer.suggest_mapping(rows, ACCOUNTS, "bonds", books)     # dropped on another account: same mapping
+    assert mapping["DEFAULT"] == "cto" and mapping["DEFAULT · Obligations"] == "bonds"
+    assert _written(importer.plan_import(rows, mapping, "bonds", books)) == {}
+
+
+def test_a_deposit_booked_with_the_bonds_is_not_written_again_in_the_cto():
+    rows = _pocket_rows()
+    by_hand = [r for r in rows if r["ts"] == "2024-04-02"]                 # the 1,000 deposit and the bond it paid for
+    existing = {"bonds": by_hand}
+    plan = importer.plan_import(rows, importer.suggest_mapping(rows, ACCOUNTS, "cto", existing), "cto", existing)
+    deposit = next(p for p in plan if p["kind"] == "deposit" and p["amount"] == 1000 and p["line"])
+    assert deposit["target"] == "cto" and deposit["status"] == "doublon autre compte"
+    assert not any(importer.is_pocket_transfer(p) and p["ts"] == "2024-04-02" for p in plan)
+
+
+def test_a_trade_typed_with_a_rounded_quantity_is_not_sold_twice():
+    rows = _pocket_rows()
+    sale = next(r for r in rows if r["symbol"] == "AXS-EUR" and r["kind"] == "sell")
+    typed = {**sale, "quantity": 9.9999, "amount": 3.99995}
+    plan = importer.plan_import([sale], {"DEFAULT": "cto"}, "cto", {"cto": [typed]})
+    assert [p["status"] for p in plan] == ["écart de saisie"]
+    other = {**sale, "quantity": 4.0, "amount": 1.0}                        # another sale, not a typo
+    assert [p["status"] for p in importer.plan_import([sale], {"DEFAULT": "cto"}, "cto", {"cto": [other]})] == [""]
+
+
+def test_a_file_without_an_account_column_is_never_split():
+    csv = "Date;Type;ISIN;Nom;Quantité;Prix;Montant\n02/04/2024;Achat;FR001400BKZ3;OAT 2% 25/11/2032;1000;0,90;-907,00\n"
+    out = importer.parse_csv(csv)
+    assert out["sources"] == {} and out["rows"][0]["source"] is None
+    assert len(importer.plan_import(out["rows"], {}, "acc", {})) == 1
