@@ -9,10 +9,27 @@ import time
 
 import pandas as pd
 
+from patrick.core.clock import parse_utc, utc_now
 from patrick.core.lazy import lazy_module
+from patrick.data.sources import net
 from patrick.storage.cache_manager import LocalCache
 
 yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au premier téléchargement, pas au démarrage
+
+
+YAHOO_RETRIES = 1                            # reprise interne à yfinance, 1 s après une panne passagère ; le repli individuel vient ensuite
+
+
+def _yahoo(tickers, start: str) -> pd.DataFrame:
+    """`yf.download` avale ses erreurs et rend un tableau vide : la reprise ne peut se faire que dans yfinance, par son propre réglage."""
+    yf.config.network.retries = YAHOO_RETRIES
+    return yf.download(tickers, start=start, auto_adjust=True, progress=False)
+
+
+def _written_since(cache: LocalCache, key: str, asked) -> bool:
+    """La copie en cache a-t-elle été écrite après `asked` ? Une demande « fraîche » qui a attendu un autre téléchargement peut la prendre."""
+    stamp = cache.read_meta(key).get("updated_at")
+    return bool(stamp) and parse_utc(stamp) >= asked
 
 
 def _clean_col(ticker: str) -> str:
@@ -28,7 +45,7 @@ def clean_symbol(ticker: str) -> str:
 def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
     if not tickers:
         return pd.DataFrame()
-    raw = yf.download(tickers, start=start, auto_adjust=True, progress=False)
+    raw = _yahoo(tickers, start)
     if isinstance(raw.columns, pd.MultiIndex):
         raw = raw["Close"]
     elif "Close" in raw.columns:
@@ -40,14 +57,14 @@ def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
 
 def _fetch_one(ticker: str, start: str) -> pd.Series | None:
     try:
-        s = yf.download(ticker, start=start, auto_adjust=True, progress=False)["Close"]
+        s = _yahoo(ticker, start)["Close"]
         if isinstance(s, pd.DataFrame):
             s = s.iloc[:, 0]
         s = s.copy()
         s.name = _clean_col(ticker)
         return s
     except Exception as e:  # noqa: BLE001 -- provider boundary: one failing ticker never loses the others
-        print(f"  [WARN] yfinance {ticker}: {str(e)[:100]}")
+        print(f"  [WARN] yfinance {ticker}: {net.safe_error(e)}")
         return None
 
 
@@ -71,14 +88,19 @@ def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | No
         _FRESH_REQUESTS.discard((ticker, start))
         fresh = True
     key = f"series_{_clean_col(ticker)}_{start}"
+    asked = utc_now()
     cache = LocalCache()
     cached = cache.load_dataframe(key, max_age_days=7)
     if cached is not None and not fresh:
         return cached.iloc[:, 0].copy()
-    s = _fetch_one(ticker, start)
-    if s is not None and (not fresh or not s.dropna().empty):
-        cache.save_dataframe(key, s.to_frame(), max_age_days=7)
-        return s.copy()
+    with net.single_flight(key):
+        again = cache.load_dataframe(key, max_age_days=7)
+        if again is not None and (not fresh or _written_since(cache, key, asked)):       # un autre programme vient de la télécharger
+            return again.iloc[:, 0].copy()
+        s = _fetch_one(ticker, start)
+        if s is not None and (not fresh or not s.dropna().empty):
+            cache.save_dataframe(key, s.to_frame(), max_age_days=7)
+            return s.copy()
     return cached.iloc[:, 0].copy() if cached is not None else s
 
 
@@ -190,7 +212,7 @@ def download_target(symbol: str, start: str, fresh: bool = False) -> pd.Series:
 
 def _fetch_ohlc(symbol: str, start: str) -> pd.DataFrame | None:
     try:
-        df = yf.download(symbol, start=start, auto_adjust=True, progress=False)
+        df = _yahoo(symbol, start)
         if isinstance(df.columns, pd.MultiIndex):
             df = df.droplevel(1, axis=1)
         cols = [c for c in ("Open", "High", "Low", "Close") if c in df.columns]
@@ -198,7 +220,7 @@ def _fetch_ohlc(symbol: str, start: str) -> pd.DataFrame | None:
             return None
         return df[list(cols)].dropna(how="all").copy()
     except Exception as e:  # noqa: BLE001 -- provider boundary, OHLC is optional
-        print(f"  [WARN] yfinance OHLC {symbol}: {str(e)[:100]}")
+        print(f"  [WARN] yfinance OHLC {symbol}: {net.safe_error(e)}")
         return None
 
 
@@ -239,16 +261,21 @@ def download_ohlc(symbol: str, start: str, fresh: bool = False) -> pd.DataFrame 
         _FRESH_OHLC_REQUESTS.discard((symbol, start))
         fresh = True
     cache_key = f"ohlc_{_clean_col(symbol)}_{start}"
+    asked = utc_now()
     cache = LocalCache()
     cached = cache.load_dataframe(cache_key, max_age_days=7)
     if cached is not None and not fresh:
         return cached
-    df = _fetch_ohlc(symbol, start)
-    if df is not None and not (fresh and df.empty):
-        df = _keep_cached_history(cache, cache_key, df)
-        if len(df):                                          # une réponse vide n'efface pas la copie d'avant
-            cache.save_dataframe(cache_key, df, max_age_days=7)
-        return df
+    with net.single_flight(cache_key):
+        again = cache.load_dataframe(cache_key, max_age_days=7)
+        if again is not None and (not fresh or _written_since(cache, cache_key, asked)):  # un autre programme vient de le télécharger
+            return again
+        df = _fetch_ohlc(symbol, start)
+        if df is not None and not (fresh and df.empty):
+            df = _keep_cached_history(cache, cache_key, df)
+            if len(df):                                      # une réponse vide n'efface pas la copie d'avant
+                cache.save_dataframe(cache_key, df, max_age_days=7)
+            return df
     if cached is None:
         return df
     last_bar = f"arrêtée au {cached.index[-1].date()}" if len(cached) else "vide"
