@@ -154,6 +154,11 @@
             marks(ps);
             PK.line(ps, ms, d.position, { color: "var(--brand)", width: 1.2, step: true, area: true, areaOpacity: 0.15 });
             host.appendChild(titled(T("ra_rl_pos"), ps.node, T("ra_rl_pos_hint")));
+            if ((d.moves || []).length) {
+                host.appendChild(titled(T("ra_rl_moves"), PK.table(["ra_rl_m_date", "ra_rl_m_pos", "ra_rl_m_bars", "ra_rl_m_cost", "ra_rl_m_net", "ra_rl_m_asset"].map(function (k) { return T(k); }),
+                    d.moves.map(function (v) { return [v.date, num(v.from, 2) + " → " + num(v.to, 2), int(v.bars), pct(v.cost, 2), PK.spct(v.net, 1), PK.spct(v.asset, 1)]; }), { num: [1, 2, 3, 4, 5] }),
+                    T("ra_rl_moves_hint", { k: d.moves.length, n: int(d.n_moves) })));
+            }
             var rows = SERIES.filter(function (s) { return d.stats[s[0]]; }).map(function (s) { return perfRow(T(s[1]), d.stats[s[0]]); });
             host.appendChild(titled(T("ra_eq_stats"), PK.table(PERF_HEAD.map(function (k) { return k.indexOf("ra_") === 0 ? T(k) : k; }), rows, { num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), T("ra_rl_stats_hint")));
             var ex = d.exposure;

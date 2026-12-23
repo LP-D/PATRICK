@@ -369,6 +369,7 @@
         function link(key, text) { return h("a", { class: "btn-secondary", href: "/runs/" + encodeURIComponent(runId) + "/download/" + encodeURIComponent(key), text: text }); }
         if (art.result_json) links.push(link("result_json", tr("rlp_dl_json")));
         if (art.oos_csv) links.push(link("oos_csv", tr("rlp_dl_csv")));
+        if (art.journal_csv) links.push(link("journal_csv", tr("rlp_dl_journal")));
         Object.keys(art).filter(function (k) { return k.indexOf("model_seed") === 0; }).forEach(function (k) {
             links.push(link(k, fmtStr(tr("rlp_dl_model"), { n: k.replace("model_seed", "") })));
         });

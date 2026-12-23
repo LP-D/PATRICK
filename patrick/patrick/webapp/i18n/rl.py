@@ -193,6 +193,7 @@ RL_STRINGS: dict[str, dict[str, str]] = {
                             "Number of folds where the feature is in the selection (made on training data only)."),
     "rlp_downloads": _s("Fichiers", "Files"),
     "rlp_dl_json": _s("Résultat (JSON)", "Result (JSON)"),
+    "rlp_dl_journal": _s("Journal des décisions (CSV)", "Decision journal (CSV)"),
     "rlp_dl_csv": _s("Série hors échantillon (CSV)", "Out-of-sample series (CSV)"),
     "rlp_dl_model": _s("Agent {n} (dernier pli)", "Agent {n} (last fold)"),
     "rlp_reuse": _s("Reprendre ces réglages", "Reuse these settings"),

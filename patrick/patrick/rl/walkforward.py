@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.rl import data as rl_data
+from patrick.rl import journal as rl_journal
 from patrick.rl import metrics as rl_metrics
 from patrick.rl import references as rl_references
 from patrick.rl.config import RLRunConfig, RLSettings
@@ -169,6 +170,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     mom_pos: list[np.ndarray] = []
     trend_pos: list[np.ndarray] = []
     vol_pos: list[np.ndarray] = []
+    journal: list[pd.DataFrame] = []
     seed_net: dict[int, list[np.ndarray]] = {i: [] for i in range(n_seeds)}
     fold_rows: list[dict] = []
     mom_prev = 0.0
@@ -240,16 +242,20 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         ens = rollout(core_eval, (lambda obs: bench) if gated else agent, lo, hi, carry[0], every)
         # L'agent sans repli : la même trajectoire quand il garde la main et part de la même position, sinon rejoué à part.
         raw = ens if not gated and carry[1] == carry[0] else rollout(core_eval, agent, lo, hi, carry[1], every)
+        test_rows = np.arange(fold.test_lo, fold.test_hi)
+        fwd_test = data.fwd_ret[test_rows]
+        fee_test = np.full(len(test_rows), fee) if fee_bps_rows is None else fee_bps_rows[test_rows] / 1e4
+        for actor, played, prev in (("strategy", ens, carry[0]), ("agent", raw, carry[1])):
+            journal.append(rl_journal.episode(fold.index + 1, actor, data.dates[test_rows], played, fwd_test, fee_test, reward_scale, prev))
         carry[0] = float(ens["positions"][-1])
         carry[1] = float(raw["positions"][-1])
         for si, policy in enumerate(policies):
             one = rollout(core_eval, policy, lo, hi, carry[si + 2], every)
+            journal.append(rl_journal.episode(fold.index + 1, f"seed{si + 1}", data.dates[test_rows], one, fwd_test, fee_test, reward_scale,
+                                              carry[si + 2]))
             carry[si + 2] = float(one["positions"][-1])
             seed_net[si].append(one["net_returns"])
-        test_rows = np.arange(fold.test_lo, fold.test_hi)
-        fwd_test = data.fwd_ret[test_rows]
         mpos = momentum_positions(price_by_row, test_rows, s)
-        fee_test = np.full(len(test_rows), fee) if fee_bps_rows is None else fee_bps_rows[test_rows] / 1e4
         fee_out.append(fee_test)
         mnet, _mc = _net_from_positions(mpos, fwd_test, fee_test, mom_prev)
         mom_prev = float(mpos[-1])
@@ -353,4 +359,5 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
             "baselines": baselines, "seeds": seeds, "stats": stats, "curves": curves, "diagnostics": diagnostics,
             "oos": {"dates": dates, "position": pos, "net": net, "cost": costs, "buy_hold": bh, "momentum": mom, "trend": trend,
                     "agent_position": a_pos, "agent_net": a_net, "agent_controls": control},
+            "journal": pd.concat(journal, ignore_index=True),
             "feature_usage": sorted(feature_usage.items(), key=lambda kv: -kv[1])[:30], "elapsed_s": time.time() - t0, "n_folds": len(folds)}
