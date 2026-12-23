@@ -382,3 +382,14 @@ Première vague, premier passage (le reste de chaque lot suit dans une PR suivan
 - **B** : CO5, CO6, CO7, OP5, RA3, AF7.
 - **C** : CO8, CO9, CO10, CO11, AM8, AM10, AF9.
 - **D** : QT8, QT9, QT10, QT11, AM11, AM13, AM14, AF12.
+
+## Vague 2, lancée le 23/12 (lots d'au moins 20 idées, à la demande de Léon)
+
+| Lot | Idées | Nombre |
+|---|---|---|
+| E | tout le lot E (ingestion et fournisseurs) | 20 |
+| G + F | tout le lot G (coquille, graphiques, poids des pages) et tout le lot F (accessibilité) | 26 |
+| I | lot I sans AM21 (ordre de passage, traité par la session « Passe de nuit : les modèles en retard d'abord »), avec OP19 et OP21 | 20 |
+| J | tout le lot J (validation statistique) | 23 |
+
+Vague 1 : PR 210 (B), 211 (C), 212 (A), 213 (D).
