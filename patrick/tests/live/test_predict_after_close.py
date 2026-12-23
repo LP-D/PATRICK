@@ -17,6 +17,7 @@ from test_predict_pass_memo import _LinearModel, _WindowModel
 
 from patrick.config.schema import RunConfig
 from patrick.data import ingest as ingest_module
+from patrick.data.freshness import ShortHistoryError
 from patrick.data.store import DataStore
 from patrick.live import predict as predict_module
 from patrick.pipeline import engine
@@ -156,6 +157,20 @@ def test_signals_and_verdicts_written_during_the_session_before_the_rule(lab):
     lab.now = _at(22, 21, 20)
     lab.predict()
     assert lab.rows("substr(ts, 1, 10), y_true") == [("2026-12-21", truth), ("2026-12-22", None)] and lab.through() == "2026-12-22"
+
+
+def test_a_target_whose_only_bar_is_the_running_session_is_skipped_and_its_price_kept(lab):
+    """CT=F depuis le 10/12/2026 : Yahoo ne sert que la barre du jour. Coupé à la dernière clôture, il ne reste rien : le modèle est sauté
+    (`ShortHistoryError`), il reste à faire, et le cours du jour est noté quand même."""
+    lab = lab()
+    lab.raw = lab.raw.iloc[-1:]
+    with pytest.raises(ShortHistoryError):
+        lab.predict()
+    assert lab.rows() == [] and lab.through() is None
+    conn = trackdb.connect(lab.db)
+    last = trackdb.asset_last_values(conn, ["TGT"])["TGT"]
+    conn.close()
+    assert (last["session_date"], last["value"], last["bar_final"]) == ("2026-12-22", lab.raw["TGT"].iloc[-1], False)
 
 
 def test_a_close_the_source_has_not_published_yet_is_neither_written_nor_marked_as_done(lab):
