@@ -10,6 +10,7 @@ import pytest
 from test_daily_predict import _two_batches
 
 from patrick.live import refresh, second_pass
+from patrick.tracking import db as trackdb
 
 GB = 1024**3
 
@@ -94,3 +95,30 @@ def test_the_helper_leaves_when_memory_runs_out(monkeypatch, caplog):
     clock = second_pass.memory_clock(limit)
     assert clock() < limit and clock() >= limit and clock() >= limit, "partie, elle ne revient pas"
     assert "mémoire" in caplog.text
+
+
+def test_a_model_another_process_just_computed_is_not_redone_even_if_its_close_is_missing_at_the_source(tmp_path, monkeypatch):
+    """Essai du 23/12 à deux passes sur une même base : la clôture de KO manquait chez Yahoo, ses modèles restaient « à refaire » et chaque
+    passe les a calculés. La passe SUIVANTE, elle, doit bien réessayer."""
+    from test_once_per_close import _cand, _World
+    world = _World(tmp_path, monkeypatch)
+    plain = world.predict
+
+    def predict(run_id, db_path=None):
+        if run_id == "AAA_1":
+            world.mark("BBB_1", through="2026-12-18")             # l'autre passe vient de le faire, sans la barre du 21
+            with trackdb.connect(db_path) as conn:
+                conn.execute("UPDATE live_computed SET computed_at = '2026-12-22 15:00:00' WHERE run_id = 'BBB_1'")
+            conn.close()
+        return plain(run_id, db_path)
+
+    monkeypatch.setattr(world, "predict", predict)
+    world.mark("AAA_1", through="2026-12-17")
+    summary = world.run(_cand("AAA"), _cand("BBB"))
+    assert world.calls == ["AAA_1"] and [o.up_to_date for o in summary.outcomes] == [False, True]
+    again = refresh._PassLoop(1, None, world.db, None, False, False, None, 0, 1, None, None, None, trackdb.connect(world.db))
+    world.now = dt.datetime(2026, 12, 22, 22, 0, tzinfo=dt.UTC)
+    assert again._just_done_elsewhere(_cand("BBB")) is False, "une clôture est passée depuis : à refaire"
+    again.conn.close()
+    world.run(_cand("BBB"))
+    assert world.calls == ["BBB_1"]

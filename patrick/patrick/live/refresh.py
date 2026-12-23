@@ -30,6 +30,7 @@ Les données brutes partagées sont bornées (`predict.RawCache`) au lieu de s'a
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import errno
 import json
@@ -567,6 +568,7 @@ class _PassLoop:
         self.stop_at, self.clock, self.conn = stop_at, clock, conn
         self.tracker = conn if track_failures else None
         self.summary, self.n_tried = RunSummary(), 0
+        self.computed_before: dict[str, str] = {}
 
     @property
     def over(self) -> bool:
@@ -672,6 +674,9 @@ class _PassLoop:
 
         Les modèles en retard d'abord, tous actifs confondus, puis les autres : un actif qui a des modèles dans les deux groupes est visité deux
         fois. Un actif en retard réservé ailleurs est regardé une seconde fois avant le second groupe, sans attendre."""
+        if self.conn is not None:
+            with contextlib.suppress(sqlite3.Error):                   # illisible : au pire un doublon
+                self.computed_before = live_computed.moments(self.conn)
         groups: dict[bool, dict[str, list[PredictCandidate]]] = {True: {}, False: {}}
         for c in candidates:
             groups[c.late].setdefault(split_run_label(c.target)[0], []).append(c)
@@ -697,6 +702,20 @@ class _PassLoop:
         if n_done:
             logger.info("%d modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits.", n_done)
 
+    def _just_done_elsewhere(self, c: PredictCandidate) -> bool:
+        """Calculé par un autre processus depuis le début de cette passe, et depuis la dernière clôture : la barre manque à la source (sinon le
+        modèle serait à jour), la redemander aussitôt donnerait le même signal. La passe suivante réessaiera."""
+        if self.conn is None:
+            return False
+        try:
+            moment = live_computed.moment(self.conn, c.run_id)
+        except sqlite3.Error:
+            return False
+        if moment is None or moment == self.computed_before.get(c.run_id):
+            return False
+        symbol = split_run_label(c.target)[0]
+        return last_closed_session(symbol, "yfinance", parse_utc(moment)) == last_closed_session(symbol, "yfinance", self.now())
+
     def _visit(self, families: list[tuple[str, list[PredictCandidate]]]) -> list[tuple[str, list[PredictCandidate]]]:
         """Calcule ce qui reste à faire de chaque actif libre ; renvoie, pour les actifs réservés ailleurs, les modèles encore à faire."""
         busy = []
@@ -717,7 +736,7 @@ class _PassLoop:
         """Les modèles à calculer ; les autres (déjà à jour, ou en pause après trop d'échecs) sont comptés comme faits (la progression avance)."""
         due, n_done = [], 0
         for c in members:
-            up_to_date = not _is_due(self.conn, c.run_id, c.target, self.now())
+            up_to_date = not _is_due(self.conn, c.run_id, c.target, self.now()) or self._just_done_elsewhere(c)
             if not up_to_date and not (self.conn is not None and live_pause.is_paused(self.conn, c.run_id, self.now())):
                 due.append(c)
                 continue

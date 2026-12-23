@@ -21,6 +21,16 @@ def record(conn: sqlite3.Connection, run_id: str, through: str) -> None:
                      "through = excluded.through, computed_at = datetime('now')", (run_id, through))
 
 
+def moments(conn: sqlite3.Connection) -> dict[str, str]:
+    """`{run_id: quand il a été calculé pour la dernière fois}` (UTC, `AAAA-MM-JJ HH:MM:SS`)."""
+    return dict(conn.execute("SELECT run_id, computed_at FROM live_computed"))
+
+
+def moment(conn: sqlite3.Connection, run_id: str) -> str | None:
+    row = conn.execute("SELECT computed_at FROM live_computed WHERE run_id = ?", (run_id,)).fetchone()
+    return row[0] if row else None
+
+
 def through(conn: sqlite3.Connection, run_id: str) -> str | None:
     row = conn.execute("SELECT through FROM live_computed WHERE run_id = ?", (run_id,)).fetchone()
     return row[0] if row else None
