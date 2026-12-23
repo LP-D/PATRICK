@@ -1,8 +1,8 @@
 """Deux passes de nuit en même temps (OP15, 23/12/2026). DÉSACTIVÉ tant que ce n'est pas réglé.
 
 Mesure sur données figées (3 modèles de KO, PC occupé à 73-94 %) : une passe seule met 47 à 70 s quel que soit le nombre de processus internes
-(1, 2 ou 4), parce que l'essentiel du calcul se fait sur un cœur ; deux passes ensemble en font deux fois plus en 51 s, lignes identiques au bit
-près. Il fallait donc une seconde PASSE, pas plus de processus dans la première.
+(1, 2 ou 4), parce que l'essentiel du calcul se fait sur un cœur ; deux passes ensemble en font deux fois plus en 51 s. Sur une même base, 6 modèles
+de KO et MC.PA : 74 s à deux contre 118 s seule, sans doublon, lignes identiques au bit près. Il fallait donc une seconde PASSE, pas plus de processus dans la première.
 
 Réglage de ce PC `night_passes` (page Santé) : 1 (défaut) ou 2. La seconde reçoit la même liste, dans le même ordre ; les verrous par actif de
 l'ADR 0050 (`refresh._reserved`) les empêchent de calculer deux fois la même chose, comme entre la nuit et l'application. Elle ne fait que des
