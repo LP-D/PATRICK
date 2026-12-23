@@ -69,3 +69,14 @@ l'heure de la passe de l'application (0 h à 0 h 30 UTC). La barre de J est alor
 - Les ordres simulés des fonds sont datés du lendemain du signal, à l'ouverture, quelle que soit l'heure du calcul. Si la nuit n'a pas tourné et que
   l'application calcule en journée, l'ordre porte une ouverture déjà passée. C'était déjà le cas des barres rattrapées ; c'est maintenant le cas
   normal d'un calcul de jour, qui portait avant sur le cours en séance.
+
+## Complément du 23/12/2026 : les modèles en retard d'abord
+
+La passe bornée par une heure limite classait chaque actif selon le pire de ses modèles : un seul modèle jamais prédit faisait passer devant tous
+les modèles de l'actif, même à jour. Désormais, tous les modèles jamais prédits ou en retard de plus de deux séances passent d'abord, puis les
+autres (`refresh.order_stalest_first`, champ `PredictCandidate.late`) ; la boucle traite les deux groupes l'un après l'autre et garde les modèles
+d'un actif ensemble dans chacun. Un actif présent dans les deux groupes est visité deux fois et perd une partie de la réutilisation de ses variables.
+
+Chaque essai est noté avant la prédiction dans `patrick.db.live-attempts.json`, à côté de la base (état de ce PC, jamais partagé). Un modèle qui
+échoue, est sauté ou réussit sans signal compte comme vu à la séance de son dernier essai : il ne reste plus en tête chaque nuit, et redevient en
+retard, donc prioritaire, après plus de deux séances.
