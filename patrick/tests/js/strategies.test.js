@@ -47,6 +47,41 @@ assert.deepEqual(spec.sizing, { n: 60 });
 assert.equal(spec.rebalance, "monthly");
 assert.equal(spec.decision, undefined);
 
+assert.equal(spec.robustness.neighbourhood, false);           // formulaire enregistré avant l'ajout de l'option
+assert.equal(S.specOf(Object.assign({}, form, { robustness: { neighbourhood: true } })).robustness.neighbourhood, true);
+
+// ---- anciennes études : un champ absent est « non calculé », une valeur nulle garde son format habituel
+const f2 = (v) => (v === null ? "—" : v.toFixed(2));
+assert.equal(S.shown({}, "ulcer", f2, "non calculé"), "non calculé");
+assert.equal(S.shown(undefined, "ulcer", f2, "non calculé"), "non calculé");
+assert.equal(S.shown({ ulcer: null }, "ulcer", f2, "non calculé"), "—");
+assert.equal(S.shown({ ulcer: 0 }, "ulcer", f2, "non calculé"), "0.00");
+
+// ---- aucun cas sur n tirages : « moins de 1 sur n », jamais 0
+assert.deepEqual(S.drawnShare(0, 2000), { below: true, value: 0.0005 });
+assert.deepEqual(S.drawnShare(0.13, 2000), { below: false, value: 0.13 });
+
+// ---- réglage de l'étude présent ou non dans la grille
+assert.equal(S.isOnGrid(grid, { fast: 10, slow: 200 }), true);
+assert.equal(S.isOnGrid(grid, { fast: 12, slow: 200 }), false);
+assert.equal(S.isOnGrid(null, {}), false);
+assert.equal(S.isOnGrid({ axes: [{ param: "z", values: [0.2, 0.30000000000000004] }] }, { z: 0.3 }), true);
+assert.equal(S.sameValue(0.3, 0.31), false);
+assert.equal(S.sameValue(undefined, 0.3), false);
+
+// ---- référence plus courte que l'étude : dates communes, ou mention sur une étude enregistrée avant la correction
+const days = ["2020-01-01", "2020-01-10", "2020-01-20", "2020-01-30"];
+const study = (version, benchmark, curve) => ({ version, benchmark, series: { dates: days, benchmark: curve } });
+assert.equal(S.partialBenchmark(study(5, { since: "2020-01-10" }, [null, 1, 2, 3])), "since");
+assert.equal(S.partialBenchmark(study(5, { until: "2020-01-10" }, [1, 2, null, null])), "until");
+assert.equal(S.partialBenchmark(study(5, { since: "2020-01-10", until: "2020-01-20" }, [null, 1, 2, null])), "between");
+assert.equal(S.partialBenchmark(study(4, { since: "2020-01-10" }, [null, 1, 2, 3])), "since");
+assert.equal(S.partialBenchmark(study(3, {}, [null, 1, 2, 3])), "old");
+assert.equal(S.partialBenchmark(study(4, {}, [1, 2, 2, 2])), "old");           // dernier prix prolongé pendant vingt jours
+assert.equal(S.partialBenchmark(study(4, {}, [1, 2, 3, 3])), null);            // dix jours : simple trou de cotation
+assert.equal(S.partialBenchmark(study(5, {}, [1, 2, 2, 2])), null);
+assert.equal(S.partialBenchmark({ benchmark: { metrics: null }, series: {} }), null);
+
 // ---- tons et courbes rebasées
 assert.equal(S.verdictTone("robust"), "ok");
 assert.equal(S.verdictTone("none"), "error");
