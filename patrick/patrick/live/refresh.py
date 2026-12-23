@@ -199,14 +199,24 @@ def attempts_path(db_path: str | None = None) -> Path:
     return Path(f"{db_path or trackdb.default_db_path()}.live-attempts.json")
 
 
-def read_attempts(db_path: str | None = None) -> dict[str, str]:
+def _load_attempts(db_path: str | None) -> dict[str, str]:
+    """Fichier absent ou abîmé : vide. Fichier illisible pour l'instant (`OSError`) : l'erreur remonte, son contenu ne doit pas être remplacé."""
     try:
         return {str(run_id): date.fromisoformat(day).isoformat()
                 for run_id, day in json.loads(attempts_path(db_path).read_text(encoding="utf-8")).items()}
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
-        logger.warning("essais des passes précédentes illisibles, ignorés : %s", exc)
+    except (ValueError, TypeError, AttributeError) as exc:
+        logger.warning("essais des passes précédentes abîmés, ignorés : %s", exc)
+        return {}
+
+
+def read_attempts(db_path: str | None = None) -> dict[str, str]:
+    """`{run: séance de son dernier essai}` ; vide si le fichier ne se lit pas (l'ordre se fait alors sur les seuls signaux)."""
+    try:
+        return _load_attempts(db_path)
+    except OSError as exc:
+        logger.warning("essais des passes précédentes illisibles : %s", exc)
         return {}
 
 
@@ -218,7 +228,7 @@ def _note_attempt(candidate: PredictCandidate, db_path: str | None) -> None:
     session = last_closed_session(split_run_label(candidate.target)[0], "yfinance", now).isoformat()
     try:
         with file_lock(f"{path}.lock", timeout_s=5.0, poll_s=0.05):
-            kept = {run_id: day for run_id, day in read_attempts(db_path).items() if day >= oldest}
+            kept = {run_id: day for run_id, day in _load_attempts(db_path).items() if day >= oldest}
             tmp = path.with_name(f"{path.name}.tmp")
             tmp.write_text(json.dumps({**kept, candidate.run_id: session}), encoding="utf-8")
             os.replace(tmp, path)

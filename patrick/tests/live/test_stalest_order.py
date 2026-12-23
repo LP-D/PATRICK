@@ -211,3 +211,22 @@ def test_old_attempts_are_forgotten(world):
     world.model("BBB", 1, None)
     world.night()
     assert set(refresh.read_attempts(world.db)) == {"BBB_1"}
+
+
+def test_a_passing_read_error_does_not_erase_the_attempts(world, monkeypatch):
+    """Un antivirus qui tient le fichier un instant : cet essai n'est pas noté, les autres restent."""
+    a, b, c = (world.model(target, 1, None) for target in ("AAA", "BBB", "CCC"))
+    refresh._note_attempt(a, world.db)
+    refresh._note_attempt(b, world.db)
+    real = refresh.Path.read_text
+
+    def refused(path, *args, **kwargs):
+        if path == refresh.attempts_path(world.db):
+            raise PermissionError("fichier tenu")
+        return real(path, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(refresh.Path, "read_text", refused)
+        assert refresh.read_attempts(world.db) == {}                            # l'ordre s'en passe
+        refresh._note_attempt(c, world.db)
+    assert set(refresh.read_attempts(world.db)) == {"AAA_1", "BBB_1"}
