@@ -6,12 +6,15 @@
 - `recompense` : la récompense actuelle (croissance au-delà d'acheter-garder) contre le Sharpe différentiel de Moody et Saffell ;
 - `scenarios` : apprendre sur l'histoire réelle contre apprendre sur ses blocs remélangés, toujours jugé sur l'histoire réelle.
 Le repli sur acheter-garder est coupé : il rendrait deux agents différents identiques. Chaque variante est un essai de plus dans le Sharpe
-déflaté, en plus des runs déjà faits sur la cible. Rien n'est enregistré ni choisi pour vous : un tableau est affiché."""
+déflaté, en plus des runs déjà faits sur la cible. Aucun run n'est écrit dans la base ; les cours téléchargés vont
+dans le cache, comme pour un run normal."""
 from __future__ import annotations
 
 import argparse
 import json
 from collections.abc import Callable
+
+import numpy as np
 
 from patrick.rl import metrics as rl_metrics
 from patrick.rl import walkforward
@@ -33,7 +36,7 @@ def compare(data: RLData, config: RLRunConfig, variants: dict[str, dict], agents
             progress: Callable[[str], None] = lambda line: None) -> dict:
     """Une ligne par variante, et l'écart de Sharpe apparié (mêmes dates, tirage par blocs) de chacune avec la première."""
     out: dict = {"target": config.objective.target_symbol, "n_trials": prior_trials + len(variants), "variants": {}, "gaps": {}}
-    nets: dict[str, object] = {}
+    nets: dict[str, np.ndarray] = {}
     for name, overrides in variants.items():
         cfg = config.model_copy(update={"rl": type(config.rl).model_validate({**config.rl.model_dump(), **overrides})})
         res = walkforward.run_walkforward(data, cfg, agents.train_agent, agents.policy_from_model, agents.ensemble_policy, progress=progress,

@@ -2,7 +2,10 @@
 d'événement textuelle à la demande — sans réseau ni écriture dans le vrai cache."""
 from __future__ import annotations
 
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -309,3 +312,10 @@ def test_the_topic_map_is_only_computed_on_request(seeded, monkeypatch):
     monkeypatch.setattr(news_routes.topic_map, "build", lambda conn: fake)
     text = client.get("/fragments/news-topics").text
     assert "oil, &lt;b&gt;" in text and "2026-10-05" in text and "60 %" in text and "100 %" in text and "/news?symbol=CL%3DF" in text
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_fragments_asked_on_click_keep_the_language_of_the_address():
+    script = Path(__file__).resolve().parents[1] / "js" / "news.test.js"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"

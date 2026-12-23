@@ -121,18 +121,21 @@ def delay_test(positions: np.ndarray, asset_returns: np.ndarray) -> dict:
     return {"gross_sharpe": gross, "lagged_sharpe": lagged, "suspect": suspect}
 
 
-def _so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, fee_out, controlled, fold_rows, n_folds: int) -> dict:
+def _so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, vol_pos, fee_out, controlled, fold_rows, n_folds: int) -> dict:
     """Mesures des seuls plis terminés, pour un run arrêté avant la fin : mêmes calculs que le résultat complet, sans test ni verdict."""
     dates = pd.DatetimeIndex(out_dates)
     net, pos, costs, _ = rl_metrics.apply_ruin(np.concatenate(net_all), np.concatenate(pos_all), np.concatenate(cost_all))
     bh, tpos = np.concatenate(bh_net), np.concatenate(trend_pos)
-    trend, trend_costs = _net_from_positions(tpos, bh, np.concatenate(fee_out))
+    vpos, fees = np.concatenate(vol_pos), np.concatenate(fee_out)
+    trend, trend_costs = _net_from_positions(tpos, bh, fees)
+    vol, vol_costs = _net_from_positions(vpos, bh, fees)
     strategy = rl_metrics.summarize(net, pos, costs, dates)
     strategy["agent_share"] = float(np.concatenate(controlled).mean())
     idx = np.unique(np.linspace(0, len(net) - 1, min(len(net), MAX_CURVE_POINTS)).astype(int))
     return {"folds_done": len(fold_rows), "n_folds": n_folds, "folds": list(fold_rows), "strategy": strategy,
             "baselines": {"buy_hold": rl_metrics.summarize(bh, np.ones(len(bh)), np.zeros(len(bh)), dates),
-                          "trend": rl_metrics.summarize(trend, tpos, trend_costs, dates)},
+                          "trend": rl_metrics.summarize(trend, tpos, trend_costs, dates),
+                          "vol_target": rl_metrics.summarize(vol, vpos, vol_costs, dates)},
             "curves": {"dates": [f"{dates[i]:%Y-%m-%d}" for i in idx], "position": pos[idx].tolist(),
                        **{k: rl_metrics.equity_curve(v)[idx].tolist() for k, v in (("strategy", net), ("buy_hold", bh), ("trend", trend))}}}
 
@@ -290,7 +293,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         })
 
         if on_fold is not None and fold is not folds[-1]:
-            on_fold(_so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, fee_out, controlled, fold_rows, len(folds)))
+            on_fold(_so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, vol_pos, fee_out, controlled, fold_rows, len(folds)))
 
     dates = pd.DatetimeIndex(out_dates)
     pos = np.concatenate(pos_all)

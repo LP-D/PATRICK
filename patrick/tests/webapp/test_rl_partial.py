@@ -76,6 +76,8 @@ def test_a_stopped_run_shows_its_finished_folds_as_partial(conn, tmp_path, monke
     job, _ = _launch(conn, monkeypatch, _config(tmp_path), stop_after=2)
     for lang, text in (("fr", "run arrêté après 2 plis sur 4"), ("en", "run stopped after 2 of 4 folds")):
         assert text in TestClient(app, base_url="http://localhost").get(f"/runs/{job}/panel?lang={lang}").text
+    panel = TestClient(app, base_url="http://localhost").get(f"/runs/{job}/panel?lang=fr").text
+    assert "Volatilité cible" in panel and "2 / 4" in panel
     for section in ("overview", "folds", "equity", "returns", "stats"):
         out = rl_sections.build(conn, job, section)
         assert out["available"] and out["partial"] == {"k": 2, "n": 4}, section

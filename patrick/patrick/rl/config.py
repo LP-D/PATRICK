@@ -48,10 +48,10 @@ class RLSettings(BaseModel):
     # I11 : glissement de chaque jour = demi-spread de Corwin-Schultz (plus hauts / plus bas), jamais sous `slippage_bps`
     liquidity_spread: bool = False
     # Réglages d'essai, désactivés par défaut et absents de `DEFAULT_RL` (leur présence y changerait la reconnaissance du moteur 1) :
-    n_envs: int = Field(1, ge=1, le=64)                    # OP37 : épisodes d'entraînement avancés ensemble (PPO et A2C seulement)
+    n_envs: int = Field(default=1, ge=1, le=64)                    # OP37 : épisodes d'entraînement avancés ensemble (PPO et A2C seulement)
     train_scenarios: Literal["history", "blocks"] = "history"      # QT45 : apprendre sur l'histoire réelle ou sur ses blocs remélangés
-    scenario_block: int = Field(20, ge=2, le=250)          # longueur moyenne d'un bloc, en barres
-    scenario_paths: int = Field(4, ge=1, le=20)            # longueur des scénarios, en multiples de l'histoire apprise
+    scenario_block: int = Field(default=20, ge=2, le=250)          # longueur moyenne d'un bloc, en barres
+    scenario_paths: int = Field(default=4, ge=1, le=20)            # longueur des scénarios, en multiples de l'histoire apprise
     reward: Literal["excess", "log", "pnl", "dsr"] = _R["reward"]
     risk_aversion: float = _f("risk_aversion")             # pénalité λ · (rendement de la période)² (récompenses « excess », « pnl » et « log »)
     dsr_eta: float = _f("dsr_eta")                         # vitesse d'oubli du ratio de Sharpe différentiel

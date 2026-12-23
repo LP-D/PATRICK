@@ -4,6 +4,12 @@
     var I = window.I18N || {};
     var timer = null;
 
+    // `?lang=` dans l'adresse de la page (sans cookie de langue) vaut aussi pour ce qu'elle demande ensuite, comme dans lazy.js.
+    function inLang(url) {
+        var lang = new URLSearchParams(window.location.search).get("lang");
+        return lang && url.indexOf("lang=") === -1 ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;
+    }
+
     function fmt(template, values) {
         return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values[k] !== undefined ? values[k] : ""; });
     }
@@ -40,7 +46,7 @@
         var body = card.querySelector("tbody");
         var say = card.querySelector("[data-news-more-status]");
         btn.disabled = true;
-        fetch(btn.dataset.newsMore, { credentials: "same-origin" }).then(function (r) {
+        fetch(inLang(btn.dataset.newsMore), { credentials: "same-origin" }).then(function (r) {
             if (!r.ok) throw new Error(r.status);
             return r.text();
         }).then(function (html) {
@@ -62,7 +68,7 @@
     /* Fragment demandé au clic, placé dans `host` ; `btn` reste grisé pendant le calcul. */
     function load(url, host, btn) {
         btn.disabled = true;
-        fetch(url, { credentials: "same-origin" }).then(function (r) {
+        fetch(inLang(url), { credentials: "same-origin" }).then(function (r) {
             if (!r.ok) throw new Error(r.status);
             return r.text();
         }).then(function (html) {

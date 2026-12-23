@@ -6,6 +6,12 @@
     var I = window.I18N || {};
     var STORE = "patrick-earn-enabled";
 
+    // `?lang=` dans l'adresse de la page (sans cookie de langue) vaut aussi pour ce qu'elle demande ensuite, comme dans lazy.js.
+    function inLang(url) {
+        var lang = new URLSearchParams(window.location.search).get("lang");
+        return lang && url.indexOf("lang=") === -1 ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;
+    }
+
     function fmt(template, values) {
         return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values && values[k] !== undefined ? values[k] : ""; });
     }
@@ -125,7 +131,7 @@
         post("/api/earnings/personal").then(function () {
             return poll("personal", function (s) { say("earn-mine-status", fmt(I.earn_mine_running, { done: s.done, total: s.total })); });
         }).then(function (res) {
-            return fetch("/fragments/earn-mine", { credentials: "same-origin" }).then(function (r) { return r.text(); }).then(function (html) {
+            return fetch(inLang("/fragments/earn-mine"), { credentials: "same-origin" }).then(function (r) { return r.text(); }).then(function (html) {
                 var host = $("earn-mine-card").querySelector(".lazy-block");
                 host.innerHTML = html;
                 announce(host);
@@ -160,7 +166,7 @@
         var host = card.querySelector(".earn-result"), btn = card.querySelector(".earn-run");
         btn.disabled = true;
         host.textContent = I.earn_card_running;
-        return fetch(cardUrl(card, force), { credentials: "same-origin" }).then(function (r) {
+        return fetch(inLang(cardUrl(card, force)), { credentials: "same-origin" }).then(function (r) {
             return r.text().then(function (html) {
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 host.innerHTML = html;
