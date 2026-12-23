@@ -37,6 +37,15 @@ class Course:
 
 COURSES: tuple[Course, ...] = (
     Course(
+        "lire-un-run", "lire-un-run.md",
+        "Lire la page d'un run",
+        "Reading a run's page",
+        "Test, holdout et live, AUC et Brier, plis, taille d'échantillon et niveau de preuve : la lecture complète d'un run de démonstration, dont tous les chiffres "
+        "sont synthétiques.",
+        "Test, holdout and live, AUC and Brier, folds, sample size and level of evidence: a full reading of a demonstration run whose figures are all synthetic. "
+        "(Course text in French.)",
+        1, ("backtest", "ml", "patrick")),
+    Course(
         "econometrie", "econometrie/cours-econometrie.md",
         "L'économétrie d'une série financière",
         "The econometrics of a financial series",
