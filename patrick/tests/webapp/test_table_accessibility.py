@@ -18,12 +18,12 @@ _CHECKED = [p for p in _ALL if not any(fnmatch(p.name, pattern) for pattern in _
 
 
 def _source(path: Path) -> str:
-    return re.sub(r"\{#.*?#\}", "", path.read_text(encoding="utf-8"), flags=re.S)
+    return re.sub(r"\{#.*?#\}", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
 
 
 def _markup(path: Path) -> str:
     """Le gabarit sans ses blocs `{% ... %}` : un `>` de comparaison y couperait les balises."""
-    return re.sub(r"\{%.*?%\}", "", _source(path), flags=re.S)
+    return re.sub(r"\{%.*?%\}", "", _source(path), flags=re.DOTALL)
 
 
 def _calls(source: str, name: str) -> list[str]:
@@ -46,7 +46,7 @@ def test_every_header_cell_has_a_scope(path):
 
 @pytest.mark.parametrize("path", _CHECKED, ids=lambda p: p.name)
 def test_every_table_has_a_readable_title(path):
-    unnamed = [tag + after[:40] for tag, after in re.findall(r"(<table\b[^>]*>)(.{0,60})", _markup(path), flags=re.S)
+    unnamed = [tag + after[:40] for tag, after in re.findall(r"(<table\b[^>]*>)(.{0,60})", _markup(path), flags=re.DOTALL)
                if not re.search(r"aria-label(ledby)?=", tag) and not after.lstrip().startswith("<caption")]
     assert not unnamed, f"{path.name} : tableaux sans titre : {unnamed}"
     if path.name != "_components.html":
