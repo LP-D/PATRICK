@@ -114,15 +114,18 @@
         renderShocks(r);
         done();
     }
+    function withCi(v, ci) { return pct(v, 2) + (ci ? " [" + num(ci.lo * 100, 2) + " ; " + num(ci.hi * 100, 2) + "]" : ""); }
     function renderVar(r, v95) {
         var rows = r.var.map(function (x) {
             var o = x.overlap;
-            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: pct(x.hist, 2), cls: "neg" }, pct(x.gauss, 2), x.cf_status === "out_of_domain" ? { cell: T("rk_cf_out"), cls: "hint" } : pct(x.cf, 2),
-                pct(x.es_hist, 2), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
+            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: withCi(x.hist, x.ci && x.ci.var), cls: "neg" }, pct(x.gauss, 2), x.cf_status === "out_of_domain" ? { cell: T("rk_cf_out"), cls: "hint" } : pct(x.cf, 2),
+                withCi(x.es_hist, x.ci && x.ci.es), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
         });
         var host = box("rk-var");
         host.appendChild(table(T("rk_s_var"), [T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.info(T("rk_var_note", { n: int(v95.n), s: num(v95.skew, 2), k: num(v95.kurt, 2) })));
+        r.var.filter(function (x) { return x.ci && !x.ci.var; }).forEach(function (x) { host.appendChild(PK.info(T("rk_ci_thin", { l: pct(x.level, 0), t: num(x.ci.tail, 1), m: x.ci.min_tail }))); });
+        host.appendChild(PK.note(T("rk_ci_hint")));
         host.appendChild(PK.note(T("rk_horizon_hint")));
         renderVarTest(r, host);
     }

@@ -20,6 +20,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from patrick.analysis import risk_measures as rm
 from patrick.analysis import stats_core as sc
 from patrick.analysis.risk_measures import loss_quantile as _loss_quantile
 from patrick.core.perf import TRADING_DAYS
@@ -362,7 +363,8 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     for lvl in LEVELS:
         for hz in (1, 10):
             v = var_es(port.to_numpy(), lvl, hz)
-            risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None})
+            risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None,
+                              "ci": rm.var_es_intervals(port.to_numpy(), lvl) if hz == 1 else None})
     backtests = [var_backtest(port_full, lvl, tested=len(df)) for lvl in LEVELS]
     quoted = {s: v.dropna() for s in weights if (v := series[s] if s in series else prices(s)) is not None}      # AM7 : les lignes exclues comptent aussi
     idx = sc.thin_indices(len(port), MAX_POINTS)
