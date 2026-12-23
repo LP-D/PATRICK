@@ -564,7 +564,8 @@ def recover_interrupted_runs(force: bool = False) -> dict:
             # base verrouillée par le worker ou les prédictions du jour : le ménage attend le prochain passage (5 s). Avant, l'erreur remontait
             # et faisait échouer `/api/run-state`, donc la carte de la file (journal du serveur, 01/12/2026).
             conn.rollback()
-        has_work = bool(jobs_db.list_queued_job_ids(conn))
+        # Des jobs qui attendent tous un run échoué ne sont pas du travail : un worker relancé pour eux tournerait à vide, sans fin.
+        has_work = jobs_db.has_startable_job(conn)
     finally:
         conn.close()
     if has_work and not os.environ.get(_NO_AUTO_WORKER_ENV):

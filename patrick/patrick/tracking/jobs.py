@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 from patrick.tracking.db import USER_STOPPED_ERROR
@@ -53,17 +54,95 @@ def enqueue_job(conn: sqlite3.Connection, config_json: str) -> str:
     return job_id
 
 
-def claim_next_job(conn: sqlite3.Connection, worker_pid: int) -> dict | None:
+# ------------------------------------------------------------------------------------------------ dépendances entre jobs (IM26, 23/12/2026)
+#
+# « B ne part que si A a réussi » : une ligne `job_dependency(job_id = B, parent_id = A)`. L'état se lit toujours dans la table `job`, il n'est
+# jamais recopié : un parent remis en file après un plantage fait simplement attendre plus longtemps. Un parent en erreur, arrêté à la main ou
+# retiré de la file ne lance JAMAIS son enfant, et ne le supprime pas non plus : l'enfant reste dans la file, marqué, et l'utilisateur choisit
+# de le lancer quand même (`clear_dependencies`) ou de le retirer. Il n'empêche pas les jobs suivants de passer.
+
+_UNMET = ("SELECT 1 FROM job_dependency d LEFT JOIN job p ON p.job_id = d.parent_id "
+          "WHERE d.job_id = job.job_id AND COALESCE(p.status, '') != 'done'")
+
+
+class DependencyError(ValueError):
+    """Dépendance refusée. `reason` : `cycle` (les deux jobs s'attendraient), `unknown` (job absent), `started` (l'enfant est déjà parti)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def set_dependency(conn: sqlite3.Connection, job_id: str, parent_id: str) -> None:
+    """`job_id` (en file) ne partira qu'après la réussite de `parent_id`. `DependencyError` si c'est impossible ; rien n'est alors écrit."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        status = dict(conn.execute("SELECT job_id, status FROM job WHERE job_id IN (?, ?)", (job_id, parent_id)).fetchall())
+        if job_id not in status or parent_id not in status:
+            raise DependencyError("unknown")
+        if status[job_id] != "queued":
+            raise DependencyError("started")
+        ancestors = {row[0] for row in conn.execute(
+            "WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT d.parent_id FROM job_dependency d JOIN up ON d.job_id = up.id) SELECT id FROM up",
+            (parent_id,))}
+        if job_id in ancestors:
+            raise DependencyError("cycle")
+        conn.execute("INSERT OR IGNORE INTO job_dependency (job_id, parent_id) VALUES (?, ?)", (job_id, parent_id))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def clear_dependencies(conn: sqlite3.Connection, job_id: str) -> int:
+    """`job_id` n'attend plus personne ; renvoie le nombre d'attentes levées."""
+    with conn:
+        return conn.execute("DELETE FROM job_dependency WHERE job_id = ?", (job_id,)).rowcount
+
+
+def dependencies(conn: sqlite3.Connection) -> dict[str, list[dict]]:
+    """`{job en file: [{"id", "state", "config_json"}]}` des parents pas (encore) réussis. `state` : `waiting` (en file ou en cours), `failed`
+    (en erreur ou arrêté), `removed` (retiré de la file) ; les deux derniers ne se débloquent pas seuls."""
+    out: dict[str, list[dict]] = {}
+    for job_id, parent_id, status, config_json in conn.execute(
+            "SELECT d.job_id, d.parent_id, p.status, p.config_json FROM job_dependency d JOIN job j ON j.job_id = d.job_id AND j.status = 'queued' "
+            "LEFT JOIN job p ON p.job_id = d.parent_id WHERE COALESCE(p.status, '') != 'done' ORDER BY d.created_at, d.parent_id"):
+        state = "removed" if status is None else "waiting" if status in ("queued", "running") else "failed"
+        out.setdefault(job_id, []).append({"id": parent_id, "state": state, "config_json": config_json})
+    return out
+
+
+def _next_startable(conn: sqlite3.Connection, blocked: Collection[str]) -> tuple | None:
+    """Le premier job de la file qui peut partir : ses parents ont réussi, et sa classe d'actifs n'a pas épuisé son budget (`blocked`)."""
+    rows = conn.execute("SELECT job_id, config_json, resume_count, pause_requested FROM job WHERE status = 'queued' "
+                        f"AND NOT EXISTS ({_UNMET}) ORDER BY created_at, rowid" + ("" if blocked else " LIMIT 1"))
+    if not blocked:
+        return rows.fetchone()
+    from patrick.system import class_budget
+
+    return next((row for row in rows if class_budget.job_class(row[1]) not in blocked), None)
+
+
+def has_startable_job(conn: sqlite3.Connection, blocked: Collection[str] = ()) -> bool:
+    return _next_startable(conn, blocked) is not None
+
+
+def startable_later(conn: sqlite3.Connection, blocked: Collection[str]) -> bool:
+    """Rien ne peut partir maintenant, mais un job n'attend que le budget de sa classe : il partira de lui-même lundi."""
+    return bool(blocked) and has_startable_job(conn)
+
+
+def claim_next_job(conn: sqlite3.Connection, worker_pid: int, blocked: Collection[str] = ()) -> dict | None:
     """Claims the oldest queued job atomically: `BEGIN IMMEDIATE` takes the
     write lock even before reading, so two workers calling this at the same
     time can never claim the same job (the second one blocks until the first
-    commits/rolls back, then finds no more 'queued' job in that spot)."""
+    commits/rolls back, then finds no more 'queued' job in that spot).
+
+    A job waiting for another one (`job_dependency`) is passed over, as is one whose asset class is in `blocked`
+    (`system/class_budget.py`, read by the caller before the transaction)."""
     conn.execute("BEGIN IMMEDIATE")
     try:
-        row = conn.execute(
-            "SELECT job_id, config_json, resume_count, pause_requested FROM job WHERE status = 'queued' "
-            "ORDER BY created_at, rowid LIMIT 1"
-        ).fetchone()
+        row = _next_startable(conn, blocked)
         if row is None:
             conn.execute("ROLLBACK")
             return None
@@ -282,6 +361,7 @@ def delete_queued_job(conn: sqlite3.Connection, job_id: str) -> bool:
         )
         if cur.rowcount:
             _forget_unrun_relaunches(conn)
+            conn.execute("DELETE FROM job_dependency WHERE job_id = ?", (job_id,))       # ses enfants, eux, gardent la trace du retrait
     return cur.rowcount == 1
 
 
@@ -289,6 +369,7 @@ def clear_queued_jobs(conn: sqlite3.Connection) -> int:
     with conn:
         cur = conn.execute("DELETE FROM job WHERE status = 'queued'")
         _forget_unrun_relaunches(conn)
+        conn.execute("DELETE FROM job_dependency WHERE job_id NOT IN (SELECT job_id FROM job)")
     return cur.rowcount
 
 

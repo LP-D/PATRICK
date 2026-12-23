@@ -625,8 +625,9 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
     idle_since = time.monotonic()
     print(f"[WORKER] started (pid={pid}, db={db_path})")
     from patrick.desktop import update as app_update
-    from patrick.system import queue_hold
+    from patrick.system import class_budget, queue_hold
     watch = app_update.RestartWatch()
+    gate = class_budget.Gate(time.monotonic)
     while True:
         if queue_hold.held():                         # FO26 : file retenue jusqu'à l'heure choisie ; l'inactivité ne compte pas
             if _leaves_for_update(conn, pid, watch):
@@ -635,9 +636,16 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
             idle_since = time.monotonic()
             time.sleep(max(poll_interval, 5.0))
             continue
-        job = jobs_db.claim_next_job(conn, pid)
+        blocked = gate.blocked(conn)                  # IM25 : classes d'actifs qui ont consommé leurs heures de la semaine
+        job = jobs_db.claim_next_job(conn, pid, blocked)
         if job is None:
             jobs_db.write_heartbeat(conn, pid)
+            if jobs_db.startable_later(conn, blocked):          # même attente qu'une file retenue : la suite part lundi, ou budget relevé
+                if _leaves_for_update(conn, pid, watch):
+                    return
+                idle_since = time.monotonic()
+                time.sleep(max(poll_interval, 5.0))
+                continue
             if time.monotonic() - idle_since > idle_timeout:
                 print(f"[WORKER] idle for {idle_timeout:.0f}s, stopping (pid={pid}).")
                 return
@@ -646,6 +654,7 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
         idle_since = time.monotonic()
         print(f"[WORKER] job {job['job_id']} claimed")
         _run_one_job(conn, job, pid)
+        gate.refresh()
         finished = jobs_db.get_job(conn, job["job_id"]) or {}
         print(f"[WORKER] job {job['job_id']} finished: {finished.get('status')}")
         if _leaves_for_update(conn, pid, watch):      # ce run a fini sur la version qui l'a commencé
