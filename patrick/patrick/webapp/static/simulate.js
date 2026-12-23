@@ -223,9 +223,11 @@
         box.setAttribute("aria-busy", on ? "true" : "false");
     }
     function syncSubmit() { submit.disabled = sending || !lastQuote || !lastQuote.ok; }
+    /* Date insécable : la colonne est étroite, « 2026-12- / 23 » ne se lit pas. */
+    function solid(day) { return day.replace(/-/g, "\u2011"); }
     /* « 2026-01-16 · aujourd'hui · relevé à 14:05 » : l'heure (locale) n'est donnée que pour le cours du jour, qui bouge encore. */
     function quoteDate(p) {
-        var parts = [p.quote_day, p.quote_age_days > 0 ? tr("fund_pv_quote_age", "", { n: p.quote_age_days }) : tr("fund_pv_quote_today")];
+        var parts = [solid(p.quote_day), p.quote_age_days > 0 ? tr("fund_pv_quote_age", "", { n: p.quote_age_days }) : tr("fund_pv_quote_today")];
         if (p.quote_read_at) {
             parts.push(tr("fund_pv_quote_read", "", { h: new Date(p.quote_read_at).toLocaleTimeString(document.documentElement.lang || "fr",
                 { hour: "2-digit", minute: "2-digit" }) }));
@@ -250,7 +252,7 @@
         if (p) {
             var dl = document.createElement("dl");
             dl.className = "fund-preview-list";
-            row(dl, tr("fund_pv_day"), p.exec_day + (p.provisional ? " · " + tr("fund_pv_provisional") : ""));
+            row(dl, tr("fund_pv_day"), solid(p.exec_day) + (p.provisional ? " · " + tr("fund_pv_provisional") : ""));
             row(dl, tr("fund_pv_price"), p.price === null ? "—" :
                 num(p.price, 4) + " " + p.currency + (p.price_source === "manual" ? " (" + tr("fund_pv_manual") + ")" : ""));
             if (p.quote_day) row(dl, tr("fund_pv_quote_day"), quoteDate(p));

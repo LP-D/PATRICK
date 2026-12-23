@@ -74,7 +74,7 @@ function page() {
         ids, form, fields, requests, window,
         restore: () => onWindow.pageshow({ persisted: true }),
         submit: ids["ticket-submit"], status: ids["ticket-preview-status"], body: ids["ticket-preview-body"], options: ids["f-symbol-list"],
-        text: () => ids["ticket-preview"].textContent + " " + ids["ticket-preview-body"].textContent,
+        text: () => ids["ticket-preview-body"].textContent.replace(/\u2011/g, "-"),
         async tick(ms) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.f(); } await settle(); },
         async type(quantity) { fields.quantity = quantity; await form.fire("input"); },
         async search(q) { form.symbol.value = q; await form.symbol.fire("input"); },
