@@ -138,3 +138,18 @@ def test_the_run_page_names_the_test_and_baseline_behind_the_bh_rank(tmp_path, m
     html_ = TestClient(app).get("/runs/run1/detail").text
     assert "DM sur le Brier de P(hausse)" in html_
     assert "taux de hausse de l&#39;entraînement" in html_ or "taux de hausse de l'entraînement" in html_
+
+
+def test_the_second_reading_leaves_untested_targets_out_and_changes_nothing_else(conn):
+    """CO30 (lot J) : les cibles sans test pèsent dans la lecture officielle ; la seconde lecture dit ce que cette prudence coûte."""
+    from patrick.tracking import stat_health
+
+    _run(conn, "wf", "^A", p_value=0.10)                      # unilatérale 0,05 : x 5 cibles = 0,25 ; seule = 0,05
+    for i in range(4):
+        _run(conn, f"cpcv{i}", f"^C{i}", scheme="cpcv")
+    official = trackstats.fdr_across_targets(conn, alpha=0.10)
+    second = trackstats.fdr_across_targets(conn, alpha=0.10, testable_only=True)
+    assert official["n_tested"] == 5 and official["n_bh_significant"] == 0
+    assert second["n_tested"] == 1 and second["n_untestable"] == 0 and second["n_bh_significant"] == 1
+    fam = stat_health.overview(conn)["families"][0]
+    assert (fam["n_bh"], fam["n_bh_testable"], fam["n_untestable"]) == (0, 1, 4)

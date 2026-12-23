@@ -85,3 +85,35 @@ def giacomini_white(loss_a, loss_b, h: int = 1, instruments=None, window: int = 
     p_value = float(stats.f.sf(stat / q, q, n - q))
     return {"gw_stat": round(stat, 4), "p_value": round(p_value, 4), "n_obs": n, "q": q,
             "slope": round(float(coef[1]), 4) if q > 1 and varying[1] == 1 else np.nan}
+
+
+def volatility_predictability(loss_model, loss_base, vol, cuts, h: int = 1) -> dict:
+    """QT24 (lot J, 2026-12-23) : l'avantage du modèle est-il nul à CHAQUE niveau de volatilité ? (Giacomini-White, instruments = une indicatrice
+    par niveau.) Un modèle nul en moyenne peut gagner quand le marché est agité et rendre tout quand il est calme : le DM ne le voit pas.
+
+    `vol` : volatilité connue à la date de la prévision. `cuts` : bornes des niveaux, calculées sur le passé seulement (avant la première
+    ligne évaluée). Une ligne sur `h`, sans recouvrement ; loi F. Moins de `MIN_BLOCKS_PER_HORIZON` blocs, ou de `MIN_ROWS` lignes : NaN.
+    Rend `stat`, `p_value`, `n_obs` et `levels` : `[{level, n, gain}]`, `gain` = perte de la référence - perte du modèle (> 0 : il aide)."""
+    d = np.asarray(loss_base, dtype=float) - np.asarray(loss_model, dtype=float)
+    v = np.asarray(vol, dtype=float)
+    ok = np.isfinite(d) & np.isfinite(v)
+    d, v = d[ok], v[ok]
+    h = max(int(h), 1)
+    level = np.searchsorted(np.asarray(cuts, dtype=float), v, side="right")
+    levels = [{"level": k, "n": int((level == k).sum()), "gain": float(d[level == k].mean()) if (level == k).any() else None}
+              for k in range(len(cuts) + 1)]
+    out = {"stat": np.nan, "p_value": np.nan, "n_obs": len(d[::h]), "levels": levels}
+    d, level = d[::h], level[::h]
+    n = len(d)
+    if n < max(MIN_BLOCKS_PER_HORIZON, MIN_ROWS):
+        return {**out, "untestable_reason": "horizon_too_long" if h > 1 else "too_few_observations"}
+    stat, q = 0.0, 0
+    for k in range(len(cuts) + 1):
+        dk = d[level == k]
+        if len(dk) < 5 or not (dk ** 2).sum() > 0:       # niveau presque jamais rencontré : hors du test, pas de verdict sur lui
+            continue
+        stat += float(dk.sum() ** 2 / (dk ** 2).sum())    # n · z̄' Ω⁻¹ z̄, Ω non centrée et diagonale : les niveaux s'excluent
+        q += 1
+    if q == 0:
+        return {**out, "untestable_reason": "too_few_observations"}
+    return {**out, "stat": round(stat, 4), "p_value": round(float(stats.f.sf(stat / q, q, n - q)), 4)}

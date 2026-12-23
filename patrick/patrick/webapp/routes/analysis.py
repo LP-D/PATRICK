@@ -28,10 +28,12 @@ from patrick.analysis import (
     registry,
     rl_sections,
 )
+from patrick.config import defaults as D
 from patrick.core.clock import local_now, utc_now
 from patrick.tracking import db as trackdb
 from patrick.tracking import health, live_pause, research_notes, weekly_report
 from patrick.tracking import journal as journal_mod
+from patrick.validation import feasibility
 from patrick.webapp import cached_views
 from patrick.webapp.i18n import core as i18n
 
@@ -40,7 +42,7 @@ _ML_SCRIPTS = ("analysis_kit.js", "analysis_loader.js", "run_analysis.js", "run_
 _RL_SCRIPTS = ("analysis_kit.js", "analysis_loader.js", "rl_analysis.js")
 
 ML_SECTIONS = ("overview", "guide", "protocol", "timeline", "rolling", "scatter", "confusion", "calibration", "folds", "equity", "errors", "regimes",
-               "features", "trials", "robustness", "holdout_live", "paths", "notes")
+               "features", "trials", "robustness", "extra_tests", "holdout_live", "paths", "notes")
 RL_SECTIONS = rl_sections.SECTIONS
 
 
@@ -135,6 +137,17 @@ def _describe_run(conn, run_id: str) -> dict | None:
 
 def register(app: FastAPI, templates, context) -> None:
     """`context(request)` = constructeur de contexte i18n de l'application."""
+
+    @app.get("/api/horizon-power")
+    def horizon_power(holdout_months: Annotated[int, Query(ge=1, le=60)] = D.DEFAULT_HOLDOUT_MONTHS):
+        """QT22 (lot J, 2026-12-23) : ce que le contrôle final pourra distinguer du hasard, horizon par horizon, AVANT de lancer. `auc` : la plus
+        petite AUC vue 4 fois sur 5, None quand le contrôle final n'a pas assez de blocs indépendants (« non mesurable »)."""
+        out = {}
+        for h in D.SELECTABLE_HORIZONS:
+            rows = feasibility.expected_holdout_rows(holdout_months, h)
+            auc = feasibility.detectable_auc(rows, h)
+            out[str(h)] = {"rows": rows, "blocks": round(feasibility.independent_blocks(rows, h), 1), "auc": None if auc is None else round(auc, 3)}
+        return {"horizons": out, "holdout_months": holdout_months, "min_blocks": feasibility.MIN_BLOCKS_PER_HORIZON}
 
     @app.get("/runs/{run_id}/analyse")
     def analyse_page(request: Request, run_id: str):
@@ -322,6 +335,23 @@ def register(app: FastAPI, templates, context) -> None:
                 conn.close()
         data = await run_in_threadpool(_cached, f"stat_health:{alpha}", work)
         return templates.TemplateResponse(request, "_stat_health.html", {**context(request), "sh": data})
+
+    @app.get("/fragments/stat-evidence", response_class=HTMLResponse)
+    async def stat_evidence_fragment(request: Request):
+        """QT20, QT21, QT23 (lot J) : lectures d'ensemble des preuves, sans effet sur aucune décision."""
+        from patrick.config import asset_classes
+        from patrick.tracking import evidence_overview
+        from patrick.webapp import forms
+
+        def work():
+            class_of = {s: asset_classes.class_of_group(g) or evidence_overview.OTHER_CLASS for g, items in forms.TARGET_GROUPS.items() for s, _ in items}
+            conn = trackdb.connect()
+            try:
+                return evidence_overview.overview(conn, class_of)
+            finally:
+                conn.close()
+        data = await run_in_threadpool(_cached, "stat_evidence", work)
+        return templates.TemplateResponse(request, "_stat_evidence.html", {**context(request), "ev": data})
 
     @app.get("/api/garde-fous/summary")
     async def guardrails_summary():
