@@ -6,7 +6,6 @@ unstable in batch, so one broken ticker doesn't lose the whole lot.
 from __future__ import annotations
 
 import time
-from functools import lru_cache
 
 import pandas as pd
 
@@ -39,8 +38,7 @@ def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
     return raw
 
 
-@lru_cache(maxsize=256)
-def _download_one_cached(ticker: str, start: str) -> pd.Series | None:
+def _fetch_one(ticker: str, start: str) -> pd.Series | None:
     try:
         s = yf.download(ticker, start=start, auto_adjust=True, progress=False)["Close"]
         if isinstance(s, pd.DataFrame):
@@ -54,17 +52,21 @@ def _download_one_cached(ticker: str, start: str) -> pd.Series | None:
 
 
 _FRESH_REQUESTS: set[tuple[str, str]] = set()
+_FRESH_OHLC_REQUESTS: set[tuple[str, str]] = set()       # à part : `ingest` télécharge la cible aussitôt, bien avant que le pool lise l'OHLC
 
 
 def request_fresh(ticker: str, start: str) -> None:
-    """Le prochain `download_one` de cette série la retéléchargera au lieu de la lire en cache. Une demande plutôt qu'un argument : la
-    signature de `download_target` reste celle que ses appelants (et leurs doublures d'essai) connaissent."""
+    """Le prochain `download_one` et le prochain `download_ohlc` de cette série la retéléchargeront au lieu de la lire en cache (une fois
+    chacun). Une demande plutôt qu'un argument : la signature de `download_target` reste celle que ses appelants (et leurs doublures
+    d'essai) connaissent."""
     _FRESH_REQUESTS.add((ticker, start))
+    _FRESH_OHLC_REQUESTS.add((ticker, start))
 
 
 def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | None:
-    """Une série, par le cache disque de 7 jours puis le cache du processus. `fresh=True` : retéléchargée quoi qu'il arrive (les deux
-    caches sont contournés, le cache disque est réécrit) ; si le fournisseur ne répond pas, la copie en cache sert de secours."""
+    """Une série, par le cache disque de 7 jours. `fresh=True` : retéléchargée quoi qu'il arrive (le cache disque est réécrit) ; si le
+    fournisseur ne répond pas, la copie en cache sert de secours. Pas de second cache dans le processus : sans expiration, il rendait
+    l'ancienne série à l'expiration de la copie sur disque, réenregistrée avec une date neuve (`serve` et le worker vivent des jours)."""
     if (ticker, start) in _FRESH_REQUESTS:
         _FRESH_REQUESTS.discard((ticker, start))
         fresh = True
@@ -73,7 +75,7 @@ def download_one(ticker: str, start: str, fresh: bool = False) -> pd.Series | No
     cached = cache.load_dataframe(key, max_age_days=7)
     if cached is not None and not fresh:
         return cached.iloc[:, 0].copy()
-    s = _download_one_cached.__wrapped__(ticker, start) if fresh else _download_one_cached(ticker, start)
+    s = _fetch_one(ticker, start)
     if s is not None and (not fresh or not s.dropna().empty):
         cache.save_dataframe(key, s.to_frame(), max_age_days=7)
         return s.copy()
@@ -116,7 +118,9 @@ def download_universe(tickers: list[str], start: str, coverage_min: float = 0.85
 
     `rejected`: if provided, receives `{column: reported closes}` of every
     ticker dropped for low coverage -- what the provider still serves of a
-    series whose history it truncated (`data/history_repair.py`).
+    series whose history it truncated (`data/history_repair.py`). A ticker
+    the fallback then keeps from the 7-day disk cache stays in it: that copy
+    is older than the bars just served (`ingest._follow_served_bars`).
 
     `window_start` (ADR 0035) : la couverture se mesure sur les jours ouvrés depuis cette date seulement (fenêtre récente), pas
     depuis `start` -- une série qui commence en 2014 (BTC) n'est plus écartée pour ses années d'avant. `None` : tout l'index.
@@ -184,8 +188,7 @@ def download_target(symbol: str, start: str, fresh: bool = False) -> pd.Series:
     return s.rename(_clean_col(symbol))
 
 
-@lru_cache(maxsize=128)
-def _download_ohlc_cached(symbol: str, start: str) -> pd.DataFrame | None:
+def _fetch_ohlc(symbol: str, start: str) -> pd.DataFrame | None:
     try:
         df = yf.download(symbol, start=start, auto_adjust=True, progress=False)
         if isinstance(df.columns, pd.MultiIndex):
@@ -199,21 +202,55 @@ def _download_ohlc_cached(symbol: str, start: str) -> pd.DataFrame | None:
         return None
 
 
-def download_ohlc(symbol: str, start: str) -> pd.DataFrame | None:
+def _keep_cached_history(cache: LocalCache, key: str, df: pd.DataFrame) -> pd.DataFrame:
+    """`df` complété par la copie en cache, quel que soit son âge, quand le fournisseur n'en sert plus qu'un bout. L'OHLC n'est dans aucun
+    instantané du magasin : cette copie est son seul historique. Celle de `CT=F` a été remplacée par une barre le 18/12/2026."""
+    from patrick.data.history_repair import KEEP_BARS
+
+    if not 0 < len(df) <= KEEP_BARS:
+        return df
+    stored = cache.load_dataframe(key, max_age_days=36_500)
+    if stored is None or stored.empty or stored.index[0] >= df.index[0]:
+        return df
+    return pd.concat([stored[~stored.index.isin(df.index)], df]).sort_index()
+
+
+def download_ohlc(symbol: str, start: str, fresh: bool = False) -> pd.DataFrame | None:
     """OHLC for a single symbol -- used by realized-vol estimators
     (Parkinson/GK/RS/Yang-Zhang), which only need the target, not the whole
     universe (see VIX_OHLC_VOL scope).
 
-    The result is cached locally + in memory by `(symbol, start)` to avoid
+    The result is cached on disk by `(symbol, start)` for 7 days to avoid
     repeated downloads during a grid scan or a multi-fold run: the same
     OHLC dataset is read multiple times over the same history, with no
     added value in re-downloading it from Yahoo.
+
+    `fresh=True`, ou `request_fresh` juste avant (ingestion forcée : prédiction du jour) : retéléchargé quoi qu'il arrive, la copie en cache
+    sert de secours si le fournisseur ne répond pas (exception ou cadre vide), sans être réécrite. Sans cela, l'OHLC restait arrêté jusqu'à
+    7 jours en arrière alors que le cours de la cible était à jour, et les vols OHLC du jour, prolongées par report, étaient fausses (au moins 42 % des
+    signaux des modèles qui en lisent une, du 08 au 22/12/2026).
+
+    Une réponse tronquée (`CT=F`, `CC=F` : la barre du jour seulement) s'ajoute à la copie en cache au lieu de la remplacer.
+
+    Pas de second cache dans le processus : sans expiration, il rendait l'ancien cadre à l'expiration de la copie sur disque, qui était
+    alors réenregistré avec une date neuve (`serve` et le worker vivent des jours).
     """
+    if (symbol, start) in _FRESH_OHLC_REQUESTS:
+        _FRESH_OHLC_REQUESTS.discard((symbol, start))
+        fresh = True
     cache_key = f"ohlc_{_clean_col(symbol)}_{start}"
-    cached = LocalCache().load_dataframe(cache_key, max_age_days=7)
-    if cached is not None:
-        return cached.copy()
-    df = _download_ohlc_cached(symbol, start)
-    if df is not None:
-        LocalCache().save_dataframe(cache_key, df, max_age_days=7)
-    return None if df is None else df.copy()
+    cache = LocalCache()
+    cached = cache.load_dataframe(cache_key, max_age_days=7)
+    if cached is not None and not fresh:
+        return cached
+    df = _fetch_ohlc(symbol, start)
+    if df is not None and not (fresh and df.empty):
+        df = _keep_cached_history(cache, cache_key, df)
+        if len(df):                                          # une réponse vide n'efface pas la copie d'avant
+            cache.save_dataframe(cache_key, df, max_age_days=7)
+        return df
+    if cached is None:
+        return df
+    last_bar = f"arrêtée au {cached.index[-1].date()}" if len(cached) else "vide"
+    print(f"  [WARN] yfinance OHLC {symbol}: pas de réponse, copie en cache {last_bar}")
+    return cached

@@ -25,6 +25,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
+from patrick.tracking import live_rows
 from patrick.validation.fdr import benjamini_hochberg
 
 MIN_EFFECTIVE = 12.0         # en dessous : trop peu d'observations indépendantes pour conclure (≈ 2,5 semaines de signaux quotidiens)
@@ -56,11 +57,7 @@ def fetch_judged(conn: sqlite3.Connection, targets: list[str], horizons: list[in
     if not resolved:
         return [], 0
     key_of_trial = {trial_id: (target, horizon) for target, horizon, trial_id in resolved}
-    placeholders = ",".join("?" for _ in key_of_trial)
-    rows = conn.execute(
-        "SELECT trial_id, ts, y_true, y_pred, y_class, COALESCE(live_backfill, 0) FROM prediction "
-        "INDEXED BY sqlite_autoindex_prediction_1 "
-        f"WHERE trial_id IN ({placeholders}) AND split = 'live' AND y_true IS NOT NULL", tuple(key_of_trial)).fetchall()
+    rows = live_rows.fetch(conn, "ts, y_true, y_pred, y_class, COALESCE(live_backfill, 0)", key_of_trial, "y_true IS NOT NULL")
     latest: dict[tuple, tuple] = {}
     excluded = 0
     for trial_id, ts, y_true, y_pred, y_class, backfill in rows:

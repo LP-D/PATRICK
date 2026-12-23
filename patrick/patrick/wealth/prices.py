@@ -6,10 +6,9 @@ definition.
 
 Why not `yfinance_source.download_one` (the pipeline's helper) nor the lake
 first, as before: the P&L must follow the last close.
-- `download_one` keeps a series 7 days on disk and for the whole life of the
-  process in an `lru_cache`: a long-running `patrick serve` showed the
-  first price it ever fetched, and an empty answer (a ticker not listed
-  yet, ALDAT.PA before 2026-09-25) stayed cached for a week;
+- `download_one` keeps a series 7 days on disk: `patrick serve` showed a
+  price up to a week old, and an empty answer (a ticker not listed yet,
+  ALDAT.PA before 2026-09-25) stayed cached for a week;
 - the lake holds whatever snapshot the last run of that target ingested,
   possibly weeks old.
 Here: at most `PRICE_MAX_AGE_DAYS` old, an empty answer is never cached.

@@ -352,6 +352,9 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
                          "deep learning ou réglage long, plutôt que tout l'univers.",
                          "The targets where a signal has already been measured (pooled AUC, significant pairs first): the lot for a focused "
                          "campaign, deep learning or long tuning, rather than the whole universe."),
+    "batch_rl_never_name": {"fr": "Cibles jamais lancées", "en": "Targets never run"},
+    "batch_rl_redo_name": {"fr": "Runs à refaire", "en": "Runs to redo"},
+    "batch_rl_redo_desc": {"fr": "Dernier run sur l'ancien moteur, ou avec une alerte de fuite.", "en": "Last run used the old engine, or raised a leak warning."},
     "batch_top_meta": _s("{n} cible(s)", "{n} target(s)"),
     "batch_rec_name": _s("Runs conseillés", "Recommended runs"),
     "batch_rec_desc": _s("Le meilleur réentraînement du conseiller, 50 cibles par clic : jamais relancées d'abord, pires résultats deux fois plus souvent.",

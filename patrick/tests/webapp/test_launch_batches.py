@@ -654,3 +654,51 @@ def test_the_fragment_names_the_targets_left_out(client, conn, monkeypatch):
     cards = [json.loads(chunk.split("'")[0]) for chunk in ml.split("data-symbols='")[1:]]
     assert cards and all("GC=F" not in symbols for symbols in cards)
     assert "sans cotation récente" in ml and "dernière cotation 2025-12-26" in ml
+
+
+# --------------------------------------------------------------------------- lots du RL et champions qui résistent
+
+def _rl_job(conn, symbol: str, created_at: str, engine: int | None = 2, status: str = "done", **stats) -> None:
+    job_id = jobs_db.enqueue_job(conn, json.dumps({"kind": "rl", "objective": {"target_symbol": symbol}}, separators=(",", ":")))
+    conn.execute("UPDATE job SET status = ?, created_at = ?, result_json = ? WHERE job_id = ?",
+                 (status, created_at, json.dumps({"engine_version": engine, "stats": stats}), job_id))
+    conn.commit()
+
+
+def test_the_rl_redo_lot_reads_the_last_run_of_each_target(conn):
+    _rl_job(conn, "AAPL", "2026-10-01 10:00:00", engine=None)                                   # ancien moteur, jamais refait
+    _rl_job(conn, "MSFT", "2026-10-01 10:00:00", engine=None)
+    _rl_job(conn, "MSFT", "2026-12-01 10:00:00")                                                # refait depuis
+    _rl_job(conn, "NVDA", "2026-12-01 10:00:00", delay={"suspect": True})                       # alerte de fuite
+    _rl_job(conn, "AMD", "2026-10-01 10:00:00", engine=None)
+    _rl_job(conn, "AMD", "2026-12-02 10:00:00", status="queued")                                # déjà en file
+    assert launch_batches.rl_redo_targets(conn) == {"AAPL", "NVDA", "AMD"}
+    lots = launch_batches.rl_batches(conn, ["KO", "^VIX"], ["NVDA", "AAPL", "MSFT", "AMD", "^VIX"], {"^VIX": "volatility"})
+    assert lots == {"never": ["KO"], "redo": ["NVDA", "AAPL"]}
+
+
+def test_the_rl_page_shows_its_two_lots_and_the_ml_page_does_not(client, conn):
+    _rl_job(conn, "AAPL", "2026-10-01 10:00:00", engine=None)
+    html = client.get("/fragments/launch-batches?family=rl").text
+    assert 'data-rl="never"' in html and """data-rl="redo" data-symbols='["AAPL"]'""" in html
+    assert "data-rl=" not in client.get("/fragments/launch-batches?family=ml").text
+
+
+def test_a_champion_that_keeps_winning_lowers_the_value_of_a_relaunch(conn):
+    from patrick.tracking import relaunch_stats
+
+    def duel(target: str, decision: str, criterion: str = "AUC_dir") -> None:
+        conn.execute("INSERT INTO duel_outcome(run_id, target, horizon, decision, criterion) VALUES ('x', ?, 1, ?, ?)", (target, decision, criterion))
+
+    for i in range(40):                       # premier duel gagné une fois sur deux, troisième duel jamais
+        for _ in range(3):
+            duel(f"T{i}", "challenger_wins" if i % 2 else "champion_wins")
+    duel("T0", "champion_wins", "RMSE")       # valeur exacte : autre échelle, ignorée
+    record = relaunch_stats.champion_record(conn)
+    assert record["total"] == {"n": 120, "wins": 60} and record["streaks"][("T0", 1)] == 3 and record["streaks"][("T1", 1)] == 0
+    assert relaunch_stats.streak_factor(record, "T0", [1]) == relaunch_stats.FACTOR_MIN
+    assert relaunch_stats.streak_factor(record, "T1", [1]) > 1.0
+    assert relaunch_stats.streak_factor(record, "INCONNU", [1]) == 1.0 and relaunch_stats.streak_factor(None, "T0", [1]) == 1.0
+    duel("T0", "promoted_first", None)
+    assert relaunch_stats.champion_record(conn)["streaks"][("T0", 1)] == 0
+    assert launch_batches.expected_value(100, 0, None, 0.7) == pytest.approx(70.0)

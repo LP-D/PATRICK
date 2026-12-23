@@ -588,7 +588,8 @@ def _apply_interaction_formulas(pool: pd.DataFrame, formula_names: list[str]) ->
 
 
 def build_full_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: str,
-                             interaction_formulas: list[str] | None = None) -> pd.DataFrame:
+                             interaction_formulas: list[str] | None = None,
+                             base_pool: pd.DataFrame | None = None) -> pd.DataFrame:
     """Base + parametric (single whole-history fit, `fit_end_idx=None`) +
     already-discovered interaction formulas, deduplicated -- the "rebuild the
     full pool matching an already-exported model bundle" recipe, shared by
@@ -597,14 +598,31 @@ def build_full_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: st
     used to duplicate this exact sequence three times. Not the per-fold pool
     used during a scan (`_FoldPoolBuilder`/`build_parametric_pool(fit_end_idx=cut)`)
     -- this always fits parametric features on the whole history, matching
-    what `tracking.export.export_best_model` trained the persisted model on."""
-    base_pool = build_base_feature_pool(raw, config, target_col)
+    what `tracking.export.export_best_model` trained the persisted model on.
+
+    `base_pool`: `build_base_feature_pool(raw, config, target_col)`, from a caller that already built it to look at it first
+    (`rolling_row_complete`)."""
+    if base_pool is None:
+        base_pool = build_base_feature_pool(raw, config, target_col)
     full_pool = pd.concat([base_pool, build_parametric_pool(raw, config, fit_end_idx=None)], axis=1)
     full_pool = full_pool.loc[:, ~full_pool.columns.duplicated()]
     if interaction_formulas:
         inter = _apply_interaction_formulas(full_pool, interaction_formulas)
         full_pool = pd.concat([full_pool, inter], axis=1)
     return full_pool
+
+
+def rolling_row_complete(base_pool: pd.DataFrame, feature_names: list[str], interaction_formulas: list[str], t: pd.Timestamp) -> bool:
+    """False when the row of `t` in the full pool will miss one of `feature_names`, whatever the parametric fits (most of a pool's
+    cost) give: `build_full_feature_pool` takes the columns of `base_pool` as they are (the base copy is kept on a duplicate name) and
+    computes the interactions between two of them by the same formulas. A feature `base_pool` cannot decide (parametric, or an
+    interaction with a parametric operand) is not judged here: True does not mean that the full row is complete."""
+    if t not in base_pool.index:
+        return False
+    wanted = set(feature_names)
+    own = base_pool.loc[[t], [c for c in base_pool.columns if c in wanted]]
+    inter = _apply_interaction_formulas(base_pool, [f for f in interaction_formulas if f in wanted]).loc[[t]]
+    return all(bool(np.isfinite(part.to_numpy(dtype=float)).all()) for part in (own, inter))
 
 
 class _FoldPoolBuilder:
@@ -2568,7 +2586,7 @@ def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tup
                                          st.config.output.dir, seed=st.seed,
                                          interaction_formulas=interaction_formulas,
                                          conn=st.conn, symbol=st.config.objective.target_symbol,
-                                         universe_reduction=reduction_info)
+                                         universe_reduction=reduction_info, run_id=st.run_ids[horizon])
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, time.time())
         model_paths[horizon] = h_model_path
 

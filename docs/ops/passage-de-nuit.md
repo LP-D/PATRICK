@@ -62,7 +62,8 @@ faisaient chacune une : le serveur restait à ~90 % du processeur, la base dispu
 
 Un marqueur partagé, `~/.patrick/live_pass.json` (qui, quand, avec quels chiffres), dit qui a terminé une passe complète ou qui en fait une :
 
-- l'app ne refait pas la passe si une autre, terminée depuis moins de **12 h** ou en cours dans un processus vivant, existe ; la page
+- l'app ne refait pas la passe si une autre, terminée depuis moins de **12 h** ou en cours dans un processus vivant, existe (depuis le
+  23/12/2026, une passe terminée ne dispense plus de rien si un modèle attend le calcul d'une clôture plus récente, voir plus bas) ; la page
   Prédictions montre alors les chiffres de cette passe-là. Le journal du serveur dit `passe live non refaite` ;
 - `daily_predict.py` (sans `--funds-only` ni `--skip-funds`) fait de même et affiche `Prédictions non refaites`, **mais le cycle du pilote
   automatique, la dérive, l'AUC regroupée, le rattrapage et le rapport tournent comme d'habitude**. `--force-predictions` les refait quand
@@ -73,6 +74,37 @@ Un marqueur partagé, `~/.patrick/live_pass.json` (qui, quand, avec quels chiffr
 Réglage : `PATRICK_LIVE_REFRESH_MIN_GAP_H` (12 par défaut ; `0` = toujours refaire, comme avant). Limite : les deux moitiés
 `--funds-only` / `--skip-funds` de la tâche `Patrick-Nightly` ne marquent pas de passe complète ; un PC qui utilise ce découpage garde la passe
 de l'app au lancement.
+
+## Chaque modèle calculé une fois après chaque clôture (23/12/2026, ADR 0050)
+
+La nuit du 21 au 22/12, l'app et la tâche de nuit ont calculé chacune les 848 modèles des fonds : 5,7 h de travail en double, pour des signaux
+partant du même cours. Désormais :
+
+- `predict_live` ne lit que des séances closes : pas de signal « en séance », ni pour une clôture que Yahoo n'a pas encore publiée, ni un jour
+  où l'actif n'a pas coté. Exception : une paire de devises `=X`, dont la barre porte le cours du début de journée, est calculée dès minuit UTC ;
+- la table `live_computed` note la dernière séance dont chaque modèle a écrit le signal. Une passe (app, `--funds-only`,
+  `--skip-funds`, passe complète) **saute les modèles qui ont déjà la dernière clôture de leur marché**. Le journal dit
+  `N modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits`, et le résumé de la nuit les compte à part ;
+- un modèle en échec ou dont la clôture manque à la source reste à faire : la passe suivante le reprend ;
+- un actif n'est calculé que par un processus à la fois (`~/.patrick/patrick.db.live-locks/`, un petit fichier vide par actif ; le système libère
+  le verrou d'un processus arrêté). L'autre passe continue avec l'actif suivant et y revient à la fin ;
+- avant le cycle des fonds, sont repris une fois les modèles dont le marché a clôturé pendant la phase (cryptos et devises à minuit UTC), et
+  ceux dont la clôture manquait à la source alors que d'autres actifs de la même place l'avaient.
+
+Pour tout refaire : `python scripts/daily_predict.py --force-predictions`, combinable avec `--funds-only` et `--skip-funds`. La première passe
+après la mise à jour calcule tout une fois (aucune trace encore). Les jours fériés ne sont pas connus : les modèles de la place fermée sont refaits à
+chaque passe, sans rien écrire, même si une autre passe vient de finir.
+
+## Cibles sautées par la passe
+
+Un modèle dont la cible n'est pas exploitable n'écrit rien : une ligne `SKIP` au journal, pas d'échec compté, pas de relance proposée.
+
+- **Cible arrêtée** (`StaleTargetError`) : plus de cotation depuis plus de 10 jours ouvrés (MTF=F).
+- **Historique tronqué** (`ShortHistoryError`, 22/12/2026) : la cible cote toujours, mais le fournisseur n'en sert plus qu'un bout (CT=F depuis
+  le 10/12, CC=F depuis le 18/12 : 1 à 3 barres). Toutes les variables manquaient, elles étaient remplacées par 0, et la passe écrivait chaque
+  jour le même faux signal. Il faut désormais `min_train_rows` lignes étiquetées (100 par défaut, plus l'horizon), ce que l'entraînement
+  exige déjà. Le dernier cours reste noté. Les barres manquées sont rattrapées quand l'historique revient (30 au plus par modèle).
+- **Bornes de classe incalculables** (cours constant, benchmark tronqué) : ligne `NO SIGNAL`, pour la barre concernée seulement.
 
 ## Chaque série calculée une fois par passe (01/12/2026)
 
@@ -95,7 +127,13 @@ Ce qui change :
   aurait redonné. Les variables qui croisent plusieurs séries (macro, Guida, contexte actions, texte, OHLC) sont toujours recalculées.
   Bornée à 1 Go (`PATRICK_PREDICT_MEMO_MB`), le moins récemment servi part d'abord ; le journal finit par
   `variables par série : N relues, M calculées` ;
-- **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe ;
+- **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe
+  (depuis le 22/12/2026, ceux qui prédisent une valeur exacte, `__val`, aussi) ;
+- **barres de rattrapage incomplètes** (22/12/2026) : une barre où une variable du modèle manque n'a jamais de ligne, et chaque passe la reprend
+  tant qu'elle est parmi les 30 dernières manquantes, donc des mois pour un champion qui reste en titre. Les variables à fenêtre glissante
+  « à la date t » (environ 15 % du coût d'un pool) sont maintenant calculées et lues d'abord ; s'il en manque une, la barre est abandonnée
+  avant les modèles de volatilité (`engine.rolling_row_complete`). Causes vues : un indice à zéro exact (`NFCI_Leverage` du 2 au 8/12), l'exposant
+  de Hurst d'un indice négatif, le z-score d'un taux directeur immobile ;
 - **données brutes bornées** (`predict.RawCache`, 8 téléchargements) : le dictionnaire d'avant gardait les données de toutes les cibles
   jusqu'à la fin (5,6 Go de mémoire privée pour la tâche à mi-passe, sur un PC de 16 Go à 0,6 Go libre).
 
@@ -108,6 +146,20 @@ rattrapage s'accumule, et une passe plus courte en laisse moins au lendemain.
 Le cache disque garde exactement la même clé et le même contenu. Preuve que rien ne change dans les résultats :
 `tests/live/test_predict_pass_memo.py` rejoue une passe (quatre champions, rattrapage, univers différents) avec et sans la mémoire et
 compare toutes les colonnes de toutes les lignes `prediction`, au bit près ; `tests/features/test_column_memo.py` fait de même pour les pools.
+
+## Cible dont Yahoo ne sert plus que la barre du jour (23/12/2026)
+
+`CT=F` depuis le 10/12/2026, `CC=F` depuis le 18/12 : toute demande journalière, quelle que soit la période, ne rend plus que la dernière barre.
+L'ingestion retrouve l'historique sans rien demander de plus à Yahoo (`history_repair.restore_target`) :
+
+- **les clôtures** viennent du dernier instantané complet de la cible construit sous la même règle, puis des barres captées chaque jour
+  (`store/_provider_bars.json`). Une cible servie en entier (plus de 250 barres) ne passe pas par là ;
+- **refus** : plus de 10 jours entre deux vraies barres, ou aucun instantané complet sous la règle du run. La cible reste alors tronquée ;
+- **l'OHLC** (ouverture, plus haut, plus bas, clôture) n'est dans aucun instantané. La copie du cache est complétée par chaque barre servie, et
+  plus jamais remplacée par elle. Un modèle qui lit une volatilité `pk`, `gk`, `rs` ou `yz` de la cible n'écrit rien tant qu'il manque l'OHLC
+  d'une séance dans sa fenêtre : ligne `NO SIGNAL` au journal (`live/ohlc_holes.py`). Les autres modèles de la cible prédisent.
+
+Une barre enregistrée est le dernier cours capté ce jour-là, pas toujours la clôture officielle.
 
 ## Ce que Windows peut et ne peut pas faire
 

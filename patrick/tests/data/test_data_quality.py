@@ -124,8 +124,6 @@ def test_thresholds_measured_not_arbitrary_frozen_and_aberrant():
 
 
 def test_download_ohlc_is_cached_per_symbol_and_start(tmp_path, monkeypatch):
-    yfinance_source._download_one_cached.cache_clear()
-    yfinance_source._download_ohlc_cached.cache_clear()
     monkeypatch.setenv("PATRICK_CACHE_ROOT", str(tmp_path / "cache"))
     calls = {"count": 0}
 

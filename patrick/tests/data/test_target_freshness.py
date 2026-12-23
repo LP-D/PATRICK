@@ -72,9 +72,7 @@ def _yahoo(monkeypatch, cut: str | None = None) -> list:
 def _frozen_today(monkeypatch):
     monkeypatch.setattr(freshness, "utc_today", lambda: TODAY)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
-    yfinance_source._download_one_cached.cache_clear()           # cache du processus : d'un essai à l'autre, même symbole et même début
     yield
-    yfinance_source._download_one_cached.cache_clear()
 
 
 def _objective(symbol: str, source: str = "yfinance") -> ObjectiveConfig:
@@ -253,3 +251,12 @@ def test_the_refusal_has_its_own_failure_cause_with_nothing_to_relaunch():
     message = str(StaleTargetError("MTF=F", "2025-12-26", 245, 10, "2026-12-04"))
     assert data_health.classify_error(f"RuntimeError: {message}")[0] == "stale_target"
     assert "stale_target" not in todo_actions.FAILURE_PATCH
+
+
+def test_a_forced_ingestion_says_on_which_days_the_target_really_quoted(tmp_path, monkeypatch):
+    """ADR 0050 : le tableau joint a une ligne par jour où UNE série cote ; `predict_live` n'écrit un signal que sur un jour de la cible."""
+    _yahoo(monkeypatch)
+    raw = _ingest(DataStore(root=str(tmp_path / "store")), "TFDEAD")
+    days = raw.attrs[ingest_module.TARGET_DAYS_ATTR]
+    assert days[-1] == raw.attrs[ATTR] == "2025-12-26" and raw.index[-1] > DEAD_END          # la cible s'arrête, le tableau continue
+    assert days == [str(d.date()) for d in IDX[IDX <= DEAD_END][-ingest_module.TARGET_DAYS_KEPT:]]

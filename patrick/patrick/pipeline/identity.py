@@ -49,13 +49,16 @@ def _features_payload(config: RunConfig) -> dict:
     features = config.features.model_dump(mode="json")
     extra: dict = {}
     # A4 : le drapeau texte n'entre dans la clé que levé (sinon tout le cache existant serait invalidé) ; levé, l'état du magasin de
-    # nouvelles y entre aussi (une nouvelle arrivée après la mise en cache changerait la dernière séance).
-    if not features.get("enable_text_features"):
+    # nouvelles y entre aussi (une nouvelle arrivée après la mise en cache changerait la dernière séance). Sans le drapeau, le magasin ne
+    # doit jamais entrer dans la clé : chaque collecte (toutes les 4 h) rendrait tous les pools illisibles, comme du 04/12 au 22/12/2026
+    # (`tests/features/test_feature_cache_text_store.py`).
+    if features.get("enable_text_features"):
+        from patrick.features import text_features
+        extra["text_store"] = text_features.store_fingerprint()
+    else:
         features.pop("enable_text_features", None)
     for flag in _inert_feature_flags(config):
         features.pop(flag, None)
-    from patrick.features import text_features
-    extra["text_store"] = text_features.store_fingerprint()
     # A3 : les modèles de `vol_models_extra` portent leur propre empreinte de code, seulement pour les runs qui les choisissent.
     from patrick.features import vol_models_extra
     if set(config.features.vol_models) & set(vol_models_extra.MODELS):

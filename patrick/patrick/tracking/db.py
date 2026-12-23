@@ -1383,15 +1383,15 @@ def latest_prediction_for_trial(conn: sqlite3.Connection, trial_id: int) -> dict
     `ts` strings are lexicographically sortable ISO-like dates, so `ORDER BY
     ts DESC` is correct here."""
     row = conn.execute(
-        "SELECT ts, split, fold_index, y_true, y_pred, y_proba FROM prediction "
+        "SELECT ts, split, fold_index, y_true, y_pred, y_proba, live_bar_final FROM prediction "
         "WHERE trial_id = ? ORDER BY ts DESC LIMIT 1",
         (trial_id,),
     ).fetchone()
     if row is None:
         return None
-    ts, split, fold_index, y_true, y_pred, y_proba = row
+    ts, split, fold_index, y_true, y_pred, y_proba, bar_final = row
     return {"ts": ts, "split": split, "fold_index": fold_index, "y_true": y_true,
-            "y_pred": int(y_pred), "y_proba": y_proba}
+            "y_pred": int(y_pred), "y_proba": y_proba, "bar_final": None if bar_final is None else bool(bar_final)}
 
 
 # B8 : les lectures groupées des runs vivent dans `run_queries` (lecture seule) ; réexportées ici, en fin de module (import circulaire).

@@ -10,6 +10,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+IN_SESSION_GRACE_DAYS = 5              # écart normal entre la séance en cours et la dernière clôture : 1 jour, 5 sur un pont (Pâques)
+
 # Dans l'ordre où on les teste : la première qui s'applique est la raison affichée.
 REASONS = ("untrained", "no_prediction", "suspect", "unknown_class", "not_live", "stale_data", "frozen", "stale_prediction")
 
@@ -59,6 +61,9 @@ def reason(pred: dict | None, *, trained: bool, suspect: str | None, signal, las
     if frozen:
         return "frozen"
     session, latest = _session(pred.get("ts")), _session((last_value or {}).get("session_date"))
-    if session is not None and latest is not None and latest > session:
-        return "stale_prediction"
+    if session is not None and latest is not None:
+        # Un cours en séance ne rend pas le signal de la veille « en retard » : le suivant ne se calcule qu'à la clôture (ADR 0050).
+        allowed = 0 if (last_value or {}).get("bar_final", True) else IN_SESSION_GRACE_DAYS
+        if (latest - session).days > allowed:
+            return "stale_prediction"
     return None

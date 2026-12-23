@@ -1215,6 +1215,60 @@ def champions_repair_sync_cmd(
         conn.close()
 
 
+@champions_app.command(name="restore-models")
+def champions_restore_models_cmd(
+    apply: bool = typer.Option(False, "--apply", help="Copier les fichiers (défaut : simulation, rien n'est écrit)"),
+    every_run: bool = typer.Option(False, "--all", help="Tous les runs sans fichier de modèle, pas seulement les champions"),
+    folder: str = typer.Option(None, "--from", help="Dossier partagé (défaut : celui de Réglages > Partage)"),
+) -> None:
+    """Rapporte du partage les fichiers de modèle qui manquent ici : un champion sans son fichier ne prédit plus. Chaque modèle est contrôlé
+    (empreinte du contenu, fiche identique à l'essai d'ici) avant d'être rangé. Rien n'est remplacé ni supprimé. Voir `sync/model_restore.py`."""
+    import contextlib
+    import sqlite3
+    from pathlib import Path
+
+    from patrick.sync import core as sync_core
+    from patrick.sync import model_restore
+    from patrick.sync import tree as sync_tree
+
+    folder = folder or sync_core.configured_folder()
+    if not folder:
+        typer.echo("Aucun dossier partagé : le régler dans Réglages > Partage, ou l'indiquer avec --from.")
+        raise typer.Exit(code=1)
+
+    def progress(done: int, total: int) -> None:
+        if done % 50 == 0 or done == total:
+            typer.echo(f"  {done}/{total} modèle(s) {'copié(s)' if apply else 'contrôlé(s)'}")
+
+    # la simulation ouvre la base en lecture seule ; l'application n'y écrit que pour un essai dont le chemin change
+    conn = trackdb.connect() if apply else sqlite3.connect(Path(paths.db_path()).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    try:
+        with sync_core.exchange_lock() if apply else contextlib.nullcontext():
+            result = model_restore.run(conn, folder, write=apply, every_run=every_run, progress=progress)
+    except (sync_core.SyncError, sync_tree.TreeError, sqlite3.Error, OSError) as exc:
+        typer.echo(f"Arrêté : {exc}. Les modèles déjà rangés sont complets ; relancer la commande reprend la suite.")
+        raise typer.Exit(code=1) from exc
+    finally:
+        conn.close()
+    _echo_restored(result, apply=apply, every_run=every_run)
+
+
+def _echo_restored(result: dict, *, apply: bool, every_run: bool) -> None:
+    lost = sum(len(result[key]) for key in ("found", "absent", "refused"))
+    typer.echo(f"{lost} {'run(s)' if every_run else 'champion(s)'} sans fichier de modèle ici, sur {result['examined']} regardé(s).")
+    for label, items in (("absent du partage", result["absent"]), ("refusé", result["refused"])):
+        for item in items:
+            typer.echo(f"  {label} : {item['symbol']} h={item['horizon']} {item['run_id']}"
+                       + (f" ({item['problem']})" if "problem" in item else ""))
+    size = f"{sum(i['size'] for i in result['found']) / 1e6:.1f}".replace(".", ",")
+    typer.echo(f"{len(result['found'])} modèle(s) {'rapporté(s)' if apply else 'récupérable(s), contrôlés un par un'} ({size} Mo), "
+               f"{len(result['absent'])} absent(s) du partage, {len(result['refused'])} refusé(s).")
+    if moved := sum(i["move"] for i in result["found"]):
+        typer.echo(f"{moved} chemin(s) {'corrigé(s)' if apply else 'à corriger'} dans la base : ces modèles étaient attendus hors du dossier des modèles.")
+    if not apply:
+        typer.echo("Simulation : rien n'a été écrit. Relancer avec --apply pour copier les fichiers.")
+
+
 def _echo_repair_plan(plan: dict) -> None:
     for c in plan["cells"]:
         depth = f", en remontant {c['depth']} remplacement(s) de plus" if c["depth"] else ""
@@ -2174,6 +2228,20 @@ def fund_rule_roll_cmd(today: str = typer.Option(None, "--today", help="Date AAA
             typer.echo(f"  {r['rule_id']} : conservée, le champion est refusé ({r['error']})")
         else:
             typer.echo(f"  {r['retired']} supprimée avec {r['purged_orders']} ordre(s) de l'ancien modèle, {r['created']} créée avec le champion (essai {r['trial_id']}).")
+
+
+@fund_app.command(name="pilot")
+def fund_pilot_cmd(
+    on: bool = typer.Option(None, "--on/--off", help="Ce PC fait (--on) ou ne fait pas (--off) le cycle des fonds ; sans option : l'état"),
+) -> None:
+    """Ce PC pilote-t-il les fonds (ADR 0048) ? Un seul PC doit faire le cycle du pilote automatique : celui qui pilote garde sa version
+    des fonds à la synchro, l'autre (`--off`) les reçoit sans les rejouer."""
+    from patrick.core import settings as settings_mod
+
+    if on is not None:
+        settings_mod.save({settings_mod.KEY_FUND_PILOT: None if on else False})
+    typer.echo("Ce PC pilote les fonds : il fait leur cycle et garde sa version à la synchronisation." if settings_mod.fund_pilot() else
+               "Ce PC ne pilote pas les fonds : il reçoit ceux de l'autre PC par la synchronisation sans faire leur cycle.")
 
 
 @fund_app.command(name="autopilot-off")

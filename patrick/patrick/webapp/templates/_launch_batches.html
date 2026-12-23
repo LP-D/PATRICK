@@ -3,6 +3,15 @@
    le formulaire bascule sur la direction ou la valeur exacte (ADR 0032). `value` (ML et DL) : les mêmes lots comptés pour la valeur exacte.
    `stale` = [{symbol, last}] : cibles sans cotation récente, retirées de tous les lots (un nouveau run serait refusé), listées en bas. #}
 <div class="profile-grid batch-grid">
+    {% if rl %}{% for key, symbols in (('never', rl.never), ('redo', rl.redo)) %}
+    <div class="profile-card batch-card{% if not symbols %} is-empty{% endif %}" data-help-host>
+        <button type="button" class="profile-main batch-main" data-batch="class" data-task="direction" data-rl="{{ key }}" data-symbols='{{ symbols | tojson }}'{% if not symbols %} disabled{% endif %}>
+            <span class="profile-name">{{ t('batch_rl_' ~ key ~ '_name') }}</span>
+        </button>
+        {% if key == 'redo' %}<span class="profile-desc" data-help="fold">{{ t('batch_rl_redo_desc') }}</span>{% endif %}
+        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_top_meta', n=symbols | length) if symbols else t('batch_nothing') }}</span></span>
+    </div>
+    {% endfor %}{% endif %}
     {% for c in by_class %}
     <div class="profile-card batch-card" data-help-host>
         <button type="button" class="profile-main batch-main" data-batch="class" data-task="direction" data-symbols='{{ c.symbols | tojson }}'>

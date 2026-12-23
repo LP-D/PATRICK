@@ -16,7 +16,13 @@ Une passe complète coûte une douzaine d'heures de processeur (~15 s par modèl
 nouvelle barre n'est à écrire). L'app et la tâche de nuit en faisaient chacune une, l'une après l'autre ou en même temps (2026-11-20 : le
 serveur à 90 % du processeur, la base disputée par deux écrivains). Un marqueur partagé (`live_pass.json`, dossier maison) dit qui a
 fini une passe et quand, ou qui en fait une : une autre passe complète terminée depuis moins de `PATRICK_LIVE_REFRESH_MIN_GAP_H` heures
-(12 par défaut, 0 = toujours refaire), ou en cours dans un processus vivant, dispense de refaire les prédictions.
+(12 par défaut, 0 = toujours refaire), ou en cours dans un processus vivant, dispense de refaire les prédictions, tant qu'aucun modèle n'attend
+le calcul d'une clôture plus récente.
+
+Un modèle est calculé une fois après chaque clôture de son marché, par la première passe qui arrive (ADR 0050, 22/12/2026) : `predict_live` note
+la dernière séance dont il a écrit le signal (`tracking/live_computed.py`), et une passe saute les modèles qui ont déjà la dernière clôture. Un
+actif n'est calculé que par un processus à la fois (`_reserved`). La nuit du 21 au 22/12, l'app et la tâche de nuit avaient calculé chacune les 848
+modèles des fonds, 5,7 h de travail en double.
 
 Depuis le 01/12/2026, une passe garde en mémoire les variables de chaque série déjà calculées (`features/column_memo.py`) : les horizons
 d'une même cible, et leurs barres de rattrapage du même jour, ne refont plus les mêmes ajustements (Kalman, Hurst, filtre particulaire).
@@ -30,24 +36,29 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
+from urllib.parse import quote
 
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
-from patrick.data.freshness import StaleTargetError
+from patrick.data.freshness import ShortHistoryError, StaleTargetError
+from patrick.data.session_calendar import classify_asset_class, last_closed_session
 from patrick.storage import cache_eviction
 from patrick.system import priority
+from patrick.system.interprocess_lock import LockTimeout, file_lock
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
-from patrick.tracking import relaunch_stats
+from patrick.tracking import live_computed, live_rows, relaunch_stats
 
 logger = logging.getLogger("patrick.live.refresh")
 
@@ -72,7 +83,9 @@ class PredictOutcome:
     started_at: str = ""
     finished_at: str = ""
     skipped: bool = False            # le modèle a disparu pendant la passe (champion remplacé, run supprimé) : ni réussite, ni échec
+                                     # (de même pour une cible à l'historique tronqué, `ShortHistoryError`)
     stale_target: bool = False       # sauté parce que sa cible n'a plus de cotation récente (`StaleTargetError`) : idem
+    up_to_date: bool = False         # sauté parce qu'il a déjà été calculé depuis la dernière clôture de son marché (ADR 0050) : idem
 
 
 @dataclass
@@ -144,8 +157,8 @@ def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None 
     try:
         conn = trackdb.connect(db_path)
         try:
-            last = {c.trial_id: (conn.execute("SELECT MAX(ts) FROM prediction WHERE trial_id = ? AND split = 'live'",
-                                              (c.trial_id,)).fetchone()[0] or "")[:10] for c in candidates}
+            latest = live_rows.latest_ts(conn, [c.trial_id for c in candidates])
+            last = {c.trial_id: latest.get(c.trial_id, "")[:10] for c in candidates}
         finally:
             conn.close()
     except Exception:
@@ -331,11 +344,12 @@ def _stop_for_low_space(free_bytes_fn, floor: int, remaining: int) -> str | None
 
 
 def _open_failure_tracker(db_path: str | None):
-    """Connexion qui sert à noter les échecs ; `None` si la base est inaccessible (la mesure ne doit jamais empêcher une prédiction)."""
+    """Connexion qui sert à noter les échecs et à lire ce qui est déjà calculé ; `None` si la base est inaccessible (ni l'un ni l'autre ne doit
+    empêcher une prédiction)."""
     try:
         return trackdb.connect(db_path)
     except Exception as exc:  # noqa: BLE001 -- mesure : jamais bloquante
-        logger.debug("suivi des échecs de prédiction indisponible : %s: %s", type(exc).__name__, exc)
+        logger.warning("suivi des prédictions indisponible (échecs non notés, rien n'est sauté) : %s: %s", type(exc).__name__, exc)
         return None
 
 
@@ -347,7 +361,7 @@ def _vanished(exc: BaseException) -> bool:
 def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=None,
                            db_path: str | None = None, on_item=None, track_failures: bool | None = None,
                            free_bytes_fn=None, check_every: int = DISK_CHECK_EVERY, pace=None, stop_at: datetime | None = None,
-                           clock=None) -> RunSummary:
+                           clock=None, once_per_close: bool | None = None) -> RunSummary:
     """Appelle `predict_live_fn(candidate.run_id, db_path=db_path)` pour
     chaque candidat, un par un. Une exception sur UN item ne doit JAMAIS
     interrompre le traitement des suivants -- try/except par item, erreur
@@ -365,6 +379,9 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
     entre les runs de même objectif/univers. `on_item(outcome)` : rappel de
     progression (affichage de l'avancement dans l'app).
 
+    `once_per_close` : sauter les modèles déjà calculés depuis la dernière clôture de leur marché, et réserver chaque actif le temps de son calcul
+    (ADR 0050). Par défaut seulement avec la vraie prédiction, comme `track_failures` ; `False` refait tout (`--force-predictions`).
+
     `track_failures` : noter dans la base (`live_failure`) les modèles qui échouent et effacer la note de ceux qui réussissent ; le conseiller de relance s'en sert
     (suggestion `inputs_lost`). Par défaut seulement avec la vraie prédiction : un `predict_live_fn` injecté (tests) n'écrit jamais dans la base.
 
@@ -375,6 +392,8 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
     (disque de la racine de données) seulement avec la vraie prédiction, ou si `free_bytes_fn` est donnée, comme `track_failures`."""
     if track_failures is None:
         track_failures = predict_live_fn is None
+    if once_per_close is None:
+        once_per_close = predict_live_fn is None
     guard = free_bytes_fn is not None or predict_live_fn is None
     if free_bytes_fn is None:
         free_bytes_fn = data_root_free_bytes
@@ -391,55 +410,97 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
         column_memo,  # variables d'une série calculées une fois pour tous les horizons de la passe
     )
 
-    with column_memo.activate() as memo:
-        summary = _predict_candidates(candidates, predict_live_fn, db_path, on_item, track_failures, guard, free_bytes_fn,
-                                      floor, check_every, pace, stop_at, clock)
+    conn = _open_failure_tracker(db_path) if track_failures or once_per_close else None
+    loop = _PassLoop(len(candidates), predict_live_fn, db_path, on_item, track_failures, guard, free_bytes_fn, floor, check_every, pace, stop_at,
+                     clock, conn)
+    try:
+        with column_memo.activate() as memo:
+            (loop.run_once_per_close if once_per_close else loop.run)(candidates)
+    finally:
+        if conn is not None:
+            conn.close()
     if memo.hits or memo.misses:
         logger.info("variables par série : %d relues, %d calculées (%d gardées, %.0f Mo)", memo.hits, memo.misses, len(memo),
                     memo.bytes / 1e6)
-    return summary
+    return loop.summary
 
 
-def _predict_candidates(candidates: list[PredictCandidate], predict_live_fn, db_path: str | None, on_item, track_failures: bool,
-                        guard: bool, free_bytes_fn, floor: int, check_every: int, pace, stop_at: datetime | None = None,
-                        clock=None) -> RunSummary:
-    """La boucle de `run_daily_predictions`, un candidat après l'autre."""
-    summary = RunSummary()
-    tracker = _open_failure_tracker(db_path) if track_failures else None
-    for index, candidate in enumerate(candidates):
-        if stop_at is not None and _past(stop_at, clock):
-            summary.stopped = (f"Heure limite atteinte ({stop_at.astimezone():%d/%m %H:%M}) : {len(candidates) - index} prédiction(s) reportée(s) "
-                               "à la prochaine passe, où les plus en retard passent en premier.")
-            logger.warning(summary.stopped)
-            break
-        if pace is not None:
-            pace()                      # passe lancée dans l'app : la navigation passe d'abord (`priority.wait_for_idle`)
-        if guard and index % check_every == 0:
-            stop = _stop_for_low_space(free_bytes_fn, floor, len(candidates) - index)
-            if stop:
-                summary.aborted = stop
-                break
+class _PassLoop:
+    """La boucle de `run_daily_predictions` : `step` traite un candidat, `run` les prend dans l'ordre reçu, `run_once_per_close` actif par actif
+    en sautant ceux qui sont à jour (ADR 0050)."""
+
+    def __init__(self, total: int, predict_live_fn, db_path: str | None, on_item, track_failures: bool, guard: bool, free_bytes_fn, floor: int,
+                 check_every: int, pace, stop_at: datetime | None, clock, conn):
+        self.total, self.predict_live_fn, self.db_path, self.on_item = total, predict_live_fn, db_path, on_item
+        self.guard, self.free_bytes_fn, self.floor, self.check_every, self.pace = guard, free_bytes_fn, floor, check_every, pace
+        self.stop_at, self.clock, self.conn = stop_at, clock, conn
+        self.tracker = conn if track_failures else None
+        self.summary, self.n_tried = RunSummary(), 0
+
+    @property
+    def over(self) -> bool:
+        return bool(self.summary.aborted or self.summary.stopped)
+
+    @property
+    def remaining(self) -> int:
+        return self.total - len(self.summary.outcomes)
+
+    def report(self, outcome: PredictOutcome) -> None:
+        self.summary.add(outcome)
+        if self.on_item is not None:
+            self.on_item(outcome)
+
+    def out_of_time(self) -> bool:
+        if self.stop_at is None or not _past(self.stop_at, self.clock):
+            return False
+        self.summary.stopped = (f"Heure limite atteinte ({self.stop_at.astimezone():%d/%m %H:%M}) : {self.remaining} prédiction(s) reportée(s) "
+                                "à la prochaine passe, où les plus en retard passent en premier.")
+        logger.warning(self.summary.stopped)
+        return True
+
+    def run(self, candidates: list[PredictCandidate]) -> None:
+        for candidate in candidates:
+            self.step(candidate)
+            if self.over:
+                return
+
+    def step(self, candidate: PredictCandidate) -> None:
+        """Prédit un candidat, sauf si l'heure limite est atteinte ou le disque plein (`over` passe alors à vrai)."""
+        if self.out_of_time():
+            return
+        if self.pace is not None:
+            self.pace()                      # passe lancée dans l'app : la navigation passe d'abord (`priority.wait_for_idle`)
+        if self.guard and self.n_tried % self.check_every == 0:
+            self.summary.aborted = _stop_for_low_space(self.free_bytes_fn, self.floor, self.remaining)
+            if self.summary.aborted:
+                return
+        self.n_tried += 1
+        self.report(self._predict(candidate))
+
+    def _predict(self, candidate: PredictCandidate) -> PredictOutcome:
         started_at = datetime.now(UTC).isoformat()
+        tracker = self.tracker
         logger.info("START target=%s horizon=%s run_id=%s", candidate.target, candidate.horizon,
                     candidate.run_id)
         try:
-            detail = predict_live_fn(candidate.run_id, db_path=db_path)
+            detail = self.predict_live_fn(candidate.run_id, db_path=self.db_path)
             finished_at = datetime.now(UTC).isoformat()
             logger.info("OK    target=%s horizon=%s run_id=%s y_pred=%s y_proba=%s "
                         "n_outcomes_updated=%s", candidate.target, candidate.horizon, candidate.run_id,
                         detail.get("y_pred"), detail.get("y_proba"), detail.get("n_outcomes_updated"))
-            outcome = PredictOutcome(candidate=candidate, ok=True, detail=detail,
-                                     started_at=started_at, finished_at=finished_at)
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
-        except StaleTargetError as exc:
-            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) : pas un défaut du modèle, et le relancer n'y changerait rien.
+            return PredictOutcome(candidate=candidate, ok=True, detail=detail, started_at=started_at, finished_at=finished_at)
+        except (StaleTargetError, ShortHistoryError) as exc:
+            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) ou dont il ne sert plus qu'un bout d'historique (CT=F depuis le
+            # 2026-12-10) : pas un défaut du modèle, et le relancer n'y changerait rien.
             # Une ligne au journal, aucune note `live_failure` (elle proposerait une relance sur /sante), la passe continue.
             logger.warning("SKIP  target=%s horizon=%s run_id=%s : %s", candidate.target, candidate.horizon, candidate.run_id, exc)
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
-            outcome = PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at,
-                                     finished_at=datetime.now(UTC).isoformat(), skipped=True, stale_target=True)
+            return PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at,
+                                  finished_at=datetime.now(UTC).isoformat(), skipped=True,
+                                  stale_target=isinstance(exc, StaleTargetError))
         except Exception as exc:
             finished_at = datetime.now(UTC).isoformat()
             if _vanished(exc):
@@ -449,32 +510,157 @@ def _predict_candidates(candidates: list[PredictCandidate], predict_live_fn, db_
                             candidate.run_id)
                 if tracker is not None:
                     relaunch_stats.clear_live_failure(tracker, candidate.run_id)
-                summary.add(PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at, finished_at=finished_at,
-                                           skipped=True))
-                if on_item is not None:
-                    on_item(summary.outcomes[-1])
-                continue
+                return PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at, finished_at=finished_at, skipped=True)
             disk_full = _is_disk_full(exc)
-            remaining = len(candidates) - index - 1
             if disk_full:
-                summary.aborted = (f"Disque plein pendant la prédiction de {candidate.target} (horizon {candidate.horizon}) : {exc}. Les {remaining} "
-                                   f"prédiction(s) suivante(s) échoueraient de même : arrêt. Libère de la place sur {_root_hint()} "
-                                   "(`patrick storage evict --feature-cache-gb 100`, anciennes sauvegardes) puis relance.")
-                logger.error(summary.aborted)  # un seul message, pas une traceback par cible
+                self.summary.aborted = (f"Disque plein pendant la prédiction de {candidate.target} (horizon {candidate.horizon}) : {exc}. Les "
+                                        f"{self.remaining - 1} prédiction(s) suivante(s) échoueraient de même : arrêt. Libère de la place sur "
+                                        f"{_root_hint()} (`patrick storage evict --feature-cache-gb 100`, anciennes sauvegardes) puis relance.")
+                logger.error(self.summary.aborted)  # un seul message, pas une traceback par cible
             else:
                 logger.exception("FAIL  target=%s horizon=%s run_id=%s", candidate.target,
                                  candidate.horizon, candidate.run_id)
-            outcome = PredictOutcome(candidate=candidate, ok=False, error=str(exc),
-                                     started_at=started_at, finished_at=finished_at)
             if tracker is not None and not disk_full:               # le disque n'est pas la faute du modèle : pas de note `live_failure`
                 relaunch_stats.record_live_failure(tracker, candidate.run_id, str(exc))
-        summary.add(outcome)
-        if on_item is not None:
-            on_item(outcome)
-        if summary.aborted:
-            break
-    if tracker is not None:
-        tracker.close()
+            return PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at, finished_at=finished_at)
+
+    # --- Un calcul par modèle après chaque clôture (ADR 0050) ---
+
+    def run_once_per_close(self, candidates: list[PredictCandidate]) -> None:
+        """Actif par actif, chacun réservé le temps de son calcul. Un actif réservé par un autre processus est laissé pour la fin : ses modèles
+        sont alors le plus souvent à jour. S'il reste réservé sans avancer, il est calculé quand même : un doublon vaut mieux qu'un signal
+        manquant."""
+        families: dict[str, list[PredictCandidate]] = {}
+        for c in candidates:
+            families.setdefault(split_run_label(c.target)[0], []).append(c)
+        waiting = self._visit(families)
+        last_progress = time.monotonic()
+        while waiting and not self.over and not self.out_of_time():
+            before = sum(map(len, waiting.values()))
+            waiting = self._visit(waiting)
+            if sum(map(len, waiting.values())) < before:
+                last_progress = time.monotonic()
+            elif waiting and time.monotonic() - last_progress > RESERVED_WAIT_MAX_S:
+                logger.warning("%s : réservés par un autre processus qui n'avance plus, calculés sans attendre.", ", ".join(waiting))
+                for members in waiting.values():
+                    self.run(self._due(members))
+                    if self.over:
+                        break
+                break
+            elif waiting:
+                time.sleep(RESERVED_POLL_S)
+        n_done = sum(o.up_to_date for o in self.summary.outcomes)
+        if n_done:
+            logger.info("%d modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits.", n_done)
+
+    def _visit(self, families: dict[str, list[PredictCandidate]]) -> dict[str, list[PredictCandidate]]:
+        """Calcule ce qui reste à faire de chaque actif libre ; renvoie, pour les actifs réservés ailleurs, les modèles encore à faire."""
+        busy = {}
+        for symbol, members in families.items():
+            due = self._due(members)
+            if not due:
+                continue
+            with _reserved(symbol, self.db_path) as ours:
+                if ours:
+                    self.run(self._due(due))             # relu sous la réservation : un autre processus vient peut-être de les finir
+                else:
+                    busy[symbol] = due
+            if self.over:
+                return {}
+        return busy
+
+    def _due(self, members: list[PredictCandidate]) -> list[PredictCandidate]:
+        """Les modèles à calculer ; les autres sont comptés comme faits (la progression avance)."""
+        due = []
+        for c in members:
+            if _is_due(self.conn, c, utc_now()):
+                due.append(c)
+            else:
+                now = datetime.now(UTC).isoformat()
+                self.report(PredictOutcome(candidate=c, ok=False, started_at=now, finished_at=now, skipped=True, up_to_date=True))
+        return due
+
+
+# --- Un calcul par modèle après chaque clôture de son marché (ADR 0050) ------------------------------------------------
+
+RESERVED_POLL_S = 5.0                # entre deux regards sur les actifs réservés par un autre processus
+RESERVED_WAIT_MAX_S = 3600.0         # sans aucun progrès de l'autre processus : bien plus que les modèles d'un actif
+
+
+def _is_due(conn, candidate: PredictCandidate, now: datetime) -> bool:
+    """Une séance de son marché s'est terminée depuis le dernier calcul du modèle. Base illisible : à calculer."""
+    if conn is None:
+        return True
+    try:
+        through = live_computed.through(conn, candidate.run_id)
+    except sqlite3.Error as exc:
+        logger.warning("trace du dernier calcul illisible pour %s : %s", candidate.run_id, exc)
+        return True
+    return through is None or through < last_closed_session(split_run_label(candidate.target)[0], "yfinance", now).isoformat()
+
+
+def asset_lock_path(target: str, db_path: str | None = None) -> Path:
+    """Verrou de l'actif d'une étiquette de cible, dans un dossier voisin de la base. Le préfixe évite les noms réservés de Windows (`CON`...)."""
+    return Path(f"{db_path or trackdb.default_db_path()}.live-locks") / f"asset-{quote(split_run_label(target)[0], safe='')}.lock"
+
+
+@contextmanager
+def _reserved(symbol: str, db_path: str | None) -> Iterator[bool]:
+    """Réserve un actif à ce processus le temps du bloc. Faux : un autre processus le tient. Le système libère le verrou d'un processus mort ;
+    un verrou impossible à poser (dossier en lecture seule...) n'empêche jamais une prédiction."""
+    lock, ours, held = file_lock(asset_lock_path(symbol, db_path)), True, False
+    try:
+        lock.__enter__()
+        held = True
+    except LockTimeout:
+        ours = False
+    except OSError as exc:
+        logger.warning("réservation de %s impossible, calcul sans elle : %s", symbol, exc)
+    try:
+        yield ours
+    finally:
+        if held:
+            lock.__exit__(None, None, None)
+
+
+def _venue(target: str) -> tuple[str, str]:
+    """Place de cotation d'une cible, pour savoir si d'autres actifs y ont coté : dans une même région du calendrier (Tokyo et Hong Kong, Paris et
+    Francfort), les jours fériés diffèrent. Un indice hors des États-Unis n'a pas de suffixe de place : il est seul dans la sienne."""
+    symbol = split_run_label(target)[0]
+    asset_class = classify_asset_class(symbol)
+    if symbol.startswith("^") and asset_class not in ("equities_us", "volatility_index"):
+        return asset_class, symbol
+    return asset_class, symbol.rpartition(".")[2] if "." in symbol else ""
+
+
+def predict_for_funds(candidates: list[PredictCandidate], run, db_path: str | None = None) -> RunSummary:
+    """Les prédictions utiles aux fonds, juste avant leur cycle : `run(candidats)` une fois, puis une seconde pour les modèles qui n'ont toujours
+    pas la dernière clôture de leur marché. Deux cas : le marché a clôturé pendant la phase (minuit UTC pour les cryptos et les devises), ou la
+    source n'avait pas encore la barre de cet actif alors que d'autres de la même place l'ont eue (sinon : jour férié, rien à redemander)."""
+    begun = utc_now()
+    summary = run(candidates)
+    if getattr(summary, "aborted", None) or getattr(summary, "stopped", None):
+        return summary
+    ended = utc_now()
+
+    def closed(candidate: PredictCandidate, now: datetime) -> date:
+        return last_closed_session(split_run_label(candidate.target)[0], "yfinance", now)
+
+    conn = _open_failure_tracker(db_path)
+    try:
+        due = [c for c in candidates if _is_due(conn, c, ended)]
+    finally:
+        if conn is not None:
+            conn.close()
+    still_due = {c.run_id for c in due}
+    open_venues = {_venue(c.target) for c in candidates if c.run_id not in still_due}
+    late = [c for c in due if closed(c, ended) > closed(c, begun) or _venue(c.target) in open_venues]
+    if late:
+        logger.info("%d modèle(s) des fonds sans la dernière clôture de leur marché : repris avant le cycle.", len(late))
+        again = run(late)
+        redone = {o.candidate.run_id: o for o in again.outcomes}
+        summary.outcomes = [redone.get(o.candidate.run_id, o) for o in summary.outcomes]
+        summary.aborted, summary.stopped = again.aborted, again.stopped
     return summary
 
 
@@ -546,6 +732,27 @@ def recent_pass(now: datetime | None = None) -> dict | None:
     return None
 
 
+def useless_pass(candidates: list[PredictCandidate], db_path: str | None = None) -> dict | None:
+    """`recent_pass`, sauf qu'une passe récente ne dispense plus de rien si un modèle attend le calcul d'une clôture plus récente : une passe finie
+    à 17 h aurait fait manquer le signal du soir (ADR 0050). Un modèle qui échoue depuis des jours faute de colonnes (`relaunch_stats.live_failure`)
+    ne compte pas : il échouerait encore."""
+    other = recent_pass()
+    if other is None or other["why"] != "recent":
+        return other
+    conn = _open_failure_tracker(db_path)
+    if conn is None:
+        return other
+    try:
+        now = utc_now()
+        n_due = sum(_is_due(conn, c, now) and relaunch_stats.live_failure(conn, c.run_id) is None for c in candidates)
+    finally:
+        conn.close()
+    if not n_due:
+        return other
+    logger.info("une autre passe est %s, mais %d modèle(s) n'ont pas la dernière clôture de leur marché : la passe se fait.", describe_pass(other), n_due)
+    return None
+
+
 def begin_pass(source: str) -> None:
     previous = read_pass_state()
     state = {k: previous[k] for k in _LAST_PASS if k in previous}
@@ -609,12 +816,12 @@ def _fund_cells(db_path: str | None = None) -> set[tuple[str, int]]:
 
     conn = trackdb.connect(db_path)
     try:
-        cells: set[tuple[str, int]] = set()
+        policies = {}                          # deux fonds aux mêmes règles (capital ou enveloppe différents) : une seule sélection
         for strategy in store.list_strategies(conn):
             stored = store.get_autopilot(conn, strategy["strategy_id"])
             if stored and stored.get("enabled"):
-                policy = dataclasses.replace(autopilot.Settings.from_dict(stored.get("settings")).selection, fresh_days=365)
-                cells |= {(m["target"], m["horizon"]) for m in selection.select_models(conn, policy)["selected"]}
+                policies[dataclasses.replace(autopilot.Settings.from_dict(stored.get("settings")).selection, fresh_days=365)] = None
+        cells: set[tuple[str, int]] = {(m["target"], m["horizon"]) for policy in policies for m in selection.select_models(conn, policy)["selected"]}
         for (config_json,) in conn.execute("SELECT config_json FROM fund_rule").fetchall():
             trial_id = json.loads(config_json).get("trial_id")
             row = conn.execute("SELECT run.target, run.horizon FROM trial JOIN run ON run.run_id = trial.run_id "
@@ -779,16 +986,16 @@ def _adopt_pass(other: dict) -> None:
 
 
 def _refresh_once(db_path: str | None = None) -> None:
-    other = recent_pass()
-    if other is not None:
-        logger.info("passe live non refaite : une autre passe est %s ; %s=0 pour forcer.", describe_pass(other), ENV_MIN_GAP_H)
-        _adopt_pass(other)
-        return
     conn = trackdb.connect(db_path)
     try:
         candidates = find_predictable_candidates(conn)
     finally:
         conn.close()
+    other = useless_pass(candidates, db_path)
+    if other is not None:
+        logger.info("passe live non refaite : une autre passe est %s ; %s=0 pour forcer.", describe_pass(other), ENV_MIN_GAP_H)
+        _adopt_pass(other)
+        return
     with _state_lock:
         _state.update(running=True, done=0, failed=0, judged=0, judged_right=0, total=len(candidates),
                       started_at=datetime.now(UTC).isoformat(), finished_at=None)
@@ -796,7 +1003,7 @@ def _refresh_once(db_path: str | None = None) -> None:
     def _progress(outcome: PredictOutcome) -> None:
         detail = outcome.detail or {}
         with _state_lock:
-            _state["done"] += 1
+            _state["done"] = min(_state["done"] + 1, _state["total"])      # un modèle repris avant le cycle des fonds passe deux fois ici
             _state["failed"] += 0 if outcome.ok or outcome.skipped else 1
             _state["judged"] += int(detail.get("n_outcomes_updated") or 0)
             _state["judged_right"] += int(detail.get("n_outcomes_right") or 0)
@@ -804,15 +1011,16 @@ def _refresh_once(db_path: str | None = None) -> None:
     first, rest = split_for_funds(candidates, db_path)
     if not first:
         first, rest = candidates, []             # aucun fonds concerné : tout, puis le cycle (l'ordre d'avant)
+    predict = partial(run_daily_predictions, db_path=db_path, on_item=_progress, pace=priority.wait_for_idle)
     try:
         with tracked_pass("app") as figures:
-            aborted = getattr(run_daily_predictions(first, db_path=db_path, on_item=_progress, pace=priority.wait_for_idle), "aborted", None)
+            aborted = getattr(predict_for_funds(first, predict, db_path), "aborted", None)
             try:
                 run_autopilots(db_path)          # les signaux utiles aux fonds sont écrits : le pilote automatique les traite sans attendre le reste
             except Exception:
                 logger.exception("autopilot cycle failed")
             if rest and not aborted:
-                aborted = getattr(run_daily_predictions(rest, db_path=db_path, on_item=_progress, pace=priority.wait_for_idle), "aborted", None)
+                aborted = getattr(predict(rest), "aborted", None)
             with _state_lock:
                 figures.update({k: _state[k] for k in _FIGURES}, completed=not aborted)      # un disque plein ne compte pas comme une passe faite
         refresh_pooled_signal(db_path)
