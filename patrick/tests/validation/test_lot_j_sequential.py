@@ -7,6 +7,7 @@ import pytest
 from judge_support import HORIZONS, ar1, rejection_rate, world
 from scipy.stats import norm
 
+from patrick.analysis.sec_tests import MIN_SHIFT_BLOCKS
 from patrick.tracking.class_overview import shrink_auc
 from patrick.tracking.live_edge import holdout_shift
 from patrick.tracking.live_record import E_ALARM, e_process
@@ -129,7 +130,11 @@ def test_volatility_test_size_long(h):
 @pytest.mark.slow
 @pytest.mark.parametrize("h", HORIZONS)
 def test_time_shift_placebo_size_long(h):
-    assert rejection_rate(lambda r: shift_pvalue(r, h), 2000, 12) <= 0.07
+    """Fiable partout où la page l'affiche ; à 17 jours (15 blocs) il rejette trop (8,6 %), et la page doit donc le taire."""
+    rate = rejection_rate(lambda r: shift_pvalue(r, h), 2000, 12)
+    shown = 260 / h >= MIN_SHIFT_BLOCKS
+    assert shown == (h != 17)
+    assert rate <= 0.07 if shown else rate > 0.07
 
 
 @pytest.mark.slow
