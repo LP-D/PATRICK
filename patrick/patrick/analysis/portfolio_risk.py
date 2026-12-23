@@ -357,7 +357,8 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     eq = sc.equity_from_returns(port.to_numpy())
     dd = sc.drawdown_series(eq)
     cov = _ledoit_wolf(df)
-    contrib = risk_contributions(w, cov)
+    es_part = rm.es_contributions(df, w)
+    contrib = [{**c, **es_part.get(c["symbol"], {"es": None, "es_share": None})} for c in risk_contributions(w, cov)]
     pvol = float(sum(c["contribution"] for c in contrib)) if contrib else None
     risk_rows = []
     for lvl in LEVELS:

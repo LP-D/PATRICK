@@ -195,8 +195,9 @@
                 h("span", { class: "ra-hbar-track", title: T("rk_c_share") + " " + pct(c.share, 1) }, [h("i", { style: { width: (c.share / mx * 100).toFixed(1) + "%", background: "var(--ra-c1)" } })]),
                 h("span", { class: "ra-hbar-val pk-mono", text: pct(c.share, 0) })]);
         })));
-        host.appendChild(table(T("rk_s_contrib"), [T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib")],
-            r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2)]; }), { num: [1, 2, 3, 4] }));
+        host.appendChild(table(T("rk_s_contrib"), [T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib"), T("rk_c_es_share"), T("rk_c_es_part")],
+            r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2), pct(c.es_share, 1), pct(c.es, 2)]; }), { num: [1, 2, 3, 4, 5, 6] }));
+        host.appendChild(PK.note(T("rk_es_hint")));
     }
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");
