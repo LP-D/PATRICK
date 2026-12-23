@@ -88,7 +88,7 @@ def test_the_cli_prints_the_manifest_as_json(tmp_path, monkeypatch):
     assert missing.exit_code != 0
 
 
-def test_the_manifest_records_the_threads_of_every_child_process(conn, monkeypatch):
+def test_the_manifest_records_the_threads_of_the_scan_and_its_children(conn, monkeypatch):
     """OP17 (23/12/2026) : les derniers chiffres d'un produit de matrices dépendent du nombre de fils BLAS ; il manquait au manifeste."""
     monkeypatch.setenv("OMP_NUM_THREADS", "2")
     monkeypatch.setenv("PATRICK_SCAN_JOBS", "4")

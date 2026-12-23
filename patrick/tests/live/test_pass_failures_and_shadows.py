@@ -272,3 +272,36 @@ def test_losing_the_order_of_the_pass_is_reported_like_any_failed_step(tmp_path,
     candidates = [_cand("AAA")]
     assert refresh.order_stalest_first(candidates, "x.db") == candidates and refresh.split_for_funds(candidates, "x.db") == ([], candidates)
     assert [m.split(" : ")[0] for m in caplog.messages] == ["ÉTAPE EN ÉCHEC step=ordre de passage", "ÉTAPE EN ÉCHEC step=modèles utiles aux fonds"]
+
+
+def test_an_unexpected_failure_of_the_upkeep_never_stops_the_pass(world, monkeypatch, caplog):
+    def boom(*a, **k):
+        raise RuntimeError("inattendu")
+    world.add("AAA")
+    monkeypatch.setattr(refresh.cache_eviction, "evict_feature_cache", boom)
+    assert refresh.trim_feature_cache() is None
+    assert refresh._stop_for_low_space(boom, 10, 1) is None
+    readings = iter([5])
+    assert refresh._stop_for_low_space(lambda: next(readings), 10, 1) is not None, "seconde mesure impossible : la première, trop basse, décide"
+    with monkeypatch.context() as m:
+        m.setattr(trackdb, "connect", boom)
+        assert refresh._open_failure_tracker(world.db) is None
+    steps = {m.split(" : ")[0] for m in caplog.messages if m.startswith("ÉTAPE EN ÉCHEC")}
+    assert steps == {"ÉTAPE EN ÉCHEC step=éviction du cache de variables", "ÉTAPE EN ÉCHEC step=mesure de l'espace libre",
+                     "ÉTAPE EN ÉCHEC step=suivi des échecs"}
+
+
+def test_a_paused_model_stays_in_the_health_check_between_two_tries(tmp_path, monkeypatch):
+    """Le contrôle ne regardait que deux jours ; une pause en dure trois : il serait redevenu vert sans que rien soit réparé."""
+    monkeypatch.undo()
+    conn = trackdb.connect(str(tmp_path / "h.db"))
+    trackdb.upsert_snapshot(conn, "s", "h", 0, 0, None)
+    detail = "Training pool columns missing from the fresh data: ['OJ=F_rsi_14d'] -- x"
+    for run_id, n, days in (("pause", 5, 3), ("quatre", 4, 3), ("abandonne", 9, 40)):
+        trackdb.create_run(conn, run_id, target=run_id, horizon=1, snapshot_id="s", config_json="{}", config_hash="h", git_sha="g", seed=1)
+        conn.execute("INSERT INTO live_failure(run_id, reason, detail, n, first_at, last_at) VALUES (?, 'missing_columns', ?, ?, datetime('now'), "
+                     "datetime('now', ?))", (run_id, detail, n, f"-{days} days"))
+    conn.commit()
+    assert relaunch_stats.recent_failure_count(conn) == 1
+    assert relaunch_stats.lost_series(conn) == [{"series": "OJ=F", "n_models": 1}]
+    conn.close()

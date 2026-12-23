@@ -3,7 +3,7 @@
 Réglage de ce PC `training_quiet_minutes` (page Santé) : N minutes sans clavier ni souris avant que l'entraînement tourne. Tant que la dernière
 frappe est plus récente, le run en cours s'arrête à son prochain point de pause -- les mêmes que le bouton « Pause » -- et reprend tout seul.
 
-Seul le worker d'entraînement le lit (`worker._pause_gate`, `_ProgressCapture`). Les passes de prédictions, de nuit ou de l'application, ne le
+Seul le worker d'entraînement le lit (`worker._pause_gate`). Les passes de prédictions, de nuit ou de l'application, ne le
 consultent jamais : un signal du jour ne se reporte pas. L'attente est inscrite dans `machine_idle`, donc hors de la durée du run."""
 from __future__ import annotations
 

@@ -377,6 +377,7 @@ def replace_legacy_champions(db_path: str | None = None) -> list[dict]:
 
 def shadow_round(db_path: str | None = None, **kwargs) -> dict:
     """Les ombres prédisent, puis celles qui le méritent prennent le titre : la même suite pour la nuit et pour l'application ouverte (CO28).
+    Elles restent les dernières servies : tant que des champions attendent, elles attendent aussi.
     `{"shadows", "promoted", "replaced"}` ; `kwargs` : ceux de `run_shadow_predictions`."""
     shadows = annex_step("challengers en ombre", lambda: run_shadow_predictions(db_path, **kwargs), {"n": 0})
     promoted = promote_shadows(db_path) if shadows["n"] else []
@@ -438,10 +439,8 @@ def trim_feature_cache() -> dict | None:
     """Ramène le cache de variables sous son plafond (réglage `feature_cache_max_gb`, 150 Go) : les fichiers les moins récemment lus
     d'abord, jamais ceux d'une heure ou moins. Seul ce cache : jamais la base (`evict_vol_cache`, `prune_db_caches` : elle ne se modifie
     pas pendant qu'un worker vit). Ne lève jamais ; renvoie le compte rendu de `evict_feature_cache`, ou `None` si l'éviction a échoué."""
-    try:
-        result = cache_eviction.evict_feature_cache()
-    except (OSError, ValueError, paths.DataRootUnavailable) as exc:         # racine de données absente, lecteur qui redémarre, index abîmé
-        logger.warning("éviction du cache de variables non faite : %s: %s", type(exc).__name__, exc)
+    result = annex_step("éviction du cache de variables", cache_eviction.evict_feature_cache)      # racine absente, lecteur qui redémarre...
+    if result is None:
         return None
     logger.info("cache de variables : %d fichier(s) retiré(s) (%s), plafond %s", result.get("removed_files", 0),
                 _gb(result.get("removed_bytes", 0)), _gb(result.get("cap", 0)))
@@ -461,20 +460,12 @@ def _eviction_sentence(result: dict | None) -> str:
 def _stop_for_low_space(free_bytes_fn, floor: int, remaining: int) -> str | None:
     """Mesure l'espace libre ; sous `floor`, évince le cache de variables et mesure de nouveau. `None` : assez de place (ou mesure
     impossible : elle ne doit jamais empêcher une prédiction, qui dira elle-même son erreur). Sinon le message d'arrêt, journalisé UNE fois."""
-    try:
-        free = free_bytes_fn()
-    except (OSError, paths.DataRootUnavailable) as exc:      # racine absente, lecteur qui redémarre : la mesure n'est pas un motif d'arrêt
-        logger.warning("espace libre non mesuré : %s: %s", type(exc).__name__, exc)
-        return None
-    if free >= floor:
+    free = annex_step("mesure de l'espace libre", free_bytes_fn)       # racine absente, lecteur qui redémarre : pas un motif d'arrêt
+    if free is None or free >= floor:
         return None
     logger.warning("Disque presque plein : %s libres sur %s (seuil %s) : éviction du cache de variables.", _gb(free), _root_hint(), _gb(floor))
     evicted = trim_feature_cache()
-    try:
-        free_after = free_bytes_fn()
-    except (OSError, paths.DataRootUnavailable) as exc:
-        logger.debug("espace libre non remesuré après l'éviction : %s: %s", type(exc).__name__, exc)
-        free_after = free
+    free_after = annex_step("mesure de l'espace libre", free_bytes_fn, free)
     if free_after >= floor:
         logger.info("Disque : %s libres après l'éviction, les prédictions continuent.", _gb(free_after))
         return None
@@ -488,11 +479,7 @@ def _stop_for_low_space(free_bytes_fn, floor: int, remaining: int) -> str | None
 def _open_failure_tracker(db_path: str | None):
     """Connexion qui sert à noter les échecs et à lire ce qui est déjà calculé ; `None` si la base est inaccessible (ni l'un ni l'autre ne doit
     empêcher une prédiction)."""
-    try:
-        return trackdb.connect(db_path)
-    except (sqlite3.Error, OSError) as exc:
-        logger.warning("suivi des prédictions indisponible (échecs non notés, rien n'est sauté) : %s: %s", type(exc).__name__, exc)
-        return None
+    return annex_step("suivi des échecs", lambda: trackdb.connect(db_path))
 
 
 def _vanished(exc: BaseException) -> bool:

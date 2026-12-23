@@ -73,7 +73,8 @@ def constraints_digest() -> str | None:
 def threads() -> dict:
     """Fils de calcul au lancement (OP17) : ils font bouger les derniers chiffres d'un produit de matrices. `blas` : ce processus ;
     `scan_child_blas` : ses enfants du scan, réglés sur la même valeur (`parallel.run_ordered`) ; `scan_jobs`, `parametric_jobs` : processus
-    demandés (la mémoire libre peut en réduire le nombre, sans changer les résultats du scan) ; `env` : variables qui les imposent."""
+    demandés (la mémoire libre peut en réduire le nombre, sans changer les résultats du scan ; ceux des modèles
+    de vol laissent joblib choisir leurs fils, non inscrits) ; `env` : variables qui les imposent."""
     from patrick.core import settings
     from patrick.pipeline import parallel
 
