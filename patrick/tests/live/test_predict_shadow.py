@@ -36,14 +36,14 @@ def test_shadow_predictions_run_for_every_shadow_and_survive_a_failure(tmp_path,
         return {}
 
     out = refresh.run_shadow_predictions(db_path, predict_live_fn=fake)
-    assert out == {"n": 2, "ok": 1, "failed": 1, "deferred": 0}
+    assert (out["n"], out["ok"], out["failed"], out["deferred"]) == (2, 1, 1, 0)
     assert sorted(calls) == [("a", "shadow"), ("b", "shadow")]
 
     import datetime as dt  # heure limite passée : les ombres restantes attendent la passe suivante
     calls.clear()
     limit = dt.datetime(2026, 12, 19, 21, 30, tzinfo=dt.UTC)
     out = refresh.run_shadow_predictions(db_path, predict_live_fn=fake, stop_at=limit, clock=lambda: limit)
-    assert out == {"n": 2, "ok": 0, "failed": 0, "deferred": 2} and calls == []
+    assert (out["n"], out["ok"], out["failed"], out["deferred"]) == (2, 0, 0, 2) and calls == []
 
 
 @pytest.mark.slow  # run complet puis trois prédictions : ~80 s

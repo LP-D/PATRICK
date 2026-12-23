@@ -9,6 +9,11 @@ from __future__ import annotations
 import sqlite3
 
 
+def key(run_id: str, split: str = "live") -> str:
+    """Le calcul d'une ombre (`split='shadow'`) est noté à part : promue champion, elle doit encore écrire le signal réel de cette clôture."""
+    return run_id if split == "live" else f"{split}:{run_id}"
+
+
 def record(conn: sqlite3.Connection, run_id: str, through: str) -> None:
     """Note que `run_id` vient d'être calculé sur des données qui vont jusqu'à la clôture `through` (`AAAA-MM-JJ`)."""
     with conn:
