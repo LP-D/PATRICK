@@ -273,7 +273,7 @@ def _help(args: argparse.Namespace, candidates: list[PredictCandidate]) -> int:
         rest = order_stalest_first(split_for_funds(candidates, args.db_path)[1], args.db_path)
         summary = run_daily_predictions(rest, db_path=args.db_path, stop_at=stop_at, clock=second_pass.memory_clock(stop_at))
     print_summary(summary)
-    return EXIT_DISK_FULL if summary.aborted else 1 if summary.failures else 0
+    return EXIT_DISK_FULL if summary.aborted else 0          # modèles en échec : déjà notés dans `live_failure` ; un autre code = un plantage
 
 
 def _beside(args: argparse.Namespace):

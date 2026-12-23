@@ -40,6 +40,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -569,6 +570,7 @@ class _PassLoop:
         self.tracker = conn if track_failures else None
         self.summary, self.n_tried = RunSummary(), 0
         self.computed_before: dict[str, str] = {}
+        self.wanted: list[PredictCandidate] = []            # rempli par `run_once_per_close`
 
     @property
     def over(self) -> bool:
@@ -586,6 +588,7 @@ class _PassLoop:
     def out_of_time(self) -> bool:
         if self.stop_at is None or not _past(self.stop_at, self.clock):
             return False
+        self._count_done_elsewhere()
         self.summary.stopped = (f"Heure limite atteinte ({self.stop_at.astimezone():%d/%m %H:%M}) : {self.remaining} prédiction(s) reportée(s) "
                                 "à la prochaine passe, où les plus en retard passent en premier.")
         logger.warning(self.summary.stopped)
@@ -677,6 +680,7 @@ class _PassLoop:
         if self.conn is not None:
             with contextlib.suppress(sqlite3.Error):                   # illisible : au pire un doublon
                 self.computed_before = live_computed.moments(self.conn)
+        self.wanted = candidates
         groups: dict[bool, dict[str, list[PredictCandidate]]] = {True: {}, False: {}}
         for c in candidates:
             groups[c.late].setdefault(split_run_label(c.target)[0], []).append(c)
@@ -703,8 +707,9 @@ class _PassLoop:
             logger.info("%d modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits.", n_done)
 
     def _just_done_elsewhere(self, c: PredictCandidate) -> bool:
-        """Calculé par un autre processus depuis le début de cette passe, et depuis la dernière clôture : la barre manque à la source (sinon le
-        modèle serait à jour), la redemander aussitôt donnerait le même signal. La passe suivante réessaiera."""
+        """Calculé par un autre processus depuis le début de cette passe, il y a moins de `JUST_DONE_S`, et depuis la dernière clôture : la barre
+        manque à la source (sinon le modèle serait à jour), la redemander aussitôt donnerait le même signal. Plus tard, on réessaie : elle est
+        peut-être arrivée."""
         if self.conn is None:
             return False
         try:
@@ -713,8 +718,15 @@ class _PassLoop:
             return False
         if moment is None or moment == self.computed_before.get(c.run_id):
             return False
+        if (self.now() - parse_utc(moment)).total_seconds() > JUST_DONE_S:
+            return False
         symbol = split_run_label(c.target)[0]
         return last_closed_session(symbol, "yfinance", parse_utc(moment)) == last_closed_session(symbol, "yfinance", self.now())
+
+    def _count_done_elsewhere(self) -> None:
+        """Heure limite : ce qu'un autre processus a calculé sans que cette passe y soit revenue est à jour, pas reporté. Lecture seule."""
+        seen = {o.candidate.run_id for o in self.summary.outcomes}
+        self._due([c for c in self.wanted if c.run_id not in seen], only_up_to_date=True)
 
     def _visit(self, families: list[tuple[str, list[PredictCandidate]]]) -> list[tuple[str, list[PredictCandidate]]]:
         """Calcule ce qui reste à faire de chaque actif libre ; renvoie, pour les actifs réservés ailleurs, les modèles encore à faire."""
@@ -730,32 +742,36 @@ class _PassLoop:
                     busy.append((symbol, due))
             if self.over:
                 return []
+            # Ce que l'autre processus vient de finir est compté tout de suite : le compte à rebours de /sante lit ces lignes.
+            busy = [(s, still) for s, models in busy if (still := self._due(models))]
         return busy
 
-    def _due(self, members: list[PredictCandidate]) -> list[PredictCandidate]:
-        """Les modèles à calculer ; les autres (déjà à jour, ou en pause après trop d'échecs) sont comptés comme faits (la progression avance)."""
-        due, n_done = [], 0
+    def _due(self, members: list[PredictCandidate], only_up_to_date: bool = False) -> list[PredictCandidate]:
+        """Les modèles à calculer ; les autres (déjà à jour, ou en pause après trop d'échecs) sont comptés comme faits (la progression avance).
+        `only_up_to_date` : ne compte que ceux qui sont à jour."""
+        due, done = [], Counter()
         for c in members:
             up_to_date = not _is_due(self.conn, c.run_id, c.target, self.now()) or self._just_done_elsewhere(c)
-            if not up_to_date and not (self.conn is not None and live_pause.is_paused(self.conn, c.run_id, self.now())):
+            if not up_to_date and (only_up_to_date or not (self.conn is not None and live_pause.is_paused(self.conn, c.run_id, self.now()))):
                 due.append(c)
                 continue
             if up_to_date:
-                n_done += 1
+                done[split_run_label(c.target)[0]] += 1
             else:
                 logger.info("EN PAUSE target=%s horizon=%s run_id=%s : %d jours d'échec ou plus, un essai tous les %d jours", c.target, c.horizon,
                             c.run_id, live_pause.PAUSE_AFTER, live_pause.RETRY_DAYS)
             now = datetime.now(UTC).isoformat()
             self.report(PredictOutcome(candidate=c, ok=False, started_at=now, finished_at=now, skipped=True, up_to_date=up_to_date,
                                        paused=not up_to_date))
-        if n_done:
-            logger.info("À JOUR target=%s n=%d", split_run_label(members[0].target)[0], n_done)      # compté par `night_report` pendant la passe
+        for symbol, n_done in done.items():
+            logger.info("À JOUR target=%s n=%d", symbol, n_done)      # compté par `night_report` pendant la passe
         return due
 
 
 # --- Un calcul par modèle après chaque clôture de son marché (ADR 0050) ------------------------------------------------
 
 RESERVED_POLL_S = 5.0                # entre deux regards sur les actifs réservés par un autre processus
+JUST_DONE_S = 3600.0                 # un modèle calculé ailleurs sans sa dernière clôture n'est pas retenté avant ce délai
 RESERVED_WAIT_MAX_S = 3600.0         # sans aucun progrès de l'autre processus : bien plus que les modèles d'un actif
 
 

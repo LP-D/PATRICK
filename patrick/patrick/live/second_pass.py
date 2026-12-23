@@ -71,9 +71,11 @@ def beside(script: str, arguments: list[str], log_file: str | None) -> Iterator[
     finally:
         if process is not None:
             try:
-                process.wait(timeout=END_WAIT.total_seconds())
+                code = process.wait(timeout=END_WAIT.total_seconds())
+                if code:
+                    logger.warning("ÉTAPE EN ÉCHEC step=seconde passe : code %s, détail dans son journal (suffixe -2)", code)
             except TimeoutExpired:
-                logger.warning("Seconde passe (pid %d) encore en cours après %s : arrêtée.", process.pid, END_WAIT)
+                logger.warning("ÉTAPE EN ÉCHEC step=seconde passe : pid %d encore en cours après %s, arrêtée.", process.pid, END_WAIT)
                 process.kill()
 
 

@@ -20,14 +20,14 @@ def launched(monkeypatch):
     calls = []
 
     class Process:
-        pid = 4242
+        pid, code = 4242, 0
 
         def __init__(self, command, **kwargs):
             calls.append(command)
 
         def wait(self, timeout=None):
             calls.append("attendue")
-            return 0
+            return self.code
 
     monkeypatch.setattr(second_pass, "Popen", Process)
     monkeypatch.setattr(second_pass, "free_bytes", lambda: 8 * GB)
@@ -122,3 +122,78 @@ def test_a_model_another_process_just_computed_is_not_redone_even_if_its_close_i
     again.conn.close()
     world.run(_cand("BBB"))
     assert world.calls == ["BBB_1"]
+
+
+def test_a_model_computed_elsewhere_hours_ago_is_tried_again(tmp_path, monkeypatch):
+    """La barre manquait à 23 h, elle est peut-être arrivée depuis : une passe de vingt heures ne la saute pas."""
+    from test_once_per_close import _cand, _World
+    world = _World(tmp_path, monkeypatch)
+    conn = trackdb.connect(world.db)
+    with conn:
+        conn.execute("INSERT INTO live_computed (run_id, through, computed_at) VALUES ('BBB_1', '2026-12-18', '2026-12-22 14:30:00')")
+    loop = refresh._PassLoop(1, None, world.db, None, False, False, None, 0, 1, None, None, None, conn)
+    assert loop._just_done_elsewhere(_cand("BBB")) is True, "une demi-heure"
+    world.now = dt.datetime(2026, 12, 22, 20, 0, tzinfo=dt.UTC)                   # même clôture (celle du 21), cinq heures plus tard
+    assert loop._just_done_elsewhere(_cand("BBB")) is False
+    conn.close()
+
+
+def _elsewhere(tmp_path, monkeypatch, stop_after: str):
+    """BBB est réservé par l'autre passe, qui le finit pendant que celle-ci calcule AAA ; l'heure limite tombe après `stop_after`."""
+    from lock_support import Holder
+    from test_once_per_close import _cand, _World
+    world = _World(tmp_path, monkeypatch)
+    plain, order = world.predict, []
+
+    def predict(run_id, db_path=None):
+        order.append(run_id)
+        if run_id == "AAA_1":
+            world.mark("BBB_1")
+        return plain(run_id, db_path)
+
+    monkeypatch.setattr(world, "predict", predict)
+    limit = dt.datetime(2026, 12, 22, 21, tzinfo=dt.UTC)
+    clock = lambda: limit if stop_after in order else limit - dt.timedelta(hours=1)
+    with Holder(world.lock("BBB")):
+        summary = world.run(_cand("BBB"), _cand("AAA"), _cand("BTC-USD"), stop_at=limit, clock=clock)
+    return world, summary
+
+
+def test_what_the_other_pass_did_is_not_counted_as_deferred_at_the_time_limit(tmp_path, monkeypatch):
+    world, summary = _elsewhere(tmp_path, monkeypatch, "AAA_1")
+    assert world.calls == ["AAA_1"]
+    assert [(o.candidate.target, o.up_to_date) for o in summary.outcomes] == [("AAA", False), ("BBB", True)]
+    assert "1 prédiction(s) reportée(s)" in summary.stopped, "BTC-USD seulement"
+
+
+def test_an_asset_never_reached_but_done_elsewhere_is_not_deferred_either(tmp_path, monkeypatch):
+    from test_once_per_close import _cand, _World
+    world = _World(tmp_path, monkeypatch)
+    plain, limit = world.predict, dt.datetime(2026, 12, 22, 21, tzinfo=dt.UTC)
+    monkeypatch.setattr(world, "predict", lambda run_id, db_path=None: (world.mark("BTC-USD_1"), plain(run_id, db_path))[1])
+    clock = lambda: limit if world.calls else limit - dt.timedelta(hours=1)
+    summary = world.run(_cand("AAA"), _cand("BBB"), _cand("BTC-USD"), stop_at=limit, clock=clock)
+    assert [(o.candidate.target, o.up_to_date) for o in summary.outcomes] == [("AAA", False), ("BTC-USD", True)]
+    assert "1 prédiction(s) reportée(s)" in summary.stopped
+
+
+def test_the_other_pass_s_work_is_counted_as_it_goes(tmp_path, monkeypatch):
+    """Le compte à rebours de /sante lit ces lignes pendant la nuit."""
+    _world, summary = _elsewhere(tmp_path, monkeypatch, "jamais")
+    assert [o.candidate.target for o in summary.outcomes] == ["AAA", "BBB", "BTC-USD"], "BBB noté avant l'actif suivant, pas à la fin"
+
+
+def test_a_second_pass_that_crashes_is_reported(monkeypatch, launched, caplog):
+    second_pass.set_passes(2)
+    monkeypatch.setattr(second_pass.Popen, "code", 3)
+    with second_pass.beside("x.py", [], None):
+        pass
+    assert "ÉTAPE EN ÉCHEC step=seconde passe" in caplog.text and "code 3" in caplog.text
+
+
+def test_failed_models_are_not_a_crash_of_the_helper(tmp_path, monkeypatch):
+    mod, db_path = _two_batches(tmp_path, monkeypatch)[:2]
+    failed = refresh.RunSummary()
+    failed.add(refresh.PredictOutcome(candidate=refresh.PredictCandidate("BBB", 5, "run_b", 2, "b.joblib"), ok=False, error="x"))
+    monkeypatch.setattr(mod, "run_daily_predictions", lambda batch, **kw: failed)
+    assert mod.main(["--db-path", db_path, "--skip-funds", "--helper"]) == 0
