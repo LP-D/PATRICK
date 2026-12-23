@@ -29,8 +29,10 @@ from datetime import UTC, datetime
 import numpy as np
 import pandas as pd
 
+from patrick.config.target_label import ALPHA_SEP
 from patrick.core import paths
 from patrick.core.clock import parse_utc, utc_today
+from patrick.data import requested_series, revisions
 from patrick.system.interprocess_lock import file_lock
 
 
@@ -257,7 +259,8 @@ class DataStore:
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
         return entries[-1]["snapshot_id"] if entries else None
 
-    def load(self, key: str, snapshot_id: str | None = None) -> pd.DataFrame:
+    def load(self, key: str, snapshot_id: str | None = None, columns: list[str] | None = None) -> pd.DataFrame:
+        """`columns` : seulement ces colonnes, sans décoder les autres (OP12 : 12,6 ms → 4,6 ms pour une colonne sur les vrais tableaux)."""
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
         # Kept in French: these messages are interpolated verbatim into
         # webapp/app.py's French HTTPException detail (f"Données de la
@@ -269,10 +272,24 @@ class DataStore:
             (e for e in entries if e["snapshot_id"] == snapshot_id), None)
         if entry is None:
             raise FileNotFoundError(f"Snapshot '{snapshot_id}' introuvable pour la clé '{key}'.")
-        df = pd.read_parquet(entry["path"])
+        df = pd.read_parquet(entry["path"], columns=columns)
         df.attrs["snapshot_id"] = entry["snapshot_id"]
         df.attrs["data_hash"] = entry["content_hash"]
         return df
+
+    def load_price(self, symbol: str) -> pd.Series:
+        """Les cours de `raw_<symbol>` lus seuls : la colonne du symbole, sinon `Close`, sinon la première."""
+        import pyarrow.parquet as pq
+
+        from patrick.data.sources.yfinance_source import clean_symbol
+
+        key = f"raw_{symbol}"
+        entry = self.latest_entry(key)
+        if entry is None:
+            raise FileNotFoundError(f"Aucun snapshot pour la clé '{key}'.")
+        names = pq.read_schema(entry["path"]).names
+        column = next((c for c in (clean_symbol(symbol), "Close") if c in names), names[0])
+        return self.load(key, entry["snapshot_id"], columns=[column])[column].dropna()
 
     def history_span(self, key: str) -> tuple[int, pd.Timestamp | None] | None:
         """`(nombre de lignes, première date)` de la dernière version de `key`, ou `None` si elle n'existe pas : lus dans l'index (`rows`, `date_min`, notés à
@@ -362,7 +379,10 @@ class DataStore:
     def _confirm(entries: list[dict], entry: dict, meta: dict) -> None:
         """Un contenu déjà là vient d'être produit de nouveau : il prend les champs du jour et redevient la dernière version. `confirmed_at`
         dit à la purge qu'un run en cours va peut-être citer cette version, si ancienne soit-elle."""
+        known = entry.get(requested_series.META)
         entry.update(meta, confirmed_at=datetime.now(UTC).isoformat())
+        if meta.get(requested_series.META):                  # deux univers, un même contenu : l'entrée se souvient des deux
+            entry[requested_series.META] = requested_series.merged(known, meta[requested_series.META])
         entries.remove(entry)
         entries.append(entry)
 
@@ -380,10 +400,14 @@ class DataStore:
     def _write_snapshot(self, key: str, df: pd.DataFrame, content_hash: str, previous: dict | None) -> dict:
         """Écrit le parquet d'une nouvelle version et renvoie sa ligne d'index, pas encore inscrite."""
         readjust = readjustment(previous, df, key) if previous else None
+        revised = self._revision(previous, df, key) if previous else None
         snapshot_date = utc_today().isoformat()
         path = self._snapshot_path(key, snapshot_date, content_hash)
         os.makedirs(self._partition_dir(snapshot_date), exist_ok=True)
         self._write_parquet(df, path)
+        if revised:
+            with contextlib.suppress(OSError, TimeoutError):          # journal d'appoint : il n'empêche jamais un enregistrement
+                revisions.record(self, key, revised, previous.get("snapshot_id"), f"{snapshot_date}__{self._safe_key(key)}__{content_hash}")
         return {
             "snapshot_id": f"{snapshot_date}__{self._safe_key(key)}__{content_hash}",
             "content_hash": content_hash,
@@ -392,6 +416,18 @@ class DataStore:
             "created_at": datetime.now(UTC).isoformat(),
             **({"readjusted_vs_previous": readjust} if readjust else {}),
         }
+
+    @staticmethod
+    def _revision(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
+        """Barres de la cible réécrites par le fournisseur depuis la version précédente (`data/revisions.py`)."""
+        symbol = key.removeprefix("raw_").partition(ALPHA_SEP)[0]
+        column = next((c for c in (symbol, symbol.replace("^", "IDX_").replace("-", "_")) if c in df.columns), None)
+        if not key.startswith("raw_") or column is None or not previous.get("path"):
+            return None
+        try:
+            return revisions.compare(pd.read_parquet(previous["path"], columns=[column])[column], df[column], NOISE_RTOL)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     # -- per-series last REAL observation (freshness) ----------------------
     # `ingest` joins the whole universe under `raw_<target>` and forward-fills

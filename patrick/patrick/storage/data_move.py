@@ -126,6 +126,8 @@ _TICK_FILES, _TICK_SECONDS = 200, 2.0             # fréquence d'écriture de l'
 # leur contenu, modèles, sauvegardes horodatées, caches de variables adressés par clé, archives).
 _MUTABLE_COMPONENTS = ("cache", "reports")
 _MUTABLE_FILES = ("store/_index.json", "store/_series_observations.json", "store/_provider_bars.json",
+                  "store/_requested_series.json", "store/_requested_series.json.lock",
+                  "store/_revisions.json", "store/_revisions.json.lock", "store/_quarantine.json", "store/_quarantine.json.lock",
                   "store/_index.json.lock", "store/_series_observations.json.lock", "store/_provider_bars.json.lock")     # verrous de `data.store.update_json`
 _INDEX_REL = "store/_index.json"
 _PENDING = ("switching", "switched", "finalizing")   # états du journal d'un déplacement qui n'est pas terminé ni annulé

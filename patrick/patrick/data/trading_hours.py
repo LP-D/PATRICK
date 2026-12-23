@@ -11,14 +11,16 @@ Deux notions à ne pas confondre :
 Les horaires changent. Chaque place a une suite de périodes `Schedule(since=...)` : la dernière dont `since` <= jour s'applique
 (changements connus dans `CHANGES`). Pour une classe d'actifs qui regroupe plusieurs places (Europe, Asie-Pacifique...), la fenêtre
 les couvre à peu près ; quand le symbole désigne sa place (suffixe Yahoo, indice connu), ce sont les horaires de cette place.
-Approximations assumées : pauses de midi des places asiatiques ignorées, jours fériés non listés (détectés par
-`session_calendar.market_open_now`), demi-séances ignorées.
+Pauses de midi des places asiatiques : `LUNCH`, sans effet sur la clôture. Jours fériés et demi-séances : `data/exchange_holidays.py`, pour les
+places et les années dont le calendrier officiel a été relevé ; ailleurs, un férié est détecté par `session_calendar.market_open_now`.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+
+from patrick.data import exchange_holidays
 
 REGULAR, EXTENDED, CLOSED = "regular", "extended", "closed"
 
@@ -113,6 +115,15 @@ _INDEX_VENUE = {
     "^GSPTSE": "to", "^BVSP": "sa", "^MXX": "mx", "^MERV": "ba",
 }
 
+# Pause de midi, heure locale (AM19) : aucune cotation, la place est fermée pour l'affichage. La clôture du jour n'en dépend pas.
+# Tokyo : jpx.co.jp ; Hong Kong : hkex.com.hk ; Shanghai : sse.com.cn (Shenzhen a les mêmes horaires) ; Singapour : règlement SGX ; Kuala Lumpur :
+# pages d'aide de courtiers. Jakarta n'y est pas : aucune source fiable trouvée.
+LUNCH: dict[str, tuple[time, time]] = {
+    "t": (time(11, 30), time(12, 30)), "hk": (time(12, 0), time(13, 0)), "ss": (time(11, 30), time(13, 0)), "sz": (time(11, 30), time(13, 0)),
+    "si": (time(12, 0), time(13, 0)), "kl": (time(12, 30), time(14, 30)),
+}
+US_HALF_DAY_LATE_END = time(17, 0)                  # après-clôture un jour écourté (NYSE Arca), au lieu de 20 h
+
 # Changements d'horaires connus, du plus ancien au plus récent : (premier jour, place, ce qui change).
 CHANGES: tuple[tuple[date, str, str], ...] = (
     (TOKYO_CLOSE_CHANGE, "t", "Bourse de Tokyo : séance prolongée de 15 h à 15 h 30 (heure de Tokyo)."),
@@ -175,12 +186,18 @@ def regular_close_utc(key: str, session_date: date) -> datetime | None:
     sched = schedule_on(key, session_date)
     if sched is None:
         return None
-    return datetime.combine(session_date, sched.close, tzinfo=ZoneInfo(sched.tz)).astimezone(UTC)
+    close = exchange_holidays.half_close(key, session_date) or sched.close
+    return datetime.combine(session_date, close, tzinfo=ZoneInfo(sched.tz)).astimezone(UTC)
+
+
+def is_trading_day(key: str, day: date) -> bool:
+    """Jour ouvré, hors jours fériés connus de la place."""
+    return day.weekday() < 5 and exchange_holidays.special_day(key, day) != "closed"
 
 
 def session_state(key: str, now: datetime) -> str | None:
     """`regular` (séance principale), `extended` (négociable hors séance principale : pré-ouverture, après-clôture, nuit) ou
-    `closed` à l'instant `now` (aware), du lundi au vendredi ; None pour une clé inconnue. La séance de nuit qui commence le soir
+    `closed` à l'instant `now` (aware), du lundi au vendredi, fériés et demi-séances connus compris, fermé à la pause de midi ; None pour une clé inconnue. La séance de nuit qui commence le soir
     appartient au jour ouvré suivant : elle n'existe donc ni le vendredi soir ni le samedi soir, mais le dimanche soir oui."""
     zone = zone_of(key)
     sched = schedule_on(key, now.astimezone(zone).date()) if zone is not None else None
@@ -188,16 +205,20 @@ def session_state(key: str, now: datetime) -> str | None:
         return None
     local = now.astimezone(zone)
     day, at = local.date(), local.time()
-    if day.weekday() < 5:
-        if sched.open <= at < sched.close:
-            return REGULAR
-        if any(start <= at < end for start, end in sched.extended):
+    if is_trading_day(key, day):
+        early = exchange_holidays.half_close(key, day)
+        if sched.open <= at < (early or sched.close):
+            lunch = LUNCH.get(key)
+            return CLOSED if lunch and lunch[0] <= at < lunch[1] else REGULAR
+        extended = sched.extended if early is None else tuple(
+            (early, US_HALF_DAY_LATE_END) if start == sched.close else (start, end) for start, end in sched.extended)
+        if any(start <= at < end for start, end in extended):
             return EXTENDED
         if sched.overnight and at < sched.overnight[1]:
             return EXTENDED
     following = day + timedelta(days=1)
     nxt = schedule_on(key, following)
-    if nxt is not None and nxt.overnight and at >= nxt.overnight[0] and following.weekday() < 5:
+    if nxt is not None and nxt.overnight and at >= nxt.overnight[0] and is_trading_day(key, following):
         return EXTENDED
     return CLOSED
 

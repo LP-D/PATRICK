@@ -124,7 +124,6 @@ def hrp_overview(as_of=None, lookback: int = 252, min_obs: int = 60, store=None,
     en tire directement ses variances inverses et ses distances de
     correlation. `covariance`/`shrinkage` sont renvoyes pour affichage."""
     from patrick.config import defaults as D
-    from patrick.data.sources.yfinance_source import clean_symbol
     from patrick.data.store import DataStore
 
     store = store or DataStore()
@@ -135,11 +134,7 @@ def hrp_overview(as_of=None, lookback: int = 252, min_obs: int = 60, store=None,
         if not store.exists(cache_key):
             skipped.append(symbol)
             continue
-        df = store.load(cache_key)
-        col = clean_symbol(symbol)
-        if col not in df.columns:
-            col = "Close" if "Close" in df.columns else df.columns[0]
-        prices[symbol] = df[col].dropna()
+        prices[symbol] = store.load_price(symbol)
 
     if not prices:
         return {"weights": pd.Series(dtype=float), "skipped": sorted(skipped), "as_of": as_of, "n_assets": 0}
