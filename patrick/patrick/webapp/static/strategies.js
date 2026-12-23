@@ -92,7 +92,7 @@
     function specOf(f) {
         var spec = { name: f.name, symbols: f.symbols.slice(), benchmark: f.benchmark, start: f.start, end: f.end, oos_start: f.oos || null,
                      capital: f.capital, template: f.template, params: f.params, costs: f.costs, execution: f.execution, risk: f.risk,
-                     robustness: { random: f.robustness.random, bootstrap: f.robustness.bootstrap, grid: null }, allow_yahoo: f.allow_yahoo };
+                     robustness: { random: f.robustness.random, bootstrap: f.robustness.bootstrap, neighbourhood: !!f.robustness.neighbourhood, grid: null }, allow_yahoo: f.allow_yahoo };
         if (f.template === "fixed_mix") spec.weights = f.weights;
         if (f.events) spec.events = f.events;
         if (f.rules) spec.rules = f.rules;
@@ -112,6 +112,20 @@
     function verdictTone(state) { return state === "robust" ? "ok" : (state === "fragile" ? "warning" : "error"); }
     function checkTone(ok) { return ok === true ? "ok" : (ok === false ? "error" : "disabled"); }
 
+    // Valeur d'un résultat enregistré : « non calculé » si le champ n'existait pas encore quand l'étude a été enregistrée, sinon `format(valeur)`.
+    function shown(obj, key, format, missing) { return !obj || obj[key] === undefined ? missing : format(obj[key]); }
+
+    // Probabilité estimée par `n` tirages : aucun cas observé ne veut pas dire impossible, seulement plus rare que 1 sur n.
+    function drawnShare(p, n) { return p === 0 && n ? { below: true, value: 1 / n } : { below: false, value: p }; }
+
+    // Même valeur à l'arrondi machine près : une grille de 0 à 1 par pas de 0,1 contient 0,30000000000000004.
+    function sameValue(a, b) { return a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a))); }
+
+    // Le réglage de l'étude fait-il partie des valeurs de la grille ? Sinon aucune case n'est marquée et la page le dit.
+    function isOnGrid(grid, params) {
+        return !!(grid && grid.axes && grid.axes.length) && grid.axes.every(function (a) { return a.values.some(function (v) { return sameValue(v, params[a.param]); }); });
+    }
+
     // Courbe ramenée à 100 au premier point connu (comparaison de plusieurs études).
     function rebase(values) {
         var first = null;
@@ -123,7 +137,8 @@
     }
 
     var api = { operandText: operandText, conditionText: conditionText, groupText: groupText, gridMatrix: gridMatrix, signedIntensity: signedIntensity,
-                toCsv: toCsv, tradesCsv: tradesCsv, parseSymbols: parseSymbols, specOf: specOf, verdictTone: verdictTone, checkTone: checkTone, rebase: rebase };
+                toCsv: toCsv, tradesCsv: tradesCsv, parseSymbols: parseSymbols, specOf: specOf, verdictTone: verdictTone, checkTone: checkTone, rebase: rebase,
+                shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue };
     if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
     // ------------------------------------------------------------------ page
@@ -169,6 +184,11 @@
         return el;
     }
     function hint(text) { return h("p", { class: "hint", "data-keep": "", text: text }); }
+    // Explication longue : repliée derrière un « ? » par le système d'aide commun (help.js), après le titre qui la précède.
+    function explain(text) { return h("p", { class: "hint", "data-st-explain": "", text: text }); }
+    function foldExplanations(pane) {
+        if (root.PatrickHelp) Array.prototype.forEach.call(pane.querySelectorAll("[data-st-explain]"), function (el) { root.PatrickHelp.scan(el); });
+    }
     function clear(el) { el.textContent = ""; return el; }
     function badge(text, tone) { return h("span", { class: "status-badge status-" + tone, text: text }); }
 
@@ -199,7 +219,7 @@
         return { name: t("st_default_name"), symbols: ["SPY"], benchmark: "", start: yearsAgo(20), end: today(), oos: yearsAgo(5), capital: 10000,
                  template: "sma_cross", params: {}, weights: {}, events: { source: "earnings", dates: "" }, risk: {}, sizing: {}, decision: "", rebalance: "",
                  costs: { commission: 0.10, min_fee: 1, fixed: 0, slippage: 5, borrow: 1, cash_rate: 2, financing_spread: 1 },
-                 execution: { lag: 1, at: "close" }, robustness: { random: true, bootstrap: true, grid: { x: { param: "", min: "", max: "", steps: 6 }, y: { param: "", min: "", max: "", steps: 5 } } },
+                 execution: { lag: 1, at: "close" }, robustness: { random: true, bootstrap: true, neighbourhood: false, grid: { x: { param: "", min: "", max: "", steps: 6 }, y: { param: "", min: "", max: "", steps: 5 } } },
                  allow_yahoo: true, rules: null };
     }
 
@@ -533,7 +553,8 @@
         return h("fieldset", { class: "st-block" }, [h("legend", { text: t("st_robust_h") }),
             h("div", { class: "st-row st-wrap" }, [
                 h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.random, onchange: function (e) { r.random = e.target.checked; remember(); } }), t("st_rob_random")]),
-                h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.bootstrap, onchange: function (e) { r.bootstrap = e.target.checked; remember(); } }), t("st_rob_bootstrap")])]),
+                h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.bootstrap, onchange: function (e) { r.bootstrap = e.target.checked; remember(); } }), t("st_rob_bootstrap")]),
+                numeric.length && !f.rules ? h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.neighbourhood, onchange: function (e) { r.neighbourhood = e.target.checked; remember(); } }), t("st_rob_neighbourhood")]) : null]),
             numeric.length && !f.rules ? axis("x") : hint(t("st_grid_unavailable")), numeric.length && !f.rules && r.grid.x.param ? axis("y") : null,
             hint(t("st_robust_hint"))]);
     }
@@ -572,7 +593,7 @@
         if (spec.execution) f.execution = Object.assign(f.execution, spec.execution);
         if (spec.risk) Object.keys(spec.risk).forEach(function (k) { if (spec.risk[k] !== null) f.risk[k] = spec.risk[k]; });
         if (spec.sizing) f.sizing = Object.assign({}, spec.sizing);
-        if (spec.robustness) { f.robustness.random = spec.robustness.random !== false; f.robustness.bootstrap = spec.robustness.bootstrap !== false; if (spec.robustness.grid) f.robustness.grid = Object.assign(f.robustness.grid, spec.robustness.grid); }
+        if (spec.robustness) { f.robustness.random = spec.robustness.random !== false; f.robustness.bootstrap = spec.robustness.bootstrap !== false; f.robustness.neighbourhood = !!spec.robustness.neighbourhood; if (spec.robustness.grid) f.robustness.grid = Object.assign(f.robustness.grid, spec.robustness.grid); }
         if (!tplMeta(f.template)) f.template = "custom";
         state.form = f; remember(); renderForm();
         root.scrollTo({ top: appEl.offsetTop, behavior: "smooth" });
@@ -632,6 +653,12 @@
             h("ul", { class: "st-checks" }, v.checks.map(function (c) {
                 return h("li", {}, [badge(c.ok === true ? "✓" : (c.ok === false ? "✗" : "–"), checkTone(c.ok)), " ", t("st_chk_" + c.key)]);
             }))]);
+    }
+
+    function fewTrades(r) {
+        var ts = r.trade_stats || {};
+        if (ts.independent === undefined || ts.independent >= ts.independent_min) return null;
+        return h("p", { class: "st-row" }, [badge(t("st_few_badge"), "warning"), h("span", { text: t("st_few_line", { n: ts.independent, c: ts.count, m: ts.independent_min }) })]);
     }
 
     function kpis(r) {
@@ -717,9 +744,15 @@
         var ts = r.trade_stats || {};
         var stats = h("dl", { class: "st-metrics" }, [["st_t_count", fmt(ts.count || 0, 0)], ["st_t_win", pct(ts.win_rate)], ["st_t_avg", pct(ts.avg_return, 2)], ["st_t_median", pct(ts.median_return, 2)],
             ["st_t_avg_win", money(ts.avg_win)], ["st_t_avg_loss", money(ts.avg_loss)], ["st_t_pf", num(ts.profit_factor)], ["st_t_expect", money(ts.expectancy)],
-            ["st_t_days", fmt(ts.avg_days, 1)], ["st_t_best", pct(ts.best)], ["st_t_worst", pct(ts.worst)], ["st_t_streak", fmt(ts.max_losing_streak, 0)]].reduce(function (acc, row) {
+            ["st_t_days", fmt(ts.avg_days, 1)], ["st_t_best", pct(ts.best)], ["st_t_worst", pct(ts.worst)], ["st_t_streak", fmt(ts.max_losing_streak, 0)],
+            ["st_t_indep", shown(ts, "independent", function (v) { return fmt(v, 0); }, ts.count ? t("st_not_computed") : "—")]].reduce(function (acc, row) {
             return acc.concat([h("dt", { text: t(row[0]) }), h("dd", { text: row[1] })]);
         }, []));
+        var top = ts.top, topLine = null;
+        if (ts.count) {
+            topLine = [h("h3", { text: t("st_top_h") }), explain(t("st_top_hint")), hint(!top ? t("st_not_computed") : t("st_top_" + top.state,
+                { n: top.n, a: money(top.pnl), b: money(top.total), c: money(top.rest), p: pct(top.share, 0) }))];
+        }
         var contrib = r.contributions.slice(0, 30);
         var cHost = contrib.length > 1 ? paint(chartBox(t("st_contrib_h")), { type: "bar", values: contrib.map(function (c) { return c.pnl; }), labels: contrib.map(function (c) { return c.symbol; }), height: 200,
             yFmt: function (v) { return money(v); }, tipFmt: function (v) { return money(v); } }) : null;
@@ -756,7 +789,7 @@
         });
         var csv = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_export_trades"), onclick: function () { download("operations.csv", tradesCsv(r.trades)); } });
         var byYear = r.costs.by_year;
-        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_trade_stats_h") }), stats,
+        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_trade_stats_h") }), explain(t("st_indep_hint")), stats].concat(topLine || [], [
             cHost ? h("h3", { text: t("st_contrib_h") }) : null, cHost,
             td ? h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_tdist_h") }), distHost]), h("div", {}, [h("h3", { text: t("st_qq_h") }), qqHost])]) : null,
             td ? hint(t("st_tdist_line", { n: fmt(td.n, 0), s: num(td.skew), k: num(td.excess_kurtosis), p: td.jarque_bera_p === null ? "—" : num(td.jarque_bera_p, 3),
@@ -766,18 +799,19 @@
             h("div", { class: "table-scroll st-trades" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, rows)])]),
             list.length > 500 ? hint(t("st_trades_more", { n: list.length - 500 })) : null,
             h("h3", { text: t("st_costs_year_h") }),
-            h("p", { class: "hint", text: Object.keys(byYear).map(function (y) { return y + " : " + money(byYear[y]); }).join(" · ") || "—" })]);
+            h("p", { class: "hint", text: Object.keys(byYear).map(function (y) { return y + " : " + money(byYear[y]); }).join(" · ") || "—" })]));
     }
 
     function riskTab(r) {
         var s = r.summary, b = r.benchmark && r.benchmark.metrics;
         var rows = [["st_r_total", "total_return", pct], ["st_r_cagr", "cagr", pct], ["st_r_vol", "vol", pct], ["st_r_sharpe", "sharpe", num], ["st_r_sortino", "sortino", num],
-            ["st_r_calmar", "calmar", num], ["st_r_mdd", "max_dd", pct], ["st_r_longest", "longest_dd_days", function (v) { return fmt(v, 0); }], ["st_r_best_day", "best_day", pct],
+            ["st_r_calmar", "calmar", num], ["st_r_mdd", "max_dd", pct], ["st_r_ulcer", "ulcer", pct], ["st_r_martin", "martin", num], ["st_r_longest", "longest_dd_days", function (v) { return fmt(v, 0); }], ["st_r_best_day", "best_day", pct],
             ["st_r_worst_day", "worst_day", pct], ["st_r_var", "var95", function (v) { return pct(v, 2); }], ["st_r_cvar", "cvar95", function (v) { return pct(v, 2); }],
             ["st_r_skew", "skew", num], ["st_r_kurt", "kurtosis", num], ["st_r_hit", "hit_days", pct]];
         var head = h("tr", {}, [h("th", { text: "" }), h("th", { class: "n", text: r.spec.name }), b ? h("th", { class: "n", text: t("st_bench") + " · " + r.benchmark.label }) : null]);
         var body = rows.map(function (row) {
-            return h("tr", {}, [h("td", { text: t(row[0]) }), h("td", { class: "n", text: row[2](s[row[1]]) }), b ? h("td", { class: "n", text: row[2](b[row[1]]) }) : null]);
+            return h("tr", {}, [h("td", { text: t(row[0]) }), h("td", { class: "n", text: shown(s, row[1], row[2], t("st_not_computed")) }),
+                b ? h("td", { class: "n", text: shown(b, row[1], row[2], t("st_not_computed")) }) : null]);
         });
         var vs = (r.benchmark && r.benchmark.versus) || {};
         var vsList = Object.keys(vs).length ? h("dl", { class: "st-metrics" }, [["st_vs_beta", num(vs.beta)], ["st_vs_alpha", pct(vs.alpha)], ["st_vs_corr", num(vs.correlation)],
@@ -790,11 +824,81 @@
             }))]);
         var uni = h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [t("st_col_symbol"), t("st_col_first"), t("st_col_last"), t("st_col_source")].map(function (c) { return h("th", { text: c }); }))]),
             h("tbody", {}, r.universe.map(function (u) { return h("tr", {}, [h("td", { text: u.symbol }), h("td", { text: u.first }), h("td", { text: u.last }), h("td", { text: u.source })]); }))]);
-        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_risk_h") }), h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, body)])]),
+        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_risk_h") }), explain(t("st_ulcer_hint")), h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, body)])]),
             vsList ? h("h3", { text: t("st_vs_h") }) : null, vsList, vsList ? hint(t("st_vs_hint")) : null,
             h("h3", { text: t("st_dd_table_h") }), h("div", { class: "table-scroll" }, [dd]),
             h("h3", { text: t("st_universe_used") }), h("div", { class: "table-scroll" }, [uni]),
             r.missing.length ? h("p", { class: "st-error", text: t("st_missing", { s: r.missing.join(", ") }) }) : null]);
+    }
+
+    // Carte de chaleur du Sharpe : la valeur est écrite dans chaque case (la couleur ne fait que la rappeler), le réglage de l'étude porte un ◆.
+    function heatmap(grid, params) {
+        var mx = gridMatrix(grid, "sharpe");
+        if (!mx) return null;
+        function value(v) { return Number(v).toLocaleString(lang, { maximumFractionDigits: 4 }); }
+        var head = h("tr", {}, [h("th", { text: mx.y ? "" : t("st_p_" + mx.x.param) })].concat(mx.x.values.map(function (v) { return h("th", { class: "n", scope: "col", text: value(v) }); })));
+        var rows = mx.rows.map(function (row, i) {
+            var yv = mx.y ? mx.y.values[i] : null;
+            return h("tr", {}, [h("th", { scope: "row", text: mx.y ? value(yv) : t("st_r_sharpe") })].concat(row.map(function (v, j) {
+                var k = signedIntensity(v, mx.min, mx.max);
+                var mine = sameValue(params[mx.x.param], mx.x.values[j]) && (!mx.y || sameValue(params[mx.y.param], yv));
+                var text = v === null ? "—" : num(v);
+                return h("td", { class: "n st-heat" + (mine ? " st-mine" : ""), "aria-label": mine ? t("st_heat_mine", { v: text }) : null,
+                    style: "--heat:" + Math.round(Math.abs(k) * 70) + "%;--heat-col:var(" + (k >= 0 ? "--pos" : "--neg") + ")", text: (mine ? "◆ " : "") + text });
+            })));
+        });
+        // Les noms des axes sont au-dessus : dans le coin du tableau, ils repoussaient les valeurs hors d'un petit écran.
+        return h("div", {}, [mx.y ? hint(t("st_heat_axes", { y: t("st_p_" + mx.y.param), x: t("st_p_" + mx.x.param) })) : null,
+            h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-grid" }, [h("thead", {}, [head]), h("tbody", {}, rows)])])]);
+    }
+
+    function sharpeGapParts(r) {
+        var g = r.robustness.sharpe_gap;
+        var out = [h("h3", { text: t("st_gap_h") }), explain(t("st_gap_hint"))];
+        if (!g) return out.concat([hint(t("st_not_computed"))]);
+        if (!g.available) return out.concat([hint(t("st_gap_no_" + g.reason))]);
+        return out.concat([hint(t("st_gap_line", { g: num(g.gap), lo: num(g.low), hi: num(g.high), p: num(g.p_value, 3) }) + " " + t(g.p_value <= 0.05 ? "st_gap_yes" : "st_gap_no")),
+            hint(t("st_gap_basis", { d: fmt(g.days, 0), s: g.start, n: fmt(g.n, 0), b: g.block }))]);
+    }
+
+    function delayParts(r) {
+        var d = r.robustness.delay;
+        var out = [h("h3", { text: t("st_delay_h") }), explain(t("st_delay_hint"))];
+        if (!d) return out.concat([hint(t("st_not_computed"))]);
+        var base = d.rows[0];
+        function cell(x, key, f) {
+            if (x[key] === null) return t("st_not_computed");
+            if (!x.extra || base[key] === null) return f(x[key]);
+            var gap = x[key] - base[key];
+            return f(x[key]) + " (" + (gap > 0 ? "+" : "") + (f === pct ? t("st_points", { v: fmt(gap * 100, 1) }) : f(gap)) + ")";
+        }
+        return out.concat([h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [
+            h("thead", {}, [h("tr", {}, [h("th", { text: t("st_delay_col") }), h("th", { class: "n", text: t("st_r_cagr") }), h("th", { class: "n", text: t("st_r_sharpe") }), h("th", { class: "n", text: t("st_r_mdd") })])]),
+            h("tbody", {}, d.rows.map(function (x) {
+                return h("tr", {}, [h("td", { text: t("st_delay_" + x.extra, { n: x.lag }) }), h("td", { class: "n", text: cell(x, "cagr", pct) }), h("td", { class: "n", text: cell(x, "sharpe", num) }), h("td", { class: "n", text: cell(x, "max_dd", pct) })]);
+            }))])])]);
+    }
+
+    function ruinParts(r) {
+        var u = r.robustness.ruin;
+        var out = [h("h3", { text: t("st_ruin_h") }), explain(t("st_ruin_hint"))];
+        if (u === undefined) return out.concat([hint(t("st_not_computed"))]);
+        if (u === null) return out.concat([hint(t("st_ruin_off"))]);
+        if (!u.available) return out.concat([hint(t("st_ruin_short"))]);
+        return out.concat([h("dl", { class: "st-metrics" }, u.rows.reduce(function (acc, x) {
+            var s = drawnShare(x.p, u.n);
+            return acc.concat([h("dt", { text: t("st_ruin_row", { x: pct(x.loss, 0) }) }), h("dd", { text: (s.below ? "< " : "") + pct(s.value, s.value < 0.01 ? 2 : 1) })]);
+        }, [])), hint(t("st_ruin_line", { n: fmt(u.n, 0), d: u.days }))]);
+    }
+
+    function neighbourhoodParts(r) {
+        var nb = r.robustness.neighbourhood;
+        var out = [h("h3", { text: t("st_nb_h") }), explain(t("st_nb_hint"))];
+        if (!nb) return out.concat([hint(t(nb === undefined ? "st_not_computed" : "st_nb_off"))]);
+        if (!nb.available) return out.concat([hint(t("st_nb_none"))]);
+        var alone = r.summary.sharpe !== null && r.summary.sharpe <= 0;
+        return out.concat([heatmap(nb, r.spec.params), hint(t("st_nb_line", { p: pct(nb.share, 0), k: nb.positive, v: nb.valid, n: nb.tried, i: nb.invalid }) + (alone ? " " + t("st_nb_centre") : "")),
+            hint(t("st_nb_count"))]);
     }
 
     function robustTab(r) {
@@ -808,6 +912,7 @@
             parts.push(hint(t("st_split_hint")));
         } else if (sp && sp.error) parts.push(hint(sp.error));
         else parts.push(hint(t("st_split_none")));
+        parts = parts.concat(sharpeGapParts(r));
         var rd = rb.random;
         if (rd && rd.available) {
             var centers = rd.hist.edges.slice(0, -1).map(function (e, i) { return (e + rd.hist.edges[i + 1]) / 2; });
@@ -828,6 +933,7 @@
                 yFmt: function (v, d) { return fmt(v, d); }, tipFmt: function (v) { return num(v); } }));
             parts.push(hint(t("st_costsens_line", { b: cs.breakeven_sharpe === null ? t("st_never") : "×" + num(cs.breakeven_sharpe, 1), c: cs.breakeven_benchmark === null ? t("st_never") : "×" + num(cs.breakeven_benchmark, 1), y: pct(cs.annual_cost, 2) })));
         }
+        parts = parts.concat(delayParts(r));
         var bs = rb.bootstrap;
         if (bs && bs.available) {
             parts.push(h("h3", { text: t("st_boot_h") }));
@@ -837,23 +943,17 @@
                 }))])]));
             parts.push(hint(t("st_boot_line", { p: pct(bs.prob_loss, 0), n: bs.n })));
         }
+        parts = parts.concat(ruinParts(r));
+        parts.push(h("h3", { text: t("st_psr_h") }));
         parts.push(hint(t("st_psr_line", { p: rb.psr === null ? "—" : pct(rb.psr, 0) }) + (rb.dsr ? " · " + t("st_dsr_line", { p: rb.dsr.dsr === null ? "—" : pct(rb.dsr.dsr, 0), n: rb.dsr.trials, s: num(rb.dsr.sr0_annual) }) : "")));
+        parts = parts.concat(neighbourhoodParts(r));
         var g = rb.grid;
         if (g) {
-            var mx = gridMatrix(g, "sharpe");
-            if (mx) {
+            var map = heatmap(g, r.spec.params);
+            if (map) {
                 parts.push(h("h3", { text: t("st_grid_h") }));
-                var params = r.spec.params;
-                var head = h("tr", {}, [h("th", { text: mx.y ? t("st_p_" + mx.y.param) + " \\ " + t("st_p_" + mx.x.param) : t("st_p_" + mx.x.param) })].concat(mx.x.values.map(function (v) { return h("th", { class: "n", text: String(v) }); })));
-                var rowsG = mx.rows.map(function (row, i) {
-                    var yv = mx.y ? mx.y.values[i] : null;
-                    return h("tr", {}, [h("th", { text: mx.y ? String(yv) : t("st_r_sharpe") })].concat(row.map(function (v, j) {
-                        var k = signedIntensity(v, mx.min, mx.max);
-                        var mine = params[mx.x.param] === mx.x.values[j] && (!mx.y || params[mx.y.param] === yv);
-                        return h("td", { class: "n st-heat" + (mine ? " st-mine" : ""), style: "--heat:" + Math.round(Math.abs(k) * 70) + "%;--heat-col:var(" + (k >= 0 ? "--pos" : "--neg") + ")", text: v === null ? "—" : num(v) });
-                    })));
-                });
-                parts.push(h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-grid" }, [h("thead", {}, [head]), h("tbody", {}, rowsG)])]));
+                parts.push(map);
+                if (!isOnGrid(g, r.spec.params)) parts.push(hint(t("st_grid_off")));
                 parts.push(hint(t("st_grid_line", { p: g.plateau === null ? "—" : pct(g.plateau, 0) })));
                 if (g.pbo && g.pbo.pbo !== null) parts.push(hint(t("st_pbo_line", { p: pct(g.pbo.pbo, 0), n: g.pbo.n_trials, b: g.pbo.n_blocks })));
             }
@@ -930,10 +1030,13 @@
         box.appendChild(rulesSummary(r));
         if (r.notes && r.notes.length) box.appendChild(h("ul", { class: "st-notes" }, r.notes.map(function (n) { return h("li", { text: n }); })));
         box.appendChild(verdictBlock(r));
+        var few = fewTrades(r);
+        if (few) box.appendChild(few);
         box.appendChild(kpis(r));
         box.appendChild(tabs(r));
         var pane = { perf: perfTab, trades: tradesTab, risk: riskTab, robust: robustTab, compare: compareTab }[state.tab](r);
         box.appendChild(pane);
+        foldExplanations(pane);
     }
 
     function renderHistory() {
