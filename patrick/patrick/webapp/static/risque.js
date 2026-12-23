@@ -198,6 +198,10 @@
         host.appendChild(table(T("rk_s_contrib"), [T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib"), T("rk_c_es_share"), T("rk_c_es_part")],
             r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2), pct(c.es_share, 1), pct(c.es, 2)]; }), { num: [1, 2, 3, 4, 5, 6] }));
         host.appendChild(PK.note(T("rk_es_hint")));
+        if (r.bets) {
+            host.appendChild(PK.info(T("rk_bets", { d: num(r.bets.diversification, 1), n: int(r.bets.n), e: num(r.bets.entropy, 1), f: pct(r.bets.first_share, 0) })));
+            host.appendChild(PK.note(T("rk_bets_hint")));
+        }
     }
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");

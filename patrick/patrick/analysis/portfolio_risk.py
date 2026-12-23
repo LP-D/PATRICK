@@ -374,7 +374,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     out.update({
         "available": True, "start": str(df.index[0].date()), "end": str(df.index[-1].date()), "n_days": len(df),
         "covered_weight": float(covered), "shrinkage": cov.attrs.get("shrinkage"), "volatility": pvol,
-        "perf": sc.performance_summary(port.to_numpy()), "var": risk_rows, "contributions": contrib,
+        "bets": rm.effective_bets(wv, cov.to_numpy()), "perf": sc.performance_summary(port.to_numpy()), "var": risk_rows, "contributions": contrib,
         "var_backtest": backtests, "returns_curve": _returns_curve(port_full, len(df), backtests),
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
