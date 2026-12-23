@@ -248,3 +248,11 @@ def test_the_dry_run_follows_the_real_order_skips_and_deadline_without_computing
     assert short["rest"]["deferred"] == 0 and short["shadows"] == {"n": 1, "deferred": 1}
     assert list(world.conn.iterdump()) == before and world.calls == []
     assert not list((refresh.attempts_path(world.db).parent).glob("*live-attempts*"))
+
+
+def test_losing_the_order_of_the_pass_is_reported_like_any_failed_step(tmp_path, monkeypatch, caplog):
+    """Ces deux replis laissaient la passe continuer dans l'ordre d'origine (fonds en dernier compris) sans rien dans le bilan."""
+    monkeypatch.setattr(trackdb, "connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("illisible")))
+    candidates = [_cand("AAA")]
+    assert refresh.order_stalest_first(candidates, "x.db") == candidates and refresh.split_for_funds(candidates, "x.db") == ([], candidates)
+    assert [m.split(" : ")[0] for m in caplog.messages] == ["ÉTAPE EN ÉCHEC step=ordre de passage", "ÉTAPE EN ÉCHEC step=modèles utiles aux fonds"]

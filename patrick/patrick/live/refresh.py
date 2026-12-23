@@ -175,7 +175,7 @@ def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None 
         finally:
             conn.close()
     except Exception:
-        logger.exception("ordre de la passe : base illisible, ordre d'origine conservé")
+        logger.exception("ÉTAPE EN ÉCHEC step=ordre de passage : ordre d'origine conservé")
         return list(candidates)
     attempts, now = read_attempts(db_path), utc_now()
     groups: dict[bool, dict[str, list[tuple[tuple[str, str], PredictCandidate]]]] = {True: {}, False: {}}
@@ -1010,7 +1010,7 @@ def split_for_funds(candidates: list[PredictCandidate], db_path: str | None = No
     try:
         needed = _fund_cells(db_path)
     except Exception:
-        logger.exception("modèles utiles aux fonds : ordre d'origine conservé")
+        logger.exception("ÉTAPE EN ÉCHEC step=modèles utiles aux fonds : ordre d'origine conservé")
         return [], list(candidates)
     first = [c for c in candidates if (c.target, c.horizon) in needed]
     return first, [c for c in candidates if (c.target, c.horizon) not in needed]
