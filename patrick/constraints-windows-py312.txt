@@ -254,7 +254,7 @@ rich==15.0.0
     # via typer
 scikit-base==0.13.2
     # via pykalman
-scikit-learn==1.9.0
+scikit-learn==1.9.1
     # via
     #   patrick (patrick/pyproject.toml)
     #   hmmlearn
