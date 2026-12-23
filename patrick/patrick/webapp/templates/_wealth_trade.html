@@ -6,7 +6,7 @@
 {% macro trade_dialog(t) %}
 <dialog id="trade-dialog" class="modal" aria-labelledby="trade-title">
   <form class="form" data-trade-form novalidate>
-    <h2 id="trade-title" data-buy="{{ t('wt_buy') }}" data-sell="{{ t('wt_sell') }}"></h2>
+    <h2 id="trade-title" data-buy="{{ t('wt_buy') }}" data-sell="{{ t('wt_sell') }}">{{ t('wt_buy') }}</h2>
     <label data-trade-account-row>{{ t('wt_account') }} <select name="account_id"></select></label>
     <div class="segmented" role="group" aria-label="{{ t('wt_mode') }}">
       <button type="button" class="range-btn" data-trade-mode="quantity">{{ t('wt_by_quantity') }}</button>
@@ -33,7 +33,7 @@
     <p class="hint" data-keep>{{ t('wt_note') }}</p>
     <div class="row row-end">
       <button type="button" class="btn-secondary" data-close-dialog>{{ t('pat_cancel') }}</button>
-      <button type="submit" class="btn" data-buy="{{ t('wt_save_buy') }}" data-sell="{{ t('wt_save_sell') }}"></button>
+      <button type="submit" class="btn" data-buy="{{ t('wt_save_buy') }}" data-sell="{{ t('wt_save_sell') }}">{{ t('wt_save_buy') }}</button>
     </div>
   </form>
 </dialog>
