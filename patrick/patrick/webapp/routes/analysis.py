@@ -360,6 +360,7 @@ def register(app: FastAPI, templates, context) -> None:
         """D27 (200 idées, 2026-12-08) : la file d'attente sur une frise (durées attendues) et le budget du réentraînement automatique."""
         import datetime as dt
 
+        from patrick.system import night_report
         from patrick.tracking import auto_retrain
         from patrick.webapp import run_manager
 
@@ -374,25 +375,28 @@ def register(app: FastAPI, templates, context) -> None:
                 used = auto_retrain.used_this_week(conn)
             finally:
                 conn.close()
-            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}
-        plan, budget = await run_in_threadpool(work)
+            left = night_report.countdown(night_report.build(now=now), now)
+            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}, left
         now = local_now()                                    # heures de la frise : celles de la machine
+        plan, budget, left = await run_in_threadpool(work)
         hours = max(1.0, plan["total_s"] / 3600)
         step = 1 if hours <= 8 else (2 if hours <= 16 else 4)
         ticks = [{"h": h, "label": (now + dt.timedelta(hours=h)).strftime("%H:%M")} for h in range(0, int(hours) + 1, step)]
-        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget,
+        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget, "left": left,
                                                                           "scale_h": hours, "ticks": ticks,
                                                                           "end": (now + dt.timedelta(seconds=plan["total_s"])).strftime("%d/%m %H:%M")})
 
     @app.get("/fragments/night-history")
     def night_history_fragment(request: Request):
         """VI10 (26/11) : frise des dernières nuits (durée de chaque étape), chargée après l'affichage de /sante."""
-        from patrick.system import night_history
+        from patrick.system import night_history, night_report
         nights = night_history.history()
         names = sorted({s["name"] for n in nights for s in n["steps"]})
         scale = max([n["total_h"] for n in nights] + [1.0])
         return templates.TemplateResponse(request, "_night_history.html", {**context(request), "nights": nights,
-                                                                            "names": names, "scale": scale})
+                                                                            "names": names, "scale": scale,
+                                                                            "phases": night_history.phase_medians(nights),
+                                                                            "report": night_report.build(now=local_now())})
 
     @app.get("/sante", response_class=HTMLResponse)
     def health_page(request: Request):

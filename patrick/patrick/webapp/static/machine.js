@@ -174,6 +174,12 @@
             var dur = document.createElement("span");
             dur.className = "queue-eta";
             dur.textContent = "≈ " + shortDuration(job.estimated_duration_s);
+            if (Number.isFinite(job.queue_wait_s)) {                  // RA28 : attente comprise, dès l'ajout
+                var done = new Date(Date.now() + (job.queue_wait_s + job.estimated_duration_s) * 1000);
+                var sameDay = done.toDateString() === new Date().toDateString();
+                dur.textContent += " · " + fmtStr(tr("queue_eta_end", "done around {time}"), { time: done.toLocaleString(document.documentElement.lang || undefined,
+                    sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" }) });
+            }
             dur.title = fmtStr(tr("queue_item_eta_tip", "Average of {n} past run(s), {basis}"), { n: job.eta_n, basis: basisLabel(job.eta_basis) });
             name.append(" ", dur);
         }
@@ -213,7 +219,7 @@
         queueSummary.textContent = fmtStr(tr("queue_summary", "{n} run(s) queued · next: {next}"),
             { n: queue.length, next: queue[0].name || queue[0].id });
 
-        var signature = queue.map(function (q) { return q.id + ":" + q.name + ":" + (q.estimated_duration_s || ""); }).join("|");
+        var signature = queue.map(function (q) { return q.id + ":" + q.name + ":" + (q.estimated_duration_s || "") + ":" + Math.round((q.queue_wait_s || 0) / 300); }).join("|");
         if (signature === queueSignature || queueDragging) return;
         queueSignature = signature;
         var scrollTop = queueList.scrollTop;

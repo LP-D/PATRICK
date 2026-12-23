@@ -1,5 +1,6 @@
 {# VI10 (26/11) : frise des dernières nuits. Une ligne par nuit (la plus récente en bas), une barre par étape à sa place dans la nuit ;
    couleur = étape (la même d'une nuit à l'autre), bord rouge = étape en échec. On voit d'un coup d'œil quelle étape s'allonge. #}
+{% macro took(s) %}{% if s is none %}—{% elif s >= 5400 %}{{ (s / 3600) | num(1) }} h{% elif s >= 90 %}{{ (s / 60) | num(0) }} min{% else %}{{ s }} s{% endif %}{% endmacro %}
 {% if not nights %}
 <p class="hint">{{ t('hl_nights_none') }}</p>
 {% else %}
@@ -17,4 +18,45 @@
   <text class="ng-day" x="{{ width - 10 }}" y="{{ nights | length * row_h + 16 }}" text-anchor="end">{{ '%.0f' | format(scale) }} h</text>
 </svg>
 <ul class="ng-legend">{% for name in names %}<li><span class="ng-swatch ng-c{{ loop.index0 % 8 }}"></span>{{ name }}</li>{% endfor %}</ul>
+{# AF31 : la dernière nuit, étape par étape, face à la médiane des 30 précédentes (trois nuits finies au moins) #}
+<h4>{{ t('nr_phases') }}</h4>
+<div class="table-scroll">
+  <table class="data-table">
+    <thead><tr><th>{{ t('hl_night_step') }}</th><th class="n">{{ t('nr_c_last') }}</th><th class="n">{{ t('nr_c_median') }}</th><th class="n">{{ t('nr_c_nights') }}</th></tr></thead>
+    <tbody>
+      {% for r in phases %}
+      <tr><td>{{ r.name }}</td>
+        <td class="n{{ ' neg' if r.slow else '' }}">{{ took(r.seconds) }}{% if r.cut %} ({{ t('nr_running') if report.running else t('nr_was_cut') }}){% elif r.slow %} ({{ t('nr_slow') }}, ×{{ r.ratio | num(1) }}){% endif %}</td>
+        <td class="n">{{ took(r.median) }}</td><td class="n">{{ r.n }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{# AM22 : ce qui n'a pas été fait, pourquoi, et quand ce sera repris #}
+{% if report.started %}
+<h4>{{ t('nr_title') }}</h4>
+{% if report.funds or report.rest %}
+<div class="table-scroll">
+  <table class="data-table">
+    <thead><tr><th></th><th class="n">{{ t('nr_c_done') }}</th><th class="n">{{ t('nr_c_ok') }}</th><th class="n">{{ t('nr_c_up_to_date') }}</th><th class="n">{{ t('nr_c_skipped') }}</th><th class="n">{{ t('nr_c_failed') }}</th><th class="n">{{ t('nr_c_deferred') }}</th></tr></thead>
+    <tbody>
+      {% for key in ('funds', 'rest') %}{% set c = report[key] %}{% if c %}
+      <tr><td>{{ t('nr_' ~ key) }}</td><td class="n">{{ c.done }}{% if c.total is not none %} / {{ c.total }}{% endif %}</td><td class="n">{{ c.ok }}</td><td class="n">{{ c.up_to_date }}</td><td class="n">{{ c.skipped }}</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
+      {% endif %}{% endfor %}
+      {% if report.shadows %}{% set c = report.shadows %}
+      <tr><td>{{ t('nr_shadows') }}</td><td class="n">{{ c.ok + c.failed }}</td><td class="n">{{ c.ok }}</td><td class="n">—</td><td class="n">—</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% if report.issues %}
+<ul class="night-issues">
+  {% for i in report.issues %}{% set at = i.at or i.deadline or '' %}
+  <li>{{ t('nr_' ~ i.kind, n=i.n, step=i.step, code=i.code, steps=(i.steps or []) | join(', '), day=at[8:10] ~ '/' ~ at[5:7], time=at[11:16]) }}</li>
+  {% endfor %}
+</ul>
+<p class="hint">{{ t('nr_next', day=report.next_at[8:10] ~ '/' ~ report.next_at[5:7], time=report.next_at[11:16]) }}</p>
+{% elif not report.running %}<p class="hint">{{ t('nr_nothing') }}</p>{% endif %}
+{% endif %}
 {% endif %}

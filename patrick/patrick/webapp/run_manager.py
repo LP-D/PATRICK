@@ -174,7 +174,8 @@ def _eta_context(conn) -> tuple:
     """(historique, périodes sans calcul, instant) lus UNE fois pour toute une file : la carte est relue toutes les 4 s."""
     now = time.time()
     try:
-        return eta.history(conn), eta.load_idle(conn, now), now
+        idle = eta.load_idle(conn, now)
+        return eta.history_now(conn) or eta.quick_history(conn, idle), idle, now
     except sqlite3.Error:
         return None, [], now
 
@@ -397,10 +398,13 @@ def queued_runs() -> list[dict]:
         ids = jobs_db.list_queued_job_ids(conn)
         ctx = _eta_context(conn) if ids else None
         views = []
+        running = jobs_db.active_job(conn) if ids else None
+        wait = (_job_view(running, None, conn, ctx).get("estimated_remaining_s") or 0) if running else 0
         for pos, job_id in enumerate(ids, start=1):
             job = jobs_db.get_job(conn, job_id)
             if job is not None:
-                views.append(_job_view(job, pos, conn, ctx))
+                views.append({**_job_view(job, pos, conn, ctx), "queue_wait_s": wait})      # attente avant son départ (RA28)
+                wait += views[-1]["estimated_duration_s"] or 0
         return views
     finally:
         conn.close()

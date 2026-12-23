@@ -847,6 +847,25 @@ def notify_night_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Affi
         notify.toast("PATRICK : nuit à regarder", " ".join(lines))
 
 
+@app.command(name="explain-night")
+def explain_night_cmd(runs_dir: str = typer.Option(None, "--runs-dir", help="Dossier des journaux (défaut : runs/ de l'application)")) -> None:
+    """Dernière nuit : ce qui a été fait, sauté et reporté, pourquoi, et quand ce sera repris. Lit les journaux, ne lance rien."""
+    from pathlib import Path
+
+    from patrick.system import night_history, night_report
+
+    folder = Path(runs_dir) if runs_dir else None
+    report = night_report.build(folder)
+    for line in night_report.lines(report):
+        typer.echo(line)
+    left = night_report.countdown(report)
+    if left:
+        typer.echo(f"Heure limite dans {left['seconds_left'] / 3600:.1f} h" + (f", {left['left']} modèle(s) restant(s) sur {left['total']}" if left["total"] else "") + ".")
+    for row in night_history.phase_medians(night_history.history(folder)):
+        usual = f"habituellement {row['median'] / 60:.0f} min ({row['n']} nuits)" if row["median"] is not None else f"pas de médiane ({row['n']} nuit(s))"
+        typer.echo(f"  {row['name']} : {(row['seconds'] or 0) / 60:.0f} min{' (coupée)' if row['cut'] else ''}, {usual}{' : plus longue' if row['slow'] else ''}")
+
+
 @audit_app.command(name="fx-gap")
 def audit_fx_gap_cmd(
     horizon: int = typer.Option(1, "--horizon", help="Horizon des runs de change comparés"),

@@ -1,6 +1,13 @@
 {# D27 (200 idées, 2026-12-08) : la file d'attente sur une frise, à partir de maintenant (`run_manager.night_queue`). Une ligne par run :
    le run en cours (reste estimé) puis chaque run en file (durée attendue d'après les runs comparables), hachuré quand la durée est
    devinée faute de run comparable. Sous la frise : le budget hebdomadaire du réentraînement automatique. #}
+{# AF32 : pendant une nuit, le temps qui reste avant l'heure limite et la part du travail qui reste #}
+{% if left %}
+<p><strong>{{ t('nr_left', time=left.deadline[11:16], h=((left.seconds_left / 3600) | num(1))) }}</strong>
+  {% if left.total %}{{ t('nr_left_models', n=left.left, total=left.total, pct=(left.share_left | num(0, unit='%', scale=100))) }}
+  {% if left.will_defer %}{{ t('nr_will_defer', n=left.will_defer) }}{% elif left.will_defer is not none %}{{ t('nr_all_fit') }}{% endif %}{% endif %}</p>
+{% if left.total %}<progress max="{{ left.total }}" value="{{ left.total - left.left }}" aria-label="{{ t('nr_rest') }}"></progress>{% endif %}
+{% endif %}
 {% if not plan["items"] %}
 <p class="hint">{{ t('nq_empty') }}</p>
 {% else %}
