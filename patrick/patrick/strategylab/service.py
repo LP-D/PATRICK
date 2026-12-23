@@ -208,7 +208,46 @@ def _benchmark(m: indicators.Market, s: dict, costs: backtest.Costs, start, end,
     return capital * px / px.iloc[0], bench
 
 
+def check_history(m: indicators.Market, s: dict, strat: backtest.Strategy) -> list[str]:
+    """CO14 : refuse la stratégie si un de ses indicateurs n'a de valeur pour aucun instrument avant la fin de l'étude : ses conditions seraient
+    toujours fausses et elle resterait en liquidités sans le dire. L'historique d'avant le début de l'étude compte, puisqu'il sert de chauffe.
+    Renvoie des remarques quand l'indicateur n'est calculable qu'en cours d'étude, ou pas pour tous les instruments."""
+    ops = [op for grp in (strat.long_entry, strat.long_exit, strat.short_entry, strat.short_exit) for op in rules.operands(grp)]
+    if strat.selection and isinstance(strat.selection.get("rank_by"), dict) and strat.selection["rank_by"].get("ind") in indicators.INDICATORS:
+        ops.append(strat.selection["rank_by"])
+    if strat.sizing.get("method") in ("inverse_vol", "vol_target"):
+        ops.append({"ind": "vol", "n": int(strat.sizing.get("n", 60) or 60)})
+    if strat.overlay:
+        ops.append({"ind": "vol", "n": int(strat.overlay.get("n", 60) or 60)})
+    start, end = pd.Timestamp(s["start"]), pd.Timestamp(s["end"])
+    index = m.index[m.index <= end]
+    notes: list[str] = []
+    seen: set[tuple] = set()
+    for op in ops:
+        if op.get("ind") not in indicators.INDICATORS:                      # opérande mal formé : le moteur le dit mieux
+            continue
+        name, need = indicators.label(op), indicators.sessions_needed(op)
+        symbol = str(op["symbol"]).upper() if op.get("symbol") else None
+        if (name, need, symbol) in seen or (symbol and symbol not in m.close.columns):
+            continue
+        seen.add((name, need, symbol))
+        since = {c: index[(index >= m.close[c].first_valid_index()) & (index <= m.close[c].last_valid_index())] for c in ([symbol] if symbol else m.traded)}
+        ready = {c: days[need - 1] for c, days in since.items() if len(days) >= need}
+        if not ready:
+            best = max(since, key=lambda c: len(since[c]))
+            raise StudyError(f"L'indicateur {name} demande {need} séances de cours, et {best} n'en a que {len(since[best])} jusqu'au "
+                             f"{end.date().isoformat()}. Raccourcissez l'indicateur ou choisissez une période plus longue.")
+        late = sorted(set(since) - set(ready))
+        if late:
+            notes.append(f"{name} : historique trop court pour {', '.join(late)}, jamais calculable")
+        first = min(ready.values())
+        if first > max(start, index[0]) and need > 1:
+            notes.append(f"{name} n'est calculable qu'à partir du {first.date().isoformat()}")
+    return notes
+
+
 def run_once(m: indicators.Market, s: dict, strat: backtest.Strategy, costs: backtest.Costs) -> backtest.Result:
+    check_history(m, s, strat)
     return backtest.run(m, strat, costs, pd.Timestamp(s["start"]), pd.Timestamp(s["end"]), s["capital"], lag=s["execution"]["lag"], at=s["execution"]["at"])
 
 
@@ -377,6 +416,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
             s["oos_start"] = None
     say(0.36, "Backtest")
     try:
+        notes += check_history(m, s, strat)
         res = run_once(m, s, strat, costs)
     except (rules.RuleError, indicators.IndicatorError) as exc:
         raise StudyError(str(exc)) from exc
