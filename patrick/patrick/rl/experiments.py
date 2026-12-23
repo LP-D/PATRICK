@@ -1,7 +1,7 @@
 """Comparaisons appariées de réglages RL (QT44, QT45), hors de l'application : même cible, mêmes plis, mêmes graines, un seul réglage change.
 
-    python -m patrick.rl.experiments recompense --targets ^GSPC EURUSD=X GC=F --steps 60000
-    python -m patrick.rl.experiments scenarios  --targets ^GSPC EURUSD=X GC=F --steps 60000
+    python -m patrick.rl.experiments recompense --targets ^GSPC EURUSD=X GC=F --steps 30000
+    python -m patrick.rl.experiments scenarios  --targets ^GSPC EURUSD=X GC=F --steps 30000
 
 - `recompense` : la récompense actuelle (croissance au-delà d'acheter-garder) contre le Sharpe différentiel de Moody et Saffell ;
 - `scenarios` : apprendre sur l'histoire réelle contre apprendre sur ses blocs remélangés, toujours jugé sur l'histoire réelle.
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> list[dict]:
     parser = argparse.ArgumentParser(prog="python -m patrick.rl.experiments")
     parser.add_argument("essai", choices=sorted(VARIANTS))
     parser.add_argument("--targets", nargs="+", required=True)
-    parser.add_argument("--steps", type=int, default=60_000, help="pas d'entraînement par pli et par graine")
+    parser.add_argument("--steps", type=int, default=30_000, help="pas d'entraînement par pli et par graine")
     parser.add_argument("--envs", type=int, default=1, help="épisodes avancés ensemble (OP37)")
     args = parser.parse_args(argv)
     agents.require_rl()
