@@ -451,4 +451,25 @@
         }
     };
 
+    /* AF34 : gain cumulé de chaque pli, un petit graphique par pli, même échelle partout : un bon total peut venir d'un seul pli. */
+    RA.helpers.foldGains = function (d, ms, model, hold) {
+        var folds = d.folds || [], N = ms.length;
+        var parts = folds.map(function (f, k) {
+            var a = nearestIdx(ms, PK.dateMs(f.start)), b = k + 1 < folds.length ? nearestIdx(ms, PK.dateMs(folds[k + 1].start)) : N;
+            function cum(r) { var e = 1, o = [0]; for (var i = a; i < b; i++) { e *= 1 + r[i]; o.push(e - 1); } return o; }
+            return { name: f.split === "test" ? T("ra_pr_fold", { n: f.fold }) : splitLabel(f.split), split: f.split, t: ms.slice(a, b), m: cum(model), h: cum(hold) };
+        }).filter(function (p) { return p.t.length > 5; });
+        if (parts.length < 2) return null;
+        var yr = PK.extent([].concat.apply([[0]], parts.map(function (p) { return [p.m, p.h]; })), 0.06);
+        var won = parts.filter(function (p) { return p.m[p.m.length - 1] > 0; }).length;
+        var grid = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(210px, 100%), 1fr))", gap: "12px" } }, parts.map(function (p) {
+            var last = p.m[p.m.length - 1], x = p.m.map(function (_, i) { return i; });
+            var P = PK.plot({ w: 260, h: 140, m: { l: 42, r: 8, t: 8, b: 20 }, x: { type: "linear", domain: [0, x.length - 1], ticks: [0, x.length - 1], fmt: function (v) { return PK.dateStr(p.t[Math.max(0, Math.min(p.t.length, v) - 1)]).slice(0, 7); } },
+                y: { domain: yr, n: 3, fmt: function (v) { return pct(v, 0); } }, title: p.name + " : " + PK.spct(last, 1) });
+            PK.line(P, x, p.h, { color: "var(--text-3)", width: 1.1, dash: "4 3" });
+            PK.line(P, x, p.m, { color: p.split === "holdout" ? "var(--warn)" : "var(--brand)", width: 1.8 });
+            return h("div", {}, [h("div", { class: "hint" }, [p.name + " ", h("b", { class: last > 0 ? "pos" : "neg", text: PK.spct(last, 1) })]), P.svg]);
+        }));
+        return titled(T("ra_eq_folds"), h("div", {}, [grid]), T("ra_eq_folds_hint", { w: won, n: parts.length }));
+    };
 })();

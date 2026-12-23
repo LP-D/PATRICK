@@ -321,6 +321,36 @@ def reproduce_cmd(
         typer.echo(f"Code différent : {out['original_git_sha']} à l'origine, {out['current_git_sha']} aujourd'hui.")
 
 
+@app.command(name="stability")
+def stability_cmd(
+    run_id: str = typer.Argument(..., help="Run à rejouer"),
+    seeds: int = typer.Option(5, "--seeds", min=2, max=20, help="Nombre de graines (chacune = un entraînement complet)"),
+    work_dir: str = typer.Option("", "--work-dir", help="Dossier de travail neuf (défaut : un dossier temporaire)"),
+    as_json: bool = typer.Option(False, "--json", help="Sortie JSON"),
+) -> None:
+    """Rejoue un run avec plusieurs graines et mesure de combien ses résultats bougent (AM27)."""
+    import tempfile
+
+    from patrick.tracking import reproduce as repro
+
+    conn = trackdb.connect()
+    try:
+        with keep_awake():
+            out = repro.stability(conn, run_id, work_dir or tempfile.mkdtemp(prefix="patrick-stability-"), seeds)
+    finally:
+        conn.close()
+    if as_json:
+        typer.echo(json.dumps(out, indent=2, default=str, ensure_ascii=False))
+        return
+    typer.echo(f"Stabilité de {run_id} ({out['target']}, {out['horizon']} j) sur les plis de test, {len(out['seeds'])} graines ({out['work_dir']})")
+    for r in out["seeds"]:
+        typer.echo(f"    graine {r['seed']} : {r['algo']}, " + ", ".join(f"{k} {v:.4f}" for k, v in sorted(r["metrics"].items())))
+    for metric, s in out["spread"].items():
+        typer.echo(f"{metric} : moyenne {s['mean']:.4f}, écart-type {s['sd']:.4f}, de {s['min']:.4f} à {s['max']:.4f}")
+    if out["same_direction"] is not None:
+        typer.echo(f"Deux graines annoncent la même direction {out['same_direction'] * 100:.0f} % du temps.")
+
+
 @app.command(name="resume")
 def resume_cmd(
     run_id: str = typer.Option(..., "--run-id", help="Identifiant du run à reprendre (table `run`)"),

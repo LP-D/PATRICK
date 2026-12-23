@@ -16,6 +16,7 @@
 </form>
 {{ lazy_block('/fragments/stat-health?alpha=' ~ alpha, 10, t('sb_loading'), t('lazy_retry')) }}
 {{ lazy_block('/fragments/stat-evidence', 10, t('sb_loading'), t('lazy_retry')) }}
+<script src="{{ asset('predictions_pop.js') }}" defer></script>
 <details class="card sh-method">
   <summary>{{ t('sh_method_title') }}</summary>
   <p>{{ t('sh_method_family') }}</p>
