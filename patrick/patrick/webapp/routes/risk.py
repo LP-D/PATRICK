@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import Future
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -16,21 +17,38 @@ from patrick.tracking import db as trackdb
 from patrick.wealth import prices as wealth_prices
 
 CACHE_TTL_S = 90.0
-_cache: dict[tuple, tuple[float, dict]] = {}
+CACHE_MAX = 64
+_cache: dict[tuple, tuple[float, dict]] = {}          # du plus ancien au plus récent (ordre d'insertion)
+_inflight: dict[tuple, Future] = {}                   # calculs en cours : une clé demandée deux fois en même temps n'est calculée qu'une fois
 _lock = threading.Lock()
 
 
 def _cached(key: tuple, fn) -> dict:
-    now = time.monotonic()
+    """Résultat de `fn()`, gardé `CACHE_TTL_S` secondes. Les appels simultanés de même clé attendent le premier et partagent son résultat
+    ou son erreur ; une erreur n'est pas gardée, l'appel suivant recalcule. `fn` tourne hors du verrou : il le prend lui-même pour les cours."""
     with _lock:
         hit = _cache.get(key)
-        if hit and now - hit[0] < CACHE_TTL_S:
+        if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
             return hit[1]
-    value = fn()
+        running = _inflight.get(key)
+        if running is None:
+            mine = _inflight[key] = Future()
+    if running is not None:
+        return running.result()
+    try:
+        value = fn()
+    except BaseException as exc:
+        with _lock:
+            del _inflight[key]
+        mine.set_exception(exc)
+        raise
     with _lock:
-        if len(_cache) > 64:
-            _cache.clear()
+        _cache.pop(key, None)                         # recalculée : elle redevient la plus récente
         _cache[key] = (time.monotonic(), value)
+        while len(_cache) > CACHE_MAX:
+            del _cache[next(iter(_cache))]
+        del _inflight[key]
+    mine.set_result(value)
     return value
 
 

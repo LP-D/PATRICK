@@ -1,6 +1,10 @@
 """Page `/risque` et API `/api/risque/*` : lecture seule, paramètres bornés, cache court, aucune écriture dans le registre patrimoine."""
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 from test_portfolio_risk import _prices
@@ -102,3 +106,73 @@ def test_the_three_calls_of_a_page_share_one_price_provider(client, monkeypatch)
     risk_routes._provider = (risk_routes._provider[0] - risk_routes.PROVIDER_TTL_S - 1, risk_routes._provider[1])
     c.get("/api/risque/report?source=real&lookback=333")
     assert made == [1, 1]
+
+
+@pytest.fixture
+def cache():
+    risk_routes._cache.clear()
+    yield risk_routes._cached
+    risk_routes._cache.clear()
+
+
+def test_a_full_cache_drops_only_its_oldest_entry(cache):
+    for i in range(risk_routes.CACHE_MAX):
+        cache(("k", i), lambda i=i: {"v": i})
+    cache(("k", "new"), lambda: {"v": "new"})
+    again = []
+    for i in range(1, risk_routes.CACHE_MAX):
+        cache(("k", i), lambda i=i: again.append(i) or {"v": i})
+    assert again == [] and len(risk_routes._cache) == risk_routes.CACHE_MAX
+    cache(("k", 0), lambda: again.append(0) or {"v": 0})
+    assert again == [0]
+
+
+def test_a_recomputed_entry_becomes_the_newest(cache, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(risk_routes.time, "monotonic", lambda: clock[0])
+    for i in range(risk_routes.CACHE_MAX):
+        cache(("k", i), dict)
+    clock[0] += risk_routes.CACHE_TTL_S + 1
+    cache(("k", 0), lambda: {"fresh": True})                                                          # périmée, recalculée : elle n'est plus la plus ancienne
+    cache(("k", "new"), dict)
+    assert ("k", 0) in risk_routes._cache and ("k", 1) not in risk_routes._cache
+
+
+def test_two_identical_simultaneous_calls_compute_once(cache):
+    calls, started, release = [], threading.Event(), threading.Event()
+
+    def slow():
+        calls.append(1)
+        started.set()
+        assert release.wait(10)
+        return {"v": 42}
+
+    with ThreadPoolExecutor(4) as pool:
+        first = pool.submit(cache, ("same",), slow)
+        assert started.wait(10)
+        others = [pool.submit(cache, ("same",), slow) for _ in range(2)]
+        assert pool.submit(cache, ("other",), lambda: {"v": 1}).result(10) == {"v": 1}                  # une autre clé n'attend pas
+        time.sleep(0.2)
+        release.set()
+        assert [f.result(10) for f in (first, *others)] == [{"v": 42}] * 3
+    assert calls == [1]
+
+
+def test_an_error_reaches_the_waiting_calls_but_does_not_block_the_next(cache):
+    started, release = threading.Event(), threading.Event()
+
+    def broken():
+        started.set()
+        assert release.wait(10)
+        raise ValueError("cours illisibles")
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(cache, ("err",), broken)
+        assert started.wait(10)
+        second = pool.submit(cache, ("err",), broken)
+        time.sleep(0.2)
+        release.set()
+        for f in (first, second):
+            with pytest.raises(ValueError, match="cours illisibles"):
+                f.result(10)
+    assert cache(("err",), lambda: {"v": "ok"}) == {"v": "ok"} and ("err",) not in risk_routes._inflight
