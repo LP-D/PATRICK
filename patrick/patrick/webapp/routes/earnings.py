@@ -122,6 +122,8 @@ def register(app: FastAPI, templates, i18n_context) -> None:
     templates.env.globals["earn_line"] = earnings_render.line_svg
     templates.env.globals["earn_bars"] = earnings_render.bars_svg
     templates.env.globals["earn_spark"] = earnings_render.spark
+    templates.env.globals["earn_surprise"] = earnings_render.surprise_reaction_svg
+    templates.env.globals["earn_agreement"] = earnings_render.surprise_agreement
 
     @app.get("/resultats")
     def earnings_page(request: Request, batch: int | None = None, scope: str = "all"):

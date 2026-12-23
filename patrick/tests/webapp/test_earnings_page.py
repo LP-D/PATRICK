@@ -241,3 +241,12 @@ def test_my_calendar_lists_held_titles_and_fetches_their_dates(env):
     assert wait(client, "personal")["result"] == {"symbols": 1, "dated": 1, "failed": []}
     html = client.get("/fragments/earn-mine").text
     assert soon.strftime("%Y-%m-%d") in html and "/resultats/titre/S00" in html
+
+
+def test_the_title_sheet_shows_surprise_and_reaction_together(env):
+    provider, symbols = env
+    from patrick.earnings import pipeline
+    from patrick.earnings.config import DEFAULT
+    pipeline.ingest_many(db.connect, provider, ["S00"], DEFAULT)
+    html = TestClient(app).get("/fragments/earn-title?symbol=S00").text
+    assert "Surprise et réaction du cours" in html and 'data-part="surprise"' in html and "Même sens pour" in html
