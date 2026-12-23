@@ -1,6 +1,7 @@
 # Cours : lire la page d'un run
 
 > Version du 23 décembre 2026. L'exemple suivi est le run `demo_AAPL_5` de la base de démonstration. **Ses chiffres sont synthétiques** : un générateur les a tirés au hasard, aucun modèle n'a été entraîné et le cours d'Apple n'y est pour rien. Il sert à apprendre à lire la page, pas à juger un actif.
+>
 > Rien ici n'est un conseil d'achat, de vente ou de conservation.
 
 ## 1. Ouvrir le run de démonstration
