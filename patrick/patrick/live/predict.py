@@ -50,6 +50,7 @@ from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.features.target import classify_return, live_class_thresholds, spec_for
 from patrick.live import drift_measure
 from patrick.live import extrapolation as extrapolation_lib
+from patrick.live.ohlc_holes import bars_without_signal
 from patrick.models import calibration as calibration_lib
 from patrick.pipeline.engine import (
     build_base_feature_pool,
@@ -444,6 +445,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         model_date = pd.Timestamp(model_date_raw).tz_localize(None).normalize() if model_date_raw else None
 
         sel_idx = [feature_pool.index(n) for n in feature_names]
+        already = already | bars_without_signal(raw, config, horizon, model, feature_names, target_col, model_date)
         domain = _domain_score(full_pool, feature_names, scaler, sel_idx, model_date)
         past_ts, past_p, past_y = _oos_direction_history(conn, best["trial_id"])
         classes = list(getattr(model, "classes_", []))

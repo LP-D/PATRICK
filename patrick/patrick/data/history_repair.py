@@ -19,9 +19,13 @@ La colonne d'un instantané est déjà décalée d'une barre quand sa séance fe
 Yahoo ne sert alors que la barre du jour D, et une cible décalée a besoin de celle de la veille, que plus personne ne sert. Chaque barre
 servie est donc enregistrée (`DataStore.record_provider_bars`) et `follow_bars` les remet à leur place. Avant le 22/12/2026, décaler une
 barre unique ne laissait rien : `CT=F` est restée figée jusqu'à 13 séances pour toutes les cibles qui la lisent avec un retard.
+
+La CIBLE d'un run suit le même chemin depuis le 23/12/2026 (`restore_target`) : sans son historique, son tableau tombait à la barre du jour.
+Son OHLC n'est dans aucun instantané ; `missing_ohlc_sessions` dit quelles séances manquent à une volatilité qui le lit.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from functools import cache
 
@@ -136,6 +140,62 @@ def follow_bars(history: pd.Series, bars: pd.Series, calendar: pd.DatetimeIndex,
     placed = placed[frozen | (placed.index >= newest)]
     real.loc[placed.index] = placed
     return real.ffill()
+
+
+def restore_target(store, cache_key: str, pit: str, symbol: str, served: pd.Series, start: str, *, own_days: bool,
+                   just_served: bool) -> pd.Series | None:
+    """La cible elle-même, tronquée par le fournisseur : ses vraies clôtures depuis `start`, ou None si elle ne peut pas être reprise.
+
+    L'historique vient du dernier instantané complet de la cible construit sous la même règle (`pit`), la suite des barres enregistrées
+    (`known_bars`). Les instantanés de quelques lignes écrits pendant la troncature sont ignorés : ils sont plus récents que lui. Même borne
+    que l'univers, sur chaque trou : plus de `MAX_GAP_DAYS` jours entre deux vraies barres et rien n'est relié.
+
+    `own_days` : l'instantané ne porte que les séances de la cible (`ingest.keep_target_days`), une ligne égale à la précédente y est une
+    vraie séance sans variation. Sinon elle peut n'être qu'un report, et elle est retirée : la jonction avec l'univers la remet.
+    `just_served` : `served` vient d'être téléchargé. Une copie du cache de 7 jours ne remplace pas une barre captée depuis."""
+    column, served = str(served.name), _distinct(served)
+    begin = pd.Timestamp(start)
+    full = [e for e in store.list_snapshots(cache_key) if e.get("pit_version") == pit and (e.get("rows") or 0) > KEEP_BARS]
+    full.sort(key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", "")), reverse=True)
+    full.sort(key=lambda e: max(pd.Timestamp(e["date_min"]), begin))       # le plus long d'abord ; à longueur égale, le plus récent
+    for entry in full[:MAX_SNAPSHOTS]:
+        try:
+            history = pd.read_parquet(entry["path"], columns=[column])[column].dropna()
+            break
+        except (OSError, ValueError, KeyError):           # fichier retiré du disque ou illisible : le suivant
+            continue
+    else:
+        return None
+    moved = history[history.ne(history.shift())]
+    if served.empty or moved.empty or moved.index[0] >= served.index[0]:
+        return None                                       # la série est courte, pas tronquée
+    newest = moved.index[-1]
+    bars = known_bars(store, column, symbol, served) if just_served else _distinct(pd.concat([served, store.provider_bars(symbol)]))
+    if (moved.index.dayofweek >= 5).mean() <= 0.05:       # une barre datée du week-end est la réouverture du soir : la séance du lundi
+        bars = bars[bars.index.dayofweek < 5]
+    bars = bars[(bars.index >= newest) | ~bars.index.isin(moved.index)]    # même règle que `follow_bars`
+    rebuilt = bars.combine_first(history.loc[:newest] if own_days else moved)
+    recent = rebuilt.index[rebuilt.index >= newest]
+    if (recent[1:] - recent[:-1] > pd.Timedelta(days=MAX_GAP_DAYS)).any():
+        return None
+    rebuilt.index = pd.DatetimeIndex(rebuilt.index, name=served.index.name).as_unit(served.index.unit)
+    return rebuilt.loc[begin:].rename(column)
+
+
+def missing_ohlc_sessions(ohlc: pd.DataFrame | None, closes: pd.Series, feature_names: list[str], column: str,
+                          extra_rows: int = 0) -> pd.DatetimeIndex:
+    """Les séances sans ouverture, plus haut, plus bas et clôture dans la fenêtre des volatilités OHLC (`technical.ohlc_vol_features`) que lit
+    un modèle, à la dernière ligne de `closes` (la cible, jours reportés compris). Vide quand il n'en lit aucune.
+
+    `engine` prolonge l'OHLC par report : sur une séance absente, la volatilité est un nombre plausible et faux, jamais une case vide.
+    `extra_rows` : lignes lues avant la dernière par un réseau à fenêtre."""
+    vol = re.compile(re.escape(column) + r"_(?:pk|gk|rs|yz)_(\d+)d")
+    windows = [int(w) for name in feature_names for w in vol.findall(name)]
+    if not windows:
+        return pd.DatetimeIndex([])
+    rows = closes.index[-(max(windows) + 1 + extra_rows):]                 # `yz` lit aussi la clôture d'avant la fenêtre
+    sessions = rows[closes.ne(closes.shift()).loc[rows].to_numpy()]
+    return sessions if ohlc is None else sessions.difference(ohlc.dropna().index)
 
 
 def restore(store, cache_key: str, pit: str, symbols: dict[str, str], partial: dict[str, pd.Series], lagged: set[str],

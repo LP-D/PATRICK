@@ -147,6 +147,20 @@ Le cache disque garde exactement la même clé et le même contenu. Preuve que r
 `tests/live/test_predict_pass_memo.py` rejoue une passe (quatre champions, rattrapage, univers différents) avec et sans la mémoire et
 compare toutes les colonnes de toutes les lignes `prediction`, au bit près ; `tests/features/test_column_memo.py` fait de même pour les pools.
 
+## Cible dont Yahoo ne sert plus que la barre du jour (23/12/2026)
+
+`CT=F` depuis le 10/12/2026, `CC=F` depuis le 18/12 : toute demande journalière, quelle que soit la période, ne rend plus que la dernière barre.
+L'ingestion retrouve l'historique sans rien demander de plus à Yahoo (`history_repair.restore_target`) :
+
+- **les clôtures** viennent du dernier instantané complet de la cible construit sous la même règle, puis des barres captées chaque jour
+  (`store/_provider_bars.json`). Une cible servie en entier (plus de 250 barres) ne passe pas par là ;
+- **refus** : plus de 10 jours entre deux vraies barres, ou aucun instantané complet sous la règle du run. La cible reste alors tronquée ;
+- **l'OHLC** (ouverture, plus haut, plus bas, clôture) n'est dans aucun instantané. La copie du cache est complétée par chaque barre servie, et
+  plus jamais remplacée par elle. Un modèle qui lit une volatilité `pk`, `gk`, `rs` ou `yz` de la cible n'écrit rien tant qu'il manque l'OHLC
+  d'une séance dans sa fenêtre : ligne `NO SIGNAL` au journal (`live/ohlc_holes.py`). Les autres modèles de la cible prédisent.
+
+Une barre enregistrée est le dernier cours capté ce jour-là, pas toujours la clôture officielle.
+
 ## Ce que Windows peut et ne peut pas faire
 
 | Fin choisie (`-End`) | Le PC se rallume tout seul demain ? |
