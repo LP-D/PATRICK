@@ -59,6 +59,26 @@
         }).catch(function () { btn.disabled = false; say.textContent = I.news_feed_more_failed || ""; say.classList.remove("visually-hidden"); });
     }
 
+    /* Fragment demandé au clic, placé dans `host` ; `btn` reste grisé pendant le calcul. */
+    function load(url, host, btn) {
+        btn.disabled = true;
+        fetch(url, { credentials: "same-origin" }).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.text();
+        }).then(function (html) {
+            host.innerHTML = html;
+            document.dispatchEvent(new CustomEvent("patrick:content", { detail: host }));
+        }).catch(function () { host.textContent = I.news_load_failed || ""; }).then(function () { btn.disabled = false; });
+    }
+
+    document.addEventListener("submit", function (event) {
+        var form = event.target;
+        if (!form.dataset || !form.dataset.newsCompare) return;
+        event.preventDefault();
+        load(form.dataset.newsCompare + "?doc=" + encodeURIComponent(form.elements.doc.value),
+            form.parentNode.querySelector("[data-news-compare-result]"), form.querySelector("[type=submit]"));
+    });
+
     document.addEventListener("click", function (event) {
         var more = event.target.closest && event.target.closest("[data-news-more]");
         if (more && !more.disabled) { loadMore(more); return; }
@@ -72,13 +92,7 @@
         }
         var study = event.target.closest && event.target.closest("#news-es-run");
         if (study && !study.disabled) {
-            study.disabled = true;
-            var host = document.getElementById("news-es");
-            fetch(study.dataset.url, { credentials: "same-origin" }).then(function (r) { return r.text(); }).then(function (html) {
-                host.innerHTML = html;
-                document.dispatchEvent(new CustomEvent("patrick:content", { detail: host }));
-                study.disabled = false;
-            }).catch(function () { study.disabled = false; });
+            load(study.dataset.url, document.getElementById("news-es"), study);
         }
     });
 })();

@@ -13,12 +13,13 @@ from urllib.parse import urlencode
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 
-from patrick.text import aggregate, reliability, service
+from patrick.text import aggregate, reliability, service, statement_diff
 from patrick.tracking import db as trackdb
 
 WINDOWS = (1, 7, 30)
 DEFAULT_WINDOW = 7
 CENTRAL_LIMIT = 60
+COMPARE_CAP = 40            # phrases montrées par rubrique
 MIN_EVENTS = 10
 WARN_EVENTS = 30
 BENCHMARK = "^GSPC"
@@ -135,6 +136,18 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         for it in items:
             it["known_at_label"] = _fmt_ts(it["known_at"])
         return templates.TemplateResponse(request, "_news_central.html", {"items": items, **i18n_context(request)})
+
+    @app.get("/fragments/news-compare")
+    def news_compare_fragment(request: Request, doc: int | None = None):
+        conn = trackdb.connect()
+        try:
+            out = statement_diff.compare_document(conn, doc) if doc is not None else None
+            pairs = statement_diff.pairs(conn) if doc is None else []
+        finally:
+            conn.close()
+        if doc is not None and out is None:
+            raise HTTPException(status_code=404, detail="document sans précédent comparable")
+        return templates.TemplateResponse(request, "_news_compare.html", {"out": out, "pairs": pairs, "cap": COMPARE_CAP, **i18n_context(request)})
 
     @app.get("/fragments/news-sources")
     def news_sources_fragment(request: Request):

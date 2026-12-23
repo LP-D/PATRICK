@@ -275,3 +275,25 @@ def test_the_sources_block_gives_delay_and_repeats(seeded):
     text = TestClient(app).get("/fragments/news-sources").text
     assert "rss:press" in text and "3,0 h" in text and "Retard médian" in text
     assert "/fragments/news-sources" in TestClient(app).get("/news").text
+
+
+def test_two_statements_are_compared_on_demand(seeded):
+    """IM39 : la liste des documents arrive avec le bloc, la comparaison seulement quand on la demande ; tout est échappé."""
+    client = TestClient(app)
+    assert "Aucun couple" in client.get("/fragments/news-compare").text
+    conn = db.connect(seeded)
+    ids = []
+    for day, text in (("2026-07-08", "The Committee keeps the policy rate at 3.00 percent today. Growth is solid."),
+                      ("2026-08-19", "The Committee raises the policy rate to 3.25 percent today. Growth is solid. <b>New risk</b> appeared in energy markets.")):
+        store.add_items(conn, [store.NewsItem("rss:fed_monetary", "central_bank", day, f"{day}T18:00:00Z",
+                                              f"Minutes of the Federal Open Market Committee, {day}", first_seen_at=f"{day}T19:00:00Z")])
+        ids.append(conn.execute("SELECT MAX(item_id) FROM news_item").fetchone()[0])
+        conn.execute("INSERT INTO news_body (item_id, fetched_at, status, text) VALUES (?, ?, 'ok', ?)", (ids[-1], day, text))
+    conn.commit()
+    conn.close()
+    menu = client.get("/fragments/news-compare").text
+    assert f'value="{ids[1]}"' in menu and "Growth is solid" not in menu
+    out = client.get(f"/fragments/news-compare?doc={ids[1]}").text
+    assert "<ins>" in out and "<del>" in out and "&lt;b&gt;New risk" in out and "<b>New" not in out
+    assert "1 phrase identique" in out
+    assert client.get(f"/fragments/news-compare?doc={ids[0]}").status_code == 404

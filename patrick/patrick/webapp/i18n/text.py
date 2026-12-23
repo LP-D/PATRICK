@@ -159,6 +159,27 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_agenda_col_what": _s("Publication", "Release"),
     "news_agenda_col_when": _s("Échéance", "When"),
     "news_agenda_col_bank": _s("Banque", "Bank"),
+    "news_load_failed": _s("Calcul non reçu : réessaie.", "No result received: try again."),
+    "news_cmp_title": _s("Comparer deux communiqués", "Compare two statements"),
+    "news_cmp_none": _s("Aucun couple de documents du même genre pour l'instant : il en faut deux, pages lues.",
+                        "No pair of same-type documents yet: two are needed, with their pages read."),
+    "news_cmp_label": _s("Document et le précédent du même genre", "Document and the previous one of the same type"),
+    "news_cmp_run": _s("Comparer", "Compare"),
+    "news_cmp_kind_decision": _s("décision de taux", "rate decision"),
+    "news_cmp_kind_statement": _s("conférence de presse", "press conference"),
+    "news_cmp_kind_minutes": _s("procès-verbal", "minutes"),
+    "news_cmp_kind_stability": _s("stabilité financière", "financial stability"),
+    "news_cmp_between": _s("Du", "From"),
+    "news_cmp_kept": _s("{n} phrase(s) identique(s)", "{n} identical sentence(s)"),
+    "news_cmp_changed_n": _s("{n} modifiée(s)", "{n} changed"),
+    "news_cmp_added_n": _s("{n} ajoutée(s)", "{n} added"),
+    "news_cmp_removed_n": _s("{n} retirée(s)", "{n} removed"),
+    "news_cmp_changed": _s("Phrases modifiées", "Changed sentences"),
+    "news_cmp_added": _s("Phrases ajoutées", "Added sentences"),
+    "news_cmp_removed": _s("Phrases retirées", "Removed sentences"),
+    "news_cmp_more": _s("{n} autre(s) non affichée(s) : ouvre les originaux par leur date.", "{n} more not shown: open the originals from their dates."),
+    "news_cmp_qa": _s("Une version avec questions et réponses est plus longue : les phrases ajoutées peuvent venir de là.",
+                      "A version with questions and answers is longer: added sentences may come from there."),
     "news_src_title": _s("Fiabilité par source", "Reliability by source"),
     "news_src_lag": _s("Retard médian", "Median delay"),
     "news_src_repeat": _s("Déjà parues", "Already out"),
@@ -192,4 +213,4 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
 TEXT_STRINGS.update(LABEL_STRINGS)
 
 TEXT_JS_KEYS: list[str] = ["news_refreshing", "news_refresh_done", "news_refresh_errors", "news_refresh_failed", "news_refresh",
-                          "news_feed_more_done", "news_feed_more_failed"]
+                          "news_feed_more_done", "news_feed_more_failed", "news_load_failed"]

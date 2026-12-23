@@ -1,0 +1,30 @@
+{# Fragment `/fragments/news-compare` (IM39). Sans `doc` : la liste des documents comparables à leur précédent. Avec `?doc=` : la comparaison
+   phrase à phrase, demandée au clic (`static/news.js`). Les textes viennent de pages externes : chaque variable est échappée. #}
+{% if out is none %}
+{% if not pairs %}
+<p class="hint">{{ t('news_cmp_none') }}</p>
+{% else %}
+<form class="link-seg news-toolbar" data-news-compare="/fragments/news-compare" autocomplete="off">
+    <label for="news-cmp-doc">{{ t('news_cmp_label') }}</label>
+    <select id="news-cmp-doc" name="doc" style="max-width: 100%">
+    {% for p in pairs %}<option value="{{ p.new.item_id }}">{{ p.source | replace('rss:', '') }} · {{ t('news_cmp_kind_' ~ p.kind) }} · {{ p.new.day }} / {{ p.old.day }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">{{ t('news_cmp_run') }}</button>
+</form>
+<div data-news-compare-result aria-live="polite"></div>
+{% endif %}
+{% else %}
+{% macro doc_link(d) %}{% if d.url and d.url.startswith(('http://', 'https://')) %}<a href="{{ d.url }}" target="_blank" rel="noopener noreferrer">{{ d.day }}</a>{% else %}{{ d.day }}{% endif %}{% endmacro %}
+<p>{{ t('news_cmp_between') }} {{ doc_link(out.old) }} → {{ doc_link(out.new) }} : {{ t('news_cmp_kept', n=out.diff.n_kept) }}, {{ t('news_cmp_changed_n', n=out.diff.changed | length) }}, {{ t('news_cmp_added_n', n=out.diff.added | length) }}, {{ t('news_cmp_removed_n', n=out.diff.removed | length) }}.</p>
+{% if out.kind == 'statement' %}<p class="hint">{{ t('news_cmp_qa') }}</p>{% endif %}
+{% if out.diff.changed %}
+<h3>{{ t('news_cmp_changed') }}</h3>
+<ul>{% for words in out.diff.changed[:cap] %}<li>{% for op, text in words %}{% if op == 'add' %}<ins>{{ text }}</ins>{% elif op == 'del' %}<del>{{ text }}</del>{% else %}{{ text }}{% endif %}{% endfor %}</li>{% endfor %}</ul>
+{% if out.diff.changed | length > cap %}<p class="hint">{{ t('news_cmp_more', n=out.diff.changed | length - cap) }}</p>{% endif %}
+{% endif %}
+{% for key in ['added', 'removed'] %}{% set list = out.diff[key] %}{% if list %}
+<h3>{{ t('news_cmp_' ~ key) }}</h3>
+<ul>{% for s in list[:cap] %}<li>{{ s }}</li>{% endfor %}</ul>
+{% if list | length > cap %}<p class="hint">{{ t('news_cmp_more', n=list | length - cap) }}</p>{% endif %}
+{% endif %}{% endfor %}
+{% endif %}

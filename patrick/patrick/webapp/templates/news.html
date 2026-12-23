@@ -49,6 +49,8 @@
     {{ help_icon('news_tone', t('gl_t_news_tone'), t('glossary_open_aria', term=t('gl_t_news_tone'))) }}
 </h2>
 {{ lazy_block('/fragments/news-central', 3, t('sb_loading'), t('lazy_retry')) }}
+<h3>{{ t('news_cmp_title') }}</h3>
+{{ lazy_block('/fragments/news-compare', 1, t('sb_loading'), t('lazy_retry')) }}
 </section>
 
 <section class="card">
