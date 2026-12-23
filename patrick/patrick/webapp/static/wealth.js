@@ -252,6 +252,34 @@
         });
         return box;
     }
+    /* ---- rapprochement du relevé avec les mouvements saisis (IM29) : lecture seule ---- */
+    function movementText(m) {
+        var name = m.symbol ? (window.PatrickNames ? window.PatrickNames.label(m.symbol) : m.symbol) + " " : "";
+        return m.ts + " · " + kindLabel(m.kind) + " · " + name + describe(m);
+    }
+    function reconciliationBox(rec, named) {
+        var box = document.createElement("div");
+        function add(tag, text, parent) {
+            var el = document.createElement(tag);
+            el.textContent = text;
+            (parent || box).appendChild(el);
+            return el;
+        }
+        add("h3", wt("wj_rec_h") + (named ? " : " + rec.name : ""));
+        var clean = !["missing", "extra", "duplicates", "date_gaps", "gaps"].some(function (k) { return rec[k].length; });
+        add("p", wt("wj_rec_period", { a: rec.start, b: rec.end, n: rec.matched }) + (clean ? " " + wt("wj_rec_ok") : "") + " " + wt("wj_rec_note"));
+        ["missing", "extra", "duplicates"].forEach(function (k) {
+            if (!rec[k].length) return;
+            add("h4", wt("wj_rec_" + k) + " (" + rec[k].length + ")");
+            box.appendChild(hintList(rec[k].map(movementText)));
+        });
+        ["date_gaps", "gaps"].forEach(function (k) {
+            if (!rec[k].length) return;
+            add("h4", wt("wj_rec_" + k) + " (" + rec[k].length + ")");
+            box.appendChild(hintList(rec[k].map(function (g) { return wt("wj_rec_versus", { a: movementText(g.statement), b: movementText(g.ledger) }); })));
+        });
+        return box;
+    }
     function renderPreview(box, accountId, csvText, data, mapping) {
         box.innerHTML = "";
         var multi = Object.keys(data.sources || {}).length > 1;
@@ -308,6 +336,7 @@
             wrap.appendChild(table);
             box.appendChild(wrap);
         }
+        (data.reconciliation || []).forEach(function (rec) { box.appendChild(reconciliationBox(rec, multi)); });
         if (data.to_write) {
             var btn = document.createElement("button");
             btn.type = "button";

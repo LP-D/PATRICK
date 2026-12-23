@@ -36,7 +36,7 @@ from jinja2 import pass_context
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.tracking import db as trackdb
-from patrick.wealth import entry, importer, ledger, service, symbols
+from patrick.wealth import entry, importer, ledger, reconcile, service, symbols
 from patrick.wealth import prices as wealth_prices
 from patrick.webapp import numfmt
 from patrick.webapp.i18n import server as i18n_server
@@ -131,6 +131,7 @@ def register(app: FastAPI, templates, context) -> None:
     templates.env.filters["eur"] = _eur
     templates.env.filters["pct"] = _pct
     templates.env.filters["qty"] = _qty
+    templates.env.globals["num1"] = pass_context(lambda context, v: numfmt.grouped(v, 1, "en" if _english(context) else "fr"))
     templates.env.filters["mvkind"] = pass_context(
         lambda context, kind: i18n_server.translate(ledger.MOVEMENT_LABELS_FR.get(kind, kind), context.get("lang") or "fr"))
 
@@ -152,7 +153,8 @@ def register(app: FastAPI, templates, context) -> None:
         conn = trackdb.connect()
         vs_fund = None
         try:
-            detail = service.account_detail(conn, account_id, price_provider())
+            prices = price_provider()
+            detail = service.account_detail(conn, account_id, prices)
             accounts = ledger.list_accounts(conn)
             from patrick.fund import service as fund_service
             from patrick.fund import store as fund_store
@@ -169,7 +171,9 @@ def register(app: FastAPI, templates, context) -> None:
             conn.close()
         if detail is None:
             raise HTTPException(status_code=404, detail="Compte introuvable")
+        held = detail["holdings"]
         return templates.TemplateResponse(request, "patrimoine_account.html", {
+            "insights": service.insights([(detail["account"], detail["movements"])], held["rows"], held["total"], prices),
             "detail": detail, "accounts": accounts, "chart": service.chart_payload(detail),
             "movement_kinds": ledger.MOVEMENT_KINDS, "strategies": strategies, "vs": vs, "vs_fund": vs_fund,
             "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),
@@ -271,6 +275,11 @@ def register(app: FastAPI, templates, context) -> None:
             targets = {account_id, *(v for v in mapping.values() if v)}
             plan = importer.plan_import(parsed["rows"], mapping, account_id,
                                         {acc: ledger.list_movements(conn, acc) for acc in targets})
+            compared = [] if b.get("commit") else [
+                {"account_id": acc, "name": next(a["name"] for a in accounts if a["account_id"] == acc),
+                 **found} for acc in sorted(targets)
+                if (found := reconcile.reconcile([r for r in plan if r["target"] == acc and r["status"] != "virement interne"],
+                                                 ledger.list_movements(conn, acc)))]
             written = 0
             if b.get("commit"):
                 for row in plan:
@@ -282,7 +291,7 @@ def register(app: FastAPI, templates, context) -> None:
         return JSONResponse({
             "rows": plan,
             "errors": parsed["errors"], "warnings": parsed["warnings"], "columns": parsed["columns"],
-            "sources": parsed["sources"],
+            "sources": parsed["sources"], "reconciliation": compared,
             "accounts": [{"account_id": a["account_id"], "name": a["name"], "kind": a["kind"], "mode": a["mode"]}
                          for a in accounts],
             "to_write": sum(1 for row in plan if row["status"] == ""), "written": written})

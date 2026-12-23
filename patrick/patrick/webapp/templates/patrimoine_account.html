@@ -113,6 +113,20 @@
   {% endif %}
 </section>
 
+{# QT39 : le même compte mesuré de deux façons sur la même période, l'écart expliqué #}
+{% if perf.return_gap %}
+{% set g = perf.return_gap %}
+<section class="card">
+  <h2>{{ t('pat_gap_h') }}</h2>
+  <div class="metric-grid">
+    {{ metric(t('pat_gap_twr'), g.twr | pct(2, true), t('pat_gap_twr_rel')) }}
+    {{ metric(t('pat_gap_mwr'), g.money_weighted | pct(2, true), t('pat_gap_mwr_rel')) }}
+    {{ metric_kept(t('pat_gap_diff'), g.gap | pct(2, true), t('pat_gap_small') if g.gap | abs < 0.0005 else (t('pat_gap_neg') if g.gap < 0 else t('pat_gap_pos'))) }}
+  </div>
+  {% if g.flow_date and g.after is not none %}<p class="hint" data-keep>{{ t('pat_gap_flow', a=(g.flow_amount | eur), d=g.flow_date, b=(g.before | pct(1, true)), c=(g.after | pct(1, true))) }}</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>{{ t('pat_positions') }}</h2>
 {{ glossary_terms(['xirr', 'dat'], t) }}
@@ -137,6 +151,8 @@
                 footer=t('pat_acc_foot', i=(h.income | eur), f=(h.fees | eur)) ~ ((' ' ~ t('pat_bond_foot')) if h.rows | selectattr('is_bond') | list else '')) }}
 </section>
 
+{% set one_account = true %}
+{% include "_wealth_insights.html" %}
 
 <section class="card">
   <h2>{{ t('pat_import') }}</h2>

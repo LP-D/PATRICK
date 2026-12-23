@@ -97,6 +97,9 @@
                 footer=t('pat_c_foot')) }}
 </section>
 
+{% set insights = data.insights %}
+{% if data.accounts %}{% include "_wealth_insights.html" %}{% endif %}
+
 <dialog id="new-account-dialog" class="modal">
   <form class="form" data-api="/api/wealth/accounts" data-method="POST" data-redirect-account>
     <h2>{{ t('wealth_new_account') }}</h2>

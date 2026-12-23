@@ -8,7 +8,8 @@ import sqlite3
 import numpy as np
 import pandas as pd
 
-from patrick.wealth import ledger, performance
+from patrick.core.clock import utc_today
+from patrick.wealth import bonds, gains, ledger, performance, schedule
 
 
 def account_detail(conn: sqlite3.Connection, account_id: str, prices) -> dict | None:
@@ -20,6 +21,16 @@ def account_detail(conn: sqlite3.Connection, account_id: str, prices) -> dict | 
     perf = performance.performance_summary(movements, prices, benchmark=account["benchmark"])
     risk = performance.ex_ante_risk(holdings, prices)
     return {"account": account, "movements": movements, "holdings": holdings, "performance": perf, "risk": risk}
+
+
+def insights(accounts: list[tuple[dict, list[dict]]], rows: list[dict], total: float, prices) -> dict:
+    """Blocs communs à la vue d'ensemble et à la page d'un compte : plus-values par année (IM31), échéancier (IM32), taux (QT40).
+    `rows` : lignes de `holdings_table`, compte par compte (la consolidation perd coupon, échéance et rendement)."""
+    events = schedule.upcoming(accounts)
+    return {"gains": gains.by_year(accounts, prices), "schedule": events,
+            "schedule_certain": sum(e["amount"] for e in events if e["certain"]),
+            "schedule_estimated": sum(e["amount"] for e in events if not e["certain"]),
+            "rates": bonds.rate_exposure(rows, total, utc_today())}
 
 
 def _series_points(s: pd.Series | None) -> list[dict]:
@@ -47,7 +58,8 @@ def overview(conn: sqlite3.Connection, prices) -> dict:
     accounts = []
     totals = {"real": 0.0, "fictive": 0.0}
     consolidated: dict[str, dict] = {}
-    real_movements: list[dict] = []
+    real: list[tuple[dict, list[dict]]] = []
+    real_rows: list[dict] = []
     all_warnings: list[str] = []
     for acc in ledger.list_accounts(conn):
         detail = account_detail(conn, acc["account_id"], prices)
@@ -59,7 +71,8 @@ def overview(conn: sqlite3.Connection, prices) -> dict:
                          "excess": perf.get("excess_vs_benchmark"), "n_movements": len(detail["movements"]),
                          "volatility": detail["risk"]["volatility"]})
         if acc["mode"] == "real":
-            real_movements.extend(detail["movements"])
+            real.append((acc, detail["movements"]))
+            real_rows.extend(h["rows"])
             for r in h["rows"]:
                 c = consolidated.setdefault(r["symbol"], {"symbol": r["symbol"], "quantity": 0.0, "value": 0.0,
                                                           "cost": 0.0, "latent_pnl": 0.0,
@@ -79,4 +92,5 @@ def overview(conn: sqlite3.Connection, prices) -> dict:
         {"volatility": None, "covered_weight": 0.0, "excluded": [], "shrinkage": None}
     from patrick.wealth.currency_exposure import exposure
     return {"accounts": accounts, "totals": totals, "holdings": rows, "real_cash": real_cash, "risk": risk,
-            "warnings": all_warnings, "currencies": exposure(rows, real_cash)}
+            "warnings": all_warnings, "currencies": exposure(rows, real_cash),
+            "insights": insights(real, real_rows, real_total, prices)}

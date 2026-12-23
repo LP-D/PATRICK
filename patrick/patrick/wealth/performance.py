@@ -303,13 +303,34 @@ def benchmark_replica(val: pd.DataFrame, bench: pd.Series) -> pd.Series:
     return pd.Series(out, index=val.index)
 
 
+def return_gap(val: pd.DataFrame, twr: float | None, twr_index: pd.Series, money_weighted: float | None) -> dict | None:
+    """Money-weighted minus time-weighted return over the SAME period (both
+    not annualised: TWR annualises on sessions and XIRR on days, an
+    annualised gap would mix the two bases). The largest flow after the
+    first day comes with the TWR before and after it: a contribution
+    followed by a fall drags the money-weighted return below the TWR."""
+    if twr is None or money_weighted is None:
+        return None
+    out = {"twr": twr, "money_weighted": money_weighted, "gap": money_weighted - twr, "flow_date": None, "flow_amount": None,
+           "before": None, "after": None}
+    later = val["flow"].iloc[1:]
+    later = later[later != 0]
+    if len(later):
+        day = later.abs().idxmax()
+        level = twr_index[twr_index.index <= day]
+        before = float(level.iloc[-1]) if len(level) else 1.0
+        out.update(flow_date=day.date().isoformat(), flow_amount=float(later[day]), before=before - 1.0,
+                   after=(1.0 + twr) / before - 1.0 if before > 0 else None)
+    return out
+
+
 def performance_summary(movements: list[dict], prices: PriceProvider, benchmark: str | None = None,
                         end=None) -> dict:
     val = valuation_series(movements, prices, end=end)
     if val.empty:
         return {"n_days": 0, "start": None, "end": None, "value": 0.0, "cash": 0.0, "net_deposits": 0.0,
                 "twr": None, "twr_annualized": None, "xirr": None, "xirr_reason": "too_few", "xirr_period": None,
-                "annualizable": False, "volatility": None, "max_drawdown": None,
+                "annualizable": False, "return_gap": None, "volatility": None, "max_drawdown": None,
                 "benchmark": benchmark, "benchmark_return": None, "benchmark_replica_value": None,
                 "excess_vs_benchmark": None, "valuation": val, "twr_index": pd.Series(dtype=float)}
     rets = time_weighted_returns(val)
@@ -337,6 +358,7 @@ def performance_summary(movements: list[dict], prices: PriceProvider, benchmark:
         "benchmark": benchmark, "benchmark_return": None, "benchmark_replica_value": None,
         "excess_vs_benchmark": None, "valuation": val, "twr_index": idx,
     }
+    out["return_gap"] = return_gap(val, twr_total, idx, out["xirr_period"])
     if benchmark:
         bench = prices(benchmark)
         if bench is not None and len(bench.dropna()):
