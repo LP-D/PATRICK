@@ -22,6 +22,14 @@
     function loading(id) { box(id).appendChild(h("div", { class: "ra-skeleton", role: "status", "aria-label": T("rk_load") }, [h("div", { class: "skeleton-line", style: { width: "70%" } })])); }
     function fail(id, e) { box(id).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("rk_error") + " " + e.message })); }
     function done() { root.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true })); }
+    // Tableaux nommés pour les lecteurs d'écran : `title` dit ce que le tableau contient.
+    function table(title, headers, rows, o) { var n = PK.table(headers, rows, o); n.firstChild.setAttribute("aria-label", title); return n; }
+    function heat(title, rows, cols, cell) {
+        var n = PK.heat(rows, cols, cell, { corner: T("rk_c_symbol") });
+        n.firstChild.setAttribute("aria-label", title);
+        n.querySelector(".ra-heat-corner").setAttribute("scope", "col");
+        return n;
+    }
     function methodLabel(m) { return T("rk_m_" + m); }
 
     function overlay(title, series, fmt, opts) {
@@ -113,7 +121,7 @@
                 pct(x.es_hist, 2), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
         });
         var host = box("rk-var");
-        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
+        host.appendChild(table(T("rk_s_var"), [T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.info(T("rk_var_note", { n: int(v95.n), s: num(v95.skew, 2), k: num(v95.kurt, 2) })));
         host.appendChild(PK.note(T("rk_horizon_hint")));
         renderVarTest(r, host);
@@ -121,7 +129,7 @@
     function renderVarTest(r, host) {
         host.appendChild(h("h3", { text: T("rk_oos_title") }));
         host.appendChild(PK.info(T("rk_oos_weights")));
-        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_tested"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_ind"), T("rk_c_joint")], r.var_backtest.map(function (b) {
+        host.appendChild(table(T("rk_oos_title"), [T("rk_c_level"), T("rk_c_tested"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_ind"), T("rk_c_joint")], r.var_backtest.map(function (b) {
             if (!b.measurable) return [pct(b.level, 0), T("rk_oos_short", { n: int(b.n), m: int(b.min_days) }), { cell: T("rk_not_measurable"), cls: "hint" }, "—", "—", "—"];
             return [pct(b.level, 0), int(b.n), int(b.breaches) + " / " + num(b.expected, 1), PK.pval(b.p_kupiec), PK.pval(b.p_independence), PK.pval(b.p_joint)];
         }), { num: [1, 2, 3, 4, 5] }));
@@ -163,7 +171,7 @@
         host.appendChild(P.node);
         if (!days.length) { host.appendChild(PK.info(T("rk_ret_no_breach"))); return; }
         host.appendChild(h("h3", { text: T("rk_ret_last", { n: Math.min(8, days.length), t: int(days.length) }) }));
-        host.appendChild(PK.table([T("rk_c_date"), T("rk_c_return")].concat(measured.map(function (b) { return T("rk_ret_var", { l: pct(b.level, 0) }); }), [T("rk_c_crossed")]), days.slice(-8).reverse().map(function (d) {
+        host.appendChild(table(T("rk_ret_title"), [T("rk_c_date"), T("rk_c_return")].concat(measured.map(function (b) { return T("rk_ret_var", { l: pct(b.level, 0) }); }), [T("rk_c_crossed")]), days.slice(-8).reverse().map(function (d) {
             var k = c.dates.indexOf(d);
             return [d, { cell: spct(byDate[d].ret, 2), cls: "neg" }].concat(lines.map(function (l) { return spct(l.y[k], 2); }), [measured.filter(function (b) { return byDate[d].v[b.level] !== undefined; }).map(function (b) { return pct(b.level, 0); }).join(", ")]);
         }), { num: measured.map(function (_, i) { return i + 2; }).concat([1]) }));
@@ -175,7 +183,7 @@
         host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("rk_equity") }), overlay(T("rk_equity"), [{ x: xs, y: r.equity, color: "var(--ra-c1)", area: true, areaBase: 1 }], function (v) { return num(v, 2); }, { zero: false })]));
         host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("rk_drawdown") }), overlay(T("rk_drawdown"), [{ x: xs, y: r.drawdown, color: "var(--neg)", area: true }], function (v) { return pct(v, 0); }, { h: 190 })]));
         host.appendChild(h("h3", { text: T("rk_worst_days") }));
-        host.appendChild(PK.table([T("rk_c_date"), T("rk_c_return")], r.worst_days.map(function (d) { return [d.date, { cell: spct(d.return, 2), cls: "neg" }]; }), { num: [1] }));
+        host.appendChild(table(T("rk_worst_days"), [T("rk_c_date"), T("rk_c_return")], r.worst_days.map(function (d) { return [d.date, { cell: spct(d.return, 2), cls: "neg" }]; }), { num: [1] }));
     }
     function renderContrib(r) {
         var host = box("rk-contrib"), mx = Math.max.apply(null, r.contributions.map(function (c) { return Math.max(c.share, c.weight / (r.covered_weight || 1)); }).concat([0.01]));
@@ -184,26 +192,32 @@
                 h("span", { class: "ra-hbar-track", title: T("rk_c_share") + " " + pct(c.share, 1) }, [h("i", { style: { width: (c.share / mx * 100).toFixed(1) + "%", background: "var(--ra-c1)" } })]),
                 h("span", { class: "ra-hbar-val pk-mono", text: pct(c.share, 0) })]);
         })));
-        host.appendChild(PK.table([T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib")],
+        host.appendChild(table(T("rk_s_contrib"), [T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib")],
             r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2)]; }), { num: [1, 2, 3, 4] }));
     }
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");
-        host.appendChild(PK.heat(c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
+        host.appendChild(heat(T("rk_s_corr"), c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
             var v = c.values[i][j];
             return { text: num(v, 2), intensity: Math.abs(v), base: v < 0 ? "var(--ra-c2)" : "var(--ra-c1)", title: PK.inst(c.symbols[i]) + " / " + PK.inst(c.symbols[j]) };
         }));
+    }
+    // AM7 : quelles lignes n'existaient pas pendant l'épisode, et depuis quand elles cotent.
+    function missingText(list) {
+        if (!list.length) return T("rk_miss_none");
+        var shown = list.slice(0, 4).map(function (m) { return PK.inst(m.symbol) + " (" + pct(m.weight, 1) + ", " + T("rk_miss_" + m.reason, { d: m.date }) + ")"; });
+        return shown.join(" ; ") + (list.length > 4 ? " ; " + T("rk_miss_more", { n: list.length - 4, w: pct(list.slice(4).reduce(function (a, m) { return a + m.weight; }, 0), 1) }) : "");
     }
     function renderStress(r) {
         var rows = r.stress.map(function (w) {
             var worst = w.legs.length ? w.legs[0] : null;
             return [T("rk_w_" + w.key), w.start + " → " + w.end, pct(w.coverage, 0), w.sufficient ? { cell: spct(w.return_risky, 1), cls: "neg" } : { cell: T("rk_insufficient"), cls: "hint" },
-                w.sufficient ? { cell: spct(w.return_total, 1), cls: "neg" } : "—", worst && w.sufficient ? PK.inst(worst.symbol) + " " + spct(worst.return, 0) : "—"];
+                w.sufficient ? { cell: spct(w.return_total, 1), cls: "neg" } : "—", worst && w.sufficient ? PK.inst(worst.symbol) + " " + spct(worst.return, 0) : "—", missingText(w.missing)];
         });
-        box("rk-stress").appendChild(PK.table([T("rk_c_window"), T("rk_c_period"), T("rk_c_cover"), T("rk_c_ret_risky"), T("rk_c_ret_total"), T("rk_c_worst")], rows, { num: [2, 3, 4] }));
+        box("rk-stress").appendChild(table(T("rk_s_stress"), [T("rk_c_window"), T("rk_c_period"), T("rk_c_cover"), T("rk_c_ret_risky"), T("rk_c_ret_total"), T("rk_c_worst"), T("rk_c_missing")], rows, { num: [2, 3, 4] }));
     }
     function renderShocks(r) {
-        box("rk-shocks").appendChild(PK.table([T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));
+        box("rk-shocks").appendChild(table(T("rk_s_shocks"), [T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));
     }
     function loadReport() {
         var n = ++seq.report;
@@ -240,7 +254,7 @@
             return [methodLabel(m.method), spct(m.perf.total, 1), spct(m.perf.cagr, 1), pct(m.perf.vol, 1), { cell: num(m.perf.sharpe, 2), cls: m.perf.sharpe === best ? "pos" : "" },
                 isNum(ci.lo) ? "[" + num(ci.lo, 2) + " ; " + num(ci.hi, 2) + "]" : "—", { cell: pct(m.perf.max_dd, 1), cls: "neg" }, num(m.turnover_annual, 2) + " ×", pct(m.cost_annual, 2)];
         });
-        host.appendChild(PK.table([T("rk_c_rule"), T("rk_c_total"), T("rk_c_cagr"), T("rk_perf_vol"), T("rk_c_sharpe"), T("rk_c_sharpe_ci"), T("rk_c_maxdd"), T("rk_c_turn"), T("rk_c_cost")], rows, { num: [1, 2, 3, 4, 5, 6, 7, 8] }));
+        host.appendChild(table(T("rk_s_bt"), [T("rk_c_rule"), T("rk_c_total"), T("rk_c_cagr"), T("rk_perf_vol"), T("rk_c_sharpe"), T("rk_c_sharpe_ci"), T("rk_c_maxdd"), T("rk_c_turn"), T("rk_c_cost")], rows, { num: [1, 2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.note(T("rk_bt_note")));
         renderAttribution(d);
         done();
@@ -279,7 +293,7 @@
         var rows = d.rows.map(function (r) {
             return [PK.inst(r.symbol), pct(r.current, 1), pct(r.target, 1), { cell: (r.gap > 0 ? "+" : "") + num(r.gap * 100, 1) + " pts", cls: r.outside_band ? (r.gap > 0 ? "pos" : "neg") : "" }, { cell: eur(r.amount), cls: r.outside_band ? "" : "hint" }, r.outside_band ? PK.chip(T("rk_yes"), "warn") : T("rk_no")];
         });
-        host.appendChild(PK.table([T("rk_c_symbol"), T("rk_c_current"), T("rk_c_target"), T("rk_c_gap"), T("rk_c_gap_amount"), T("rk_c_band")], rows, { num: [1, 2, 3, 4] }));
+        host.appendChild(table(T("rk_s_gaps"), [T("rk_c_symbol"), T("rk_c_current"), T("rk_c_target"), T("rk_c_gap"), T("rk_c_gap_amount"), T("rk_c_band")], rows, { num: [1, 2, 3, 4] }));
         host.appendChild(PK.info(T("rk_gaps_note", { t: eur(d.turnover_amount), b: num(d.cost_bps, 0), c: eur(d.cost_estimate), n: d.n_outside, d: d.as_of })));
         done();
     }

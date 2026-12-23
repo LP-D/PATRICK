@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.analysis import stats_core as sc
+from patrick.analysis.risk_measures import loss_quantile as _loss_quantile
 from patrick.core.perf import TRADING_DAYS
 from patrick.features._utils import safe_pct_change
 from patrick.tracking.hrp import hrp_weights
@@ -134,12 +135,6 @@ def common_window(series: dict[str, pd.Series], weights: dict[str, float], wante
 def _z(level: float) -> float:
     from scipy.stats import norm
     return float(norm.ppf(1.0 - level))
-
-
-def _loss_quantile(r: np.ndarray, level: float, axis=None):
-    """Quantile bas de rang (n + 1)·p. Avec cette définition, le rendement suivant passe dessous avec la probabilité p exactement si les
-    rendements sont échangeables ; l'interpolation par défaut de numpy donnerait 1,4 % de dépassements au lieu de 1 % sur 250 jours."""
-    return np.quantile(r, 1.0 - level, axis=axis, method="weibull")
 
 
 def cornish_fisher_valid(skew: float, kurt: float) -> bool:
@@ -297,29 +292,35 @@ def stress_windows(series: dict[str, pd.Series], weights: dict[str, float], wind
     """Rendement qu'aurait eu la part risquée actuelle sur chaque fenêtre de crise historique.
 
     Seules les lignes cotées sur toute la fenêtre comptent ; les poids sont renormalisés sur elles et la couverture est affichée.
-    Sous `MIN_COVERAGE` de couverture le résultat est marqué insuffisant plutôt que présenté comme une mesure."""
+    Sous `MIN_COVERAGE` de couverture le résultat est marqué insuffisant plutôt que présenté comme une mesure.
+    `missing` (AM7) : les lignes qui manquent, leur poids et pourquoi (`no_data`, `late` : cotée après le début, `stopped` : arrêtée avant la fin)."""
     risky_total = sum(weights.values())
     out = []
     for key, start, end in windows:
         t0, t1 = pd.Timestamp(start), pd.Timestamp(end)
-        legs, covered = [], 0.0
+        legs, missing, covered = [], [], 0.0
         for s, w in weights.items():
             ser = series.get(s)
-            if ser is None or ser.index.min() > t0 or ser.index.max() < t1:
+            if ser is None or not len(ser):
+                missing.append({"symbol": s, "weight": w, "reason": "no_data", "date": None})
+                continue
+            if ser.index.min() > t0 or ser.index.max() < t1:
+                late = ser.index.min() > t0
+                missing.append({"symbol": s, "weight": w, "reason": "late" if late else "stopped", "date": str((ser.index.min() if late else ser.index.max()).date())})
                 continue
             a = ser[ser.index <= t0]
             b = ser[ser.index <= t1]
             if a.empty or b.empty or float(a.iloc[-1]) <= 0:
                 continue
             ret = float(b.iloc[-1]) / float(a.iloc[-1]) - 1.0
-            legs.append({"symbol": s, "weight": w, "return": ret})
+            legs.append({"symbol": s, "weight": w, "return": ret, "contribution": w * ret})
             covered += w
         cov_share = covered / risky_total if risky_total > 0 else 0.0
         ok = cov_share >= MIN_COVERAGE and covered > 0
         ret = sum(l["weight"] * l["return"] for l in legs) / covered if ok else None
         out.append({"key": key, "start": start, "end": end, "coverage": cov_share, "sufficient": ok,
                     "return_risky": ret, "return_total": ret * risky_total if ret is not None else None,
-                    "legs": sorted(legs, key=lambda l: l["return"])})
+                    "legs": sorted(legs, key=lambda l: l["return"]), "missing": sorted(missing, key=lambda l: -abs(l["weight"]))})
     return out
 
 
@@ -363,6 +364,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
             v = var_es(port.to_numpy(), lvl, hz)
             risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None})
     backtests = [var_backtest(port_full, lvl, tested=len(df)) for lvl in LEVELS]
+    quoted = {s: v.dropna() for s in weights if (v := series[s] if s in series else prices(s)) is not None}      # AM7 : les lignes exclues comptent aussi
     idx = sc.thin_indices(len(port), MAX_POINTS)
     corr = df.corr()
     order = [c["symbol"] for c in contrib]
@@ -374,7 +376,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
         "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order]},
-        "stress": stress_windows({s: series[s] for s in w}, w), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
+        "stress": stress_windows(quoted, weights), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
     })
     return sc.jsonable(out)
 
