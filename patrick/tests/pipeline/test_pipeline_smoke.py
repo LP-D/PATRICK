@@ -173,7 +173,7 @@ def test_export_writes_one_model_file_per_horizon_with_valid_tuned_result(tiny_c
     assert len(set(model_paths.values())) == len(model_paths)
     for horizon, path in model_paths.items():
         assert os.path.exists(path)
-        assert f"_h{horizon}.joblib" in path
+        assert f"_best_model_h{horizon}_" in os.path.basename(path)
 
     conn = sqlite3.connect(db_path)
     for horizon in expected_horizons:

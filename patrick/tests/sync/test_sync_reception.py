@@ -165,7 +165,8 @@ def test_a_restored_database_receives_again_what_it_lost(pc1, pc2, share):  # no
 
 
 def test_the_replaced_champions_are_kept_aside(pc1, pc2, share):  # noqa: F811
-    pc1.seed(["a"]).train()
+    _with_files(pc1)
+    pc1.train()
     _champion(pc1.db, "a", "2026-12-01 00:00:00")
     pc1.auto(share)
     pc2.seed(["c"])

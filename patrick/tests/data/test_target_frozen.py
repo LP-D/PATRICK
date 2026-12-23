@@ -145,9 +145,7 @@ def _isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(freshness, "utc_today", lambda: TODAY)
     monkeypatch.delenv(fred_source.FRED_API_KEY_ENV, raising=False)
     monkeypatch.setenv("PATRICK_CACHE_ROOT", str(tmp_path / "cache"))     # cache local et séries Yahoo propres à chaque essai
-    yfinance_source._download_one_cached.cache_clear()
     yield
-    yfinance_source._download_one_cached.cache_clear()
 
 
 def _objective(symbol: str, source: str = "yfinance") -> ObjectiveConfig:

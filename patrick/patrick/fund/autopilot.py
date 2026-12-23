@@ -33,6 +33,7 @@ import pandas as pd
 
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
+from patrick.core import settings as settings_mod
 from patrick.data.session_calendar import classify_asset_class
 from patrick.fund import (
     combo as combo_mod,
@@ -717,6 +718,9 @@ def run_all(conn: sqlite3.Connection, today: dt.date | None = None, needs_rl: bo
     """Un cycle pour chaque stratégie active dont le pilote est activé. Une erreur n'arrête pas les autres. `needs_rl` : True = seulement les fonds
     combinés qui lisent un agent RL (à lancer après `rl.live.refresh`), False = tous les autres, None = tous."""
     out: list[dict] = []
+    if not settings_mod.fund_pilot():              # ADR 0048 : un seul PC pilote les fonds, l'autre les reçoit par la synchro sans les rejouer
+        logger.info("cycle des fonds sauté : ce PC ne pilote pas les fonds (réglage %s)", settings_mod.KEY_FUND_PILOT)
+        return out
     if needs_rl is not True:                       # A12 : les ordres limite en attente d'abord (une fois par nuit), puis les cycles
         try:
             from patrick.fund import limit_orders

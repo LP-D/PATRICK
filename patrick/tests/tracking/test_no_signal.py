@@ -36,3 +36,11 @@ def test_trained_pairs_and_frozen_series_read_the_database(conn):
         conn.execute("INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('new', 'STUCK', 'prix_figes', '')")
         conn.execute("INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('new', 'GAP', 'trou_de_cotation', '')")
     assert no_signal.frozen_series(conn) == {"STUCK"}                  # le dernier instantané seulement
+
+
+def test_a_price_of_the_running_session_does_not_make_the_last_close_late():
+    """ADR 0050 : pendant la séance, le signal du jour est celui de la veille. Au-delà d'un pont de fin d'année, il est vraiment en retard."""
+    def r(day: str, final: bool) -> str | None:
+        return no_signal.reason(LIVE, trained=True, suspect=None, signal=SIGNAL, last_value={"session_date": day, "bar_final": final})
+    assert r("2027-01-06", False) is None and r("2027-01-06", True) == "stale_prediction"
+    assert r("2027-01-10", False) is None and r("2027-01-11", False) == "stale_prediction"

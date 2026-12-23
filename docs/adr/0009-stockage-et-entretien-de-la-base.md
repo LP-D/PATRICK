@@ -110,3 +110,36 @@ Tests : `tests/data/test_store_concurrent_writes.py`, `tests/system/test_store_i
   n'est rendu au disque que par `vacuum`. Les gains sont mesurés après exécution dans `docs/modelisation/triage-critique-2026-10-28.md`.
 - Une prédiction de scan archivée n'est plus relue par l'application (page d'un essai hors tête) : `restore_run` la remet.
 - Aucun résultat de modèle ne change.
+
+## Mise à jour du 22/12/2026 : une barre rattrapée n'écrit plus son pool
+
+Une barre rattrapée reconstruit son pool « à la date t » (`live/predict.py::_pool_as_of`), en lit une ligne et n'y revient plus une fois cette ligne écrite. Mesure sur la passe du 20/12
+(1 387 prédictions) : 6 872 des 9 403 pools écrits étaient de ceux-là, 30,8 Go sur 42,3, aucun relu, environ 19 min d'écriture (1 121 s en plafonnant chaque écriture à 1 s ; 1 615 s en comptant
+trois blocages isolés de 56 à 276 s). Ils sont maintenant calculés sans être écrits (`pool_cache.read_only`).
+
+Les pools du jour restent écrits : la passe suivante sur des données inchangées les relit, comme une explication ou une mesure de dérive. Le week-end du 19/12, 336 pools ont été relus par la nuit
+suivante : environ 255 pools du jour (24 min de calcul évitées, toujours évitées) et environ 80 pools de barres qui n'obtiennent jamais de ligne. Ces derniers seront recalculés, environ 7 min par
+passe refaite sur des données inchangées.
+
+Rien n'indique que l'éviction retire aux entraînements des pools encore utiles : leurs relectures observées arrivent au plus 1 h 15 après la création, et le plus ancien fichier en cache a
+3,7 jours. Limite : un fichier déjà évincé ne se voit pas.
+Tests : `tests/live/test_predict_pass_memo.py`, `tests/features/test_feature_pool_cache.py`.
+
+## Mise à jour du 22/12/2026 (2) : l'éviction du cache de variables ne lit plus tous les fichiers de coût
+
+Entre la fin d'un entraînement et le début du suivant, le worker restait occupé 290 s (médiane de 377 intervalles, du 02/12 au 22/12). Sur les 30 jobs où rien n'a été archivé ni retiré, la médiane
+est de 326 s : ce temps est celui du parcours du cache, pas des suppressions. Les autres étapes de `worker._tidy_storage`, mesurées à part en lecture seule : archivage 0,02 s, cache de volatilité
+0,00 s quand il n'y a rien à retirer (sur les 23 jobs qui en retirent, l'intervalle médian est plus long d'environ 165 s, par différence et non chronométré), statistiques SQLite environ 0,1 s (lectures seules, sans l'écriture), recherche d'une mise à jour 0,7 s au plus tous les quarts d'heure.
+
+Le parcours ouvrait chaque pool (`stat`) puis lisait son fichier `.cost`, soit 34 500 fois sur un disque dur. Maintenant :
+
+- dates et tailles viennent du dossier (`os.scandir`) : sous Windows, aucun fichier n'est ouvert, et les valeurs sont les mêmes (0 écart sur 4 254 pools du vrai cache) ;
+- sous le plafond, aucun `.cost` n'est lu ;
+- au-dessus, un `.cost` n'est lu que lorsque la file d'éviction arrive à la date de son pool. Le coût ne fait que rajeunir un pool : un pool lu plus récemment ne peut pas passer devant.
+
+Mêmes fichiers retirés, dans le même ordre : les tests comparent avec l'ancien code, recopié comme référence. La date est toujours relue juste avant chaque suppression.
+
+Mesure sur le vrai cache sans rien supprimer, à la priorité du worker, sur des groupes disjoints de pools pas encore lus ce soir-là : 14,6 ms par pool avant, 1,4 ms après, soit environ dix fois
+moins, listage des dossiers non compris. Ces durées ne se multiplient pas par le nombre de pools : la machine était chargée, alors que l'intervalle complet en service était de 290 s. Pour ramener 168 Go à 150 Go, 4 111 `.cost` lus au lieu de 34 527. Ce qui reste : le listage des dossiers (0,2 s en mémoire, 263 s dans le pire cas mesuré, machine saturée) et les
+suppressions elles-mêmes (au moins 4 ms par pool). Le gain en service se lira dans l'intervalle entre deux jobs.
+Tests : `tests/system/test_feature_eviction_order.py`.

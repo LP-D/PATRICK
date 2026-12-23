@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from test_fund_selection import World
 
 from patrick.live import refresh as live_refresh
+from patrick.tracking import champions, health, relaunch_stats, weekly_report
 from patrick.tracking import db as trackdb
-from patrick.tracking import health, relaunch_stats, weekly_report
 from patrick.webapp.app import app
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)          # un lundi
@@ -21,8 +21,30 @@ SCHTASKS = (
     '"PC","\\Microsoft\\Windows\\Autre","N/A","Prêt","Interactif","N/A","0","SYSTEM"\r\n')
 
 
-def _fake_run(stdout):
-    return lambda *args, **kwargs: SimpleNamespace(stdout=stdout)
+@pytest.fixture(autouse=True)
+def _no_remembered_tasks(monkeypatch):
+    """La liste des tâches est gardée dix minutes par le processus : un test ne doit pas hériter de celles du vrai planificateur."""
+    monkeypatch.setattr(health, "_task_paths", None)
+    monkeypatch.setattr(health, "_discovery", None)
+
+
+def _fake_run(stdout, calls=None):
+    """`schtasks` : la liste sans détail (nom, prochaine exécution, état), puis le détail de la seule tâche demandée par `/TN`."""
+    text = stdout.decode("cp850") if isinstance(stdout, bytes) else stdout
+
+    def run(command, **_kwargs):
+        if calls is not None:
+            calls.append(command)
+        lines = text.splitlines(keepends=True)
+        if "/TN" in command:
+            wanted = command[command.index("/TN") + 1]
+            lines = [line for line in lines if line.split('","')[1] == wanted]
+        else:
+            assert "/V" not in command, "le détail de toutes les tâches de Windows prend 6 à 14 s"
+            lines = ['"' + '","'.join(line.split('","')[1:4]) + '"\r\n' for line in lines]
+        out = "".join(lines)
+        return SimpleNamespace(stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
+    return run
 
 
 def _by_key(items):
@@ -40,13 +62,66 @@ def test_scheduled_tasks_keep_only_the_platforms_and_flag_a_failed_one():
     assert health.scheduled_tasks(missing) == [] and health._tasks(missing)["status"] == "unknown"
 
 
+def test_known_tasks_are_asked_by_name_and_the_others_found_in_the_background(monkeypatch):
+    calls = []
+    monkeypatch.setattr(health.subprocess, "run", _fake_run(SCHTASKS, calls))
+
+    assert [t["name"] for t in health.scheduled_tasks()] == ["Patrick-DailyPredict"]          # sans attendre la liste de Windows
+    health._discovery.join(10)
+    assert [t["name"] for t in health.scheduled_tasks()] == ["Patrick-DailyPredict", "PATRICK-SauvegardeBase"]
+    assert len([c for c in calls if "/TN" not in c]) == 1                                  # la liste n'est relue qu'après dix minutes
+    assert not any("Microsoft" in part for c in calls for part in c)
+
+
 def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert set(items) == {"tasks", "backup", "signals", "live_failures", "job_errors", "worker", "pooled", "drift", "disk"}
+    assert set(items) == {"tasks", "backup", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift",
+                          "disk"}
     assert items["signals"]["status"] == "unknown" and items["live_failures"]["status"] == "ok" and items["job_errors"]["status"] == "ok"
     assert items["worker"]["status"] == "ok" and items["pooled"]["status"] == "warning" and items["drift"]["status"] == "unknown"
-    assert items["disk"]["value"] > 0
+    assert items["disk"]["value"] > 0 and items["champion_models"]["status"] == "unknown"
+
+
+def _crown(conn, target: str, horizon: int, artifact: str) -> None:
+    run_id = f"{target}_{horizon}"
+    trackdb.upsert_snapshot(conn, "snap", "h", 0, 0, "api")
+    trackdb.create_run(conn, run_id, target=target, horizon=horizon, snapshot_id="snap", config_json="{}", config_hash="h", git_sha="s", seed=1)
+    trial = trackdb.create_trial(conn, run_id, "GLOBAL", "XGBoost", "none", 3, "shap")
+    trackdb.mark_best_trial(conn, trial, artifact_path=artifact)
+    champions.promote(conn, target, horizon, run_id, trial, reason="won_duel")
+
+
+def test_champions_without_their_model_file_are_shown(conn, tmp_path, monkeypatch):
+    """22/12/2026 : 432 champions sur 5 601 n'avaient plus de fichier ; ils ne prédisaient plus, sans compter comme des échecs."""
+    monkeypatch.setenv("PATRICK_ARTIFACT_BASE", str(tmp_path))
+    (tmp_path / "runs").mkdir()
+    for horizon in range(1, 121):
+        (tmp_path / "runs" / f"h{horizon}.joblib").write_bytes(b"modele")
+        _crown(conn, "AAPL", horizon, f"runs\\h{horizon}.joblib")
+    complete = health._champion_models(conn)
+    assert (complete["status"], complete["value"], complete["detail"]["total"]) == ("ok", 0, 120)
+
+    conn.execute("INSERT INTO sync_champion_pending (target, horizon, run_id, promoted_at, reason) VALUES ('AAPL', 3, 'recu', '2026-12-18', 'duel')")
+    conn.commit()
+    assert health._champion_models(conn)["status"] == "ok"                           # son run n'est pas encore ici : rien à chercher
+    trackdb.create_run(conn, "recu", target="AAPL", horizon=3, snapshot_id="snap", config_json="{}", config_hash="h", git_sha="s", seed=1)
+    trackdb.mark_best_trial(conn, trackdb.create_trial(conn, "recu", "GLOBAL", "XGBoost", "none", 3, "shap"), artifact_path="runs/recu.joblib")
+    waits = health._champion_models(conn)
+    assert (waits["status"], waits["value"], waits["detail"]["waiting"]) == ("warning", 0, 1)
+
+    (tmp_path / "runs" / "h7.joblib").unlink()
+    one = health._champion_models(conn)
+    assert (one["status"], one["value"], one["detail"]["examples"]) == ("warning", 1, [{"series": "AAPL", "horizon": 7}])
+    (tmp_path / "runs" / "h8.joblib").unlink()
+    assert health._champion_models(conn)["status"] == "error"                        # plus d'un champion sur cent
+
+
+def test_an_unplugged_data_disk_is_not_a_loss_of_models(conn, monkeypatch):
+    _crown(conn, "AAPL", 1, "D:/absent/x.joblib")
+    monkeypatch.setattr(health.paths, "data_root_problem", lambda: "Disque D: absent")
+    check = health._champion_models(conn)
+    assert (check["status"], check["detail"]) == ("unknown", "Disque D: absent")
 
 
 def test_checks_see_stale_signals_lost_series_and_a_dead_worker(conn, monkeypatch, tmp_path):
@@ -91,7 +166,7 @@ def test_a_failing_check_never_hides_the_others(conn, monkeypatch, tmp_path):
 
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 9
+    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 10
 
 
 # --------------------------------------------------------------------------- rapport hebdomadaire
@@ -152,6 +227,12 @@ def test_the_health_page_renders_with_its_reports(tmp_path, monkeypatch):
     weekly_report.write_if_due(conn, dt.date(2026, 11, 16))
     conn.close()
     assert "hebdo-2026-11-09.md" in client.get("/sante").text
+    assert "aucun champion" in checks.text
+    conn = trackdb.connect(str(tmp_path / "patrick.db"))
+    _crown(conn, "AAPL", 5, "runs/perdu.joblib")
+    conn.close()
+    shown = client.get("/fragments/health-checks").text
+    assert "1 champion sur 1 sans fichier de modèle" in shown and "AAPL h5" in shown and "patrick champions restore-models" in shown
     shown = client.get("/sante/rapport/hebdo-2026-11-09.md")
     assert shown.status_code == 200 and "Rapport hebdomadaire" in shown.text
     assert client.get("/sante/rapport/inconnu.md").status_code == 404

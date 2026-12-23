@@ -247,3 +247,15 @@ def test_repair_previews_by_default_and_writes_only_with_apply(setup):
         assert len(systematic.list_rules(conn, sid)) == before                     # plus de double
     finally:
         conn.close()
+
+
+def test_pilot_shows_and_sets_whether_this_pc_runs_the_fund_cycles(setup, tmp_path, monkeypatch):
+    from patrick.core import settings as settings_mod
+
+    _, runner = setup
+    monkeypatch.setenv("PATRICK_SETTINGS_PATH", str(tmp_path / "settings.json"))
+
+    assert "Ce PC pilote les fonds" in run(runner, "pilot")                          # réglage absent : il pilote
+    assert "ne pilote pas" in run(runner, "pilot", "--off") and settings_mod.fund_pilot() is False
+    assert "Ce PC pilote les fonds" in run(runner, "pilot", "--on") and settings_mod.fund_pilot() is True
+

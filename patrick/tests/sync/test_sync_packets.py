@@ -63,6 +63,7 @@ def _rows(path: Path, table: str, where: str = "") -> list[tuple]:
 
 def test_a_packet_holds_the_run_and_everything_attached_to_it(tmp_path):
     path = _base(tmp_path, ["a"], wealth="w1")
+    _exec(path, "UPDATE trial SET artifact_path = 'runs/' || run_id || '/' || algo || '.joblib'")     # un chemin complet ne part pas tel quel
     _exec(path, "INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('snap_1', 'X', 'trou', 'd')")
     _exec(path, "INSERT INTO run_placebo (run_id, variant, metric, value) VALUES ('a', 'lag_5', 'AUC', 0.5)")
     _exec(path, "INSERT INTO vol_model_cache (snapshot_id, ticker, model, fit_end_idx, test_end_idx, data_hash, result_json) "

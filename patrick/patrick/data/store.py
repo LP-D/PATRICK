@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core import paths
-from patrick.core.clock import utc_today
+from patrick.core.clock import parse_utc, utc_today
 from patrick.system.interprocess_lock import file_lock
 
 
@@ -180,10 +180,15 @@ def snapshot_rel(snapshot_id: str) -> str:
     return f"snapshot={day}/{rest}.parquet"
 
 
-def earliest_covering(entries: list[dict], ts: str | pd.Timestamp) -> dict | None:
+def earliest_covering(entries: list[dict], ts: str | pd.Timestamp, created_from: datetime | None = None) -> dict | None:
     """La première version dont les données vont jusqu'à `ts` : l'état le plus proche de ce qu'a vu une prédiction faite ce jour-là
-    (`live.explain` la relit, `storage.price_history` la garde)."""
+    (`live.explain` la relit, `storage.price_history` la garde).
+
+    `created_from` : la première version prise à partir de ce moment (la clôture de `ts`, pour un signal calculé après elle : une version du
+    matin porte à cette date un cours en séance) ; s'il n'y en a pas, la première tout court."""
     covering = [e for e in entries if e.get("date_max") and pd.Timestamp(e["date_max"]) >= pd.Timestamp(ts)]
+    if created_from is not None:
+        covering = [e for e in covering if e.get("created_at") and parse_utc(e["created_at"]) >= created_from] or covering
     return min(covering, key=lambda e: (pd.Timestamp(e["date_max"]), e.get("created_at", ""))) if covering else None
 
 
@@ -425,6 +430,23 @@ class DataStore:
 
     def series_observation(self, symbol: str) -> dict | None:
         return self._read_series_index().get(symbol)
+
+    def _provider_bars_path(self) -> str:
+        return os.path.join(self.root, "_provider_bars.json")
+
+    def provider_bars(self, symbol: str) -> pd.Series:
+        """Les barres enregistrées d'une série que le fournisseur tronque (`data/history_repair.py`), par date ; vide si aucune."""
+        bars = _read_json(self._provider_bars_path()).get(symbol) or {}
+        return pd.Series(list(bars.values()), index=pd.DatetimeIndex(list(bars)), dtype=float).sort_index()
+
+    def record_provider_bars(self, symbol: str, bars: pd.Series) -> None:
+        """Ajoute `bars` à celles de la série : pour une même date, la dernière captée gagne (la barre du jour bouge jusqu'à la clôture).
+        Au plus `history_repair.KEEP_BARS` par série."""
+        from patrick.data.history_repair import KEEP_BARS
+
+        with update_json(self._provider_bars_path(), sort_keys=True) as idx:
+            merged = {**(idx.get(symbol) or {}), **{str(d.date()): float(v) for d, v in bars.items()}}
+            idx[symbol] = {day: merged[day] for day in sorted(merged)[-KEEP_BARS:]}
 
     def info(self) -> dict:
         return self._read_index()

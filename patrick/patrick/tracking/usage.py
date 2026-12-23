@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -57,18 +58,44 @@ def artifact_roots() -> list[Path]:
     return list(dict.fromkeys(roots))
 
 
-def read_meta(artifact_path: str | None) -> dict | None:
-    """`*_meta.json` du modèle exporté, ou None s'il a été élagué (modèle remplacé) ou n'est pas sur ce PC."""
+def find_model(artifact_path: str | None, roots: list[Path] | None = None) -> Path | None:
+    """Le fichier de modèle d'un essai sur ce PC, ou None. `roots` : `artifact_roots()`, à calculer une fois pour toute une liste."""
+    if not artifact_path:
+        return None
+    rel = Path(artifact_path.replace("\\", "/"))
+    if rel.is_absolute():
+        return rel if rel.is_file() else None
+    return next((root / rel for root in (artifact_roots() if roots is None else roots) if (root / rel).is_file()), None)
+
+
+_META_FIELDS = ("algo", "sampler", "regime", "N", "feature_names")
+_META: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def read_meta(artifact_path: str | None, roots: list[Path] | None = None) -> dict | None:
+    """Les champs `_META_FIELDS` du `*_meta.json` du modèle exporté, ou None s'il a été élagué (modèle remplacé) ou n'est pas sur ce PC.
+
+    Un fichier déjà lu par ce processus n'est relu que si sa date ou sa taille a changé : relire les 7 689 fichiers (57 Ko chacun, pour cinq champs)
+    prenait l'essentiel des 154 s de la vue (22/12/2026). `roots` : `artifact_roots()`, à calculer une fois pour toute une liste (2,6 ms)."""
     if not artifact_path or not artifact_path.endswith(".joblib"):
         return None
     rel = Path(artifact_path.replace("\\", "/")[: -len(".joblib")] + "_meta.json")
-    for root in ([Path("")] if rel.is_absolute() else artifact_roots()):
+    for root in ([Path("")] if rel.is_absolute() else artifact_roots() if roots is None else roots):
         path = rel if rel.is_absolute() else root / rel
-        if path.is_file():
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        stamp, known = (info.st_mtime_ns, info.st_size), _META.get(str(path))
+        if known is None or known[0] != stamp:
             try:
-                return json.loads(path.read_text(encoding="utf-8"))
+                raw = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return None
+            known = _META[str(path)] = (stamp, {k: raw[k] for k in _META_FIELDS if k in raw})
+        return known[1]
     return None
 
 
@@ -122,12 +149,13 @@ def final_models(conn: sqlite3.Connection) -> list[dict]:
         "WHERE r.status = 'done' AND r.is_archived = 0").fetchall()
     scores = trackdb.batch_best_metrics(conn, [r[0] for r in runs])
     champions = {row[0] for row in conn.execute("SELECT run_id FROM champion")}
+    roots = artifact_roots()
     out = []
     for run_id, target, horizon, started, trial_id, algo, sampler, regime, n_features, artifact, category, cfg_json in runs:
         asset, kind, benchmark = split_run_label(target)
         sc = scores.get(run_id, {})
         hold, test = sc.get("holdout", {}), sc.get("test", {})
-        meta = read_meta(artifact)
+        meta = read_meta(artifact, roots)
         out.append({
             "run_id": run_id, "target": target, "asset": asset, "kind": kind, "benchmark": benchmark, "horizon": int(horizon),
             "started_at": started, "trial_id": trial_id, "algo": (meta or {}).get("algo", algo),

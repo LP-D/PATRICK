@@ -23,7 +23,6 @@ class Provider:
 def _provider(monkeypatch) -> Provider:
     provider = Provider()
     monkeypatch.setattr(yfinance_source.yf, "download", provider.download)
-    yfinance_source._download_one_cached.cache_clear()
     return provider
 
 

@@ -314,3 +314,40 @@ def test_a_real_fund_keeps_its_category_and_flat_fee_when_the_other_pc_receives_
     assert (got["Systematic PEA"]["category"], got["Systematic PEA"]["fee_flat"]) == ("real", 1.0)
     assert (got["Quant"]["category"], got["Quant"]["fee_flat"]) == ("quant", None)
     assert got["Systematic PEA"]["strategy_id"] == real and got["Quant"]["strategy_id"] == quant
+
+
+# --- un PC qui pilote ses fonds ne les laisse pas remplacer par la version de l'autre (incident de décembre 2026) ------------------
+
+def _piloted(pc: PC, sid: str, stamp: str) -> None:
+    store.set_autopilot(pc.conn, sid, {"enabled": True, "settings": {}})
+    pc.stamp(sid, stamp)
+
+
+def test_a_fund_piloted_here_is_never_replaced_by_a_newer_version_from_the_other_pc(pcs):
+    """Les deux PC faisaient le cycle des mêmes fonds, chacun avec ses champions ; chaque fusion remplaçait la stratégie entière par la
+    version de l'autre, dont les règles visaient des essais d'une autre base : le cycle suivant les purgeait avec leurs ordres."""
+    a, b = pcs
+    sid = a.strategy("Pilotée ici", stamp=OLD, orders=1)
+    _piloted(a, sid, OLD)
+    b.merge(a)
+    b.conn.execute("UPDATE fund_strategy SET name = 'Version de l''autre PC' WHERE strategy_id = ?", (sid,))
+    store.insert_order(b.conn, _order(sid, position_id="pos_x", symbol="NEW.PA"))     # touche la stratégie : plus récente là-bas
+
+    out = a.merge(b, keep_piloted=True)
+
+    assert out["replaced"] == [] and out["kept"] == [sid]
+    assert a.names()[sid] == "Pilotée ici" and a.orders(sid) == [("S0.PA", 1.0)]
+    saved = json.loads(a.backups()[0].read_text(encoding="utf-8"))                     # la version écartée est gardée, en JSON
+    assert saved["fund_strategy"][0]["name"] == "Version de l'autre PC" and len(saved["fund_order"]) == 2
+
+
+def test_a_pilot_still_takes_the_newer_version_of_a_fund_without_autopilot_and_nothing_changes_without_the_option(pcs):
+    a, b = pcs
+    manual, piloted = a.strategy("Manuelle", stamp=OLD), a.strategy("Pilotée", stamp=OLD)
+    _piloted(a, piloted, OLD)
+    b.merge(a)
+    for sid in (manual, piloted):
+        store.insert_order(b.conn, _order(sid, position_id=f"pos_{sid}", symbol="NEW.PA"))
+
+    assert a.merge(b, keep_piloted=True)["replaced"] == [manual]
+    assert a.merge(b)["replaced"] == [piloted]          # PC qui ne pilote pas : la version la plus récente l'emporte, comme avant

@@ -46,8 +46,24 @@ def _apply_session_lag(yf_df: pd.DataFrame, tickers: list[str], objective: Objec
     return out
 
 
+def _follow_served_bars(store: DataStore, yf_df: pd.DataFrame, yf_reported: pd.DataFrame, partial: dict, symbols: dict[str, str]) -> None:
+    """Séries tronquées par le lot et gardées par le repli de `download_universe` : leur copie en cache a jusqu'à 7 jours, et le lot vient
+    de servir la barre du jour. Elles suivent les vraies barres (`history_repair.known_bars`), sur place, avant le décalage de séance.
+    Aucune requête de plus : les barres sont déjà là. Un échec laisse la copie telle quelle, il ne casse jamais une ingestion."""
+    for col in [c for c in partial if c in yf_df.columns]:
+        try:
+            bars = history_repair.known_bars(store, col, symbols.get(col, col), partial[col])
+            if bars.empty:
+                continue
+            yf_df[col] = history_repair.follow_bars(yf_df[col], bars, yf_df.index, lagged=False)
+            yf_reported[col] = yf_reported[col].fillna(bars.reindex(yf_reported.index))
+        except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
+            print(f"  [REPAIR] {col}: cached copy kept as is ({type(exc).__name__}: {exc}).")
+
+
 def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[str, str], partial: dict,
-                         objective: ObjectiveConfig, requested_end: pd.Timestamp, issues: list) -> dict[str, pd.Series]:
+                         objective: ObjectiveConfig, requested_end: pd.Timestamp, calendar: pd.DatetimeIndex,
+                         issues: list) -> dict[str, pd.Series]:
     """Reprend dans les instantanés du magasin l'historique des séries que le fournisseur ne sert plus en entier
     (`data/history_repair.py`) ; leurs exclusions sortent de `issues`. Une panne de la reprise ne casse jamais une ingestion :
     les séries restent alors exclues, comme avant."""
@@ -56,7 +72,7 @@ def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[
         lagged = {c for c, t in lost.items() if session_lag_days(t, "yfinance", objective.target_symbol, objective.target_source,
                                                                  rule=objective.session_rule)}
     try:
-        restored, observed = history_repair.restore(store, cache_key, pit, lost, partial, lagged, requested_end)
+        restored, observed = history_repair.restore(store, cache_key, pit, lost, partial, lagged, requested_end, calendar)
     except Exception as exc:  # noqa: BLE001 -- la reprise est un secours, jamais une cause d'échec
         print(f"  [REPAIR] history repair failed ({type(exc).__name__}: {exc}) -- series stay excluded.")
         return {}
@@ -67,6 +83,26 @@ def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[
     print(f"  [REPAIR] {len(restored)} series truncated by the provider restored from the data lake: "
           f"{', '.join(sorted(restored)[:8])}{'...' if len(restored) > 8 else ''}")
     return restored
+
+
+def _restore_truncated_target(store: DataStore, cache_key: str, pit: str, objective: ObjectiveConfig, universe: UniverseConfig,
+                              target: pd.Series, dq: DataQualityConfig, *, just_served: bool) -> tuple[pd.Series, bool]:
+    """`(cible, reprise ?)`. Une cible Yahoo dont il ne reste que quelques barres retrouve son historique (`history_repair.restore_target`) ;
+    toute autre est rendue telle quelle, sans lecture du magasin. Un échec laisse la cible telle que servie."""
+    n_served = int(target.notna().sum())
+    if objective.target_source != "yfinance" or n_served > history_repair.KEEP_BARS:
+        return target, False
+    try:
+        rebuilt = history_repair.restore_target(store, cache_key, pit, objective.target_symbol, target, universe.start_date,
+                                                own_days=dq.ingest_version >= 1, just_served=just_served)
+    except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
+        print(f"  [REPAIR] target {objective.target_symbol}: history repair failed ({type(exc).__name__}: {exc}).")
+        return target, False
+    if rebuilt is None:
+        return target, False
+    print(f"  [REPAIR] target {objective.target_symbol}: only {n_served} bar(s) served, history restored from the data lake "
+          f"({len(rebuilt)} sessions, {rebuilt.index[0].date()} -> {rebuilt.index[-1].date()}).")
+    return rebuilt, True
 
 
 def _last_date(s: pd.Series) -> str | None:
@@ -97,12 +133,22 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
 # 2025-12-26, finissait au 2026-12-02 dans son instantané et passait toutes les portes (ADR 0035).
 TARGET_LAST_OBS_ATTR = "target_last_obs"
 
+# Les derniers jours où une cible Yahoo a réellement coté (`AAAA-MM-JJ`, croissants), posés par une ingestion qui télécharge. Le tableau joint a
+# une ligne par jour où UNE série cote, prolongée par report : week-end d'une crypto, jour férié de la cible, dernière barre que Yahoo n'a
+# pas encore publiée. `predict_live` n'écrit de signal que sur ces jours (ADR 0050).
+TARGET_DAYS_ATTR = "target_days"
+TARGET_DAYS_KEPT = 90                    # au-delà des 30 barres de rattrapage au plus d'une prédiction
+
 
 # Verdict de la porte « cours figés » sur la cible (`quality.check_frozen_target`), calculé par une ingestion qui télécharge, sur les
 # cours RAPPORTÉS de la cible (jamais sur le tableau reporté, où un jour férié comblé passerait pour un cours figé). Noté sur l'entrée
 # de l'instantané dans le magasin et dans le cache local, puis relu par les chemins du cache : `{"issue": None}` (contrôlée, saine),
 # `{"issue": {...}}` (refusée), absent (instantané d'avant le contrôle, ou cible non contrôlée).
 TARGET_FROZEN_ATTR = "target_frozen"
+
+# La cible était tronquée par le fournisseur et son historique vient du magasin (`_restore_truncated_target`), posé par une ingestion qui
+# télécharge. Ses clôtures sont complètes, son OHLC peut avoir des trous : la passe live les cherche (`live/ohlc_holes.py`).
+TARGET_REPAIRED_ATTR = "target_repaired"
 
 
 def _target_frozen_verdict(target: pd.Series, objective: ObjectiveConfig, dq: DataQualityConfig,
@@ -369,11 +415,13 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
 
     t0 = time.time()
     target_issue = None
+    target_repaired = False
     if objective.target_source == "yfinance":
         if force:
             # la cible d'une ingestion forcée ne sort jamais du cache de 7 jours (voir `yfinance_source.request_fresh`)
             yfinance_source.request_fresh(objective.target_symbol, universe.start_date)
         target = yfinance_source.download_target(objective.target_symbol, universe.start_date)
+        target, target_repaired = _restore_truncated_target(store, cache_key, pit, objective, universe, target, dq, just_served=force)
         if dq.ingest_version >= 1 and not is_futures(objective.target_symbol):
             target, last_bad = cut_before_non_positive(target)
             if last_bad is not None:
@@ -421,6 +469,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         # Séries que le fournisseur ne sert plus (ou plus en entier) : relevées AVANT les portes de qualité, qui écartent pour une
         # autre raison (contenu de la série) et dont les exclusions ne sont jamais reprises.
         lost = {c: t for c, t in reverse.items() if c not in yf_df.columns and c != target.name}
+        _follow_served_bars(store, yf_df, yf_reported, partial, reverse)
         store.record_series_observations(
             {reverse.get(c, c): _last_date(yf_reported[c]) for c in yf_reported.columns}, source="yfinance")
         if dq.ingest_version >= 1:
@@ -443,7 +492,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                                                 window_start=window_start)
             yf_df = yf_df.drop(columns=[c for c in to_drop if c in yf_df.columns])
         if lost:
-            repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end, issues)
+            repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end,
+                                            yf_df.index if len(yf_df) else df.index, issues)
             for series in repaired.values():
                 yf_df = yf_df.join(series, how="outer")
         df = df.join(yf_df, how="outer")
@@ -523,6 +573,9 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit, **frozen_meta})
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
+    df.attrs[TARGET_REPAIRED_ATTR] = target_repaired
     df.attrs[TARGET_LAST_OBS_ATTR] = _last_date(target)
+    if objective.target_source == "yfinance":
+        df.attrs[TARGET_DAYS_ATTR] = [str(d.date()) for d in target.dropna().index[-TARGET_DAYS_KEPT:]]
     df.attrs.update(frozen_meta)
     return df

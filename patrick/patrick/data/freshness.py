@@ -187,6 +187,29 @@ def stale_target_error(symbol: str, last_obs, max_gap_bdays: int, as_of=None) ->
     return StaleTargetError(symbol, str(pd.Timestamp(last_obs).date()), late, max_gap_bdays, str(pd.Timestamp(as_of).date()))
 
 
+class ShortHistoryError(RuntimeError):
+    """La cible d'une prédiction du jour n'a pas l'historique qu'il a fallu pour entraîner un modèle : le fournisseur n'en sert plus qu'un
+    bout. À part, comme `StaleTargetError` : la passe live la saute sans la compter comme un modèle en échec."""
+
+    def __init__(self, symbol: str, n_rows: int, required: int, horizon: int):
+        self.symbol, self.n_rows, self.required = symbol, n_rows, required
+        super().__init__(
+            f"[HISTORIQUE] Cible {symbol} : {n_rows} séance{'s' if n_rows > 1 else ''} d'historique, il en faut au moins {required} "
+            f"(minimum d'entraînement + horizon de {horizon}) : le fournisseur n'en sert plus qu'un bout. Rien n'est prédit sur un "
+            f"historique tronqué, où les variables du modèle manquent.")
+
+
+def short_history_error(symbol: str, n_rows: int, horizon: int, min_train_rows: int) -> ShortHistoryError | None:
+    """L'erreur à lever quand la cible a moins de `min_train_rows` lignes étiquetées (l'horizon des dernières n'est pas écoulé), le minimum
+    que l'entraînement exige d'un pli (`ValidationConfig.min_train_rows`, 100 par défaut), `None` sinon. Un modèle entraîné a forcément eu
+    au moins cela : aucune cible saine n'est refusée. Mesuré le 22/12/2026 sur les 4 983 modèles de la passe : 1 à 3 lignes pour les deux
+    cibles tronquées (CT=F, CC=F), 2 749 pour la plus courte des autres.
+
+    L'ancienneté exigée par l'ingestion (`min_history_years`) ne protège pas la cible : elle se lit sur le tableau joint à l'univers."""
+    required = int(min_train_rows) + int(horizon)
+    return ShortHistoryError(symbol, int(n_rows), required, int(horizon)) if n_rows < required else None
+
+
 # FRED -- tolérance (jours ouvrés) au-delà de la date de publication ATTENDUE
 # de l'observation suivante (`fred_business_days_late`).
 FRED_RELEASE_MARGIN_BDAYS = {"daily": 2, "weekly": 3, "monthly": 5, "quarterly": 10}
