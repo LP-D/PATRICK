@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from patrick.core import paths
+from patrick.storage import attached_db
 from patrick.tracking import db as trackdb
 
 TABLES = ("wealth_account", "wealth_movement", "wealth_deleted")
@@ -49,27 +50,10 @@ class WealthShareError(RuntimeError):
     """Échange impossible (version de PATRICK trop ancienne ou trop récente...), expliqué à l'utilisateur."""
 
 
-def _uri(path: str | Path, mode: str) -> str:
-    return Path(path).resolve().as_uri() + f"?mode={mode}"
-
-
-def _columns(conn: sqlite3.Connection, schema: str, table: str) -> list[str]:
-    return [r[1] for r in conn.execute(f'PRAGMA {schema}.table_info("{table}")')]
-
-
-def _shared_columns(conn: sqlite3.Connection, table: str, *, skip: tuple[str, ...] = ()) -> list[str]:
-    src = set(_columns(conn, "src", table))
-    return [c for c in _columns(conn, "main", table) if c in src and c not in skip]
-
-
-def _csv(cols: list[str]) -> str:
-    return ", ".join(f'"{c}"' for c in cols)
-
-
 def ensure_identities(db_path: str) -> int:
     """Donne un `uid` et un `updated_at` aux lignes qui n'en ont pas (insérées sans passer par `ledger`) ; renvoie le
     nombre de lignes complétées. À appeler avant d'exporter ou de fusionner."""
-    conn = sqlite3.connect(_uri(db_path, "rw"), uri=True, timeout=60)
+    conn = sqlite3.connect(attached_db.uri(db_path, "rw"), uri=True, timeout=60)
     try:
         with conn:
             n = conn.execute(f"UPDATE wealth_movement SET uid = {_LEGACY_UID_SQL} WHERE uid IS NULL").rowcount
@@ -82,7 +66,7 @@ def ensure_identities(db_path: str) -> int:
 
 def has_wealth(db_path: str) -> bool:
     """Ce PC a-t-il un patrimoine (des comptes ou des traces de suppression) ? Lecture seule."""
-    conn = sqlite3.connect(_uri(db_path, "ro"), uri=True)
+    conn = sqlite3.connect(attached_db.uri(db_path, "ro"), uri=True)
     try:
         return bool(conn.execute(
             "SELECT (SELECT COUNT(*) FROM wealth_account) + (SELECT COUNT(*) FROM wealth_deleted)").fetchone()[0])
@@ -92,7 +76,7 @@ def has_wealth(db_path: str) -> bool:
 
 def fingerprint(db_path: str) -> str:
     """Empreinte du patrimoine (identités, dates de modification, suppressions). Lecture seule."""
-    conn = sqlite3.connect(_uri(db_path, "ro"), uri=True)
+    conn = sqlite3.connect(attached_db.uri(db_path, "ro"), uri=True)
     try:
         parts = [conn.execute("SELECT account_id, COALESCE(updated_at, created_at) FROM wealth_account ORDER BY 1").fetchall(),
                  conn.execute("SELECT COALESCE(uid, movement_id), account_id, COALESCE(updated_at, created_at) "
@@ -111,34 +95,21 @@ def export_wealth(db_path: str, dest: str | Path) -> dict:
         raise WealthShareError(f"{dest} existe déjà")
     ensure_identities(db_path)
     trackdb.connect(str(dest)).close()                     # schéma à jour, vide
-    conn = sqlite3.connect(_uri(dest, "rwc"), uri=True, isolation_level=None)
-    try:
-        conn.execute("PRAGMA foreign_keys = OFF")
-        conn.execute("PRAGMA journal_mode = DELETE")
-        conn.execute("ATTACH DATABASE ? AS src", (_uri(db_path, "ro"),))
-        conn.execute("BEGIN")
-        for table in TABLES:
-            cols = _csv(_shared_columns(conn, table))
-            conn.execute(f'INSERT INTO main."{table}" ({cols}) SELECT {cols} FROM src."{table}"')
-        conn.execute("COMMIT")
+    with attached_db.exported(db_path, dest, TABLES) as conn:
         out = {key: conn.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
                for key, table in (("accounts", "wealth_account"), ("movements", "wealth_movement"),
                                   ("deleted", "wealth_deleted"))}
-        conn.execute("DETACH DATABASE src")
-    finally:
-        conn.close()
     return out
 
 
 def _open(db_path: str, incoming: str | Path) -> sqlite3.Connection:
     """Connexion à `db_path` avec le fichier d'un autre PC attaché sous `src`, versions de schéma vérifiées."""
     ensure_identities(db_path)
-    conn = sqlite3.connect(_uri(db_path, "rw"), uri=True, isolation_level=None, timeout=60)
+    conn = sqlite3.connect(attached_db.uri(db_path, "rw"), uri=True, isolation_level=None, timeout=60)
     try:
         conn.execute("PRAGMA foreign_keys = OFF")          # parents et enfants gérés à la main, vérifiés à la fin
-        conn.execute("ATTACH DATABASE ? AS src", (_uri(incoming, "ro"),))
-        mine = conn.execute("SELECT COALESCE(MAX(version), 0) FROM main.schema_version").fetchone()[0]
-        theirs = conn.execute("SELECT COALESCE(MAX(version), 0) FROM src.schema_version").fetchone()[0]
+        conn.execute("ATTACH DATABASE ? AS src", (attached_db.uri(incoming, "ro"),))
+        mine, theirs = attached_db.schema_versions(conn)
         if theirs > mine:
             raise WealthShareError(f"Le patrimoine du partage est en version de schéma {theirs}, ce PC ne connaît que "
                                    f"{mine} : mets PATRICK à jour sur ce PC.")
@@ -152,7 +123,7 @@ def _open(db_path: str, incoming: str | Path) -> sqlite3.Connection:
 
 
 def _rows(conn: sqlite3.Connection, schema: str, table: str, cols: list[str], key: str) -> dict[str, dict]:
-    return {row[key]: row for row in (dict(zip(cols, r)) for r in conn.execute(f'SELECT {_csv(cols)} FROM {schema}."{table}"'))}
+    return {row[key]: row for row in (dict(zip(cols, r)) for r in conn.execute(f'SELECT {attached_db.csv(cols)} FROM {schema}."{table}"'))}
 
 
 def _digest(row: dict) -> str:
@@ -240,7 +211,7 @@ def _forget_tombstone(conn, kind: str, uid: str, known: dict) -> None:
 
 def _insert(conn, table: str, row: dict) -> None:
     cols = list(row)
-    conn.execute(f'INSERT INTO main."{table}" ({_csv(cols)}) VALUES ({", ".join("?" * len(cols))})',
+    conn.execute(f'INSERT INTO main."{table}" ({attached_db.csv(cols)}) VALUES ({", ".join("?" * len(cols))})',
                  [row[c] for c in cols])
 
 
@@ -272,8 +243,8 @@ def merge_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
         lost: list[dict] = []
         conn.execute("BEGIN IMMEDIATE")
         try:
-            acc_cols = _shared_columns(conn, "wealth_account")
-            mov_cols = _shared_columns(conn, "wealth_movement", skip=("movement_id",))
+            acc_cols = attached_db.shared_columns(conn, "wealth_account")
+            mov_cols = attached_db.shared_columns(conn, "wealth_movement", skip=("movement_id",))
             accounts, their_accounts = (_rows(conn, s, "wealth_account", acc_cols, "account_id") for s in ("main", "src"))
             movements, their_movements = (_rows(conn, s, "wealth_movement", mov_cols, "uid") for s in ("main", "src"))
             deleted = {(k, u): d for k, u, d in conn.execute("SELECT kind, uid, deleted_at FROM main.wealth_deleted")}
@@ -364,13 +335,11 @@ def adopt_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            before = {table: [dict(zip(_columns(conn, "main", table), r))
+            before = {table: [dict(zip(attached_db.columns(conn, "main", table), r))
                               for r in conn.execute(f'SELECT * FROM main."{table}"')] for table in TABLES}
             for table in reversed(TABLES):
                 conn.execute(f'DELETE FROM main."{table}"')
-            for table in TABLES:
-                cols = _csv(_shared_columns(conn, table))
-                conn.execute(f'INSERT INTO main."{table}" ({cols}) SELECT {cols} FROM src."{table}"')
+            attached_db.copy_tables(conn, TABLES)
             if conn.execute("PRAGMA main.foreign_key_check(wealth_movement)").fetchall():
                 raise WealthShareError("Patrimoine du partage incohérent (mouvements sans compte) : rien n'est écrit.")
             backup = _write_backup([before] if any(before.values()) else [], backup_dir, "adoption")

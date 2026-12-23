@@ -1,260 +1,47 @@
-# KNOWN_ISSUES.md — Problèmes connus, hors scope des sessions en cours
+# Limites connues et points ouverts
 
-Suivi des échecs pré-existants identifiés mais volontairement **non corrigés**
-dans les sessions de traduction (D1-D6) et d'infrastructure (CI, commit
-fréquent, nettoyage de branches) — hors mandat de ces sessions
-(« aucune modification de logique fonctionnelle »). Traités dans une session
-de correction dédiée (voir « Résolus » ci-dessous).
+Ce que PATRICK ne fait pas, fait en partie, ou fait avec une réserve mesurée. Un défaut corrigé n'a plus sa place ici : son histoire est dans
+git et dans les [ADR](adr/README.md). Les titres de section sont cités par des commentaires du code : ne pas les renommer sans les chercher.
 
 ---
 
-## Résolus
+## Tests : ce qui dépend de la machine
 
-### 1. `test_data_quality.py::test_ingest_excludes_series_with_explicit_reason_and_persists` — résolu 2026-08-08
-
-Cause confirmée : fixture à date absolue `2018-01-01`. Corrigé en remplaçant
-par `_OLD_ENOUGH_START`, une date calculée relativement à l'exécution
-(`pd.Timestamp.today() - 30 ans`, marge de 10 ans au-delà du seuil de 20 ans
-testé) — `patrick/tests/data/test_data_quality.py`. Voir l'historique git de ce
-fichier / le commit associé sur la PR #41 pour le diff exact.
-
-### 2. `test_data_quality.py::test_data_quality_disabled_restores_pre_p6_5_behavior` — résolu 2026-08-08
-
-Même cause, même correctif que le point 1 (fixture partageant la même
-constante `_OLD_ENOUGH_START`).
-
-### 4. `test_audit_degradation.py::test_audit_degradation_runs_all_four_configurations_and_exports` — résolu 2026-08-11
-
-Même cause, même famille que les points 1-2 (fixture à date absolue,
-`START = "2015-01-01"`) : passée sous le seuil des 20 ans d'historique
-minimum requis par `data/ingest.py`. Pas détectée avant cette session car
-le test est marqué `slow` (exclu de la suite rapide par défaut,
-`pyproject.toml::addopts`) et n'était donc pas visible tant que
-`pytest -m slow` n'avait pas été relancé après que la fixture ait
-franchi le seuil. `_OLD_ENOUGH_START` (point 1) déplacée de
-`test_data_quality.py` vers `tests/conftest.py::OLD_ENOUGH_START`
-(helper partagé plutôt que dupliqué une deuxième fois, cf. règle du
-projet) ; les deux fichiers l'importent désormais.
-
-### 3. `test_history_webapp_smoke.py::test_universe_page_renders` — résolu 2026-08-08
-
-**Ce n'était pas un problème de date** : investigation menée avant toute
-correction (voir règle du projet : ne jamais deviner la cause). Cause réelle,
-confirmée par exécution directe : `patrick/webapp/app.py::universe_page`
-contenait une confusion de type — `DEFAULT_TARGET_GROUPS.values()` donne des
-listes de tuples `(symbole, label)`, mais la route les itérait comme si
-c'étaient des symboles bruts (`for s in targets`), puis testait
-`target in symbol_info` avec `target` = tuple entier contre un dict à clés
-string. Résultat : `target in symbol_info` était **toujours `False`**, donc
-la liste `groups` restait vide dans 100% des cas, indépendamment du contenu
-de la base — un bug de production, pas un artefact de test.
-
-`tracking/history.py::universe_overview` faisait déjà cette jointure
-correctement (`for symbol, label in items:`) mais n'était pas appelée par la
-route — une deuxième implémentation parallèle, divergente, avait été écrite
-directement dans `app.py`. Corrigé en supprimant cette duplication : la route
-appelle désormais `universe_overview()` pour le regroupement, et ne conserve
-que la logique propre à la route (traduction i18n du nom de groupe, qui a
-besoin de `request` et n'a donc pas sa place dans la couche lecture seule
-`tracking/history.py`).
-
-### 5. `test_run_pipeline_golden.py` (walkforward et cpcv) — résolu 2026-09-28
-
-Échec local (Python 3.14, Windows) et slow-suite CI rouge/verte en
-alternance sur `main` (rouge 4cdeba3, 6e495a6, 2e5bcea ; verte a8636d8,
-7247fff, e1f4e92). **Pas une régression** : la sortie du pipeline est
-identique au bit près sur tous les commits de 3dc8753 (dernière
-régénération du golden) à 2e5bcea — aucun bisect possible. Cause :
-l'environnement numérique. (1) Versions : le venv local 3.14 (numpy 2.5,
-xgboost 3.4, shap 0.52) ne retient pas les mêmes features que la CI 3.11
-(numpy 2.4, xgboost 3.2, shap 0.51). (2) CPU : même avec les versions
-exactes de la CI, 7-8 valeurs diffèrent encore ; forcer le noyau OpenBLAS
-Sandybridge au lieu de Haswell sur la même machine en change 23 (seules les
-prédictions LightGBM bougent : écarts au dernier bit des features Kalman,
-amplifiés par le binning). Le golden n'était donc reproductible que sur un
-runner du même type de CPU que la machine qui l'avait généré -- cause
-probable de l'alternance CI (non confirmée : logs CI illisibles sans
-connexion GitHub).
-
-Corrigé : chaque golden enregistre l'environnement qui l'a produit et la
-comparaison est refusée ailleurs (skip en local, échec en CI) ; la
-slow-suite tourne dans un environnement figé (`.github/constraints-py311.txt`,
-`OPENBLAS_CORETYPE=Haswell`, `NPY_ENABLE_CPU_FEATURES=X86_V3`) où le golden
-est régénéré par `.github/workflows/golden-regen.yml` (branche
-`golden-regen/<nom>`) ; en local, un golden de sa propre machine via
-`PATRICK_GOLDEN_DIR` (docstring du test).
-
-### 6. `test_backup_db.py::test_backup_database_creates_timestamped_file_in_dest_dir` -- résolu 2026-10-06
-
-Même famille que les points 1-2-4 (date figée dans un test), mais côté rétention : le test sauvegardait avec
-l'horodatage fixe `20260905_161500`, et `backup_database` purge juste après toute sauvegarde dont l'horodatage
-(lu dans le NOM du fichier) dépasse `retention_days` (30 jours par défaut). Le 2026-10-05, ce fichier est devenu
-« trop vieux » : il était créé puis supprimé par la purge, d'où `dest_path.exists()` faux. Confirmé par exécution :
-rouge avant, vert avec `retention_days=0`. Le test porte sur le nommage, pas sur la rétention (testée ailleurs dans le
-fichier avec des dates relatives) : correctif = `retention_days=0` dans cet appel, sans toucher au code de production.
-
----
-
-## Contexte de découverte
-
-Les trois premiers échecs (points 1 à 3, les seuls connus à l'époque) sont apparus de façon répétée et cohérente tout au long
-des sessions D1-D6 (traduction) et de mise en place de la CI — toujours
-les mêmes trois, jamais de régression supplémentaire causée par les
-changements de ces sessions (vérifié systématiquement via exécution
-isolée et comparaison `git stash`/HEAD non modifié). Confirmés une
-dernière fois par la CI elle-même (`.github/workflows/tests.yml`,
-premiers runs sur PR #41) : `3 failed, 221 passed, 42 deselected`.
-
-Après correction : suite complète rapide vérifiée verte —
-`224 passed, 42 deselected, 0 failed`.
-
----
-
-## Instable, cause identifiée -- pas corrigé (charge machine, pas un bug)
-
-### `test_webapp_smoke.py` (tests slow lançant un vrai pipeline) — `deadline_s=240` insuffisant sous charge externe, identifié 2026-08-11
-
-Mis à jour le 2026-12-11 (A17 des 200 idées) : les délais sont désormais rapportés à la vitesse mesurée de la machine (étalon chronométré
-au premier appel, 0,17 s sur le PC de référence ; jusqu'à 4 fois plus de temps sur une machine plus lente), la règle du `xfail` sur
-machine saturée reste.
-
-`pytest -m slow` complet (session C1-C4) : 2 échecs sur 16 tests slow,
-`test_audit_degradation...` (point 4 ci-dessus, résolu) et
-`test_relaunch_reuses_config_with_fresh_name`
-(`test_webapp_smoke.py`) — timeout dans `_wait_for_status(...,
-deadline_s=240)`.
-
-**Investigation avant correctif** (règle du projet) : `test_relaunch_reuses_
-config_with_fresh_name` passe seul en isolation (29,5s, marge large sur
-240s). Reproduit de façon fiable en relançant les 6 tests slow de
-`test_webapp_smoke.py` ensemble (~5 min) -- mais avec `-x` (arrêt au premier
-échec), c'est le PREMIER test du fichier
-(`test_run_via_web_form_end_to_end`), pas le test du rapport initial, qui
-échoue le premier : `elapsed_s=235.6`, `phase='features'`,
-`progress={'done': 0, 'total': 16}` -- le pipeline réel n'avait même pas
-commencé les essais de modèles après 235s, alors qu'il termine
-normalement en quelques secondes à quelques dizaines de secondes. Au
-moment de cette relance, `uptime` mesurait une charge machine de
-**19,3 sur 4 cœurs** (`nproc`) sans aucun processus pytest concurrent de
-cette session -- charge externe au conteneur, pas une contention entre
-tests de cette suite.
-
-**Conclusion** : pas la même famille que les points 1-2-4 (aucune fixture
-en cause) et pas un bug de code -- le budget de 240s de
-`_wait_for_status` n'a simplement aucune marge quand la machine hôte est
-fortement chargée par autre chose que cette session, et LEQUEL des 6
-tests du fichier échoue en premier dépend du moment exact où la charge
-frappe, pas d'un test spécifique ni d'un ordre d'exécution particulier.
-**Non corrigé délibérément** : augmenter `deadline_s` à une valeur
-arbitraire (600? 900?) serait deviner un correctif sans savoir si la
-marge serait suffisante à la prochaine charge externe -- exactement ce
-que la règle du projet interdit. Nécessite une décision produit (budget
-de timeout acceptable pour la CI/le sandbox, ou marquer ces tests comme
-non fiables sous charge partagée) plutôt qu'un ajustement de constante
-à la volée.
-
----
-
-## Code mort — traité (audit research/phase9.py, D1-D4)
-
-### 1. `patrick/patrick/features/vol_models.py::build_vol_model_features` — identifié 2026-08-09, supprimé 2026-08-11
-
-Fonction combinée (paramétrique + non-paramétrique) **jamais appelée en
-production** — confirmé par recherche exhaustive des appelants : seule
-`build_vol_model_features_parametric` (et séparément
-`build_vol_model_features_base`) est utilisée, depuis
-`pipeline/engine.py::build_parametric_pool`/`build_base_feature_pool`.
-Lue en détail (D4) : duplication exacte des deux fonctions séparées
-concaténées, en plus ancien -- sans le cache (`conn`/`snapshot_id`,
-migration 0015) ni l'instrumentation de profilage (P1) ajoutés depuis aux
-deux fonctions séparées. Supprimée, ainsi que `_VOL_MODEL_BUILDERS` (dict
-de fusion qui n'existait que pour l'alimenter). Les 3 tests de
-`tests/features/test_features_robustness.py` qui l'utilisaient (régression zero-
-crossing/infini, cf. en-tête du fichier) ont été portés sur un helper de
-test local qui appelle les deux fonctions séparées et concatène -- la
-couverture réelle (le bug historique testé) est préservée, seul le point
-d'entrée mort a disparu.
-
-### 2. `patrick/patrick/research/phase9.py::signal_strength` — identifié et supprimé 2026-08-11
-
-Orpheline totale (même pas exportée dans `__init__.py`, contrairement au
-reste de `research/phase9.py`). Enveloppe triviale `{signal: score} -> DataFrame`
-à 2 colonnes ; son rôle (poser une colonne `signal` en entrée
-d'`aggregate_signals`) est déjà rempli en production par la sortie
-(bien plus riche : `dm_stat`/`p_value`/`testable`/`significant`...) de
-`signal_dm_summary`, qui alimente réellement `aggregate_signals`.
-Supprimée sans réécriture de test (aucun test n'y faisait référence).
-
-### 3. `patrick/patrick/research/phase9.py::reconstruct_state` — identifié et supprimé 2026-08-11
-
-Fonction libre, strictement orpheline : aucun appelant, y compris depuis
-`StrategyEngine` (qui n'a jamais utilisé `take_snapshot`/`reconstruct_state`
-comme une paire symétrique malgré les noms). Supprimée.
-
-### 4. `patrick/patrick/research/phase9.py::DecisionJournal`/`DecisionJournalEntry`/`take_snapshot` — **conservées**, décision révisée 2026-08-11
-
-Identifiées dans l'audit comme redondantes avec la vraie persistance
-(`tracking/db.py::save_phase9_journal_entry`/`save_phase9_snapshot`,
-branchée sur `/api/phase9/journal` et `/phase9`) -- la décision initiale de
-l'audit était de les supprimer avec le reste du "journal en double" (D3).
-Lecture du code avant suppression (règle du projet : jamais deviner) a
-révélé une dépendance structurelle non anticipée : `StrategyEngine`
-(conservée, cf. bloc 5-7 ci-dessous) journalise en interne via
-`self.journal` (une `DecisionJournal`) sur CHAQUE méthode, et
-`StrategyEngine.snapshot_state` appelle directement `take_snapshot`.
-Supprimer ces trois symboles aurait cassé `StrategyEngine`, ce que D1
-(même audit) demande explicitement de ne pas toucher. Rôle clarifié en
-commentaire de module (`research/phase9.py`, juste avant `StrategyRule`) : ce ne
-sont pas des concurrentes de `tracking/db.py` mais l'audit trail interne,
-en mémoire, du futur moteur de stratégie -- gardées pour cette seule
-raison, pas pour un usage autonome.
+- **Golden master du pipeline** (`tests/pipeline/test_run_pipeline_golden.py`) : le résultat n'est identique au bit près que dans l'environnement
+  qui l'a produit. Les versions de numpy, xgboost et shap changent les variables retenues ; le processeur change le dernier bit des filtres de
+  Kalman, que LightGBM amplifie. Chaque golden enregistre donc son environnement : ailleurs, le test est sauté en local et échoue en CI.
+  Un golden pour sa propre machine : `PATRICK_GOLDEN_DIR`. Régénérer celui de la CI : pousser une branche `golden-regen/<nom>`.
+- **Tests de bout en bout de l'interface** (`test_webapp_smoke.py`, marqués `slow`) : ils lancent un vrai pipeline avec un délai. Le délai suit la
+  vitesse mesurée de la machine (jusqu'à 4 fois plus long). Sur une machine saturée par autre chose, ils peuvent quand même le dépasser : ce
+  n'est pas un défaut du code.
+- **Dates figées dans un test** : `data/ingest.py` exige 20 ans d'historique, et une sauvegarde est purgée après 30 jours. Un test avec une date
+  absolue finit par échouer tout seul ; utiliser `tests/conftest.py::OLD_ENOUGH_START` ou une date relative.
+  `tests/repo/test_literal_start_dates.py` les cherche.
 
 ---
 
 ## Plomberie future volontaire (non retirée)
 
-### `StrategyRule`/`StrategyVersion`/`StrategyEngine`/`enforce_risk_constraints`/`ExecutionOrder`/`simulate_execution`/`parameter_grid_summary` — audit D1, 2026-08-11
+Code sans appelant dans l'application, gardé par décision. D'autres restes, dans des fichiers que des PR ouvertes modifiaient le 23/12/2026,
+sont listés dans la PR 222. Le même ménage a retiré le moteur de stratégie, le journal en mémoire et l'exécution simulée de
+`research/phase9.py` : `simulate/`, `strategylab/` et `fund/` font ce travail. Il n'y reste que la classification de régime, lue par `fund/regime.py`.
 
-Jamais appelées hors de leurs propres tests -- blocs 5-7 du plan PATRICK
-original en 9 blocs (stratégie, backtest, exécution), jamais commencés en
-pratique quand l'univers se limitait à `^VIX` (écrit le 2026-08-11). Pas du code mort par
-accident : plomberie préparée pour cette phase future, documentée en
-commentaire de module dans `research/phase9.py` plutôt que supprimée et à
-réécrire plus tard. **Mise à jour du 2026-12-06** : l'univers est multi-actifs et la
-stratégie / le backtest existent ailleurs (`simulate/`, `strategylab/`, `fund/`) ; cette
-justification ne tient plus, la décision de garder ou de retirer ces symboles reste à prendre.
+- `wealth/signal_replay.py` : rejeu des signaux sur un patrimoine.
+- `text/topics.py` : thèmes des nouvelles, pas encore affichés.
+- `tracking/db.py` : `exclude_symbol`, `list_drift_psi_history` et `list_phase9_snapshots`, liées à des tables qui existent.
+- `webapp/routes/phase9.py` : lire et écrire le journal de décisions et les instantanés par l'API (`/api/phase9/…`), sans page. Le journal, lui, sert :
+  une promotion de modèle depuis `/modeles` s'y inscrit.
+- La colonne `trial.category` et la source `category` du registre d'essais : plus écrites, mais une colonne ne se retire pas d'une base existante.
 
 ---
 
-## Nettoyage du dépôt — 2026-10-12
+## Pages d'analyse : limites assumées
 
-Parcours complet du dépôt (références cherchées dans le code, les tests, les gabarits, le JavaScript et les documents) :
-
-- **Supprimé** : 23 constantes/fonctions Python sans aucune référence (liste dans le commit `chore: 23 définitions Python jamais utilisées`),
-  138 clés de texte i18n jamais utilisées (restes de l'ancien simulateur `sim_*`, de l'ancien panneau `record_*`, d'anciens gabarits),
-  le module `tracking/black_litterman.py` (version « intérimaire » jamais branchée) avec son test et son terme de glossaire
-  (une nouvelle version, branchée sur `/portfolio`, a été réintroduite le 2026-10-18 : voir « Analyse textuelle des news et Black-Litterman »),
-  3 scripts de profilage/A-B ponctuels, des copies de notebooks identiques, un `requirements.txt` d'outils sans rapport avec PATRICK,
-  deux plans d'implémentation exécutés (les spécifications restent dans `docs/superpowers/specs/`).
-- **Fusionné** (`docs/historique/`) : les trois audits de septembre 2026, l'ancien système de design « Desk Amber » avec son rapport
-  d'extraction, trois rapports de chantier terminés ; deux vérifications de tickers en un seul fichier (`docs/audits/`).
-- **Corrigé** : une section obsolète de ce fichier (« mode clair non implémenté » : il l'est depuis `base_v2.html`), une regex de test
-  vide (caractères backspace au lieu de `\b`), l'idiome NaN `v == v`.
-- **Conservé volontairement** (voir aussi « Plomberie future volontaire » ci-dessus) :
-  - `research/phase9.py` (`StrategyEngine`…) : plomberie documentée pour la phase stratégie/exécution ;
-  - `pipeline/model_categories_training.py` et `tracking/model_categories.py` : **retirés le 2026-11-02** (avec leurs deux fichiers de tests et trois termes de glossaire).
-    Le stacking est devenu un vrai algorithme de la grille (`models/stacking.py`, 2026-10-23) et la grille compare déjà un modèle global à des modèles par régime
-    (`objective.regimes`) : la comparaison en trois catégories n'avait plus de rôle. La colonne `trial.category` et la source `category` du registre d'essais restent
-    dans le schéma (une colonne ne se retire pas d'une base existante) ;
-  - `features/triple_barrier.py` : étiquette à triple barrière (tests dans `test_alt_targets.py`), **conservée non branchée, décision du 2026-11-02** : c'est une étiquette de
-    cible alternative, avec le même coût d'intégration que la cible de volatilité (`docs/modelisation/cible-volatilite-faisabilite-2026-11-02.md`) : une vingtaine de
-    consommateurs de l'étiquette à décider un par un. `features/fracdiff.py`, lui, est branché (méthode 3, ADR 0011) ;
-  - `features/event_features.py` : garde d'horodatage de publication pour les données textuelles (`docs/research/README.md`) ;
-  - `wealth/signal_replay.py` : rejeu des signaux sur un patrimoine, dont `_winning_trial` sert encore à des tests ;
-  - les fonctions d'accès aux données de `tracking/db.py` sans appelant (`exclude_symbol`, `list_drift_psi_history`,
-    `list_phase9_snapshots`) : elles forment avec leurs tables des fonctionnalités à moitié branchées ;
-  - (réglé le 2026-12-07, paquet 4 des 200 idées) les termes de glossaire sans icône d'aide : 43 rattachés, 2 retirés ;
-    `tests/webapp/test_glossary_orphans.py` empêche un nouvel orphelin.
+- Un run sans instantané de données n'a pas les sections « rendements » de son analyse.
+- Les courbes d'apprentissage des réseaux de neurones ne sont pas conservées : seules les métriques finales le sont.
+- `/risque` suppose des poids constants (rééquilibrage quotidien) pour le risque historique ; les cours ne sont pas ajustés des dividendes.
+- Le calendrier des publications macro est estimé par la règle de décalage du pipeline ; ce n'est pas un calendrier officiel.
+- Un fichier importé par `/donnees` n'est lu par aucun entraînement.
 
 ---
 
@@ -382,7 +169,7 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   carte isotone (méthode par défaut) y dégrade le Brier de P(hausse) par rapport à un modèle non calibré (+0,005 à +0,020 selon la
   taille) et produit des probabilités nulles (log-loss multiclasse 1,7 à 3,2 contre 1,1 à 1,2) ; Platt aussi. La température est la
   seule méthode qui ne le dégrade pas, mais elle ne corrige pas des proportions de classes faussées. Le défaut n'a pas changé (mesure
-  sur données réelles à faire, décision à Léon) ; détail : `idees/suivi.md`, paquet 7. Les 4 probabilités (`p_cls0..3`) n'existent que
+  sur données réelles à faire, décision à Léon) ; détail : [suivi des 200 idées](historique/suivi-200-idees.md), paquet 7. Les 4 probabilités (`p_cls0..3`) n'existent que
   pour le holdout, l'essai réglé et le réel ; les ensembles Mondrian s'affichent sur la page d'un run (test et holdout).
 - **CPCV, variables paramétriques** (EGARCH, Kalman, HMM) ajustées une fois sur tout l'historique. Le réajustement par combinaison
   (A13) n'est pas fait : l'entraînement d'une combinaison est troué par ses groupes de test et contient des données postérieures, or ces
@@ -494,7 +281,7 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   régimes sont ceux du HMM filtré de la section « régimes » de l'analyse, pas les terciles de la cible (méthode 1).
 - **AUC corrigée du biais du gagnant (D2)** : le nombre de lecteurs est celui du registre `holdout_access`, tenu depuis l'ADR 0005 ; les
   lectures plus anciennes manquent, la correction est donc un minimum.
-- **SHAP par pli (D10)** : non fait, faute de valeurs SHAP gardées par pli (voir `idees/suivi.md`, paquet 10).
+- **SHAP par pli (D10)** : non fait, faute de valeurs SHAP gardées par pli (voir [suivi des 200 idées](historique/suivi-200-idees.md), paquet 10).
 
 ## Affichage du simulateur et des fonds — limites assumées (2026-12-08, paquet 11)
 

@@ -25,10 +25,6 @@ class UnknownModelError(KeyError):
     """Date limite de connaissance inconnue : le modèle est refusé."""
 
 
-class LeakageError(ValueError):
-    """Des dates antérieures à la limite de connaissance du modèle ont été demandées."""
-
-
 def register_cutoff(model_id: str, cutoff) -> None:
     KNOWN_CUTOFFS[model_id] = str(pd.Timestamp(cutoff).date())
 
@@ -53,13 +49,3 @@ def clean_mask(model_id: str, dates, margin_days: int = DEFAULT_MARGIN_DAYS) -> 
     s'appuyer sur la mémoire de ce qui a suivi."""
     limit = knowledge_cutoff(model_id) + pd.Timedelta(days=margin_days)
     return np.asarray(_as_dates(dates) > limit)
-
-
-def assert_clean(model_id: str, dates, margin_days: int = DEFAULT_MARGIN_DAYS) -> None:
-    idx = _as_dates(dates)
-    bad = idx[~clean_mask(model_id, idx, margin_days)]
-    if len(bad):
-        shown = ", ".join(str(d.date()) for d in bad[:5]) + (" …" if len(bad) > 5 else "")
-        raise LeakageError(
-            f"{len(bad)} date(s) antérieure(s) à la limite de connaissance de {model_id} "
-            f"({knowledge_cutoff(model_id).date()} + {margin_days} j) : {shown}")

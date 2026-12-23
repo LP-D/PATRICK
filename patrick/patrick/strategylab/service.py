@@ -30,7 +30,6 @@ VERSION = 5                 # 3 (23/12/2026) : le P&L de chaque opération compt
 BENCH_GAP = 5               # séances sans cours tolérées pour la référence, comme pour les instruments (`data.build_market`)
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
-RISK_KEYS = ("stop_loss", "take_profit", "trailing", "max_days")
 SIZING_KEYS = ("method", "n", "target", "max_weight", "leverage", "allocation")
 COST_DEFAULTS = {"commission": 0.10, "min_fee": 0.0, "fixed": 0.0, "slippage": 5.0, "borrow": 1.0, "cash_rate": 2.0, "financing_spread": 1.0}
 COST_BOUNDS = {"commission": (0, 5), "min_fee": (0, 100), "fixed": (0, 100), "slippage": (0, 500), "borrow": (0, 50), "cash_rate": (-5, 20),
@@ -190,11 +189,6 @@ def aux_symbols(strat: backtest.Strategy, benchmark: str) -> list[str]:
     if benchmark not in ("__EQUAL__", "__CASH__"):
         out.append(benchmark)
     return list(dict.fromkeys(out))
-
-
-def _equity_from(ret: pd.Series, capital: float) -> pd.Series:
-    eq = capital * (1 + ret).cumprod()
-    return eq
 
 
 def _benchmark(m: indicators.Market, s: dict, costs: backtest.Costs, start, end, capital: float) -> tuple[pd.Series | None, str]:

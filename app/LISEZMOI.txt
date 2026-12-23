@@ -15,7 +15,7 @@ PREMIER DÉMARRAGE : LE DOSSIER PARTAGÉ
   Pour modifier ce choix plus tard : bouton engrenage (en haut à droite de PATRICK) > Réglages.
 
 RÉGLAGES (engrenage en haut à droite)
-  - Partage entre PC : changer de dossier, ne plus partager, désigner le PC "référence du patrimoine",
+  - Partage entre PC : changer de dossier, ne plus partager,
     publication automatique toutes les heures, "Synchroniser maintenant".
   - Mises à jour : version installée, recherche et installation d'une nouvelle version.
   - Fenêtre et démarrage : fenêtre dédiée ou navigateur habituel, port, recréer les raccourcis.

@@ -29,7 +29,6 @@ _AMC_WORDS = ("apres cloture", "après clôture", "apres la cloture", "après la
 _TICKER_HINT = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,9}$")
 _LEADING = re.compile(r"^[\s•▪►›·*_#>\-–—|•▪►›·]+|[\s•*_#]+$")
 _EMOJI = re.compile("[\U0001F000-\U0001FFFF☀-➿️‍]")
-_SPLIT = re.compile(r"[,;]|\s+[·•|]\s+|\n")
 _STOP = {"", "et", "and", "etc", "etc.", "autres", "others", "…", "..."}
 _LISTING_WORDS = {"adr": "adr", "us": "us", "usa": "us", "nyse": "us", "nasdaq": "us", "local": "local", "paris": "pa",
                   "dublin": "ir", "copenhague": "co", "copenhagen": "co", "londres": "l", "london": "l", "francfort": "de",
@@ -67,7 +66,7 @@ def snap_to_monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
 
 
@@ -85,8 +84,8 @@ def _clean_line(line: str) -> str:
 
 def _hint_fields(hint: str) -> tuple[str, str, str]:
     """(timing_hint, listing_hint, symbol_hint) d'un texte de parenthèse."""
-    folded = _fold(hint)
-    timing = "BMO" if any(_fold(w) in folded for w in _BMO_WORDS) else "AMC" if any(_fold(w) in folded for w in _AMC_WORDS) else ""
+    folded = fold(hint)
+    timing = "BMO" if any(fold(w) in folded for w in _BMO_WORDS) else "AMC" if any(fold(w) in folded for w in _AMC_WORDS) else ""
     listing = ""
     for word, code in _LISTING_WORDS.items():
         if re.search(rf"\b{re.escape(word)}\b", folded):
@@ -122,7 +121,7 @@ def _item(raw: str, day_index: int, anchor: date) -> ParsedItem | None:
         hint = match.group(1).strip()
         raw = raw[:match.start()].strip()
     name = re.sub(r"\s+", " ", raw).strip(" .:-–—")
-    if _fold(name) in _STOP or len(name) < 2:
+    if fold(name) in _STOP or len(name) < 2:
         return None
     timing, listing, symbol = _hint_fields(hint) if hint else ("", "", "")
     return ParsedItem(day_index, DAY_LABEL[day_index], anchor + timedelta(days=day_index), name, hint, timing, listing, symbol)
@@ -149,8 +148,8 @@ def parse_newsletter(text: str, anchor: date | None = None) -> ParseResult:
             continue
         for piece in _split_names(rest):
             item = _item(piece, current, anchor)
-            if item and (item.day_index, _fold(item.name)) not in seen:
-                seen.add((item.day_index, _fold(item.name)))
+            if item and (item.day_index, fold(item.name)) not in seen:
+                seen.add((item.day_index, fold(item.name)))
                 items.append(item)
     if not items:
         warnings.append("aucun jour de la semaine suivi de noms n'a été reconnu")

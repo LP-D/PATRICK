@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import datetime as dt
+import math
 import os
 import sqlite3
 import time
@@ -69,13 +70,13 @@ def download_bars(symbol: str, start: str | None = None) -> tuple[pd.DataFrame |
 def save_bars(conn: sqlite3.Connection, symbol: str, df: pd.DataFrame, raw_currency: str | None,
               now: dt.datetime | None = None, replace: bool = False) -> None:
     currency, scale = iso_currency(raw_currency)
-    rows = []
-    for day, r in df.iterrows():
-        px = [None if pd.isna(r[c]) else float(r[c]) * scale for c in ("open", "high", "low", "close")]
-        split = r.get("split", 0.0)
-        rows.append((symbol, day.date().isoformat(), *px, float(r["volume"]) if not pd.isna(r["volume"]) else 0.0,
-                     float(r["dividend"]) * scale if not pd.isna(r["dividend"]) else 0.0,
-                     0.0 if pd.isna(split) else float(split)))
+    # Par colonne, pas par ligne : `iterrows` fabriquait une Series par séance (plus de 10 fois plus lent sur un historique complet).
+    ohlc = [[None if math.isnan(v) else v * scale for v in df[c].astype(float).tolist()] for c in ("open", "high", "low", "close")]
+    volume = df["volume"].astype(float).fillna(0.0).tolist()
+    dividend = [v * scale for v in df["dividend"].astype(float).fillna(0.0).tolist()]
+    split = df["split"].astype(float).fillna(0.0).tolist() if "split" in df else [0.0] * len(df)
+    days = [day.date().isoformat() for day in df.index]
+    rows = list(zip([symbol] * len(df), days, *ohlc, volume, dividend, split, strict=True))
     stamp = (now or dt.datetime.now(dt.UTC)).strftime("%Y-%m-%d %H:%M:%S")
     with conn:
         if replace:       # historique entier re-téléchargé (nouveau fractionnement) : on remplace tout

@@ -372,7 +372,7 @@ une seule position.
    historique des ordres repliable. L'ajout d'une nouvelle position ne se fait
    pas ici : lien vers Simulation.
 
-Interface : charte `design-system/patrick/MASTER.md`, mise en page serveur
+Interface : charte `docs/design/MASTER.md`, mise en page serveur
 (Jinja) et graphiques canvas comme `wealth.js`. Toutes les chaînes passent par
 `i18n.STRINGS` en français et en anglais ; clé `nav_fonds` : FR « Fonds », EN
 « LP Fund ».

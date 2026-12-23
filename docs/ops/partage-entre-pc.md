@@ -4,9 +4,8 @@
 > (ou dans Réglages), la fusion se fait au démarrage, la publication à la fermeture et toutes les heures, sans
 > commande à taper (une publication complète est faite **au plus toutes les 24 h** par PC, **tous les 30 jours** avec l'allègement :
 > réglage `sync_min_push_hours`, `0` = sans délai, ou `patrick sync auto --min-push-hours 0` pour publier tout de suite). Ce qui part,
-> ce qui attend et pourquoi : **Réglages > Partage**, bloc « Échange avec les autres PC ». Mise en service du PC 2, écrite pour une
-> session Claude Code : [mise-en-service-pc2.md](mise-en-service-pc2.md). Voir
-> [application-bureau.md](application-bureau.md) ; mise en service du format en clair : [passage-au-partage-en-clair.md](passage-au-partage-en-clair.md).
+> ce qui attend et pourquoi : **Réglages > Partage**, bloc « Échange avec les autres PC ». Installer
+> PATRICK sur un PC de plus : [application-bureau.md](application-bureau.md). Une erreur : « Dépannage », en fin de page.
 > Les commandes ci-dessous restent disponibles pour dépanner ou scripter.
 
 ## Synchronisation automatique (dossier OneDrive / Drive)
@@ -284,3 +283,20 @@ cd <dossier du projet>\patrick
 - Les chemins des modèles et du magasin sont réécrits vers ce PC (`~/.patrick/models`, `~/.patrick/store`).
 
 Le dépôt est public : une release `data-latest` l'est aussi. Pour un partage strictement privé, utiliser un dossier.
+
+## Dépannage
+
+Les commandes se tapent dans une fenêtre PowerShell ordinaire, pas depuis l'application Claude : elle voit un `AppData` à part et arrête ses
+programmes enfants. Elles se lancent depuis le dossier `patrick` du projet, avec `.venv\Scripts\patrick.exe`.
+
+| Symptôme | Que faire |
+|---|---|
+| « pas entièrement recopié par le dossier partagé » | Google Drive n'a pas fini de télécharger. Attendre « Synchronisé », puis relancer `patrick sync auto`. |
+| « Disque presque plein » | Avec Drive en diffusion en continu, l'espace compté est celui de `C:`. Libérer de la place, relancer la même commande : elle reprend où elle s'est arrêtée. |
+| `KeyError` en lisant le manifeste | Le code de ce PC est trop ancien : rouvrir PATRICK pour le mettre à jour. |
+| « publication reportée : dernière publication il y a … h » | Normal. Pour publier tout de suite : `patrick sync auto --min-push-hours 0`. |
+| « publication reportée : le partage contient des données pas encore fusionnées » | L'autre PC a publié : `patrick sync auto` fusionne, puis publie. |
+| La mise à jour répond « ignorée » | Le dossier du projet a des modifications locales, ou n'est pas sur la bonne branche. Ne rien forcer. |
+| Lecteur Drive illisible, Drive à 100 % d'un cœur sans réseau | Fermer Google Drive et le rouvrir. |
+
+Rien de tout cela ne touche à la base locale : le dossier partagé est une copie d'échange, qu'une nouvelle publication reconstruit.

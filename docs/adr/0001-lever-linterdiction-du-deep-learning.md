@@ -1,6 +1,6 @@
 # ADR 0001 — Lever l'interdiction du deep learning et du stacking
 
-Date : 2026-09-25 · Statut : acceptée · Détail : [`../modelisation/cadrage-dl.md`](../modelisation/cadrage-dl.md), [`../ways-of-working.md`](../ways-of-working.md)
+Date : 2026-09-25 · Statut : acceptée · Détail : [`../modelisation/cadrage-dl.md`](../modelisation/cadrage-dl.md), [`../CONTRIBUTING.md`](../CONTRIBUTING.md)
 
 ## Contexte
 

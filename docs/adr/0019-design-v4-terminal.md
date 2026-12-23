@@ -4,7 +4,7 @@ Date : 2026-11-09. Statut : appliquée sur la branche `feat/design-v4` (feuilles
 
 ## Contexte
 
-La v3 avait un bleu de marque, des cartes de 20 px avec dégradé et ombre douce, des boutons en pilule à dégradé, des KPI en tuiles animées et 13 tailles de police éparpillées dans le CSS des pages (plus de 120 valeurs en dur, 50 rayons en dur). Les graphiques multi-séries empruntaient le vert, le rouge et l'ambre réservés au sens. Avant de toucher au code, six rapports ont cartographié l'existant (`design-system/patrick/v4/research/01…06` : coque, jetons et composants, CSS des pages, pages, contrat tests et JS).
+La v3 avait un bleu de marque, des cartes de 20 px avec dégradé et ombre douce, des boutons en pilule à dégradé, des KPI en tuiles animées et 13 tailles de police éparpillées dans le CSS des pages (plus de 120 valeurs en dur, 50 rayons en dur). Les graphiques multi-séries empruntaient le vert, le rouge et l'ambre réservés au sens. Avant de toucher au code, six rapports ont cartographié l'existant (retirés du dépôt le 23/12/2026, gardés dans l’historique git sous `design-system/patrick/v4/research/` : coque, jetons et composants, CSS des pages, pages, contrat tests et JS).
 
 ## Décisions
 

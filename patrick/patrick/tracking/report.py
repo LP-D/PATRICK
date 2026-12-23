@@ -20,11 +20,11 @@ from patrick.core import paths
 from patrick.core.numeric import is_nan
 from patrick.selection import stability as stability_module
 from patrick.tracking import db as trackdb
+from patrick.tracking import history
 from patrick.tracking import holdout_diagnostic as trackholdout
 from patrick.tracking import jobs as jobs_db
 from patrick.tracking import stats as trackstats
 from patrick.validation.cpcv import n_paths as cpcv_n_paths
-from patrick.validation.cpcv import path_performance_distribution
 
 
 def default_reports_dir() -> str:
@@ -56,31 +56,6 @@ def _trials_for_run(conn: sqlite3.Connection, run_id: str) -> list[dict]:
             "holdout_metrics": _fold_metrics_summary(conn, trial_id, "holdout"),
         })
     return trials
-
-
-def _path_distribution_for_trial(conn: sqlite3.Connection, trial_id: int) -> dict | None:
-    """Phase 6.1 (P6.1) -- performance distribution per CPCV PATH
-    (`fold_metric[split='test_path']`, written by `pipeline/engine.py::
-    _run_cpcv_scan`) for a given trial -- never a single point in CPCV mode,
-    see `validation/cpcv.py::path_performance_distribution`."""
-    rows = conn.execute(
-        "SELECT value FROM fold_metric WHERE trial_id = ? AND split = 'test_path' AND metric = 'F1_dir'",
-        (trial_id,),
-    ).fetchall()
-    if not rows:
-        return None
-    return path_performance_distribution({i: v for i, (v,) in enumerate(rows)})
-
-
-def _baselines_for_run(conn: sqlite3.Connection, run_id: str) -> list[dict]:
-    rows = conn.execute(
-        "SELECT baseline, metric, value FROM baseline_metric "
-        "WHERE run_id = ? AND split = 'test' ORDER BY baseline, metric", (run_id,),
-    ).fetchall()
-    out: dict[str, dict[str, float]] = {}
-    for baseline, metric, value in rows:
-        out.setdefault(baseline, {})[metric] = value
-    return [{"baseline": b, "metrics": m} for b, m in out.items()]
 
 
 def _job_stats_for_run(conn: sqlite3.Connection, job_id: str | None) -> dict | None:
@@ -148,9 +123,9 @@ def generate_report_html(run_id: str, db_path: str | None = None, fdr_alpha: flo
         # Phase 6.1 (P6.1) -- per-CPCV-path distribution, read while the
         # connection is still open (used below only if THIS run's scheme is
         # "cpcv", see `config` extracted after closing).
-        path_distributions = {t["trial_id"]: _path_distribution_for_trial(conn, t["trial_id"])
+        path_distributions = {t["trial_id"]: history._path_distribution_for_trial(conn, t["trial_id"])
                                for t in trials}
-        baselines = _baselines_for_run(conn, run_id)
+        baselines = history._baselines_for_run(conn, run_id)
         job_stats = _job_stats_for_run(conn, run.get("job_id"))
         # Audit report, C4 -- READ-ONLY diagnostic (never used to choose a
         # config, see patrick/tracking/holdout_diagnostic.py): read directly

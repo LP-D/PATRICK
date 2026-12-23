@@ -241,14 +241,6 @@ def _gunzip_file(src: Path, dest: Path) -> None:
                 raise SyncError(_disk_full_message(dest.parent))
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 # --------------------------------------------------------------------------
 # Modèles et magasin de données
 # --------------------------------------------------------------------------
@@ -799,7 +791,7 @@ def push(dest: str, *, db_path: str | None = None, store_root: str | None = None
             "format": FORMAT_VERSION,
             **common,
             "store": store_info,
-            "files": {name: {"sha256": _sha256(p), "size": p.stat().st_size} for name, p in files.items()},
+            "files": {name: {"sha256": sync_tree.sha256_file(p), "size": p.stat().st_size} for name, p in files.items()},
         }
         manifest_path = tmp / MANIFEST
         manifest_path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
@@ -923,7 +915,7 @@ def _download_verified(transport, workdir: Path) -> tuple[dict[str, Path], dict]
         for name, meta in manifest["files"].items():
             if name not in files:
                 raise SyncError(f"Fichier annoncé mais absent : {name}")
-            if _sha256(files[name]) != meta["sha256"]:
+            if sync_tree.sha256_file(files[name]) != meta["sha256"]:
                 raise SyncError(f"Fichier corrompu (sha256 différent) : {name}")
     latest = latest_code_version()
     if manifest["schema_version"] > latest:
@@ -1604,7 +1596,7 @@ def _funds_merge_others(folder: str, db_path: str, backup_dir: str | None, out: 
             continue
         gz = meta_path.with_name(meta_path.name[: -len(".json")] + ".db.gz")
         try:
-            if not gz.exists() or _sha256(gz) != sha:
+            if not gz.exists() or sync_tree.sha256_file(gz) != sha:
                 raise SyncError("fichier pas encore entièrement recopié par le dossier partagé")
             with tempfile.TemporaryDirectory() as tmp_s:
                 incoming = Path(tmp_s) / "incoming.db"
@@ -1638,7 +1630,7 @@ def _funds_publish(folder: str, db_path: str, out: dict) -> None:
         info = fund_share.export_funds(db_path, tmp / "funds.db")
         _gzip_file(tmp / "funds.db", tmp / gz_name)
         meta = {"format": 1, "pc": name, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "sha256": _sha256(tmp / gz_name), "size": (tmp / gz_name).stat().st_size, **info}
+                "sha256": sync_tree.sha256_file(tmp / gz_name), "size": (tmp / gz_name).stat().st_size, **info}
         (tmp / json_name).write_text(json.dumps(meta, indent=1), encoding="utf-8")
         FolderTransport(folder).upload({gz_name: tmp / gz_name, json_name: tmp / json_name})   # le .json en dernier
     save_state(funds_fp=fp)
@@ -1700,7 +1692,7 @@ def _with_peer_wealth(meta_path: Path, meta: dict, action):
     """Décompresse le fichier d'un autre PC (vérifié par son sha256) et lui applique `action(chemin de la base)`."""
     encrypted = bool(meta.get("encrypted"))
     gz = meta_path.with_name(meta_path.name[: -len(".json")] + (".db.gz.enc" if encrypted else ".db.gz"))
-    if not gz.exists() or _sha256(gz) != meta["sha256"]:
+    if not gz.exists() or sync_tree.sha256_file(gz) != meta["sha256"]:
         raise SyncError("fichier pas encore entièrement recopié par le dossier partagé")
     if encrypted and not _sync_passphrase():
         raise SyncError(f"fichier chiffré : mettre sur ce PC la même phrase secrète que sur l'autre ({ENV_SYNC_PASSPHRASE})")
@@ -1809,7 +1801,7 @@ def _wealth_publish(folder: str, db_path: str, out: dict) -> None:
             from patrick.storage import offsite
             offsite.encrypt_file(tmp / clear_name, tmp / gz_name, passphrase, "g")
         meta = {"format": 1, "pc": name, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "sha256": _sha256(tmp / gz_name), "size": (tmp / gz_name).stat().st_size,
+                "sha256": sync_tree.sha256_file(tmp / gz_name), "size": (tmp / gz_name).stat().st_size,
                 "merged": merged, "reference": reference, "encrypted": bool(passphrase), **info}
         (tmp / json_name).write_text(json.dumps(meta, indent=1), encoding="utf-8")
         FolderTransport(folder).upload({gz_name: tmp / gz_name, json_name: tmp / json_name})   # le .json en dernier

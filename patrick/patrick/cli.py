@@ -3,8 +3,7 @@
 grid -> Optuna -> exported best model).
 
 Command `help=` strings and `typer.echo()` output stay in French, matching
-the rest of the French-language product surface (see the D4 translation
-scope note in `README.md`)."""
+the rest of the French-language product surface. Reference: `docs/COMMANDES.md`."""
 from __future__ import annotations
 
 import json

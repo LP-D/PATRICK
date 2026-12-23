@@ -4,7 +4,8 @@ Ce document explique **pourquoi** `patrick` est construit comme il l'est —
 les garanties qu'il apporte contre le sur-ajustement et la fuite
 d'information, où elles s'arrêtent, et ses limites connues. Il complète le
 code (les modules cités contiennent des docstrings détaillées) sans le
-dupliquer. Pour *comment* l'utiliser, voir `README.md`.
+dupliquer. Pour *comment* l'utiliser, voir [COMMANDES.md](COMMANDES.md). Le code cite les
+sections par leur numéro : les numéros 9 et 12, retirés, ne sont pas réattribués.
 
 ## 1. Walk-forward strict
 
@@ -23,8 +24,8 @@ Deux fuites distinctes, deux mécanismes distincts :
   fenêtre de label (`horizon` jours ouvrés en avant) chevauche la coupure de
   fold est retirée du train — sinon son label contient de l'information sur
   la période de test. Impact mesuré sur ce projet : marginal (delta
-  F1_dir ≈ -0.002) mais le mécanisme reste actif par défaut plutôt que
-  supposé négligeable.
+  F1_dir ≈ -0.002) : la purge est une option, désactivée par défaut
+  (`DEFAULT_PURGE_ENABLED`) ; l'embargo, lui, reste actif.
 - **Embargo** (`patrick/validation/embargo.py`) : au-delà de la purge, les
   `embargo_bars` premières barres du **test** (par défaut dérivées de
   l'horizon, `ValidationConfig.embargo_bars=None`) sont retirées — des
@@ -193,7 +194,7 @@ via quatre garde-fous dans `patrick/validation/` :
 
 **Preuve empirique du protocole** : `tests/pipeline/test_null_world_validity.py` fait tourner le pipeline complet sur des marches
 aléatoires (BH pas plus de rejets que le hasard n'en produit à 1 %, PBO élevé, DSR bas) et sur des mondes à signal (contrôle positif) ; limites mesurées dans
-`KNOWN_ISSUES.md` (DM bilatéral à surveiller, faible puissance).
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md) (DM bilatéral à surveiller, faible puissance).
 
 Ces éléments apparaissent ensemble dans le leaderboard et dans
 `patrick report` : métrique de test, métrique de holdout, p-value DM vs
@@ -334,8 +335,7 @@ qui justifierait de changer le défaut sans revalidation. **Le défaut reste
 
 ### 7.2 A/B test GradientBoosting (août 2026)
 
-**Contexte.** Le profilage P3 (`scripts/profile_scan_optuna_p3_p4.py`)
-montre que `GradientBoosting` (sklearn) consomme 61% du temps de scan
+**Contexte.** Le profilage d'août 2026 montre que `GradientBoosting` (sklearn) consomme 61% du temps de scan
 (5,298 s/fit vs 0,233 s pour LightGBM, 0,569 s pour XGBoost, 0,371 s
 pour RandomForest, 1,019 s pour CatBoost).
 
@@ -404,16 +404,6 @@ horizons, 5 folds walk-forward) — pas de run supplémentaire.
   trade — gaté sur un score de Brier (`simulate/engine.py::
   check_kelly_available`) pour éviter de l'activer sans signal correctement
   calibré, mais reste une simplification du Kelly complet.
-
-## 9. Logo
-
-Il n'y en a pas, et c'est un choix, pas un manque. Le monogramme "P" en anneau
-doré (`.brand-mark`) appartenait à la charte remplacée ; il a disparu avec elle
-lors du remplacement d'identité (§14). Le produit s'identifie par son nom en
-chasse fixe, en tête de bandeau de session (`.session-id`) — la forme qu'un
-listing de calcul donne à son en-tête. Aucun placeholder de logo n'a été
-réintroduit : en poser un supposerait qu'une marque manque, alors que le monde
-visuel courant n'en veut pas.
 
 ## 10. Anti-patterns explicitement refusés
 
@@ -704,7 +694,10 @@ significatif — un problème de tests multiples à une échelle différente. Su
 20 cibles sans aucun vrai signal, environ 1 apparaîtrait "significative" à
 p<0.05 par pur hasard rien qu'en cherchant assez.
 
-**Mécanisme** : `pipeline/engine.py::run_pipeline` persiste désormais le
+**Test retenu** : depuis l'[ADR 0036](adr/0036-dm-brier-dans-la-famille-bh.md), la p-value d'une cible est celle du DM sur le Brier de
+P(hausse) quand le run en a une, celle du DM 0/1 sinon. Cibles brutes et alpha forment deux familles.
+
+**Mécanisme** : `pipeline/engine.py::run_pipeline` persiste le
 résultat Diebold-Mariano (Phase 2.5) dans une table dédiée `dm_result`
 (migration 0009, une ligne par run walk-forward ayant produit un
 `final_best` — jamais en mode CPCV, cf. limite 11.4) plutôt que seulement
@@ -742,87 +735,6 @@ cibles distinctes écrit bien deux lignes `dm_result`, agrégées correctement
 par `fdr_across_targets` ; contre-épreuve — un run CPCV n'écrit jamais de
 `dm_result` (jamais une p-value walk-forward réutilisée par erreur pour une
 cible qui n'a en réalité tourné qu'en CPCV).
-
-## 12. Phase 7 — interface (historique de runs, cibles, univers)
-
-Refonte de l'interface web autour d'un principe directeur : **aucun chiffre
-affiché sans sa contrepartie de fiabilité** (intervalle de confiance, taille
-d'échantillon, ou message explicite de non-calculabilité — jamais un nombre
-nu). Lecture seule : aucune de ces pages ne relance, ne modifie ni
-n'influence un run ; elles lisent uniquement `patrick.db` (mêmes briques de
-validité que `tracking/report.py`/`tracking/stats.py`, jamais réimplémentées
-différemment).
-
-### 12.0 Système de design (P7.0)
-
-- `webapp/static/tokens.css` : jetons (couleurs, typographie, espacement)
-  extraits de l'ancien `:root` de `style.css` — même charte sombre/or,
-  aucune couleur changée. Deux ajouts : une échelle typographique
-  (`--text-xs` à `--text-2xl`) et une échelle d'espacement (`--space-1` à
-  `--space-8`, base 4px).
-- **3 états sémantiques neufs**, en plus de `--ok`/`--warning`/`--error`
-  (déjà existants) : `--neutral` (informatif, ex. schéma de validation),
-  `--pending` (en cours/en file d'attente), `--disabled` (désactivé pour ce
-  run, ou non calculable — ni un succès ni un échec, ne doit pas se confondre
-  visuellement avec une erreur réelle). Portés par `.status-badge`/
-  `.metric-value` (`static/style.css`).
-- `webapp/templates/_components.html` : composants Jinja partagés —
-  `metric()` (force un troisième argument `reliability`, jamais implicite),
-  `status_badge()`, `data_table()`, `sparkline()` (SVG inline, sans JS),
-  `empty_state()` (pas de données) et `error_state()` (donnée manquante
-  inattendue) — deux sémantiques distinctes, jamais confondues.
-
-### 12.1-12.3 `/runs`, `/runs/{id}`, `/targets/{ticker}` (P7.1-P7.3)
-
-Nouveau module `tracking/history.py` : requêtes lecture seule, réutilisant
-`trackstats.pbo_for_target[_cpcv]`, `trackstats.fdr_across_targets`,
-`trackholdout.spearman_test_vs_holdout` sans les modifier (même discipline
-que P6.1/C5). Contrairement à `report.py` (dont holdout/DM/PBO ne
-s'affichent que pour un run lancé depuis l'interface web, limite du
-mécanisme `job.result_json`), ces requêtes recalculent PBO/essais cumulés à
-la volée pour N'IMPORTE QUEL run (CLI ou web) et lisent `dm_result`
-(migration 0009, P6.4) directement — disponible pour tout run walk-forward
-quelle que soit son origine.
-
-- `/runs` (P7.1) : explorateur de tout l'historique (`run`), filtrable par
-  cible/statut/schéma.
-- `/runs/{id}` (P7.2) : page de détail (essais, baselines, PBO, DM, holdout,
-  diagnostic de corrélation test/holdout, FDR, qualité de données, stabilité
-  des features). **Décision de routage** : `/runs/{run_id}` existait déjà
-  (suivi d'un run en cours/en file, pointant vers `index.html`) — plutôt que
-  de créer une collision d'URL, la route existante bascule sur cette
-  nouvelle page de détail lecture seule uniquement quand `run_manager` ne
-  connaît PAS ce run (pas de ligne `job` associée — cas d'un `patrick run`/
-  `patrick resume` CLI, qui n'a jamais de `job_id`) ; le comportement du
-  lancement/suivi en direct est inchangé à l'identique.
-- `/targets/{ticker}` (P7.3) : vue agrégée de tout l'historique d'une cible,
-  PBO par horizon (walk-forward et CPCV séparément), et statut FDR de la
-  cible parmi toutes les autres testées.
-
-### 12.4 Page d'accueil (P7.4)
-
-**Décision** : `/` reste le formulaire de lancement + tableau de bord de
-suivi existant (Phase 3), inchangé — une refonte du contenu de `/` n'a pas
-été tentée sans un brief exact de sa nouvelle maquette (risque de casser un
-flux déjà testé bout-en-bout, `test_webapp_smoke.py`). La découvrabilité des
-nouvelles pages est assurée par deux liens ajoutés à la barre de navigation
-commune (`base.html`) : « Historique » (`/runs`) et « Univers » (`/universe`).
-
-### 12.5 `/universe` (P7.5)
-
-Croise `config/defaults.py::DEFAULT_TARGET_GROUPS` (déjà l'univers de cibles
-du formulaire de lancement) avec l'historique réel de runs — aucune donnée
-nouvelle, juste la jointure des deux : pour chaque cible configurable, le
-nombre de runs et le dernier lancé, ou « jamais lancée » sinon.
-
-### 12.6 Tests
-
-`tests/tracking/test_history.py` (11 tests) : requêtes de `tracking/history.py` sur
-base SQLite directe (filtre, tri, agrégation par cible, structure
-walk-forward vs CPCV, cas vide). `tests/webapp/test_history_webapp_smoke.py` (8
-tests) : rendu FastAPI réel des 4 nouvelles pages (base pré-remplie
-directement, sans run pipeline complet — rapide, contrairement à
-`test_webapp_smoke.py`), y compris le cas 404 et les états vides.
 
 ## 13. Correction N2 — une valeur infinie ne peut plus atteindre un modèle
 

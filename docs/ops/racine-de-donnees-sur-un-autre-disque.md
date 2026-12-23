@@ -1,8 +1,7 @@
 # Racine de données sur un autre disque : mémo pour les autres PC
 
-Chantier du 21 au 23/10/2026, mené sur le PC de Léon (celui qui n'est pas la référence du patrimoine). **À lire sur chaque autre PC avant de mettre à jour.**
-Spec : [`docs/superpowers/specs/2026-10-21-donnees-sur-disque-d-design.md`](../superpowers/specs/2026-10-21-donnees-sur-disque-d-design.md) ;
-plan : [`docs/superpowers/plans/2026-10-21-donnees-sur-disque-d.md`](../superpowers/plans/2026-10-21-donnees-sur-disque-d.md).
+Chantier du 21 au 23/10/2026, mené sur le PC principal. **À lire sur chaque autre PC avant de mettre à jour.**
+Spec : [`docs/superpowers/specs/2026-10-21-donnees-sur-disque-d-design.md`](../superpowers/specs/2026-10-21-donnees-sur-disque-d-design.md).
 
 ## En bref
 
