@@ -42,10 +42,12 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from urllib.parse import quote
+
+import numpy as np
 
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
@@ -71,6 +73,7 @@ class PredictCandidate:
     run_id: str
     trial_id: int
     artifact_path: str
+    late: bool = False               # en retard sur son marché : la passe traite ces modèles avant tous les autres (`order_stalest_first`)
 
 
 @dataclass
@@ -148,27 +151,79 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
     return list(latest_per_pair.values())
 
 
+LATE_SESSIONS = 2                    # au-delà de deux séances manquées, un modèle est en retard : une passe pas encore faite, plus un jour férié
+ATTEMPTS_KEPT_DAYS = 30
+
+
 def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None = None) -> list[PredictCandidate]:
     """Rotation de la passe bornée par une heure limite (18/12/2026). Les quelque 4 000 autres modèles ne tiennent plus dans une nuit : la passe du
-    14/12 a tourné jusqu'au 18/12, et Windows a refusé trois nuits de suite (ni sauvegarde, ni cycle des fonds). Les séries dont le dernier signal
-    réel (`split='live'`) est le plus ancien passent d'abord, un modèle jamais prédit avant tout ; ce que la passe n'a pas atteint passe donc en
-    tête la nuit suivante. Les modèles d'une même série (horizons, `__val`, alpha) restent ensemble : la passe réutilise ses données et ses
-    variables d'un horizon à l'autre (`RawCache`, `column_memo`), un tri modèle par modèle perdrait ce gain. Base illisible : l'ordre reçu."""
+    14/12 a tourné jusqu'au 18/12, et Windows a refusé trois nuits de suite (ni sauvegarde, ni cycle des fonds).
+
+    Deux groupes (23/12/2026) : les modèles jamais prédits ou en retard de plus de `LATE_SESSIONS` séances (`late`), puis les autres. Avant, un actif
+    était classé selon le pire de ses modèles : un seul modèle jamais prédit faisait passer devant tous les autres modèles de l'actif, même à jour.
+    Dans chaque groupe, l'actif au modèle le plus ancien passe d'abord et ses modèles (horizons, `__val`, alpha) restent ensemble : la passe réutilise
+    ses données et ses variables d'un horizon à l'autre (`RawCache`, `column_memo`).
+
+    L'ancienneté d'un modèle est celle de son dernier signal réel (`split='live'`) ou de son dernier essai (`read_attempts`), le plus récent des deux :
+    un modèle qui échoue ou qui est sauté chaque nuit n'a jamais de signal, et resterait sinon en tête pour toujours. Il redevient en retard, donc
+    retenté parmi les premiers, au bout de quelques séances. Base illisible : l'ordre reçu."""
     try:
         conn = trackdb.connect(db_path)
         try:
             latest = live_rows.latest_ts(conn, [c.trial_id for c in candidates])
-            last = {c.trial_id: latest.get(c.trial_id, "")[:10] for c in candidates}
         finally:
             conn.close()
     except Exception:
         logger.exception("ordre de la passe : base illisible, ordre d'origine conservé")
         return list(candidates)
-    families: dict[str, list[PredictCandidate]] = {}
+    attempts, now = read_attempts(db_path), utc_now()
+    groups: dict[bool, dict[str, list[tuple[tuple[str, str], PredictCandidate]]]] = {True: {}, False: {}}
     for c in candidates:
-        families.setdefault(split_run_label(c.target)[0], []).append(c)
-    ordered = sorted(families.items(), key=lambda item: (min(last[m.trial_id] for m in item[1]), item[0]))
-    return [c for _, members in ordered for c in members]
+        symbol, signal = split_run_label(c.target)[0], latest.get(c.trial_id, "")[:10]
+        seen = max(signal, attempts.get(c.run_id, ""))
+        late = not seen or _missed_sessions(symbol, date.fromisoformat(seen), now) > LATE_SESSIONS
+        groups[late].setdefault(symbol, []).append(((seen, signal), dataclasses.replace(c, late=late)))
+    return [c for late in (True, False)
+            for _, members in sorted(groups[late].items(), key=lambda item: (min(age for age, _ in item[1]), item[0]))
+            for _, c in members]
+
+
+def _missed_sessions(symbol: str, day: date, now: datetime) -> int:
+    """Séances de `symbol` closes après `day`. Les jours fériés ne sont pas connus : ils comptent (`LATE_SESSIONS` en tolère un)."""
+    due = last_closed_session(symbol, "yfinance", now)
+    return (due - day).days if classify_asset_class(symbol) == "crypto" else int(np.busday_count(day, due))
+
+
+def attempts_path(db_path: str | None = None) -> Path:
+    """Dernier essai de chaque modèle, à côté de la base : `{run: séance close au moment de l'essai}`. État de ce PC, jamais partagé."""
+    return Path(f"{db_path or trackdb.default_db_path()}.live-attempts.json")
+
+
+def read_attempts(db_path: str | None = None) -> dict[str, str]:
+    try:
+        return {str(run_id): date.fromisoformat(day).isoformat()
+                for run_id, day in json.loads(attempts_path(db_path).read_text(encoding="utf-8")).items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("essais des passes précédentes illisibles, ignorés : %s", exc)
+        return {}
+
+
+def _note_attempt(candidate: PredictCandidate, db_path: str | None) -> None:
+    """Note l'essai AVANT la prédiction : une nuit coupée, ou un modèle qui fait planter le processus, laisse ainsi sa trace. Ni `live_failure`
+    (qui proposerait de relancer un modèle seulement sauté) ni `live_computed` (réussites avec signal) ne le disent. Jamais bloquant."""
+    now, path = utc_now(), attempts_path(db_path)
+    oldest = (now.date() - timedelta(days=ATTEMPTS_KEPT_DAYS)).isoformat()
+    session = last_closed_session(split_run_label(candidate.target)[0], "yfinance", now).isoformat()
+    try:
+        with file_lock(f"{path}.lock", timeout_s=5.0, poll_s=0.05):
+            kept = {run_id: day for run_id, day in read_attempts(db_path).items() if day >= oldest}
+            tmp = path.with_name(f"{path.name}.tmp")
+            tmp.write_text(json.dumps({**kept, candidate.run_id: session}), encoding="utf-8")
+            os.replace(tmp, path)
+    except (OSError, LockTimeout) as exc:
+        logger.warning("essai de %s non noté : %s", candidate.run_id, exc)
 
 
 def _past(stop_at: datetime | None, clock) -> bool:
@@ -382,7 +437,9 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
     `once_per_close` : sauter les modèles déjà calculés depuis la dernière clôture de leur marché, et réserver chaque actif le temps de son calcul
     (ADR 0050). Par défaut seulement avec la vraie prédiction, comme `track_failures` ; `False` refait tout (`--force-predictions`).
 
-    `track_failures` : noter dans la base (`live_failure`) les modèles qui échouent et effacer la note de ceux qui réussissent ; le conseiller de relance s'en sert
+    Les candidats marqués `late` (`order_stalest_first`) sont tous traités avant les autres.
+
+    `track_failures` : noter l'essai de chaque modèle (`attempts_path`) et, dans la base (`live_failure`), les modèles qui échouent et effacer la note de ceux qui réussissent ; le conseiller de relance s'en sert
     (suggestion `inputs_lost`). Par défaut seulement avec la vraie prédiction : un `predict_live_fn` injecté (tests) n'écrit jamais dans la base.
 
     Disque plein (15/11/2026 : D: pleine, 2 984 prédictions tentées, 2 985 échecs « [Errno 28] »). `free_bytes_fn()` mesure l'espace libre, avant la
@@ -475,6 +532,8 @@ class _PassLoop:
             if self.summary.aborted:
                 return
         self.n_tried += 1
+        if self.tracker is not None:
+            _note_attempt(candidate, self.db_path)
         self.report(self._predict(candidate))
 
     def _predict(self, candidate: PredictCandidate) -> PredictOutcome:
@@ -529,20 +588,25 @@ class _PassLoop:
     def run_once_per_close(self, candidates: list[PredictCandidate]) -> None:
         """Actif par actif, chacun réservé le temps de son calcul. Un actif réservé par un autre processus est laissé pour la fin : ses modèles
         sont alors le plus souvent à jour. S'il reste réservé sans avancer, il est calculé quand même : un doublon vaut mieux qu'un signal
-        manquant."""
-        families: dict[str, list[PredictCandidate]] = {}
+        manquant.
+
+        Les modèles en retard d'abord, tous actifs confondus, puis les autres : un actif qui a des modèles dans les deux groupes est visité deux
+        fois. Un actif en retard réservé ailleurs est regardé une seconde fois avant le second groupe, sans attendre."""
+        groups: dict[bool, dict[str, list[PredictCandidate]]] = {True: {}, False: {}}
         for c in candidates:
-            families.setdefault(split_run_label(c.target)[0], []).append(c)
-        waiting = self._visit(families)
+            groups[c.late].setdefault(split_run_label(c.target)[0], []).append(c)
+        waiting = self._visit(self._visit(list(groups[True].items())))
+        if not self.over:
+            waiting += self._visit(list(groups[False].items()))
         last_progress = time.monotonic()
         while waiting and not self.over and not self.out_of_time():
-            before = sum(map(len, waiting.values()))
+            before = sum(len(members) for _, members in waiting)
             waiting = self._visit(waiting)
-            if sum(map(len, waiting.values())) < before:
+            if sum(len(members) for _, members in waiting) < before:
                 last_progress = time.monotonic()
             elif waiting and time.monotonic() - last_progress > RESERVED_WAIT_MAX_S:
-                logger.warning("%s : réservés par un autre processus qui n'avance plus, calculés sans attendre.", ", ".join(waiting))
-                for members in waiting.values():
+                logger.warning("%s : réservés par un autre processus qui n'avance plus, calculés sans attendre.", ", ".join(dict.fromkeys(symbol for symbol, _ in waiting)))
+                for _, members in waiting:
                     self.run(self._due(members))
                     if self.over:
                         break
@@ -553,10 +617,10 @@ class _PassLoop:
         if n_done:
             logger.info("%d modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits.", n_done)
 
-    def _visit(self, families: dict[str, list[PredictCandidate]]) -> dict[str, list[PredictCandidate]]:
+    def _visit(self, families: list[tuple[str, list[PredictCandidate]]]) -> list[tuple[str, list[PredictCandidate]]]:
         """Calcule ce qui reste à faire de chaque actif libre ; renvoie, pour les actifs réservés ailleurs, les modèles encore à faire."""
-        busy = {}
-        for symbol, members in families.items():
+        busy = []
+        for symbol, members in families:
             due = self._due(members)
             if not due:
                 continue
@@ -564,9 +628,9 @@ class _PassLoop:
                 if ours:
                     self.run(self._due(due))             # relu sous la réservation : un autre processus vient peut-être de les finir
                 else:
-                    busy[symbol] = due
+                    busy.append((symbol, due))
             if self.over:
-                return {}
+                return []
         return busy
 
     def _due(self, members: list[PredictCandidate]) -> list[PredictCandidate]:
