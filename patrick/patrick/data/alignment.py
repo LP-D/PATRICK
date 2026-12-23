@@ -23,6 +23,11 @@ Version 2 de l'audit (ADR 0007) : le seuil fixe de 0,30 laissait passer les fuit
 actions asiatiques : VIX, VXN, écarts de crédit FRED à 0,20-0,30) ; le seuil est maintenant statistique, `max(0,10 ; 5 / racine(n))`
 (cinq écarts-types d'un bruit de corrélation de rang, soit 0,08 pour 4 000 lignes), et l'audit couvre aussi les séries FRED d'une cible cotée.
 
+Fichiers importés (`data/user_series.py`, 23/12/2026) : leurs dates sont celles que l'utilisateur a données, personne d'autre ne les a
+vérifiées. Leurs colonnes passent le même audit, pour toute cible, et sur les `IMPORTED_LEADS` prochaines séances au lieu d'une : un fichier
+daté quelques jours trop tôt ne ressemble pas au lendemain. Une colonne qui varie trop rarement pour être auditée (fichier mensuel) est
+gardée et consignée « non vérifiée » : son délai saisi reste sa seule protection, et la page Audit de fuite le dit.
+
 La décision (`AlignmentSpec`) est écrite dans la config du run : la prédiction live, l'explication et la reprise rejouent
 les mêmes décalages. Un run antérieur (`version == 0`) n'en a aucun et garde exactement ses entrées d'origine.
 """
@@ -47,6 +52,8 @@ AUDIT_Z = 5.0
 AUDIT_MIN_ROWS = 250
 AUDIT_MIN_DISTINCT = 20
 MAX_EXTRA_LAG = 2
+IMPORTED_LEADS = 5
+UNCHECKED = "non vérifiée"
 
 
 def drop_future_rows(raw: pd.DataFrame, today: pd.Timestamp | None = None) -> pd.DataFrame:
@@ -87,6 +94,15 @@ def audit_threshold(n_pairs: int) -> float:
     return max(AUDIT_CORR_FLOOR, AUDIT_Z / math.sqrt(max(int(n_pairs), 1)))
 
 
+def _audited_pairs(fwd: pd.Series, x: pd.Series) -> pd.DataFrame | None:
+    """Variations communes de la cible (à venir) et de la série (du jour) ; `None` s'il y en a trop peu pour conclure."""
+    if x.nunique() < AUDIT_MIN_DISTINCT:
+        return None
+    pair = pd.concat([fwd, x.diff()], axis=1, keys=["fwd", "x"]).replace([np.inf, -np.inf], np.nan).dropna()
+    pair = pair[(pair["fwd"] != 0) & (pair["x"] != 0)]   # séries en escalier : seules les dates de changement parlent
+    return pair if len(pair) >= AUDIT_MIN_ROWS else None
+
+
 def leaking_columns(df: pd.DataFrame, target_col: str, columns: list[str], cutoff: pd.Timestamp | None = None,
                     threshold: float | None = None) -> dict[str, float]:
     """{colonne: corrélation de rang} des séries de `columns` dont la variation du jour (colonne en t moins en t-1)
@@ -101,12 +117,8 @@ def leaking_columns(df: pd.DataFrame, target_col: str, columns: list[str], cutof
     for col in columns:
         if col not in work.columns or col == target_col:
             continue
-        x = work[col].astype(float)
-        if x.nunique() < AUDIT_MIN_DISTINCT:
-            continue
-        pair = pd.concat([fwd, x.diff()], axis=1, keys=["fwd", "x"]).replace([np.inf, -np.inf], np.nan).dropna()
-        pair = pair[(pair["fwd"] != 0) & (pair["x"] != 0)]   # séries en escalier : seules les dates de changement parlent
-        if len(pair) < AUDIT_MIN_ROWS:
+        pair = _audited_pairs(fwd, work[col].astype(float))
+        if pair is None:
             continue
         corr = pair["fwd"].rank().corr(pair["x"].rank())
         limit = audit_threshold(len(pair)) if threshold is None else threshold
@@ -127,6 +139,33 @@ def fred_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set[str
     return [c for c in dict.fromkeys(universe.fred_series) if c in raw.columns and c not in protected]
 
 
+def imported_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set[str]) -> list[str]:
+    """Colonnes de `raw` venues d'un fichier importé (`user_<nom>__<colonne>`)."""
+    prefixes = tuple(f"{key}__" for key in universe.user_series)
+    return [c for c in raw.columns if prefixes and str(c).startswith(prefixes) and c not in protected]
+
+
+def _imported_leaks(df: pd.DataFrame, target_col: str, columns: list[str], cutoff: pd.Timestamp | None) -> dict[str, float]:
+    """`leaking_columns` contre chacune des `IMPORTED_LEADS` prochaines variations de la cible ; la corrélation la plus forte par colonne."""
+    if not columns or target_col not in df.columns:
+        return {}
+    work, out = df if cutoff is None else df.loc[:cutoff], {}
+    for lead in range(IMPORTED_LEADS):
+        for col, corr in leaking_columns(work.assign(**{target_col: work[target_col].shift(-lead)}), target_col, columns).items():
+            if abs(corr) > abs(out.get(col, 0.0)):
+                out[col] = corr
+    return out
+
+
+def _unchecked(df: pd.DataFrame, target_col: str, columns: list[str], cutoff: pd.Timestamp | None) -> list[str]:
+    """Colonnes sur lesquelles l'audit ne peut rien dire, faute de variations."""
+    if target_col not in df.columns:
+        return list(columns)
+    work = df if cutoff is None else df.loc[:cutoff]
+    fwd = _forward_change(work[target_col].astype(float))
+    return [c for c in columns if _audited_pairs(fwd, work[c].astype(float)) is None]
+
+
 def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConfig,
            holdout_months: int) -> AlignmentSpec:
     """Décalages à appliquer à `raw` pour ce run (voir le docstring du module). `raw` est la table jointe de l'ingestion."""
@@ -138,6 +177,7 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
         protected.add(clean_symbol(objective.benchmark))   # le benchmark garde son calendrier : `features/alpha_target.py`
     market = market_columns(raw, universe, protected)
     audited = market + (fred_columns(raw, universe, protected) if objective.target_source == "yfinance" else [])
+    imported = imported_columns(raw, universe, protected)
     base: dict[str, int] = {}
     reasons: dict[str, list[str]] = {}
 
@@ -168,7 +208,8 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
     for _ in range(MAX_EXTRA_LAG + 1):
         lags = {c: base.get(c, 0) + extra.get(c, 0) for c in set(base) | set(extra)}
         current = apply_spec(raw, AlignmentSpec(column_lags=lags, dropped=dropped))
-        flagged = leaking_columns(current, target_col, [c for c in audited if c not in dropped], cutoff)
+        flagged = {**leaking_columns(current, target_col, [c for c in audited if c not in dropped], cutoff),
+                   **_imported_leaks(current, target_col, [c for c in imported if c not in dropped], cutoff)}
         if not flagged:
             break
         for col, corr in flagged.items():
@@ -180,6 +221,8 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
                 extra[col] = extra.get(col, 0) + 1
                 reasons.setdefault(col, []).append(
                     f"audit : corrélation de rang {corr:+.2f} avec le rendement futur de la cible")
+    for col in _unchecked(raw, target_col, imported, cutoff):
+        reasons.setdefault(col, []).append(f"moins de {AUDIT_MIN_ROWS} variations à comparer : le délai saisi est sa seule protection")
     lags = {c: base.get(c, 0) + extra.get(c, 0) for c in set(base) | set(extra)}
     lags = {c: k for c, k in lags.items() if k and c not in dropped}
     return AlignmentSpec(version=ALIGNMENT_VERSION, column_lags=lags, dropped=dropped, drop_future=True,
@@ -187,9 +230,10 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
 
 
 def describe(spec: AlignmentSpec) -> list[dict]:
-    """Une ligne par colonne touchée, au format de `data_quality_issue` (`series`, `reason`, `detail`)."""
+    """Une ligne par colonne touchée, ou importée et non vérifiée, au format de `data_quality_issue` (`series`, `reason`, `detail`)."""
     rows = []
-    for col in sorted(set(spec.column_lags) | set(spec.dropped)):
-        action = "retirée" if col in spec.dropped else f"retardée de {spec.column_lags.get(col, 0)} barre(s)"
+    for col in sorted(set(spec.column_lags) | set(spec.dropped) | set(spec.reasons)):
+        lag = spec.column_lags.get(col, 0)
+        action = "retirée" if col in spec.dropped else f"retardée de {lag} barre(s)" if lag else UNCHECKED
         rows.append({"series": col, "reason": "alignement_temporel", "detail": f"{action} : {spec.reasons.get(col, '')}"})
     return rows
