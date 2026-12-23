@@ -10,7 +10,6 @@ from patrick.analysis import registry
 from patrick.tracking import class_overview
 from patrick.validation import feasibility
 from patrick.validation.metric_panel import (
-    bootstrap_intervals,
     simultaneous_auc_intervals,
 )
 
@@ -38,7 +37,7 @@ def test_the_detectable_auc_is_detected_four_times_out_of_five():
 def test_simultaneous_intervals_contain_the_pointwise_ones():
     w = world(np.random.default_rng(2), b1=0.4, b2=0.2)
     joint = simultaneous_auc_intervals(w["y"], {"a": w["p1"], "b": w["p2"], "c": w["p12"]})
-    alone = bootstrap_intervals(np.where(w["y"] > 0, 2, 1), np.full(260, 2), w["p1"])["AUC_dir"]
+    alone = simultaneous_auc_intervals(w["y"], {"a": w["p1"]})["a"]
     assert joint["a"]["value"] == pytest.approx(alone["value"], abs=1e-4)
     assert joint["a"]["hi"] - joint["a"]["lo"] > alone["hi"] - alone["lo"]
     assert simultaneous_auc_intervals(np.ones(100), {"a": np.random.rand(100)}) == {}

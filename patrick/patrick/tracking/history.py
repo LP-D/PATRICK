@@ -224,7 +224,7 @@ def min_backtest_for_run(conn: sqlite3.Connection, trial_id: int, target: str, h
 
 def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) -> dict[str, dict]:
     """I13 et I38 sur les prédictions du holdout (chemin principal) de l'essai, dans l'ordre du temps : `{"holdout_ci":
-    metric_panel.bootstrap_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
+    metric_panel.holdout_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
     from patrick.tracking import result_store
     from patrick.validation import metric_panel, placebo
 
@@ -238,7 +238,7 @@ def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) ->
     p_up = None if all(r[2] is None for r in rows) else [np.nan if r[2] is None else r[2] for r in rows]
     # OP28 : mêmes prédictions, même graine -> mêmes nombres ; relus du disque tant que ni les prédictions ni le code n'ont bougé
     return result_store.cached(conn, "holdout-statistics", result_store.fingerprint([list(r) for r in rows], int(horizon)), lambda: {
-        "holdout_ci": metric_panel.bootstrap_intervals(y_true, y_pred, p_up, horizon=horizon),
+        "holdout_ci": metric_panel.holdout_intervals(y_true, y_pred, p_up, horizon=horizon),
         "holdout_placebo": placebo.block_permutation(y_true, y_pred, p_up, horizon=horizon)})
 
 
@@ -614,7 +614,7 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         "min_backtest": None if lite or not best_trial else min_backtest_for_run(conn, best_trial["trial_id"], run["target"], run["horizon"], run_id),
         "pbo_label": "chemins CPCV" if is_cpcv else "blocs walk-forward",
         "dm_result": dm_result,
-        # I13 : intervalles à 95 % (bootstrap stationnaire) de l'AUC, du Brier et du F1 du holdout du meilleur essai ;
+        # I13 : intervalles à 95 % de l'AUC, du Brier et du F1 du holdout du meilleur essai ;
         # I38 : placebo par permutation des étiquettes en blocs (loi nulle de l'AUC et du F1)
         **({"holdout_ci": None, "holdout_placebo": None} if lite or not best_trial
            else holdout_statistics(conn, best_trial["trial_id"], int(run["horizon"] or 1))),
