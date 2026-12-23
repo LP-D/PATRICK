@@ -42,3 +42,15 @@ def test_only_the_last_twenty_and_escaped_labels():
     many = [_h(f"20{y}-0{m}-01", 1.0, 0.01) for y in range(10, 26) for m in (1, 4)][::-1]
     svg = str(er.surprise_reaction_svg(many, {**LABELS, "title": '"><script>'}))
     assert len(re.findall("<title>", svg)) == 20 and "<script>" not in svg
+
+
+def test_every_earnings_page_loads_the_scrolling_rule():
+    """`table-wrap` n'avait aucun style : à 320 px le tableau élargissait toute la page (452 à 864 px)."""
+    from pathlib import Path
+
+    from patrick import webapp
+
+    root = Path(webapp.__file__).parent
+    assert "overflow-x: auto" in (root / "static/earnings.css").read_text(encoding="utf-8")
+    for name in ("earnings", "earnings_title", "earnings_event"):
+        assert "asset('earnings.css')" in (root / f"templates/{name}.html").read_text(encoding="utf-8"), name

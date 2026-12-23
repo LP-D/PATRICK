@@ -5,6 +5,7 @@
 {# Page /resultats : le cadre (titre, chiffres de tête, zone de collage) s'affiche tout de suite ; la confirmation, la vue semaine, la
    bibliothèque et le verdict FDR arrivent par fragments (`static/lazy.js`), chaque carte d'étude seulement au clic. #}
 {% block content %}
+<link rel="stylesheet" href="{{ asset('earnings.css') }}">
 <h1 class="page-title">{{ t('earn_title') }}
     {{ help_icon('earn_event_study', t('gl_t_earn_event_study'), t('glossary_open_aria', term=t('gl_t_earn_event_study'))) }}
 </h1>
