@@ -75,7 +75,7 @@ _STOP_AT = re.compile(r"--stop-at (\S+)")
 
 
 def _local(text: str) -> dt.datetime:
-    naive = dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+    naive = dt.datetime.fromisoformat(text)
     return naive.replace(tzinfo=TZ) if TZ is not None else naive.astimezone()
 
 

@@ -59,7 +59,7 @@ CACHES = ("vol_model_cache", "shap_selection_cache", "shap_explanation_cache")
 # Voyagent par la publication complète seulement (ni run, ni registre).
 FULL_ONLY = ("watchlist", "research_note", "excluded_symbol", "drift_feature_reference")
 # Restent sur le PC qui les a produites : état d'exécution, suivi en direct, données retéléchargeables, vues recalculées.
-LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing", "relaunch_log", "duel_outcome", "shadow_challenger",
+LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing", "job_dependency", "relaunch_log", "duel_outcome", "shadow_challenger",
          "live_failure", "live_computed", "rl_live_position", "drift_psi_history", "drift_break", "pooled_signal", "asset_last_value", "chart_note",
          "econ_release", "earn_alias", "earn_batch", "earn_batch_item", "earn_calendar", "earn_instrument", "earn_result", "earn_snapshot",
          "earn_state", "earn_study_cache", "news_item", "news_body", "news_link", "news_score", "phase9_journal", "phase9_snapshot",
