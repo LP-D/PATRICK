@@ -218,3 +218,56 @@ def test_the_startup_warm_up_prepares_the_missing_views_in_the_background(seeded
     while time.monotonic() < deadline and any(v.load(k, seeded) is None for v, k in cached_views.DEFAULT_KEYS):
         time.sleep(0.1)
     assert all(v.load(k, seeded) is not None for v, k in cached_views.DEFAULT_KEYS)
+
+
+def test_the_data_quality_page_is_read_from_one_snapshot_per_threshold(seeded, monkeypatch):
+    """RA3 : 645 à 878 ms à chaque ouverture ; la page relit son instantané, un par seuil d'historique."""
+    from patrick.tracking import data_health
+
+    client = FullPageClient(webapp.app)
+    asked = []
+    real = data_health.overview
+    monkeypatch.setattr(data_health, "overview", lambda conn, groups, years, *a: asked.append(years) or real(conn, groups, years, *a))
+    for url in ("/data-quality", "/data-quality", "/data-quality?min_history_years=12", "/data-quality?min_history_years=12"):
+        assert client.get(url).status_code == 200
+    assert len(asked) == 2 and asked[1] == 12 and asked[0] != 12
+    assert 'value="12"' in client.get("/data-quality?min_history_years=12").text
+
+
+def test_the_cached_data_quality_page_keeps_each_reader_language(seeded):
+    """Les libellés de groupe étaient écrits DANS le résultat : gardé en mémoire, il aurait servi la langue du dernier lecteur."""
+    pages = []
+    for lang in ("fr", "en", "fr"):
+        client = FullPageClient(webapp.app)
+        client.cookies.set("patrick_lang", lang)
+        pages.append(client.get("/data-quality").text)
+    snap = cached_views.DATA_QUALITY.load(cached_views.DEFAULT_DATA_QUALITY_YEARS, seeded)
+    assert "group_label" not in snap.value["history"][0]
+    assert "Historique disponible par cible" in pages[0] and "Historique disponible par cible" not in pages[1]
+    assert "Historique disponible par cible" in pages[2]
+
+
+def test_a_new_failure_or_exclusion_moves_the_data_quality_marker_but_a_live_signal_does_not(seeded):
+    conn = db.connect(seeded)
+    before = cached_views.quality_marker(conn)
+    trial_id = conn.execute("SELECT trial_id FROM trial").fetchone()[0]
+    db.add_predictions(conn, trial_id, fold_index=None, split="live", ts=["2026-11-20T00:00:00"], y_true=[None], y_pred=[3], y_proba=[0.7])
+    assert cached_views.quality_marker(conn) == before
+    seen = {before}
+    for sql in ("INSERT INTO job (job_id, config_json, status, finished_at) VALUES ('j', '{}', 'error', '2026-11-20 10:00:00')",
+                "INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('snap1', 'SHY', 'prix_figes', '')",
+                "INSERT INTO excluded_symbol (symbol, reason) VALUES ('ZZZ', 'x')",
+                "INSERT INTO holdout_diagnostic (trial_id, metric, value) VALUES (1, 'F1_dir', 0.99)"):
+        conn.execute(sql)
+        conn.commit()
+        assert cached_views.quality_marker(conn) not in seen, sql
+        seen.add(cached_views.quality_marker(conn))
+    conn.close()
+
+
+def test_the_data_quality_page_says_the_data_disk_is_away_instead_of_waiting(seeded, monkeypatch, tmp_path):
+    """Sans instantané, le calcul échoue en tâche de fond : la page attendrait 20 s puis se rechargerait sans fin."""
+    monkeypatch.delenv("PATRICK_STORE_ROOT", raising=False)
+    monkeypatch.setenv("PATRICK_DATA_ROOT", str(tmp_path / "debranche"))
+    response = TestClient(webapp.app).get("/data-quality")
+    assert response.status_code == 503 and "debranche" in response.text
