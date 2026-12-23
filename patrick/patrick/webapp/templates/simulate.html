@@ -23,6 +23,7 @@
 {% if placed %}<div class="banner banner-info" role="status">{{ t('fund_placed') }}</div>{% endif %}
 
 {% if strategies %}
+<link rel="stylesheet" href="{{ asset('analysis.css') }}">
 <section class="card fund-ticket" aria-labelledby="ticket-title">
   <h2 id="ticket-title">{{ t('fund_ticket_title') }}</h2>
   <div class="fund-ticket-grid">
@@ -104,8 +105,14 @@
       <button type="submit" class="btn" id="ticket-submit" disabled>{{ t('fund_submit') }}</button>
     </form>
 
-    <aside id="ticket-preview" class="fund-preview" aria-live="polite" aria-label="{{ t('fund_preview_title') }}">
-      <p class="hint">{{ t('fund_preview_empty') }}</p>
+    <aside id="ticket-preview" class="fund-preview" aria-labelledby="ticket-preview-title">
+      <div class="card-head">
+        <h3 id="ticket-preview-title">{{ t('fund_preview_title') }}</h3>
+        <span id="ticket-preview-status" class="hint" role="status"></span>
+      </div>
+      <div id="ticket-preview-body" aria-live="polite" aria-busy="false">
+        <p class="hint">{{ t('fund_preview_empty') }}</p>
+      </div>
     </aside>
   </div>
 </section>

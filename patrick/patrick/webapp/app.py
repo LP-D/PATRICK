@@ -1901,16 +1901,18 @@ def data_quality_page(request: Request, min_history_years: int = D.DEFAULT_MIN_H
         raise HTTPException(status_code=400, detail=f"min_history_years doit être compris entre "
                                                     f"{bounds['min_allowed']} et {bounds['max_allowed']}.")
     t = i18n.translator(i18n.get_lang(request))
-    conn = trackdb.connect()
-    try:
-        overview = data_health.overview(conn, forms.TARGET_GROUPS, min_history_years)
-    finally:
-        conn.close()
-    for row in overview["history"]:
-        row["group_label"] = t(i18n.TARGET_GROUP_LABEL_KEYS.get(row["group"], f"group_{row['group']}"))
+    view = cached_views.DATA_QUALITY
+    if view.load(min_history_years) is None:
+        paths.store_dir()            # disque des données débranché : le dire (503) au lieu d'attendre un premier calcul qui échouera
+    snap = view.get(min_history_years, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_page(request, (view, min_history_years, None))
+    # l'instantané reste en mémoire et sert les deux langues : les libellés vont dans une copie des lignes, jamais dedans
+    history = [{**row, "group_label": t(i18n.TARGET_GROUP_LABEL_KEYS.get(row["group"], f"group_{row['group']}"))}
+               for row in snap.value["history"]]
     return templates.TemplateResponse(
         request, "data_quality.html",
-        {"o": overview, "bounds": bounds, **_i18n_context(request)},
+        {"o": {**snap.value, "history": history}, "bounds": bounds, **_view_context((view, min_history_years, snap)), **_i18n_context(request)},
     )
 
 

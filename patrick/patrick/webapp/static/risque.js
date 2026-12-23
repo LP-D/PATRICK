@@ -1,4 +1,4 @@
-/* Page /risque : VaR et ES, valeur et baisses, contributions au risque, corrélations, scénarios de crise, chocs uniformes,
+/* Page /risque : VaR et ES, test hors échantillon et jours de dépassement, valeur et baisses, contributions au risque, corrélations, scénarios de crise, chocs uniformes,
    simulation marche avant par règle d'allocation, attribution par ligne, écarts à une cible. Lecture seule.
    Données : /api/risque/sources, /api/risque/report, /api/risque/backtest, /api/risque/rebalance. */
 (function () {
@@ -99,14 +99,65 @@
     }
     function renderVar(r, v95) {
         var rows = r.var.map(function (x) {
-            var kp = x.kupiec;
-            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: pct(x.hist, 2), cls: "neg" }, pct(x.gauss, 2), pct(x.cf, 2), pct(x.es_hist, 2), pct(x.es_gauss, 2),
-                kp && isNum(kp.breaches) ? int(kp.breaches) + " / " + num(kp.expected, 1) : "—", kp && isNum(kp.p) ? PK.pval(kp.p) : "—"];
+            var o = x.overlap;
+            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: pct(x.hist, 2), cls: "neg" }, pct(x.gauss, 2), x.cf_status === "out_of_domain" ? { cell: T("rk_cf_out"), cls: "hint" } : pct(x.cf, 2),
+                pct(x.es_hist, 2), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
         });
         var host = box("rk-var");
-        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_kupiec"), T("rk_c_kp")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
+        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.info(T("rk_var_note", { n: int(v95.n), s: num(v95.skew, 2), k: num(v95.kurt, 2) })));
-        host.appendChild(PK.note(T("rk_kupiec_hint")));
+        host.appendChild(PK.note(T("rk_horizon_hint")));
+        renderVarTest(r, host);
+    }
+    function renderVarTest(r, host) {
+        host.appendChild(h("h3", { text: T("rk_oos_title") }));
+        host.appendChild(PK.info(T("rk_oos_weights")));
+        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_tested"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_ind"), T("rk_c_joint")], r.var_backtest.map(function (b) {
+            if (!b.measurable) return [pct(b.level, 0), T("rk_oos_short", { n: int(b.n), m: int(b.min_days) }), { cell: T("rk_not_measurable"), cls: "hint" }, "—", "—", "—"];
+            return [pct(b.level, 0), int(b.n), int(b.breaches) + " / " + num(b.expected, 1), PK.pval(b.p_kupiec), PK.pval(b.p_independence), PK.pval(b.p_joint)];
+        }), { num: [1, 2, 3, 4, 5] }));
+        host.appendChild(PK.note(T("rk_oos_hint", { w: int(r.var_backtest[0].window) })));
+        renderBreaches(r, host);
+    }
+    // Repère d'un dépassement : la forme dit le niveau (triangle creux à 95 %, losange plein à 99 %), la couleur ne porte rien seule.
+    function breachMark(x, y, k, is99) {
+        var d = is99 ? "M" + x + " " + (y - k) + "L" + (x + k) + " " + y + "L" + x + " " + (y + k) + "L" + (x - k) + " " + y + "Z"
+            : "M" + (x - k) + " " + (y - k * 0.7) + "L" + (x + k) + " " + (y - k * 0.7) + "L" + x + " " + (y + k * 0.9) + "Z";
+        return PK.s("path", { d: d, fill: is99 ? "var(--neg)" : "none", stroke: "var(--neg)", "stroke-width": 1.6, "data-breach": is99 ? "99" : "95" });
+    }
+    function legendMark(is99, text) {
+        return h("span", { class: "ra-legend-item" }, [PK.s("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true" }, [breachMark(8, 8, 6, is99)]), text]);
+    }
+    function legendDash(dash, text) {
+        return h("span", { class: "ra-legend-item" }, [PK.s("svg", { viewBox: "0 0 24 8", width: 24, height: 8, "aria-hidden": "true" }, [PK.s("line", { x1: 0, x2: 24, y1: 4, y2: 4, stroke: "var(--text-2)", "stroke-width": 1.6, "stroke-dasharray": dash })]), text]);
+    }
+    function renderBreaches(r, host) {
+        var c = r.returns_curve, xs = c.dates.map(PK.dateMs), byDate = {};
+        r.var_backtest.forEach(function (b) { b.days.forEach(function (d) { (byDate[d.date] = byDate[d.date] || { ret: d.return, v: {} }).v[b.level] = d.var; }); });
+        var days = Object.keys(byDate).sort(), measured = r.var_backtest.filter(function (b) { return b.measurable; });
+        host.appendChild(h("h3", { text: T("rk_ret_title") }));
+        if (!measured.length) { host.appendChild(PK.info(T("rk_ret_none_measurable"))); return; }
+        var W = Math.max(320, Math.min(780, host.clientWidth || 780)), lo = xs[0], hi = xs[xs.length - 1], pad = (hi - lo) * 0.01;
+        var lines = measured.map(function (b) { return { level: b.level, dash: b.level === 0.99 ? "2 3" : "7 4", y: c.var[b.level].map(function (v) { return isNum(v) ? -v : null; }) }; });
+        var title = T("rk_ret_aria", { a: r.start, b: r.end }) + " " + measured.map(function (b) { return T("rk_ret_count", { n: int(b.breaches), l: pct(b.level, 0) }); }).join(" ");
+        var P = PK.plot({ w: W, h: 260, x: { type: "time", domain: [lo - pad, hi + pad] }, y: { domain: PK.extent([c.returns].concat(lines.map(function (l) { return l.y; })), 0.08), fmt: function (v) { return pct(v, 1); } }, title: title });
+        PK.line(P, xs, c.returns, { color: "var(--ra-c1)", width: 1, opacity: 0.7 });
+        lines.forEach(function (l) { PK.line(P, xs, l.y, { color: "var(--text-2)", width: 1.4, dash: l.dash, step: true }); });
+        days.forEach(function (d) { P.add(breachMark(P.X(PK.dateMs(d)), P.Y(byDate[d].ret), 5, byDate[d].v[0.99] !== undefined)); });
+        PK.hover(P, function (xv) {
+            var k = nearest(xs, xv), hit = byDate[c.dates[k]];
+            return [c.dates[k], T("rk_c_return") + " " + spct(c.returns[k], 2)].concat(lines.filter(function (l) { return isNum(l.y[k]); }).map(function (l) { return T("rk_ret_var", { l: pct(l.level, 0) }) + " " + spct(l.y[k], 2); }),
+                hit ? [T("rk_ret_breach", { l: pct(hit.v[0.99] !== undefined ? 0.99 : 0.95, 0) })] : []);
+        });
+        host.appendChild(h("div", { class: "ra-legend" }, lines.map(function (l) { return legendDash(l.dash, T("rk_ret_var", { l: pct(l.level, 0) })); }).concat(
+            measured.map(function (b) { return legendMark(b.level === 0.99, T("rk_ret_breach", { l: pct(b.level, 0) })); }))));
+        host.appendChild(P.node);
+        if (!days.length) { host.appendChild(PK.info(T("rk_ret_no_breach"))); return; }
+        host.appendChild(h("h3", { text: T("rk_ret_last", { n: Math.min(8, days.length), t: int(days.length) }) }));
+        host.appendChild(PK.table([T("rk_c_date"), T("rk_c_return")].concat(measured.map(function (b) { return T("rk_ret_var", { l: pct(b.level, 0) }); }), [T("rk_c_crossed")]), days.slice(-8).reverse().map(function (d) {
+            var k = c.dates.indexOf(d);
+            return [d, { cell: spct(byDate[d].ret, 2), cls: "neg" }].concat(lines.map(function (l) { return spct(l.y[k], 2); }), [measured.filter(function (b) { return byDate[d].v[b.level] !== undefined; }).map(function (b) { return pct(b.level, 0); }).join(", ")]);
+        }), { num: measured.map(function (_, i) { return i + 2; }).concat([1]) }));
     }
     function renderEquity(r) {
         var xs = r.dates.map(PK.dateMs), host = box("rk-equity");

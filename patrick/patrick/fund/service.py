@@ -302,6 +302,12 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
     if action == "close":
         quantity = _remaining(conn, strategy, orders, position_id, today)
     fees, fees_source, breakdown = fees_for(quantity)
+    # AM2 : de quand date le cours utilisé. L'heure du relevé ne se donne que pour le cours du jour, qui bouge encore.
+    quoted = price_source == "market" and action != "modify"
+    read_at = (prices.get_meta(conn, symbol) or {}).get("refreshed_at") if quoted and provisional else None
+    quote_info = {"quote_day": exec_day.date().isoformat() if quoted else None,
+                  "quote_age_days": (today - exec_day.date()).days if quoted else None,
+                  "quote_read_at": f"{read_at.replace(' ', 'T')}+00:00" if read_at else None}      # stocké en UTC sans fuseau
     candidate = {
         "order_id": replace_order_id, "strategy_id": strategy["strategy_id"], "position_id": position_id,
         "ts": exec_day.date().isoformat(), "action": action, "instrument_kind": kind, "symbol": symbol,
@@ -311,7 +317,7 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
         "requested": requested.date().isoformat(),   # date demandée (≠ ts quand il n'y a pas de séance)
     }
     return {"strategy": strategy, "orders": orders, "candidate": candidate, "provisional": provisional,
-            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut}
+            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info}
 
 
 def _remaining(conn, strategy, orders, position_id, today) -> float:
@@ -365,6 +371,7 @@ def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: li
         "order": {k: v for k, v in c.items() if k != "spec"} | {"spec": c["spec"]},
         "preview": {
             "symbol": c["symbol"], "exec_day": c["ts"], "price": price, "price_source": c["price_source"],
+            **prep["quote_info"],
             "currency": c["currency"], "fx_rate": c["fx_rate"], "quantity": c["quantity"],
             "notional_local": notional_local, "notional_base": notional_base, "margin_required": margin,
             "fees": {"total": c["fees"], "source": c["fees_source"], "seed": c["fee_seed"],
