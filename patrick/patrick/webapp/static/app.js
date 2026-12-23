@@ -441,7 +441,26 @@
         renderStatus(data);
     }
 
+    // AF19 : l'état d'un run est lu à voix haute quand il CHANGE (étape, pause, fin), jamais à chaque lecture du serveur. La liste des
+    // étapes est réécrite en entier à chaque passage : annoncée, elle serait relue du début à chaque fois.
+    if (stepsList) stepsList.removeAttribute("aria-live");
+    const runVoice = document.createElement("p");
+    runVoice.className = "visually-hidden";
+    runVoice.setAttribute("role", "status");
+    document.body.appendChild(runVoice);
+    let saidRun = null;
+    function announceRun(data) {
+        const key = [data.id || trackedRunId, data.status, data.status === "running" ? data.phase : ""].join("|");
+        if (key === saidRun) return;
+        const first = saidRun === null;                             // état trouvé en arrivant : déjà lisible dans la page
+        saidRun = key;
+        const text = tr("js_say_" + data.status, "");
+        if (first || !text) return;
+        runVoice.textContent = fmtStr(text, { name: data.name || trackedRunId, phase: PHASE_LABELS[data.phase] || tr("phase_other", "Computing") });
+    }
+
     function renderStatus(data) {
+        announceRun(data);
         if (runNameLine) runNameLine.textContent = data.name || "";
 
         if (data.status === "queued") {

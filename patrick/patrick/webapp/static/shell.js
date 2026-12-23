@@ -75,11 +75,24 @@
     }
     var openBtn = document.getElementById("nav-open");
     var scrim = document.getElementById("nav-scrim");
+    /* Un panneau qui se ferme rend le focus à l'élément d'où il a été ouvert, sauf si le focus est déjà parti ailleurs dans la page. */
+    var openers = {};
+    function keepOpener(name) { openers[name] = document.activeElement; }
+    function giveBack(name, panel) {
+        var from = openers[name], at = document.activeElement;
+        openers[name] = null;
+        if (from && from.isConnected && from.focus && (!at || at === document.body || panel.contains(at))) from.focus({ preventScroll: true });
+    }
+    var drawer = document.getElementById("sidebar");
     function setDrawer(open) {
+        var was = root.hasAttribute("data-nav-open");
+        if (open && !was) keepOpener("drawer");
+        if (!open && was && drawer) giveBack("drawer", drawer);
         if (open) root.setAttribute("data-nav-open", "");
         else root.removeAttribute("data-nav-open");
         if (scrim) scrim.hidden = !open;
         if (openBtn) openBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open && !was && drawer) { var first = drawer.querySelector("a[href], button"); if (first) first.focus({ preventScroll: true }); }
     }
     if (openBtn) openBtn.addEventListener("click", function () { setDrawer(true); });
     if (scrim) scrim.addEventListener("click", function () { setDrawer(false); });
@@ -579,11 +592,17 @@
     /* ---- Raccourcis clavier : « ? » les liste, « p » épingle, « [ » replie la barre latérale, « t » change de thème ---- */
     var kbdHelp = document.getElementById("kbd-help");
     function setKbdHelp(open) {
-        if (!kbdHelp) return;
+        if (!kbdHelp || kbdHelp.hidden === !open) return;
+        if (open) keepOpener("kbd"); else giveBack("kbd", kbdHelp);
         kbdHelp.hidden = !open;
         if (open) { var c = kbdHelp.querySelector("button"); if (c) c.focus(); }
     }
     if (kbdHelp) {
+        kbdHelp.addEventListener("keydown", function (e) {              // fenêtre modale : Tab n'en sort pas
+            if (e.key !== "Tab") return;
+            var stops = kbdHelp.querySelectorAll("a[href], button"), last = stops[stops.length - 1];
+            if (e.shiftKey ? document.activeElement === stops[0] : document.activeElement === last) { e.preventDefault(); (e.shiftKey ? last : stops[0]).focus(); }
+        });
         kbdHelp.addEventListener("click", function (e) { if (e.target === kbdHelp || e.target.closest("[data-kbd-close]")) setKbdHelp(false); });
     }
     document.addEventListener("keydown", function (e) {
@@ -750,6 +769,16 @@
             try { if (box.checked) window.localStorage.setItem(key, on); else window.localStorage.removeItem(key); } catch (e) { /* stockage bloqué */ }
             if (box.checked) root.setAttribute(attr, on); else root.removeAttribute(attr);
             if (attr === "data-palette") announceTheme();      // D24 : les graphiques relisent --pos / --neg et se redessinent
+        });
+    });
+    /* Même principe pour une liste de choix (AF20, taille du texte) : la première option, vide, est le réglage d'origine. */
+    document.querySelectorAll("select[data-local-pref]").forEach(function (box) {
+        var key = box.getAttribute("data-local-pref"), attr = box.getAttribute("data-attr");
+        box.value = root.getAttribute(attr) || "";
+        box.addEventListener("change", function () {
+            store(key, box.value || null);
+            if (box.value) root.setAttribute(attr, box.value); else root.removeAttribute(attr);
+            announceTheme();                                  // le texte des graphiques suit
         });
     });
 })();

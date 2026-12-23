@@ -6,7 +6,9 @@
      - glisser sur la zone de tracé : sélection rectangulaire puis zoom sur cette période ;
      - Maj + glisser, glissement d'un doigt (tactile) ou ← → : déplacer la fenêtre zoomée ;
      - Ctrl/⌘ + molette (ou pincement du pavé tactile), pincement à deux doigts, + / − : zoom centré sur le curseur ;
-     - double-clic, Échap, Origine ou le bouton « Tout » : retour à la vue initiale.
+     - double-clic, Échap, Origine ou le bouton « Tout » : retour à la vue initiale ;
+     - clic, appui du doigt ou Entrée : épingler la bulle ; un second point donne la mesure entre les deux (variation, durée, rendement
+       annualisé) ; un troisième ou Échap efface. Au clavier, ← → (Maj + ← → une fois zoomé) déplacent le point lu.
    L'axe vertical est recalculé sur les points VISIBLES à chaque zoom ; la molette seule défile toujours la page.
    Les couleurs viennent des jetons CSS au moment du tracé (thème clair/sombre : redessin sur `patrick:themechange`). */
 (function (root) {
@@ -166,6 +168,52 @@
         return isFinite(lo) && isFinite(hi) ? [lo, hi] : null;
     }
 
+    // Étiquettes de fin de courbe : hauteurs écartées d'au moins `gap` et gardées dans [lo, hi], dans l'ordre donné (null si elles n'y
+    // tiennent pas toutes : mieux vaut aucune étiquette qu'un tas illisible).
+    function spreadLabels(ys, gap, lo, hi) {
+        if ((ys.length - 1) * gap > hi - lo) return null;
+        var order = ys.map(function (_, i) { return i; }).sort(function (a, b) { return ys[a] - ys[b] || a - b; }), out = ys.slice(), k;
+        for (k = 0; k < order.length; k++) out[order[k]] = Math.max(k ? out[order[k - 1]] + gap : lo, ys[order[k]]);
+        for (k = order.length - 1; k >= 0; k--) out[order[k]] = Math.min(k < order.length - 1 ? out[order[k + 1]] - gap : hi, out[order[k]]);
+        return out;
+    }
+
+    // Mesure entre deux points, du plus ancien au plus récent. Rendement annualisé composé, seulement sur un an ou plus et entre deux valeurs
+    // positives : extrapoler quelques semaines à une année ne mesure rien.
+    function measure(xa, ya, xb, yb, timeAxis) {
+        if (xb < xa) return measure(xb, yb, xa, ya, timeAxis);
+        var days = timeAxis ? Math.round((xb - xa) / DAY) : null;
+        return { abs: yb - ya, pct: ya !== 0 ? (yb - ya) / Math.abs(ya) * 100 : null, days: days,
+                 annual: days !== null && days >= 365 && ya > 0 && yb > 0 ? (Math.pow(yb / ya, 365.25 / days) - 1) * 100 : null };
+    }
+
+    // Motif de chaque courbe : une forme répétée le long du trait, seulement quand une autre courbe a le même trait (plein ou pointillé).
+    var SHAPES = ["circle", "square", "triangle", "diamond", "down", "cross"];
+    function seriesShapes(series) {
+        var key = function (sr) { return String(sr.dash || ""); }, n = 0;
+        return series.map(function (sr) {
+            var twins = series.filter(function (other) { return key(other) === key(sr); }).length;
+            return twins > 1 ? SHAPES[n++ % SHAPES.length] : null;
+        });
+    }
+
+    // Données d'un graphique en lignes [x, valeur de chaque série], la plus récente d'abord, `max` au plus (`total` : toutes).
+    function seriesTable(series, max) {
+        var seen = {}, xs = [];
+        var maps = series.map(function (sr) {
+            var m = {};
+            sr.xs.forEach(function (x, i) { m[x] = sr.ys[i]; if (!seen[x]) { seen[x] = true; xs.push(x); } });
+            return m;
+        });
+        xs.sort(function (a, b) { return b - a; });
+        return { total: xs.length, rows: xs.slice(0, max).map(function (x) {
+            return [x].concat(maps.map(function (m) { var v = m[x]; return v === undefined || v === null || !isFinite(v) ? null : v; }));
+        }) };
+    }
+
+    // Mot-clé de couleur du système (« CanvasText ») : ce que valent les jetons en contraste élevé de Windows (patrick.css).
+    function isSystemColor(c) { return /^[A-Z][A-Za-z]+$/.test(c || ""); }
+
     // Début d'année civile (ms UTC) de la dernière date : borne de la période « YTD ».
     function yearStart(t) { return Date.UTC(new Date(t).getUTCFullYear(), 0, 1); }
 
@@ -176,8 +224,19 @@
     var cssCache = null;
     function token(name) {
         if (!cssCache) cssCache = getComputedStyle(root.document.documentElement);
-        return cssCache.getPropertyValue(name).trim();
+        var value = cssCache.getPropertyValue(name).trim();
+        return isSystemColor(value) ? systemColor(value) : value;
     }
+    function systemColor(keyword) {                          // la toile et `withAlpha` veulent des chiffres : le navigateur traduit le mot-clé
+        var probe = root.document.createElement("i");
+        probe.style.cssText = "position:absolute;forced-color-adjust:none;color:" + keyword;
+        root.document.body.appendChild(probe);
+        var m = /(\d+)\D+(\d+)\D+(\d+)/.exec(getComputedStyle(probe).color);
+        probe.remove();
+        return m ? "#" + [m[1], m[2], m[3]].map(function (v) { return (+v < 16 ? "0" : "") + (+v).toString(16); }).join("") : keyword;
+    }
+    function textScale() { return parseFloat(token("--fs-scale")) || 1; }      // taille du texte choisie sur /reglages
+    function fontOf(size, weight) { return (weight ? weight + " " : "") + Math.round(size * textScale() * 10) / 10 + "px " + (token("--sans") || "monospace"); }
     function color(c) {
         if (!c) return token("--brand");
         var m = /^var\((--[\w-]+)\)$/.exec(c);
@@ -205,6 +264,7 @@
         png: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
         csv: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
         log: '<path d="M4 20c4 0 6-2 8-6s4-10 8-10"/><path d="M4 4v16h16"/>',
+        table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>',
         full: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
     };
 
@@ -243,17 +303,20 @@
         var o = Object.assign({}, DEFAULTS, userOpts || {});
         var isBar = o.type === "bar";
         var series = normalise(o, isBar);
+        if (!isBar && !o.compact) seriesShapes(series).forEach(function (shape, i) { series[i].shape = shape; });
         var timeAxis = !isBar && o.xKind === "time";
         var ext = extent(series, isBar);                  // [xmin, xmax] de la vue initiale
         var view = null;                                  // null = vue initiale, sinon [x0, x1]
         var minSpan = 1;
         var geo = null;                                   // géométrie du dernier tracé (pour la surcouche)
         var hover = null, drag = null, raf = 0, destroyed = false, pointers = {}, pinch = null;
+        var pins = [], cursor = null, tap = null;         // points épinglés (0, 1 ou 2 valeurs de x), point lu au clavier, appui en cours
         var guideX = null;                                // réticule venu d'un autre graphique du même groupe `sync` (valeur de x, pas un pixel)
         var fin = o.finance !== false && !isBar;                                   // rendu « finance » (cf. DEFAULTS)
         var hasOhlc = !!(o.ohlc && o.ohlc.open && o.ohlc.high && o.ohlc.low && series[0] && timeAxis);
         var hasVol = !!(o.volume && o.volume.length && series[0] && timeAxis);
         var mode = hasOhlc && o.candles ? "candle" : "line";
+        var canPin = !isBar && !o.compact;
 
         host.classList.add("pp");
         host.textContent = "";
@@ -292,6 +355,15 @@
             });
             tools.appendChild(bPng); tools.appendChild(bCsv);
         }
+        // AF18 : les mêmes données en tableau, sous le graphique ; construit à l'ouverture seulement.
+        var bTable = null, tableBox = null;
+        if (!o.compact) {
+            bTable = iconBtn("table", tr("chart_table", "Data table"));
+            bTable.setAttribute("aria-expanded", "false");
+            bTable.addEventListener("click", toggleTable);
+            tools.appendChild(bTable);
+        }
+        var say = el("p", "visually-hidden", { role: "status" });              // valeur lue à voix haute, au clavier seulement
         stage.appendChild(base); stage.appendChild(over); stage.appendChild(tip); stage.appendChild(tools);
         var legend = el("div", "pp-legend");
         var quoteEl = null, qVal = null, qChg = null, qDate = null;
@@ -309,10 +381,37 @@
         if ((o.ranges || hasOhlc) && timeAxis) host.appendChild(bar);
         host.appendChild(stage);
         host.appendChild(legend);
+        host.appendChild(say);
         if (o.compact) host.classList.add("pp-compact");
         if (fin) host.classList.add("pp-fin");                  // axe à droite : les outils de zoom passent à gauche
         stage.style.height = o.height + "px";
         stage.setAttribute("data-zoomed", "false");
+
+        function toggleTable() {
+            if (tableBox) { tableBox.remove(); tableBox = null; bTable.setAttribute("aria-expanded", "false"); return; }
+            var MAX = 500, fmt = o.tipFmt || o.yFmt || valFmt, cols = series.slice();
+            if (hasOhlc) cols = ["open", "high", "low"].map(function (k) { return { name: tr("chart_ohlc_" + k, k), xs: series[0].xs, ys: o.ohlc[k] }; }).concat(cols);
+            if (hasVol) cols.push({ name: tr("chart_volume", "Vol."), xs: series[0].xs, ys: o.volume, fmt: function (v) { return numFmt(v, 0); } });
+            var data = seriesTable(cols, MAX), title = tr("chart_table", "Data table") + (o.title ? " · " + o.title : "");
+            if (isBar) data.rows.reverse();                                    // des barres se lisent de gauche à droite
+            var table = el("table", "data-table", { "aria-label": title }), head = el("tr"), thead = el("thead"), body = el("tbody");
+            head.appendChild(el("th", null, { scope: "col", text: timeAxis ? tr("chart_date", "Date") : "x" }));
+            cols.forEach(function (c, i) { head.appendChild(el("th", "num", { scope: "col", text: c.name || (cols.length > 1 ? String(i + 1) : tr("chart_value", "Value")) })); });
+            data.rows.forEach(function (row) {
+                var line = el("tr");
+                line.appendChild(el("th", null, { scope: "row", text: isBar && o.labels && o.labels[row[0]] !== undefined ? String(o.labels[row[0]]) : xText(row[0], row[0]) }));
+                cols.forEach(function (c, i) { var v = row[i + 1]; line.appendChild(el("td", "num", { text: v === null ? "—" : (c.fmt || fmt)(v) })); });
+                body.appendChild(line);
+            });
+            thead.appendChild(head); table.appendChild(thead); table.appendChild(body);
+            tableBox = el("div", "pp-table");
+            var scroll = el("div", "table-scroll", { tabindex: "0", role: "region", "aria-label": title });
+            scroll.appendChild(table); tableBox.appendChild(scroll);
+            if (data.total > data.rows.length) tableBox.appendChild(el("p", "hint", { text: fmtStr(tr("chart_table_cap", "Last {n} of {total} rows; the CSV has them all."), { n: data.rows.length, total: data.total }) }));
+            legend.insertAdjacentElement("afterend", tableBox);
+            bTable.setAttribute("aria-expanded", "true");
+            scroll.focus({ preventScroll: true });
+        }
 
         // ----- état dérivé
         function span() { return ext[1] - ext[0]; }
@@ -350,7 +449,7 @@
             setView(c - w * f, c + w * (1 - f), true);
         }
         function panBy(frac) { var v = cur(), d = (v[1] - v[0]) * frac; if (view) setView(v[0] + d, v[1] + d, true); }
-        function resetView() { view = null; hover = null; schedule(); }
+        function resetView() { view = null; hover = null; cursor = null; clearPins(); schedule(); }
 
         // ----- tracé
         var W = 0, H = 0, ratio = 1;
@@ -371,10 +470,11 @@
             var lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
             return lum > 0.6 ? "#0a0c10" : "#ffffff";
         }
+        function chipH() { return Math.round(18 * textScale()); }
         function chip(ctx, text, x, y, bg, fg, align) {   // pastille arrondie (valeur de l'axe, dernier point, date du réticule)
             ctx.save();
-            ctx.font = '600 11px ' + (token("--sans") || "monospace");
-            var w = Math.ceil(ctx.measureText(text).width) + 12, h = 18, left = align === "center" ? x - w / 2 : (align === "right" ? x - w : x);
+            ctx.font = fontOf(11, 600);
+            var w = Math.ceil(ctx.measureText(text).width) + 12, h = chipH(), left = align === "center" ? x - w / 2 : (align === "right" ? x - w : x);
             left = Math.max(1, Math.min(left, W - w - 1));
             var top = Math.max(1, Math.min(y - h / 2, H - h - 1)), r = 4;
             ctx.fillStyle = bg; ctx.beginPath();
@@ -406,7 +506,7 @@
                 if (o.yMax !== undefined) always.push(o.yMax);
             }
             var ye = candle ? candleExtent(series[0].xs, o.ohlc.high, o.ohlc.low, vx0, vx1) : yExtent(series, vx0, vx1, view ? marks : [], always);
-            var muted = token("--text-3"), grid = token("--chart-grid"), line = token("--line-strong"), font = '11px ' + (token("--sans") || "monospace");
+            var muted = token("--text-3"), grid = token("--chart-grid"), line = token("--line-strong"), font = fontOf(11);
             if (!ye || !visible.length) {
                 ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "left";
                 ctx.fillText(o.empty || tr("chart_empty", "No data to plot."), 14, H / 2);
@@ -416,7 +516,7 @@
             var useLog = logY && !isBar && !candle && lo > 0;           // une valeur nulle ou négative n'a pas de logarithme : échelle linéaire
             if (useLog) { lo = ye[0] / 1.04; hi = ye[1] * 1.04; }
             else { lo -= (isBar && lo >= 0) ? 0 : pad; hi += pad; }
-            var padT = 10, padB = 24, padR = 14, padL = 12;
+            var padT = 10, padB = Math.round(24 * textScale()), padR = 14, padL = 12;
             var volOn = fin && hasVol, fullH = H - padT - padB, volH = volOn ? Math.max(30, Math.round(fullH * 0.2)) : 0;
             var ph = fullH - (volOn ? volH + 8 : 0);                              // hauteur de la zone de prix (le volume est dessous)
             var yTicks = niceTicks(lo, hi, Math.max(2, Math.min(7, Math.floor(ph / 44))));
@@ -519,24 +619,23 @@
             }
             ctx.restore();
             if (isBar) { ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(padL, Math.round(Y(0)) + 0.5); ctx.lineTo(W - padR, Math.round(Y(0)) + 0.5); ctx.stroke(); }
-            // étiquette du dernier point visible de chaque courbe (≤ 3), sur l'axe de droite, avec un fil pointillé jusqu'à elle
-            var lastTags = [];
-            if (fin && visible.length <= 3) {
+            // valeur finale de chaque courbe sur l'axe de droite (autant qu'il en tient) ; un fil pointillé jusqu'à elle s'il y en a trois au plus
+            var lastTags = [], tagGap = chipH() + 1, few = visible.length <= 3;
+            if (fin && (few || (!o.compact && visible.length <= 12))) {
                 visible.forEach(function (s, k) {
                     var wc = windowChange(s.xs, s.ys, vx0, vx1);
                     if (!wc) return;
                     var col = (k === 0 && trendCol) ? trendCol : color(s.color);
                     lastTags.push({ y: Y(wc.last), v: wc.last, x: X(s.xs[wc.i1]), col: col });
                 });
-                lastTags.forEach(function (tg) {
+                if (few) lastTags.forEach(function (tg) {
                     ctx.save(); ctx.beginPath(); ctx.rect(padL, padT - 1, pw + 1, fullH + 2); ctx.clip();
                     ctx.strokeStyle = withAlpha(tg.col, 0.55); ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
                     ctx.beginPath(); ctx.moveTo(Math.max(padL, tg.x), Math.round(tg.y) + 0.5); ctx.lineTo(W - padR, Math.round(tg.y) + 0.5); ctx.stroke();
                     ctx.restore();
                 });
-                lastTags.sort(function (a, b) { return a.y - b.y; });
-                for (var q = 1; q < lastTags.length; q++) if (lastTags[q].ty === undefined && lastTags[q].y - (lastTags[q - 1].ty !== undefined ? lastTags[q - 1].ty : lastTags[q - 1].y) < 19) lastTags[q].ty = (lastTags[q - 1].ty !== undefined ? lastTags[q - 1].ty : lastTags[q - 1].y) + 19;
-                lastTags.forEach(function (tg) { chip(ctx, (o.tipFmt || o.yFmt || valFmt)(tg.v), W - padR + 3, tg.ty !== undefined ? tg.ty : tg.y, tg.col, inkFor(tg.col), "left"); });
+                var at = spreadLabels(lastTags.map(function (tg) { return tg.y; }), tagGap, padT + chipH() / 2, H - padB - chipH() / 2);
+                if (at) lastTags.forEach(function (tg, k) { chip(ctx, (o.tipFmt || o.yFmt || valFmt)(tg.v), W - padR + 3, at[k], tg.col, inkFor(tg.col), "left"); });
             }
             geo = { padL: padL, padR: padR, padT: padT, pw: pw, ph: ph, hit: fullH, X: X, Y: Y, vx0: vx0, vx1: vx1, lo: lo, hi: hi, yFmt: yFmt, ch: ch, trendCol: trendCol, candle: candle, vol: volOn };
             setAria(ye);
@@ -572,6 +671,20 @@
             return out;
         }
 
+        // Forme d'une courbe (AF21), centrée en (x, y) ; bord de la couleur du fond pour rester lisible sur un croisement.
+        function drawShape(ctx, shape, x, y, size) {
+            var a = size;
+            ctx.beginPath();
+            if (shape === "square") ctx.rect(x - a * 0.85, y - a * 0.85, a * 1.7, a * 1.7);
+            else if (shape === "triangle") { ctx.moveTo(x, y - a * 1.15); ctx.lineTo(x + a * 1.1, y + a * 0.8); ctx.lineTo(x - a * 1.1, y + a * 0.8); ctx.closePath(); }
+            else if (shape === "down") { ctx.moveTo(x, y + a * 1.15); ctx.lineTo(x + a * 1.1, y - a * 0.8); ctx.lineTo(x - a * 1.1, y - a * 0.8); ctx.closePath(); }
+            else if (shape === "diamond") { ctx.moveTo(x, y - a * 1.25); ctx.lineTo(x + a * 1.25, y); ctx.lineTo(x, y + a * 1.25); ctx.lineTo(x - a * 1.25, y); ctx.closePath(); }
+            else if (shape === "cross") {
+                var t = a * 0.4, l = a * 1.15;
+                ctx.moveTo(x - t, y - l); ctx.lineTo(x + t, y - l); ctx.lineTo(x + t, y - t); ctx.lineTo(x + l, y - t); ctx.lineTo(x + l, y + t); ctx.lineTo(x + t, y + t);
+                ctx.lineTo(x + t, y + l); ctx.lineTo(x - t, y + l); ctx.lineTo(x - t, y + t); ctx.lineTo(x - l, y + t); ctx.lineTo(x - l, y - t); ctx.lineTo(x - t, y - t); ctx.closePath();
+            } else ctx.arc(x, y, a, 0, Math.PI * 2);
+        }
         function drawLine(ctx, s, X, Y, vx0, vx1, pw, override, area, baseY) {
             var n = s.xs.length;
             if (!n) return;
@@ -605,7 +718,15 @@
                 for (var m = i0; m <= i1; m++) {
                     var mv = s.ys[m];
                     if (mv === null || mv === undefined || !isFinite(mv)) continue;
-                    ctx.beginPath(); ctx.arc(X(s.xs[m]), Y(mv), 2.4, 0, Math.PI * 2); ctx.fill();
+                    drawShape(ctx, s.shape, X(s.xs[m]), Y(mv), s.shape ? 3.4 : 2.4); ctx.fill();
+                }
+            } else if (s.shape) {                                                   // trop de points : une forme de loin en loin, décalée d'une courbe à l'autre
+                var STEP = 96, off = STEP * ((series.indexOf(s) * 0.37) % 1);
+                ctx.fillStyle = col; ctx.strokeStyle = token("--chart-bg"); ctx.lineWidth = 1.5;
+                for (var px = X(vx0) + off + 8; px < X(vx1) - 4; px += STEP) {
+                    var at = nearestIndex(s.xs, vx0 + (px - X(vx0)) / pw * (vx1 - vx0)), av = s.ys[at];
+                    if (av === null || av === undefined || !isFinite(av) || Math.abs(X(s.xs[at]) - px) > STEP / 2) continue;
+                    drawShape(ctx, s.shape, X(s.xs[at]), Y(av), 4); ctx.stroke(); ctx.fill();
                 }
             }
         }
@@ -674,7 +795,9 @@
                 tip.classList.add("hidden");
                 return;
             }
-            if (!hover) {
+            var pinX = pins.length === 2 ? pins[1] : (!hover && pins.length ? pins[0] : null);          // deux points : la mesure reste affichée
+            pins.forEach(function (x, k) { drawPin(c, x, k); });
+            if (!hover && pinX === null) {
                 tip.classList.add("hidden"); paintQuote(null);
                 if (guideX !== null && guideX >= geo.vx0 && guideX <= geo.vx1) {         // le curseur est sur un autre graphique du groupe : même date, ici
                     var gx = Math.round(geo.X(guideX)) + 0.5;
@@ -683,7 +806,8 @@
                 }
                 return;
             }
-            var hx = hover.px;
+            if (pinX !== null && (pinX < geo.vx0 || pinX > geo.vx1)) { tip.classList.add("hidden"); paintQuote(null); return; }
+            var hx = pinX !== null ? geo.X(pinX) : hover.px;
             var vis = series.filter(function (s) { return !s.hidden && s.xs.length; });
             if (!vis.length) return;
             var xv = geo.vx0 + (hx - geo.padL) / geo.pw * (geo.vx1 - geo.vx0);
@@ -712,16 +836,18 @@
                 var rr = rows[0], ry = geo.Y(rr.v), chipBg = token("--text"), chipFg = token("--bg");
                 c.strokeStyle = withAlpha(guide, 0.6); c.lineWidth = 1; c.setLineDash([3, 3]);
                 c.beginPath(); c.moveTo(geo.padL, Math.round(ry) + 0.5); c.lineTo(W - geo.padR, Math.round(ry) + 0.5); c.stroke(); c.setLineDash([]);
-                drawChipOn(c, (o.tipFmt || valFmt)(rr.v), W - geo.padR + 3, ry, chipBg, chipFg, "left");
-                drawChipOn(c, xText(rx, ri), sx, geo.padT + geo.hit + 12, chipBg, chipFg, "center");
+                chip(c, (o.tipFmt || valFmt)(rr.v), W - geo.padR + 3, ry, chipBg, chipFg, "left");
+                chip(c, xText(rx, ri), sx, geo.padT + geo.hit + 12, chipBg, chipFg, "center");
             }
             paintQuote(rows.length ? rows[0] : null);
             // infobulle (nœuds texte : jamais d'innerHTML sur des données) ; l'en-tête de cotation la remplace pour une courbe seule
-            if (quoteEl && !geo.candle && vis.length === 1) { tip.classList.add("hidden"); return; }
+            var from = pins.length && pins[0] !== rx ? pins[0] : null;
+            if (quoteEl && !geo.candle && vis.length === 1 && !pins.length) { tip.classList.add("hidden"); return; }
             tip.textContent = "";
             var headTxt = isBar ? ((o.labels && o.labels[ri]) || String(ri)) : xText(rx, ri);
-            tip.appendChild(el("strong", "pp-tip-head", { text: headTxt }));
-            if (geo.candle) {                                // bougie survolée : ouverture, plus haut, plus bas, clôture, volume
+            tip.appendChild(el("strong", "pp-tip-head", { text: from === null ? headTxt : xText(Math.min(from, rx), nearestIndex(ref.xs, Math.min(from, rx))) + " → " + xText(Math.max(from, rx), nearestIndex(ref.xs, Math.max(from, rx))) }));
+            if (from !== null) measureRows(rows, from, rx);
+            else if (geo.candle) {                                // bougie survolée : ouverture, plus haut, plus bas, clôture, volume
                 [["O", o.ohlc.open[ri]], ["H", o.ohlc.high[ri]], ["L", o.ohlc.low[ri]], ["C", ref.ys[ri]]].forEach(function (kv) {
                     var row = el("div", "pp-tip-row");
                     row.appendChild(el("span", "pp-tip-k", { text: kv[0] })); row.appendChild(el("span", null, { text: (o.tipFmt || valFmt)(kv[1]) }));
@@ -729,12 +855,12 @@
                 });
             } else rows.forEach(function (r) {
                 var row = el("div", "pp-tip-row");
-                if (!isBar && (series.length > 1 || r.s.name)) { var sw = el("span", "pp-dot"); sw.style.background = color(r.s.color); row.appendChild(sw); }
+                if (!isBar && (series.length > 1 || r.s.name)) { row.appendChild(dotOf(r.s)); }
                 var label = r.s.name ? r.s.name + " " : "";
                 row.appendChild(el("span", null, { text: label + (o.tipFmt || o.yFmt || valFmt)(r.v) }));
                 tip.appendChild(row);
             });
-            if (hasVol && o.volume[ri] !== null && o.volume[ri] !== undefined && isFinite(o.volume[ri])) {
+            if (from === null && hasVol && o.volume[ri] !== null && o.volume[ri] !== undefined && isFinite(o.volume[ri])) {
                 var vr = el("div", "pp-tip-row");
                 vr.appendChild(el("span", "pp-tip-k", { text: tr("chart_volume", "Vol.") })); vr.appendChild(el("span", null, { text: numFmt(o.volume[ri], 0) }));
                 tip.appendChild(vr);
@@ -742,24 +868,80 @@
             tip.classList.remove("hidden");
             var tw = tip.offsetWidth, th = tip.offsetHeight;
             var left = sx + 12; if (left + tw > W - geo.padR - 4) left = sx - tw - 12;
-            var top = Math.max(4, Math.min(hover.py - th - 10, H - th - 4)); if (top < 4) top = 4;
+            var py = pinX === null ? hover.py : (rows.length ? geo.Y(rows[0].v) : geo.padT);
+            var top = Math.max(4, Math.min(py - th - 10, H - th - 4)); if (top < 4) top = 4;
             tip.style.left = Math.max(4, left) + "px"; tip.style.top = top + "px";
         }
 
-        // Pastille dessinée sur la surcouche (même dessin que sur la toile de base).
-        function drawChipOn(c, text, x, y, bg, fg, align) {
-            c.save();
-            c.font = '600 11px ' + (token("--sans") || "monospace");
-            var w = Math.ceil(c.measureText(text).width) + 12, h = 18, left = align === "center" ? x - w / 2 : x;
-            left = Math.max(1, Math.min(left, W - w - 1));
-            var top = Math.max(1, Math.min(y - h / 2, H - h - 1)), r = 4;
-            c.fillStyle = bg; c.beginPath();
-            c.moveTo(left + r, top); c.lineTo(left + w - r, top); c.quadraticCurveTo(left + w, top, left + w, top + r);
-            c.lineTo(left + w, top + h - r); c.quadraticCurveTo(left + w, top + h, left + w - r, top + h);
-            c.lineTo(left + r, top + h); c.quadraticCurveTo(left, top + h, left, top + h - r);
-            c.lineTo(left, top + r); c.quadraticCurveTo(left, top, left + r, top); c.closePath(); c.fill();
-            c.fillStyle = fg; c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(text, left + 6, top + h / 2 + 0.5);
-            c.restore();
+        // ----- points épinglés et mesure (AF23, AF24)
+        function valueAt(s, x) {
+            var v = s.xs.length ? s.ys[nearestIndex(s.xs, x)] : null;
+            return v === null || v === undefined || !isFinite(v) ? null : v;
+        }
+        function drawPin(c, x, k) {
+            if (x < geo.vx0 || x > geo.vx1) return;
+            var px = Math.round(geo.X(x)) + 0.5;
+            c.strokeStyle = token("--text"); c.lineWidth = 1; c.setLineDash([]);
+            c.beginPath(); c.moveTo(px, geo.padT); c.lineTo(px, geo.padT + (geo.hit || geo.ph)); c.stroke();
+            series.forEach(function (s) {
+                var v = s.hidden ? null : valueAt(s, x);
+                if (v === null) return;
+                c.fillStyle = color(s.color); c.strokeStyle = token("--text"); c.lineWidth = 1.5;
+                c.beginPath(); c.arc(px, geo.Y(v), 4, 0, Math.PI * 2); c.fill(); c.stroke();
+            });
+            if (k === 0 || pins.length === 2) chip(c, xText(x, nearestIndex(series[0].xs, x)), px, geo.padT + geo.hit + 12, token("--text"), token("--bg"), "center");
+        }
+        function signed(v, digits, unit) { return (v > 0 ? "+" : "") + numFmt(v, digits) + (unit || ""); }
+        function spanText(days) {
+            if (days < 60) return fmtStr(tr("chart_span_days", "{n} d"), { n: days });
+            if (days < 730) return fmtStr(tr("chart_span_months", "{n} months"), { n: Math.round(days / 30.44) });
+            return fmtStr(tr("chart_span_years", "{n} years"), { n: numFmt(days / 365.25, 1) });
+        }
+        function measureRows(rows, from, to) {
+            var days = null;
+            rows.forEach(function (r) {
+                var other = valueAt(r.s, from);
+                if (other === null) return;
+                var m = measure(from, other, to, r.v, timeAxis), fmt = o.tipFmt || o.yFmt || valFmt;
+                var first = from < to ? other : r.v, last = from < to ? r.v : other, percent = /%/.test(fmt(r.v));
+                days = m.days;
+                var row = el("div", "pp-tip-row");
+                if (series.length > 1 || r.s.name) row.appendChild(dotOf(r.s));
+                row.appendChild(el("span", null, { text: (r.s.name ? r.s.name + " " : "") + fmt(first) + " → " + fmt(last) }));
+                // une série déjà en % : l'écart est en points, un « % de % » ou un rendement annualisé n'y ont pas de sens
+                var gap = percent ? fmt(m.abs).replace(/%/, tr("chart_points", "pt")) : (m.pct === null ? signed(m.abs, 2) : signed(m.pct, 2, " %"));
+                if (percent && m.abs > 0 && gap.charAt(0) !== "+") gap = "+" + gap;
+                row.appendChild(el("strong", m.abs > 0 ? "pos" : m.abs < 0 ? "neg" : null, { text: gap }));
+                if (!percent && m.annual !== null) row.appendChild(el("span", "pp-tip-k", { text: fmtStr(tr("chart_per_year", "{v} / year"), { v: signed(m.annual, 1, " %") }) }));
+                tip.appendChild(row);
+            });
+            if (days !== null) tip.appendChild(el("div", "pp-tip-row pp-tip-span", { text: spanText(days) }));
+        }
+        function pinAt(px) {                                   // premier point, second point, puis on efface
+            if (!canPin || !geo) return;
+            var ref = series.filter(function (s) { return !s.hidden && s.xs.length; })[0];
+            if (!ref) return;
+            var x = ref.xs[nearestIndex(ref.xs, xAt(px))];
+            if (pins.length === 2 || pins[0] === x) pins = []; else pins.push(x);
+            stage.setAttribute("data-pins", String(pins.length));
+            drawOver();
+        }
+        function clearPins() { pins = []; stage.setAttribute("data-pins", "0"); }
+        function moveCursor(step) {                            // point suivant ou précédent de la première courbe visible
+            var ref = series.filter(function (s) { return !s.hidden && s.xs.length; })[0];
+            if (!ref || !geo) return;
+            var n = ref.xs.length, first = lowerBound(ref.xs, geo.vx0), last = upperBound(ref.xs, geo.vx1) - 1;
+            var i = cursor === null ? (step > 0 ? first : last) : nearestIndex(ref.xs, cursor) + step;
+            i = Math.max(first, Math.min(last, Math.max(0, Math.min(n - 1, i))));
+            cursor = ref.xs[i];
+            var v = valueAt(ref, cursor);
+            hover = { px: geo.X(cursor), py: v === null ? geo.padT : geo.Y(v) };
+            drawOver(); broadcast(cursor); speak();
+        }
+        function speak() {                                     // la bulle, lue à voix haute (elle peut être masquée au profit de l'en-tête de cotation)
+            var text = tip.classList.contains("hidden") && qVal ? qDate.textContent + " " + qVal.textContent + " " + qChg.textContent
+                : Array.prototype.map.call(tip.children, function (n) { return n.textContent; }).join(", ");
+            say.textContent = text;
         }
 
         // En-tête de cotation : dernière valeur de la fenêtre et variation depuis son début ; au survol, la valeur du point survolé.
@@ -852,6 +1034,11 @@
         }
         buildRanges();
 
+        function dotOf(s) {                                   // pastille de légende : la couleur et la forme de la courbe
+            var dot = el("span", "pp-dot", s.shape ? { "data-shape": s.shape } : {});
+            dot.style.background = color(s.color);
+            return dot;
+        }
         function buildLegend() {
             legend.textContent = "";
             var show = o.legend === true || (o.legend === "auto" && !isBar && series.length > 1 && series.every(function (s) { return s.name; }));
@@ -859,7 +1046,7 @@
             if (!show) return;
             series.forEach(function (s) {
                 var b = el("button", "pp-legend-item", { type: "button", "aria-pressed": s.hidden ? "false" : "true", title: tr("chart_toggle_series", "Show / hide this series") });
-                var sw = el("span", "pp-dot"); sw.style.background = color(s.color);
+                var sw = dotOf(s);
                 b.appendChild(sw); b.appendChild(el("span", null, { text: s.name }));
                 b.addEventListener("click", function () { s.hidden = !s.hidden; b.setAttribute("aria-pressed", s.hidden ? "false" : "true"); schedule(); });
                 legend.appendChild(b);
@@ -882,19 +1069,20 @@
                 if (drag.mode === "pan") {
                     var dx = (p.x - drag.last) / geo.pw * (geo.vx1 - geo.vx0);
                     drag.last = p.x; setView(geo.vx0 - dx, geo.vx1 - dx, true);
-                } else { drag.x1 = p.x; if (Math.abs(drag.x1 - drag.x0) > 4) drag.moved = true; drawOver(); }
+                } else if (drag.mode === "select") { drag.x1 = p.x; if (Math.abs(drag.x1 - drag.x0) > 4) drag.moved = true; drawOver(); }
                 return;
             }
             hover = inPlot(p) ? { px: p.x, py: p.y } : null; drawOver();
             broadcast(hover ? xAt(p.x) : null);
         });
         over.addEventListener("pointerdown", function (ev) {
-            if (!o.zoomable || !geo) return;
+            if ((!o.zoomable && !canPin) || !geo) return;
             var p = pos(ev);
+            cursor = null;
             if (ev.pointerType === "touch") { touchDown(ev, p); return; }
             if (ev.button !== 0 || !inPlot(p)) return;
             over.setPointerCapture(ev.pointerId);
-            drag = ev.shiftKey && view ? { mode: "pan", last: p.x } : { mode: "select", x0: p.x, x1: p.x, moved: false };
+            drag = !o.zoomable ? { mode: "tap", x0: p.x, x1: p.x } : ev.shiftKey && view ? { mode: "pan", last: p.x } : { mode: "select", x0: p.x, x1: p.x, moved: false };
             hover = null;
         });
         over.addEventListener("pointerup", function (ev) {
@@ -904,10 +1092,15 @@
             if (d.mode === "select" && d.moved && geo) {
                 var a = Math.max(geo.padL, Math.min(d.x0, d.x1)), b = Math.min(geo.padL + geo.pw, Math.max(d.x0, d.x1));
                 if (b - a > 6) { setView(xAt(a), xAt(b), false); return; }
+            } else if (d.mode !== "pan") {                     // un clic sans glisser
+                var p = pos(ev);
+                hover = inPlot(p) ? { px: p.x, py: p.y } : null;
+                pinAt(d.x0);
+                return;
             }
             drawOver();
         });
-        over.addEventListener("pointercancel", function (ev) { delete pointers[ev.pointerId]; pinch = null; drag = null; drawOver(); });
+        over.addEventListener("pointercancel", function (ev) { delete pointers[ev.pointerId]; pinch = null; drag = null; tap = null; drawOver(); });
         over.addEventListener("pointerleave", function (ev) { if (ev.pointerType !== "touch" && !drag) { hover = null; drawOver(); broadcast(null); } });
         over.addEventListener("dblclick", function () { if (o.zoomable) resetView(); });
         over.addEventListener("wheel", function (ev) {
@@ -923,9 +1116,12 @@
             }
         }, { passive: false });
         over.addEventListener("keydown", function (ev) {
-            if (!o.zoomable) return;
             var k = ev.key, handled = true;
-            if (k === "+" || k === "=") zoomBy(0.7);
+            if (!isBar && (k === "ArrowLeft" || k === "ArrowRight") && (ev.shiftKey || !view)) moveCursor(k === "ArrowLeft" ? -1 : 1);
+            else if (canPin && (k === "Enter" || k === " ") && cursor !== null) { pinAt(geo.X(cursor)); speak(); }
+            else if (k === "Escape" && pins.length) { clearPins(); drawOver(); say.textContent = ""; }
+            else if (!o.zoomable) handled = false;
+            else if (k === "+" || k === "=") zoomBy(0.7);
             else if (k === "-" || k === "_") zoomBy(1 / 0.7);
             else if (k === "ArrowLeft") panBy(-0.2);
             else if (k === "ArrowRight") panBy(0.2);
@@ -933,17 +1129,21 @@
             else handled = false;
             if (handled) ev.preventDefault();
         });
-        // tactile : un doigt déplace la fenêtre zoomée (le défilement vertical de la page reste libre : touch-action: pan-y), deux doigts pincent
+        over.addEventListener("blur", function () { if (cursor !== null) { cursor = null; hover = null; drawOver(); broadcast(null); } });
+        // tactile : un appui bref épingle ; un doigt déplace la fenêtre zoomée (le défilement vertical de la page reste libre : touch-action: pan-y), deux doigts pincent
         function touchDown(ev, p) {
             pointers[ev.pointerId] = p;
             var ids = Object.keys(pointers);
             if (ids.length === 2) { var a = pointers[ids[0]], b = pointers[ids[1]]; pinch = { d: Math.abs(a.x - b.x) || 1, c: (a.x + b.x) / 2 }; }
             else hover = inPlot(p) ? { px: p.x, py: p.y } : null;
+            tap = ids.length === 1 && inPlot(p) ? { x: p.x, y: p.y, at: Date.now() } : null;
             if (ids.length === 1) { try { over.setPointerCapture(ev.pointerId); } catch (e) { /* pointeur déjà relâché */ } pointers[ev.pointerId].last = p.x; }
             drawOver();
         }
         function touchMove(ev, p) {
             if (!pointers[ev.pointerId]) return;
+            if (tap && Math.abs(p.x - tap.x) + Math.abs(p.y - tap.y) > 10) tap = null;
+            if (!o.zoomable) return;
             var prev = pointers[ev.pointerId]; pointers[ev.pointerId] = { x: p.x, y: p.y, last: prev.x };
             var ids = Object.keys(pointers);
             if (ids.length === 2 && pinch) {
@@ -954,7 +1154,11 @@
                 else { hover = inPlot(p) ? { px: p.x, py: p.y } : null; drawOver(); }
             }
         }
-        function touchUp(ev) { delete pointers[ev.pointerId]; pinch = null; }
+        function touchUp(ev) {
+            delete pointers[ev.pointerId]; pinch = null;
+            var t = tap; tap = null;
+            if (t && Date.now() - t.at < 500) pinAt(t.x);
+        }
         over.style.touchAction = "pan-y";
 
         bIn.addEventListener("click", function () { zoomBy(0.6); });
@@ -1026,7 +1230,7 @@
         });
     }
 
-    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, upperBound: upperBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, candleExtent: candleExtent, yearStart: yearStart, seriesCsv: seriesCsv } };
+    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, upperBound: upperBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, spreadLabels: spreadLabels, measure: measure, seriesShapes: seriesShapes, seriesTable: seriesTable, isSystemColor: isSystemColor, candleExtent: candleExtent, yearStart: yearStart, seriesCsv: seriesCsv } };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     root.PatrickPlot = api;
 })(typeof window !== "undefined" ? window : globalThis);

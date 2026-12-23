@@ -97,6 +97,10 @@
   <label class="set-check"><input type="checkbox" id="pref-density" data-local-pref="patrick-density" data-on="dense" data-attr="data-density"> {{ t('pref_density') }}</label>
   <label class="set-check"><input type="checkbox" id="pref-contrast" data-local-pref="patrick-contrast" data-on="high" data-attr="data-contrast"> {{ t('pref_contrast') }}</label>
   <label class="set-check"><input type="checkbox" id="pref-palette" data-local-pref="patrick-palette" data-on="cb" data-attr="data-palette"> {{ t('pref_palette_cb') }}</label>
+  <label class="set-check set-fontsize" for="pref-fontsize">{{ t('pref_fontsize') }}
+    <select id="pref-fontsize" data-local-pref="patrick-fontsize" data-attr="data-fontsize">
+      <option value="">{{ t('pref_fontsize_normal') }}</option><option value="large">{{ t('pref_fontsize_large') }}</option><option value="larger">{{ t('pref_fontsize_larger') }}</option>
+    </select></label>
   <p class="hint">{{ t('pref_display_hint') }}</p>
   {% if windows %}
   <div class="set-row set-actions">
