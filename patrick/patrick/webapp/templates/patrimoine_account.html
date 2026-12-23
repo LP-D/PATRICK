@@ -38,11 +38,13 @@
 </div>
 
 <div id="wealth-flash" class="banner hidden" role="status"></div>
+{% include "_wealth_known.html" %}
 
 {% if h.warnings %}
 <div class="banner banner-warning"><strong>{{ t('pat_check') }}</strong><ul>{% for w in h.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
 {% endif %}
 
+<div data-live="totals">
 <div class="metric-grid">
 {{ metric(t('pat_c_value'), h.total | eur, t('pat_acc_value_rel', c=(h.cash | eur), d=((h.deposits - h.withdrawals) | eur)), "neutral") }}
 {% if perf.twr is not none %}
@@ -88,6 +90,7 @@
 <p class="hint">{{ t('pat_gap_hint', te=(vs_fund.tracking_error | pct(1)) if vs_fund.tracking_error is not none else '—', n=vs_fund.months | length) }}</p>
 </section>
 {% endif %}
+</div>
 {# FO19 (25/11) : comparer ce compte réel à un fonds simulé #}
 {% if strategies %}
 <form method="get" class="inline-form vs-fund-form">
@@ -101,13 +104,14 @@
 </form>
 {% endif %}
 
+<div data-live="details">
 <section class="card">
   <div class="card-head">
     <h2>{{ t('pat_evo') }} {{ info('twr', 'TWR') }}</h2>
   </div>
   {% if chart.value | length > 1 %}
   <div id="wealth-chart" class="chart-wrap" aria-label="{{ t('pat_chart_aria') }}"></div>
-  <script id="wealth-chart-data" type="application/json">{{ dict(chart, labels={"value": t('pat_leg_value'), "net": t('pat_leg_net'), "bench": t('pat_leg_bench', b=(a.benchmark | iname))}) | tojson }}</script>
+  <script id="wealth-chart-data" type="application/json">{{ dict(chart, labels={"value": t('pat_leg_value'), "net": t('pat_leg_net'), "gains": t('pat_leg_gains'), "bench": t('pat_leg_bench', b=(a.benchmark | iname))}) | tojson }}</script>
   {% else %}
   {{ empty_state(t('pat_chart_none'), t('pat_chart_none_hint')) }}
   {% endif %}
@@ -153,6 +157,7 @@
 
 {% set one_account = true %}
 {% include "_wealth_insights.html" %}
+</div>
 
 <section class="card">
   <h2>{{ t('pat_import') }}</h2>

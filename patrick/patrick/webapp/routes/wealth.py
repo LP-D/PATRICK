@@ -47,6 +47,25 @@ def price_provider():
     return wealth_prices.make_provider()
 
 
+def _page_prices(fresh: bool):
+    """Closes for a page: those already on disk, without waiting for the
+    network (RA30); `fresh=1`, asked by the page once shown, downloads."""
+    prices = price_provider()
+    known = getattr(prices, "last_known", None)
+    return prices if fresh or known is None else known()
+
+
+def _to_refresh(prices) -> dict | None:
+    """State of the known prices when some deserve a refresh, else None."""
+    state = getattr(prices, "state", None)
+    return state if state and state["stale"] else None
+
+
+def _failed(prices) -> bool:
+    """At least one close could not be downloaded: the page says so."""
+    return bool((getattr(prices, "state", None) or {}).get("failed"))
+
+
 def symbol_resolver(currency: str):
     """Symbols of an imported CSV -> Yahoo quotes (module-level so tests can
     replace the network search)."""
@@ -139,21 +158,23 @@ def register(app: FastAPI, templates, context) -> None:
         lambda context: {k: WEALTH_STRINGS[k]["en" if _english(context) else "fr"] for k in WEALTH_JS_KEYS})
 
     @app.get("/patrimoine")
-    def patrimoine_page(request: Request):
+    def patrimoine_page(request: Request, fresh: bool = False):
+        prices = _page_prices(fresh)
         conn = trackdb.connect()
         try:
-            data = service.overview(conn, price_provider())
+            data = service.overview(conn, prices)
         finally:
             conn.close()
         return templates.TemplateResponse(request, "patrimoine.html",
-                                          {"data": data, "kinds": ledger.ACCOUNT_KINDS, **context(request)})
+                                          {"data": data, "kinds": ledger.ACCOUNT_KINDS, "known_prices": _to_refresh(prices),
+                                           "prices_failed": _failed(prices), **context(request)})
 
     @app.get("/patrimoine/comptes/{account_id}")
-    def patrimoine_account_page(request: Request, account_id: str, vs: str | None = None):
+    def patrimoine_account_page(request: Request, account_id: str, vs: str | None = None, fresh: bool = False):
         conn = trackdb.connect()
         vs_fund = None
         try:
-            prices = price_provider()
+            prices = _page_prices(fresh)
             detail = service.account_detail(conn, account_id, prices)
             accounts = ledger.list_accounts(conn)
             from patrick.fund import service as fund_service
@@ -174,6 +195,7 @@ def register(app: FastAPI, templates, context) -> None:
         held = detail["holdings"]
         return templates.TemplateResponse(request, "patrimoine_account.html", {
             "insights": service.insights([(detail["account"], detail["movements"])], held["rows"], held["total"], prices),
+            "known_prices": _to_refresh(prices), "prices_failed": _failed(prices),
             "detail": detail, "accounts": accounts, "chart": service.chart_payload(detail),
             "movement_kinds": ledger.MOVEMENT_KINDS, "strategies": strategies, "vs": vs, "vs_fund": vs_fund,
             "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),

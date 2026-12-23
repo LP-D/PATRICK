@@ -44,6 +44,7 @@ yf = lazy_module("yfinance")                 # A48 (200 idées) : chargé au pre
 
 HISTORY_START = "2000-01-01"
 PRICE_MAX_AGE_DAYS = 0.25  # 6 h
+ANY_AGE_DAYS = 36_500
 # Quote currency of the non-EUR venues whose unit is certain (London is not:
 # pence for most lines, USD or GBP for some ETFs -- left as is).
 _SUFFIX_CURRENCY = {".SW": "CHF", ".TO": "CAD", ".V": "CAD", ".NE": "CAD", ".ST": "SEK", ".CO": "DKK",
@@ -101,16 +102,42 @@ def _from_lake(store: DataStore, symbol: str) -> pd.Series | None:
     return df[col].dropna()
 
 
-def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR"):
+def _cached_any_age(symbol: str) -> tuple[pd.Series | None, bool]:
+    """(last downloaded closes whatever their age, still recent?), without network."""
+    key = f"wealth_close_{clean_symbol(symbol)}_{HISTORY_START}"
+    cache = LocalCache()
+    for max_age_days, recent in ((PRICE_MAX_AGE_DAYS, True), (ANY_AGE_DAYS, False)):
+        cached = cache.load_dataframe(key, max_age_days=max_age_days)
+        if cached is not None and len(cached):
+            return cached.iloc[:, 0], recent
+    return None, False
+
+
+def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR", last_known: bool = False):
+    """`last_known`: the closes already on disk, whatever their age, never
+    the network (RA30: the page shows its totals at once). The provider's
+    `state` then says whether something is worth refreshing (`stale`) and
+    the date of the oldest last close. Every provider carries
+    `last_known()`, its own variant of that kind."""
     store = store or DataStore()
     currency = (currency or "EUR").upper()
     memo: dict[str, pd.Series | None] = {}
+    state: dict = {"stale": False, "failed": False, "oldest": None}
 
     def raw(symbol: str) -> pd.Series | None:
         network = allow_network and not symbols.ISIN_RE.fullmatch(symbol.upper())
-        series = fetch_latest(symbol) if network else None
+        if last_known and network:
+            series, recent = _cached_any_age(symbol)
+            state["stale"] = state["stale"] or not recent
+        else:
+            series = fetch_latest(symbol) if network else None
         if series is None:
             series = _from_lake(store, symbol)
+            if network and not last_known:                    # offline: the last download beats an older lake snapshot
+                state["failed"] = True
+                kept, _ = _cached_any_age(symbol)
+                if kept is not None and (series is None or not len(series) or kept.index[-1] > series.index[-1]):
+                    series = kept
         if series is not None:
             series = series.dropna()
             series.index = pd.DatetimeIndex(series.index).tz_localize(None) \
@@ -118,6 +145,9 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
             series = series[~series.index.duplicated(keep="last")].sort_index()
             if series.empty:
                 series = None
+            elif "=" not in symbol:
+                day = series.index[-1].date().isoformat()
+                state["oldest"] = min(state["oldest"] or day, day)
         return series
 
     def get(symbol: str) -> pd.Series | None:
@@ -146,4 +176,6 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
         memo[symbol] = series
         return series
 
+    get.state = state
+    get.last_known = lambda: make_provider(store, currency=currency, last_known=True)
     return get

@@ -75,6 +75,21 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
     "pat_rate_cover": _s("Obligations détenues en direct : {v}, {s} du total. Les fonds obligataires ne sont pas comptés, faute d'échéance connue.", "Bonds held directly: {v}, {s} of the total. Bond funds are not counted: their maturity is unknown."),
     "pat_rate_unknown": _s("Sans coupon connu, donc hors calcul : {v}.", "Without a known coupon, hence left out: {v}."),
     "pat_rate_dat": _s("Dépôts à terme : {v}, valeur contractuelle qui ne bouge pas avec les taux.", "Term deposits: {v}, a contractual value that does not move with rates."),
+    # ---- derniers cours connus puis actualisation (RA30)
+    "pat_known": _s("Derniers cours connus, le plus ancien du {d}. Actualisation en cours…", "Last known prices, the oldest from {d}. Refreshing…"),
+    "pat_known_none": _s("Cours pas encore téléchargés : prix des transactions en attendant. Actualisation en cours…", "Prices not downloaded yet: transaction prices meanwhile. Refreshing…"),
+    "pat_known_failed": _s("Certains cours n'ont pas pu être actualisés : le dernier connu, ou à défaut le prix de la transaction, est utilisé.",
+                           "Some prices could not be refreshed: the last known one, or failing that the transaction price, is used."),
+    "pat_known_link": _s("Actualiser les cours", "Refresh the prices"),
+    "wj_fresh_done": _s("Cours actualisés.", "Prices refreshed."),
+    "wj_fresh_error": _s("Actualisation impossible : la page garde les derniers cours connus.", "Refresh failed: the page keeps the last known prices."),
+    # ---- évolution par enveloppe (AF36)
+    "pat_stack_h": _s("Évolution par enveloppe", "History by account type"),
+    "pat_stack_aria": _s("Valeur des comptes réels empilée par enveloppe", "Value of the real accounts stacked by account type"),
+    "pat_stack_none": _s("Pas encore assez de jours pour tracer une évolution.", "Not enough days yet to draw a history."),
+    "wj_stack_total": _s("Total", "Total"),
+    # ---- versements et gains (AF37)
+    "pat_leg_gains": _s("Gains (valeur moins apports)", "Gains (value minus contributions)"),
     # ---- rapprochement d'un relevé (IM29)
     "wj_rec_h": _s("Rapprochement avec les mouvements saisis", "Reconciliation with recorded transactions"),
     "wj_rec_period": _s("Relevé du {a} au {b} : {n} mouvement(s) identique(s).", "Statement from {a} to {b}: {n} identical transaction(s)."),

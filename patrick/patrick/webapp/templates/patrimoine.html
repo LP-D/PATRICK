@@ -22,6 +22,7 @@
 </div>
 
 <div id="wealth-flash" class="banner hidden" role="status"></div>
+{% include "_wealth_known.html" %}
 
 {% if data.warnings %}
 <div class="banner banner-warning">
@@ -32,6 +33,7 @@
 
 {% set n_real = data.accounts | selectattr('mode', 'equalto', 'real') | list | length %}
 {% set n_fictive = data.accounts | length - n_real %}
+<div data-live="totals">
 <div class="metric-grid">
 {{ metric(t('pat_real'), data.totals.real | eur, t('pat_real_rel', n=n_real, c=(data.real_cash | eur)), "neutral") }}
 {{ metric(t('pat_fict'), data.totals.fictive | eur, t('pat_fict_rel', n=n_fictive), "neutral") }}
@@ -49,8 +51,9 @@
 {{ metric(t('pat_fx'), data.currencies.foreign_share | pct, ccy_parts | join(' · '), "neutral") }}
 {% endif %}
 </div>
+</div>
 
-<section class="card">
+<section class="card" data-live="accounts">
   <div class="card-head"><h2>{{ t('pat_accounts_h') }}</h2></div>
   {% if data.accounts %}
   <div class="account-grid">
@@ -77,6 +80,17 @@
   {% endif %}
 </section>
 
+<div data-live="details">
+{# AF36 : valeur des comptes réels au cours du temps, une bande par enveloppe #}
+{% if data.stacked %}
+<section class="card">
+  <h2>{{ t('pat_stack_h') }}</h2>
+  <div id="wealth-stack" class="chart-wrap" tabindex="0" role="img" aria-label="{{ t('pat_stack_aria') }}"></div>
+  {% set kind_labels = {} %}{% for k in data.stacked.kinds %}{% set _ = kind_labels.update({k: t('acct_kind_' ~ k)}) %}{% endfor %}
+  <script id="wealth-stack-data" type="application/json">{{ dict(data.stacked, labels=kind_labels) | tojson }}</script>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>{{ t('pat_cons_h') }}</h2>
   {% set rows = [] %}
@@ -99,6 +113,7 @@
 
 {% set insights = data.insights %}
 {% if data.accounts %}{% include "_wealth_insights.html" %}{% endif %}
+</div>
 
 <dialog id="new-account-dialog" class="modal">
   <form class="form" data-api="/api/wealth/accounts" data-method="POST" data-redirect-account>
@@ -126,5 +141,6 @@
   </form>
 </dialog>
 {% include "_wealth_i18n.html" %}
+<script src="{{ asset('wealth_charts.js') }}"></script>
 <script src="{{ asset('wealth.js') }}"></script>
 {% endblock %}

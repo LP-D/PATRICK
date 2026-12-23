@@ -1,0 +1,8 @@
+{# RA30 : état des cours affichés. La page montre les derniers cours connus, puis wealth.js demande la même page avec `fresh=1` et remplace
+   les zones `data-live`. Sans JavaScript, le lien fait la même chose. #}
+{% if known_prices %}
+<p class="hint" data-keep data-wealth-refresh style="margin:0 0 12px" role="status">{{ t('pat_known', d=known_prices.oldest) if known_prices.oldest else t('pat_known_none') }}
+  <noscript><a href="?fresh=1">{{ t('pat_known_link') }}</a></noscript></p>
+{% elif prices_failed %}
+<p class="hint" data-keep data-wealth-failed style="margin:0 0 12px" role="status">{{ t('pat_known_failed') }}</p>
+{% endif %}

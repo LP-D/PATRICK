@@ -411,9 +411,10 @@
     }
 
     /* ---- account chart ---- */
-    var host = document.getElementById("wealth-chart");
-    var dataEl = document.getElementById("wealth-chart-data");
-    if (host && dataEl) {
+    function drawAccountChart() {
+        var host = document.getElementById("wealth-chart");
+        var dataEl = document.getElementById("wealth-chart-data");
+        if (!host || !dataEl) return;
         var chart = null;
         try { chart = JSON.parse(dataEl.textContent); } catch (e) { chart = null; }
         if (chart) {
@@ -424,8 +425,41 @@
             };
             var series = [line(chart.value, labels.value, "--brand", 2)];
             if ((chart.net_invested || []).length > 1) series.push(line(chart.net_invested, labels.net, "--text-3", 1.25, [4, 4]));
+            if ((chart.gains || []).length > 1) series.push(line(chart.gains, labels.gains, "--ra-c3", 1.5));   // AF37 : ce que les placements ont ajouté
             if ((chart.benchmark_replica || []).length > 1) series.push(line(chart.benchmark_replica, labels.bench, "--ra-c1", 1.25));   // bleu catégoriel : le jaune reste réservé aux alertes
             P.create(host, { type: "line", xKind: "time", series: series, yFmt: eur, ranges: true, legend: true, title: host.getAttribute("aria-label") || "", height: 280 });
         }
     }
+    function drawStack() {
+        var host = document.getElementById("wealth-stack"), data = readJson("wealth-stack-data");
+        if (host && data.dates && window.PatrickWealthCharts) window.PatrickWealthCharts.mountStack(host, data, { money: eur, total: wt("wj_stack_total"), lang: LANG });
+    }
+    drawAccountChart();
+    drawStack();
+
+    /* ---- RA30 : la page est affichée avec les derniers cours connus ; les zones `data-live` sont remplacées une fois les cours téléchargés.
+       Les formulaires, l'import et les mouvements sont hors de ces zones : une saisie en cours n'est jamais effacée. ---- */
+    async function refreshPrices(note) {
+        var url = new URL(window.location.href);
+        url.searchParams.set("fresh", "1");
+        try {
+            var res = await fetch(url, { headers: { Accept: "text/html" } });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            var page = new DOMParser().parseFromString(await res.text(), "text/html");
+            document.querySelectorAll("[data-live]").forEach(function (zone) {
+                var next = page.querySelector('[data-live="' + zone.getAttribute("data-live") + '"]');
+                if (!next) return;
+                zone.innerHTML = next.innerHTML;
+                zone.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
+            });
+            drawAccountChart();
+            drawStack();
+            var failed = page.querySelector("[data-wealth-failed]");
+            note.textContent = failed ? failed.textContent : wt("wj_fresh_done");
+        } catch (e) {
+            note.textContent = wt("wj_fresh_error");
+        }
+    }
+    var known = document.querySelector("[data-wealth-refresh]");
+    if (known) refreshPrices(known);
 })();
