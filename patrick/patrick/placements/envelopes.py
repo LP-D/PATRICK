@@ -9,10 +9,9 @@ Un jeu de paramètres unique décrit toutes les enveloppes (préréglages ci-des
   annuel après cette durée — assurance vie : 8 ans, 4 600 € pour une personne seule, 9 200 € pour un couple) ;
 - PER : versements déductibles (économie d'impôt au taux marginal d'entrée), capital imposé à la sortie au taux marginal de sortie.
 
-Valeurs par défaut 2026 (à vérifier et à adapter à chaque contrat) : prélèvements sociaux 18,6 % (hausse de la CSG de 1,4 point par la
+Valeurs par défaut 2026 (source officielle, date d'effet et date de relecture de chacune : `tax_rules.py`) : prélèvements sociaux 18,6 % (hausse de la CSG de 1,4 point par la
 LFSS 2026, flat tax 31,4 %), 17,2 % pour l'assurance vie, exclue de la hausse ; plafond d'abondement PEE 8 % du PASS 2026 (48 060 €) =
-3 844,80 €, abondement au plus égal à 300 % du versement. Les sources consultées divergeaient sur l'épargne salariale et le PEA : le taux
-est un paramètre, pas une certitude.
+3 844,80 €, abondement au plus égal à 300 % du versement. Frais, taux d'abondement et taux marginal sont des hypothèses à adapter au contrat.
 """
 from __future__ import annotations
 

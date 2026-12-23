@@ -290,4 +290,42 @@ PLACEMENTS_STRINGS.update({
                         "Each bar counts the paths ending in that band; the lines mark the quantiles. The normal curve is a reference: final savings are skewed (gains compound)."),
 })
 
+PLACEMENTS_STRINGS.update({
+    # ---- règles fiscales datées et sourcées (AM35)
+    "pl_yes": _s("Oui", "Yes"), "pl_no": _s("Non", "No"),
+    "pl_rules_h": _s("D'où viennent les valeurs fiscales", "Where the tax values come from"),
+    "pl_rules_rule": _s("Règle", "Rule"), "pl_rules_value": _s("Valeur appliquée", "Value applied"), "pl_rules_since": _s("En vigueur depuis", "In force since"),
+    "pl_rules_source": _s("Source", "Source"), "pl_rules_checked": _s("Relue le {d}", "Checked on {d}"),
+    "pl_rules_unchecked": _s("non vérifiée sur une page officielle", "not verified on an official page"),
+    "pl_rules_changed": _s("modifiée par vous (règle : {v})", "changed by you (rule: {v})"),
+    "pl_rules_note": _s("Les frais, le taux d'abondement et votre taux marginal dépendent de votre contrat et de vous : ils n'ont pas de source officielle. Une loi de finances peut changer ces règles après leur relecture.",
+                        "Fees, the match rate and your marginal rate depend on your contract and on you: they have no official source. A finance act can change these rules after they were checked."),
+    "pl_rule_deposit_cap": _s("Plafond de versement", "Deposit cap"),
+    "pl_rule_note_match": _s("L'abondement ne dépasse pas non plus trois fois votre versement.", "The match also cannot exceed three times your contribution."),
+    "pl_rule_note_2018": _s("Les gains antérieurs à 2018 peuvent garder un autre taux.", "Gains earned before 2018 may keep another rate."),
+    "pl_rule_note_unlock": _s("Des cas de déblocage anticipé existent.", "Early release cases exist."),
+    "pl_rule_note_av_old": _s("Pour les primes versées depuis cette date ; les anciennes suivent un autre régime.", "For premiums paid since that date; older ones follow another regime."),
+    "pl_rule_note_av_150": _s("Au-delà de 150 000 € de primes tous contrats confondus, le taux est de 12,8 % ; l'outil n'applique pas ce seuil.", "Above €150,000 of premiums across all contracts the rate is 12.8%; the tool does not apply this threshold."),
+    "pl_rule_note_av_all": _s("Par personne et par an, pour tous les contrats ; l'outil suppose un rachat total la même année.", "Per person and per year, for all contracts; the tool assumes a full withdrawal in one year."),
+    "pl_rule_note_per_70": _s("Plus de déduction pour les versements faits à partir de 70 ans, depuis 2026.", "No deduction for contributions made from age 70, since 2026."),
+    "pl_rule_note_pea_cap": _s("Contrôlé dans les comptes du patrimoine, pas dans cette simulation.", "Checked in the wealth accounts, not in this simulation."),
+    # ---- euros d'aujourd'hui (AM36)
+    "pl_euro_unit": _s("Unité des montants", "Unit of the amounts"), "pl_euro_nominal": _s("Euros courants", "Nominal euros"), "pl_euro_real": _s("Euros d'aujourd'hui", "Today's euros"),
+    "pl_inflation": _s("Inflation annuelle (%)", "Annual inflation (%)"),
+    "pl_real_note": _s("Montants ramenés au pouvoir d'achat d'aujourd'hui avec {i} % d'inflation par an, une hypothèse à régler ; chaque versement est ramené à sa date. L'objectif reste celui que vous avez saisi, en euros courants. La probabilité de perte reste calculée en euros courants, comme les autres tableaux de la page.",
+                       "Amounts restated in today's purchasing power with {i}% inflation a year, an assumption to adjust; each contribution is restated at its own date. The goal stays the one you entered, in nominal euros. The probability of loss is still computed in nominal euros, like the page's other tables."),
+    "pl_sav_irr_real": _s("Rendement annuel net, inflation déduite", "Net annual return after inflation"),
+    "pl_sav_loss_nominal": _s("Probabilité de récupérer moins que versé (euros courants)", "Probability of getting back less than paid in (nominal euros)"),
+    # ---- frais (CO35, AF39)
+    "pl_fee_warn": _s("Les frais de l'enveloppe ({f} par an) dépassent ou égalent le rendement attendu de cette allocation ({r} par an) : dans cette hypothèse, l'épargne ne progresse pas avant même les impôts.",
+                      "The wrapper's fees ({f} a year) equal or exceed this allocation's expected return ({r} a year): under this assumption the savings do not grow, even before tax."),
+    "pl_fee_line": _s("Frais de l'enveloppe : {f} par an, pour un rendement attendu de {r} par an avant ces frais. Les frais propres aux fonds sont déjà dans leurs valeurs.",
+                      "Wrapper fees: {f} a year, against an expected return of {r} a year before those fees. The funds' own fees are already in their values."),
+    "pl_fee_cost_h": _s("Effet cumulé des frais", "Cumulative effect of fees"), "pl_fee_cost_s": _s("Capital perdu à cause des frais", "Capital lost to fees"),
+    "pl_fee_cost_note": _s("Capital médian sans frais moins capital médian avec frais : les frais payés et ce qu'ils auraient rapporté.", "Median capital without fees minus median capital with fees: the fees paid and what they would have earned."),
+    # ---- trajectoires nommées (AF38)
+    "pl_traj_p05": _s("Pessimiste (P5)", "Pessimistic (P5)"), "pl_traj_p50": _s("Médiane (P50)", "Median (P50)"), "pl_traj_p95": _s("Favorable (P95)", "Favourable (P95)"),
+    "pl_traj_note": _s("Pessimiste : 5 trajectoires sur 100 font moins bien. Médiane : une sur deux. Favorable : 5 sur 100 font mieux.", "Pessimistic: 5 paths in 100 do worse. Median: one in two. Favourable: 5 in 100 do better."),
+})
+
 PLACEMENTS_JS_KEYS: tuple[str, ...] = tuple(k for k in PLACEMENTS_STRINGS if k.startswith("pl_") and k not in ("pl_title", "pl_subtitle", "pl_s1", "pl_s2", "pl_s3", "pl_disclaimer"))

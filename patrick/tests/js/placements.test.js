@@ -112,3 +112,14 @@ assert.ok(P.qqSvg([0.01, -0.02, 0.03, 0.0, 0.015, -0.01]).includes("pl-qq-ref"))
 assert.equal(P.qqSvg([0.01]), "");
 assert.ok(P.barsSvg([{ label: "2024", a: 0.05, b: 0.03 }, { label: "2025", a: -0.02, b: 0.01 }], 400, 200, 0.015).includes("pl-bars-mean"));
 console.log("placements.test.js : nouveaux cas OK");
+
+// ---- euros d'aujourd'hui (AM36)
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), a + " ≠ " + b);
+assert.deepEqual(P.deflateSeries([100, 100, 100], 0), [100, 100, 100]);
+near(P.deflateSeries(Array(13).fill(102), 2)[12], 100);                                       // un an à 2 % : 102 € valent 100 € d'aujourd'hui
+near(P.realInvested({ initial: 1000, monthly: 0, yearly: 0, growth: 0 }, 10, 3), 1000);        // versé aujourd'hui : inchangé
+near(P.realInvested({ initial: 500, monthly: 100, yearly: 50, growth: 0 }, 2, 0), 500 + 2400 + 100);
+near(P.realInvested({ initial: 0, monthly: 0, yearly: 110, growth: 10 }, 2, 10), 100 + 100);   // progression = inflation : même pouvoir d'achat
+near(P.realRate(0.0506, 3), 0.02);
+assert.equal(P.realRate(null, 2), null);
+console.log("placements.test.js : euros d'aujourd'hui OK");

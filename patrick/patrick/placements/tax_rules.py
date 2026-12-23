@@ -11,14 +11,15 @@ from __future__ import annotations
 
 SP = "https://www.service-public.gouv.fr/particuliers/"
 PS_PAGE = SP + "vosdroits/F2329"
-AV_PAGE = SP + "vosdroits/F22414"
+AV_PAGE = SP + "vosdroits/F35006/0_4?idFicheParent=F22414"
+CTO_PAGE = SP + "vosdroits/F21618"
 PEE_PAGE = SP + "vosdroits/F2142"
 PERCO_PAGE = SP + "vosdroits/F10260"
 PEA_PAGE = SP + "vosdroits/F2385"
 PER_NEWS = SP + "actualites/A18841"
 PER_PAGE = SP + "vosdroits/F34982"
 IMPOTS_PAGE = "https://www.impots.gouv.fr/particulier/lassurance-vie-et-le-pea-0"
-URSSAF_CSG = "https://www.urssaf.fr/accueil/employeur/cotisations/liste-cotisations/csg-crds.html"
+URSSAF_CSG = "https://www.urssaf.fr/accueil/employeur/beneficier-exonerations/epargne-salariale/plans-epargne.html"
 CHECKED = "2026-12-23"
 
 
@@ -40,7 +41,7 @@ RULES: dict[str, list[dict]] = {
         _r("ps_exit", 18.6, PERCO_PAGE, "2026-01-01"),
     ],
     "av": [
-        _r("euro_ps", 17.2, PS_PAGE), _r("ps_exit", 17.2, PS_PAGE),
+        _r("euro_ps", 17.2, IMPOTS_PAGE), _r("ps_exit", 17.2, IMPOTS_PAGE),
         _r("ir_before", 12.8, AV_PAGE, "2017-09-27", "pl_rule_note_av_old"),
         _r("ir_after", 7.5, AV_PAGE, "2017-09-27", "pl_rule_note_av_150"),
         _r("years_threshold", 8, AV_PAGE), _r("allowance", 4600.0, AV_PAGE, None, "pl_rule_note_av_all"),
@@ -50,11 +51,12 @@ RULES: dict[str, list[dict]] = {
         _r("deductible", True, PER_NEWS, None, "pl_rule_note_per_70"),
     ],
     "pea": [
-        _r("ps_exit", 18.6, IMPOTS_PAGE, "2026-01-01"), _r("ir_before", 12.8, IMPOTS_PAGE), _r("years_threshold", 5, PEA_PAGE),
+        _r("ps_exit", 18.6, IMPOTS_PAGE, "2026-01-01"), _r("ir_before", 12.8, IMPOTS_PAGE), _r("ir_after", 0.0, IMPOTS_PAGE),
+        _r("years_threshold", 5, IMPOTS_PAGE),
         _r("deposit_cap", 150_000.0, PEA_PAGE, None, "pl_rule_note_pea_cap"),
     ],
     "cto": [
-        _r("ps_exit", 18.6, PS_PAGE, "2026-01-01"), _r("ir_before", 12.8, IMPOTS_PAGE), _r("ir_after", 12.8, IMPOTS_PAGE),
+        _r("ps_exit", 18.6, CTO_PAGE, "2026-01-01"), _r("ir_before", 12.8, CTO_PAGE), _r("ir_after", 12.8, CTO_PAGE),
     ],
     "none": [],
 }
