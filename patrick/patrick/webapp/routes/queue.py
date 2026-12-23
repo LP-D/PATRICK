@@ -120,9 +120,12 @@ def register(app: FastAPI, templates, context) -> None:
     @app.post("/api/queue/quiet")
     async def set_quiet(request: Request):
         """OP16 : minutes sans clavier ni souris avant que l'entraînement tourne (formulaire de /sante) ; vide = désactivé."""
+        from patrick.live import second_pass
         from patrick.system import user_activity
         form = await request.form()
         user_activity.set_quiet_minutes(str(form.get("minutes") or "").strip())
+        if "night_passes" in form:                                     # OP15
+            second_pass.set_passes(form.get("night_passes"))
         return RedirectResponse("/sante#nuit", status_code=303)
 
 

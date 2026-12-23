@@ -63,11 +63,12 @@ def test_the_setting_is_on_the_health_page_and_the_queue_says_when_it_waits(monk
     from patrick.webapp import app as webapp
     client = TestClient(webapp.app)
     client.cookies.set("patrick_lang", "fr")
-    assert client.post("/api/queue/quiet", data={"minutes": "15"}, follow_redirects=False).status_code == 303
+    assert client.post("/api/queue/quiet", data={"minutes": "15", "night_passes": "2"}, follow_redirects=False).status_code == 303
     assert settings.load()["training_quiet_minutes"] == 15
     monkeypatch.setattr(user_activity, "idle_seconds", lambda: 3.0)
     assert client.get("/api/run-state").json()["waits_for_user"] == 15
     page = client.get("/fragments/night-queue").text
+    assert settings.load()["night_passes"] == 2 and '<option value="2" selected>' in page
     assert 'name="minutes"' in page and 'value="15"' in page
     client.post("/api/queue/quiet", data={"minutes": ""}, follow_redirects=False)
     assert client.get("/api/run-state").json()["waits_for_user"] is None

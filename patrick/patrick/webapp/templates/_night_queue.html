@@ -50,6 +50,8 @@
 {# OP16 : entraînement suspendu pendant que quelqu'un se sert du PC ; vide = désactivé #}
 <form method="post" action="/api/queue/quiet" class="nq-quiet">
   <label>{{ t('qa_label') }} <input type="number" name="minutes" min="1" max="240" step="1" inputmode="numeric" style="width: 6em" value="{{ quiet or '' }}"></label>
-  <button type="submit" class="queue-action">{{ t('qb_save') }}</button>
   <p class="hint">{{ t('qa_help') }}</p>
+  <label>{{ t('qp_label') }} <select name="night_passes"><option value="1"{% if night_passes == 1 %} selected{% endif %}>1</option><option value="2"{% if night_passes == 2 %} selected{% endif %}>2</option></select></label>
+  <p class="hint">{{ t('qp_help') }}</p>
+  <button type="submit" class="queue-action">{{ t('qb_save') }}</button>
 </form>
