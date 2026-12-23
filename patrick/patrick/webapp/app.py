@@ -15,6 +15,7 @@ import logging
 import os
 import sqlite3
 import threading
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -1467,7 +1468,8 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
                    started_after: date | None = None, started_before: date | None = None,
                    min_duration_s: float | None = Query(default=None, ge=0),
                    max_duration_s: float | None = Query(default=None, ge=0),
-                   ordre: str | None = None, mesure: str | None = None, compare: str | None = None):
+                   ordre: str | None = None, mesure: str | None = None, compare: str | None = None,
+                   horizon: str | None = None, etiquette: str | None = None, groupes: int = Query(default=0, ge=0, le=1)):
     """Phase 7.1 — full run-history explorer.
 
     `compare=<run_id>` (onglet « Comparer » de la page d'un run, A28) : sans cible choisie, la liste se restreint d'office à la cible de ce run
@@ -1479,6 +1481,9 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
     Trois familles qui ne se mélangent jamais : machine learning (arbres), deep learning (réseaux de neurones : mêmes tables `run` et
     mêmes mesures que le ML) et reinforcement learning (table `job` seule, mesures de performance de stratégie). `family` en choisit une ;
     sans lui, une section par famille.
+
+    `ordre` classe toujours à horizon égal (AM26) : l'AUC à un jour et celle à un an ne se comparent pas. Sans `horizon` choisi, c'est celui
+    que le plus de runs filtrés ont mesuré. `groupes=1` (AF28) réunit les runs d'une même cible et d'un même horizon, le meilleur en tête.
 
     Légère : les comptes, filtres et la pagination se font sur un index sans chiffres (`trackdb.list_run_index`), et seules les lignes
     affichées sont complétées (`trackdb.enrich_runs`) -- la page relisait les prédictions de tous les runs (17 s) pour rendre 12 Mo de HTML.
@@ -1506,6 +1511,7 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
         family = family if family in by_family else None
         scope = (family,) if family else tuple(by_family)
 
+        n_pages = 1
         # Directional (price-direction) and alpha (excess return vs a benchmark) models are never mixed: a tab each.
         # Ils n'existent que pour le ML et le DL (une stratégie RL n'a pas de cible directionnelle ou alpha).
         classif_scope = [r for f in scope if f != "rl" for r in by_family[f]]
@@ -1516,23 +1522,44 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
         ordre = ordre if ordre in HISTORY_ORDERS else None
         mesure = mesure if mesure in HISTORY_MEASURES else HISTORY_DEFAULT_MEASURE
         n_unscored = 0
+        horizons = sorted({int(r["horizon"]) for r in classif_scope if r.get("horizon") is not None})
+        chosen_horizon = int(horizon) if horizon and horizon.isdecimal() else None          # « horizon= » vide : tous
+        tags = trackdb.run_tags(conn)
+        for r in classif_scope:
+            r["tags"] = tags.get(r["run_id"], [])
         scope_runs = [r for f in scope for r in by_family[f]]
         algorithm_options = sorted({model for run in scope_runs for model in _run_algorithms(run)})
         sections, filtered_classif, filtered_rl = [], [], []
         shown_total = 0
-        for fam in scope:
-            if fam == "rl" and kind:
-                continue                    # filtrer par type directionnel/alpha écarte la famille RL, qui n'en a pas
-            runs = _filter_history_runs(
-                by_family[fam], kind=kind, target=target, status=status, scheme=scheme, algo=algo, q=q,
-                started_after=started_after, started_before=started_before,
-                min_duration_s=min_duration_s, max_duration_s=max_duration_s)
+        # filtrer par type, par horizon ou par étiquette écarte la famille RL, qui n'en a pas
+        wanted = [f for f in scope if f != "rl" or not (kind or chosen_horizon or etiquette)]
+        matching = {fam: _filter_history_runs(
+            by_family[fam], kind=kind, target=target, status=status, scheme=scheme, algo=algo, q=q,
+            started_after=started_after, started_before=started_before, min_duration_s=min_duration_s, max_duration_s=max_duration_s,
+            horizon=chosen_horizon, tag=etiquette) for fam in wanted}
+        scores = {fam: _history_scores(conn, runs, fam, mesure) for fam, runs in matching.items()} if ordre else {}
+        ranking_horizon = chosen_horizon
+        if ordre and not chosen_horizon:
+            ranking_horizon = _most_scored_horizon([r for fam, runs in matching.items() if fam != "rl" for r in runs if r["run_id"] in scores[fam]])
+        for fam in wanted:
+            runs = matching[fam]
             if ordre:                       # classement : les meilleurs (ou les pires) modèles d'abord, runs sans la mesure écartés
-                runs, unscored = _rank_history_runs(conn, runs, fam, ordre, mesure)
-                n_unscored += unscored
-            total = len(runs)
-            if family:                      # une seule famille : paginée
-                page = min(page, max(1, -(-total // HISTORY_PAGE_SIZE)))
+                if fam != "rl" and ranking_horizon is not None:
+                    runs = [r for r in runs if r.get("horizon") == ranking_horizon]
+                ranked = sorted((r for r in runs if r["run_id"] in scores[fam]), key=lambda r, s=scores[fam]: s[r["run_id"]], reverse=ordre == "best")
+                n_unscored += len(runs) - len(ranked)
+                runs = ranked
+            total, groups = len(runs), None
+            if groupes:                     # AF28 : on pagine des groupes, pas des lignes
+                groups = _history_groups(runs)
+                n_pages = max(1, -(-len(groups) // HISTORY_GROUPS_PER_PAGE)) if family else 1
+                page = min(page, n_pages)
+                groups = groups[(page - 1) * HISTORY_GROUPS_PER_PAGE:page * HISTORY_GROUPS_PER_PAGE] if family else groups[:HISTORY_PREVIEW]
+                _best_run_first(conn, groups, fam, mesure if ordre else None)
+                shown = [r for g in groups for r in g["runs"]]
+            elif family:                    # une seule famille : paginée
+                n_pages = max(1, -(-total // HISTORY_PAGE_SIZE))
+                page = min(page, n_pages)
                 shown = runs[(page - 1) * HISTORY_PAGE_SIZE:page * HISTORY_PAGE_SIZE]
             else:
                 shown = runs[:HISTORY_PREVIEW]
@@ -1543,7 +1570,13 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
                 rows = [{**r, "equity": trails.get(r["run_id"])} for r in shown]
             else:                           # VI15 : mesure pli par pli des seules lignes affichées (une requête)
                 rows = trackdb.enrich_runs(conn, shown, with_folds=True)
-            sections.append({"family": fam, "total": total, "runs": rows})
+            if groups is None:
+                groups = [{"target": None, "runs": rows}]
+            else:
+                by_id = {r["run_id"]: r for r in rows}
+                for g in groups:
+                    g["runs"] = [by_id[r["run_id"]] for r in g["runs"]]
+            sections.append({"family": fam, "total": total, "runs": rows, "groups": groups})
         # « runs comparés aux baselines » : sur TOUS les runs filtrés, pas seulement ceux de la page (une seule requête).
         with_dm = len(trackdb.batch_dm_results(conn, [r["run_id"] for r in filtered_classif])) if filtered_classif else 0
     finally:
@@ -1570,12 +1603,16 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
                   "started_after": started_after.isoformat() if started_after else None,
                   "started_before": started_before.isoformat() if started_before else None,
                   "min_duration_s": min_duration_s, "max_duration_s": max_duration_s, "vides": 1 if vides else None,
+                  "horizon": chosen_horizon, "etiquette": etiquette, "groupes": 1 if groupes else None,
                   "ordre": ordre, "mesure": mesure if ordre and mesure != HISTORY_DEFAULT_MEASURE else None}
         params.update(override)
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
         return "/runs?" + query if query else "/runs"
 
-    n_pages = max(1, -(-n_listed // HISTORY_PAGE_SIZE)) if family else 1
+    for section in sections:
+        for g in section["groups"]:
+            if g["target"]:
+                g["url"] = history_url(family=section["family"], target=g["target"], horizon=g["horizon"], groupes=None, page=None)
     page_base = history_url(page=None)
     page_base += ("&" if "?" in page_base else "?") + "page="
 
@@ -1606,6 +1643,9 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
          "filter_min_duration_s": min_duration_s if min_duration_s is not None else "",
          "filter_max_duration_s": max_duration_s if max_duration_s is not None else "",
          "filter_vides": 1 if vides else "",
+         "filter_horizon": chosen_horizon or "", "horizon_options": horizons, "ranking_horizon": ranking_horizon,
+         "filter_tag": etiquette or "", "tag_options": sorted({tag for names in tags.values() for tag in names}, key=str.casefold),
+         "filter_groups": groupes,
          "filter_ordre": ordre or "", "filter_mesure": mesure, "history_measures": HISTORY_MEASURES, "n_unscored": n_unscored,
          "algorithms": algorithm_options,
          **_i18n_context(request)},
@@ -1621,9 +1661,9 @@ HISTORY_MEASURES = {"auc_holdout": ("holdout", "AUC_dir"), "auc_test": ("test", 
 HISTORY_DEFAULT_MEASURE = "auc_holdout"
 
 
-def _rank_history_runs(conn, runs: list[dict], family: str, ordre: str, mesure: str) -> tuple[list[dict], int]:
-    """`(runs triés, nombre de runs écartés faute de mesure)`. Une seule passe groupée sur les runs filtrés (~2 s pour 4 000 runs), faite
-    seulement quand un classement est demandé : la liste par défaut reste sur l'index léger."""
+def _history_scores(conn, runs: list[dict], family: str, mesure: str) -> dict[str, float]:
+    """`{run_id: mesure}` des runs qui l'ont. Une seule passe groupée (~2 s pour 4 000 runs), faite seulement quand un classement est
+    demandé, ou pour les seuls runs des groupes affichés : la liste par défaut reste sur l'index léger."""
     if family == "rl":
         scores = {r["run_id"]: r.get("sharpe") for r in runs}
     else:
@@ -1632,9 +1672,43 @@ def _rank_history_runs(conn, runs: list[dict], family: str, ordre: str, mesure: 
         headline = trackdb.batch_best_metrics(conn, ids, best_trial_by_run=best)
         split, key = HISTORY_MEASURES[mesure]
         scores = {run_id: (headline.get(run_id, {}).get(split) or {}).get(key) for run_id in ids}
-    scored = [r for r in runs if isinstance(scores.get(r["run_id"]), (int, float)) and scores[r["run_id"]] == scores[r["run_id"]]]
-    scored.sort(key=lambda r: scores[r["run_id"]], reverse=(ordre == "best"))
-    return scored, len(runs) - len(scored)
+    return {run_id: v for run_id, v in scores.items() if isinstance(v, (int, float)) and v == v}
+
+
+HISTORY_GROUPS_PER_PAGE = 15
+HISTORY_GROUP_ROWS = 8           # lignes montrées par groupe, meilleur run compris (le reste : lien « Voir les N runs »)
+
+
+def _most_scored_horizon(scored: list[dict]) -> int | None:
+    """L'horizon que le plus de runs ont mesuré, le plus court à égalité (même règle que `class_overview.common_horizon`)."""
+    counts = Counter(int(r["horizon"]) for r in scored if r.get("horizon") is not None)
+    return min(counts, key=lambda h: (-counts[h], h)) if counts else None
+
+
+def _history_groups(runs: list[dict]) -> list[dict]:
+    """Les runs réunis par cible et horizon, dans l'ordre reçu : un groupe se place à son premier run."""
+    groups: dict[tuple, dict] = {}
+    for r in runs:
+        key = (r.get("target"), r.get("horizon"))
+        groups.setdefault(key, {"target": key[0], "horizon": key[1], "runs": []})["runs"].append(r)
+    return list(groups.values())
+
+
+def _best_run_first(conn, groups: list[dict], family: str, mesure: str | None) -> None:
+    """Met le meilleur run de chaque groupe en tête et ne garde que `HISTORY_GROUP_ROWS` lignes (`total` : combien il y en a). Sans mesure
+    choisie : l'AUC du contrôle final, ou l'IC pour un groupe de valeur exacte. Un groupe sans mesure garde son ordre."""
+    members = [r for g in groups for r in g["runs"]]
+    if mesure or family == "rl":
+        scores = _history_scores(conn, members, family, mesure or HISTORY_DEFAULT_MEASURE)
+    else:
+        scores = {**_history_scores(conn, [r for r in members if r.get("kind") != "value"], family, HISTORY_DEFAULT_MEASURE),
+                  **_history_scores(conn, [r for r in members if r.get("kind") == "value"], family, "ic_holdout")}
+    for g in groups:
+        best = max((r for r in g["runs"] if r["run_id"] in scores), key=lambda r: scores[r["run_id"]], default=None)
+        g["best"] = best["run_id"] if best else None
+        g["total"] = len(g["runs"])
+        g["runs"] = ([best] if best else []) + [r for r in g["runs"] if r is not best]
+        g["runs"] = g["runs"][:HISTORY_GROUP_ROWS]
 
 
 def _rl_history_rows() -> list[dict]:
@@ -1659,12 +1733,17 @@ def _run_algorithms(run: dict) -> list[str]:
 
 def _filter_history_runs(runs: list[dict], *, kind: str | None, target: str | None, status: str | None, scheme: str | None,
                          algo: str | None, q: str | None, started_after: date | None, started_before: date | None,
-                         min_duration_s: float | None, max_duration_s: float | None) -> list[dict]:
+                         min_duration_s: float | None, max_duration_s: float | None, horizon: int | None = None,
+                         tag: str | None = None) -> list[dict]:
     """Filtres de la page Historique, communs aux trois familles (un run RL évalue en walk-forward : son schéma est « walkforward »)."""
     if kind:
         runs = [r for r in runs if r.get("kind") == kind]
     if target:
         runs = [r for r in runs if r.get("target") == target]
+    if horizon:
+        runs = [r for r in runs if r.get("horizon") == horizon]
+    if tag:
+        runs = [r for r in runs if tag in r.get("tags", ())]
     if status:
         runs = [r for r in runs if (r.get("status_label") or r.get("status")) == status]
     if scheme:
@@ -1813,6 +1892,22 @@ def _back_to_history(request: Request) -> RedirectResponse:
     referer = urlparse(request.headers.get("referer") or "")
     target = f"/runs?{referer.query}" if referer.path == "/runs" and referer.query else "/runs"
     return RedirectResponse(target, status_code=303)
+
+
+@app.post("/runs/{run_id}/tags")
+async def tag_historical_run(run_id: str, request: Request):
+    """IM27 : étiquettes libres d'un run ML ou DL, séparées par des virgules (champ vide = aucune)."""
+    text = (await request.form()).get("tags")
+    conn = trackdb.connect()
+    try:
+        trackdb.set_run_tags(conn, run_id, trackdb.parse_tags(text if isinstance(text, str) else ""))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Run introuvable") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+    return _back_to_history(request)
 
 
 @app.post("/runs/{run_id}/delete")

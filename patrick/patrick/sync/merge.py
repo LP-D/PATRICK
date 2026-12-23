@@ -45,7 +45,7 @@ from contextlib import contextmanager
 CORE = ("snapshot", "data_quality_issue", "job", "run", "trial")
 # Rattachées à un run par `run_id`, clé primaire naturelle : INSERT OR IGNORE.
 RUN_KEYED = ("baseline_metric", "dm_result", "dm_brier_result", "dm_logloss_result", "feature_stability", "run_feature_stability",
-             "run_placebo", "screening_decision")
+             "run_placebo", "screening_decision", "run_tag")
 # Rattachées à un run par `run_id`, clé auto-incrémentée propre à chaque base (laissée à la base d'arrivée).
 RUN_SERIAL = {"run_phase_timing": "phase_timing_id", "model_archive": "archive_id"}
 # Rattachées à un essai (`trial_id`), décalé comme `trial`.

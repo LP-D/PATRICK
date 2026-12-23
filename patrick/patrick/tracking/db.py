@@ -191,16 +191,30 @@ def _latest_migration_version() -> int:
     return max((int(script.name.split("_", 1)[0]) for script in MIGRATIONS_DIR.glob("*.sql")), default=0)
 
 
+# Des lots menés en parallèle réservent leurs numéros d'avance (0075, 0076, 0077) et arrivent dans `main` dans le désordre. Au-dessus de ce
+# numéro, une migration absente de `schema_version` est jouée même si une plus récente l'a déjà été ; avant, elle était sautée pour toujours.
+_ORDERED_UP_TO = 74
+
+
+def _pending_versions(conn: sqlite3.Connection, versions: list[int]) -> list[int]:
+    applied = {v for (v,) in conn.execute("SELECT version FROM schema_version")}
+    current = max(applied, default=0)
+    return [v for v in versions if v > current or (v > _ORDERED_UP_TO and v not in applied)]
+
+
+def _migration_versions() -> list[int]:
+    return sorted(int(script.name.split("_", 1)[0]) for script in MIGRATIONS_DIR.glob("*.sql"))
+
+
 def _schema_is_current(conn: sqlite3.Connection) -> bool:
-    """True when `schema_version` already holds the newest migration. A plain read in WAL: it never takes the write
+    """True when `schema_version` already holds every migration. A plain read in WAL: it never takes the write
     lock, whereas `migrate()` opens with `BEGIN IMMEDIATE` -- every page of the web app (79 `connect()` calls) used to
     queue behind a running worker's write transaction for up to `busy_timeout`. `migrate()` itself is unchanged and
     still serialises the connections that really have something to apply."""
     try:
-        current = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        return not _pending_versions(conn, _migration_versions())
     except sqlite3.OperationalError:               # no schema_version table yet: a brand new database
         return False
-    return current >= _latest_migration_version()
 
 
 def _split_statements(sql: str) -> list[str]:
@@ -304,12 +318,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     )
     conn.execute("BEGIN IMMEDIATE")
     try:
-        current = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        pending = set(_pending_versions(conn, _migration_versions()))
 
         scripts = sorted(MIGRATIONS_DIR.glob("*.sql"))
         for script in scripts:
             version = int(script.name.split("_", 1)[0])
-            if version <= current:
+            if version not in pending:
                 continue
             custom_check = _CUSTOM_IDEMPOTENCY_CHECKS.get(version)
             if custom_check is not None and custom_check(conn):
@@ -1008,6 +1022,38 @@ def rename_run(conn: sqlite3.Connection, run_id: str, name: str) -> None:
     with conn:
         conn.execute("UPDATE run SET config_json = ? WHERE run_id = ?",
                      (json.dumps(config, ensure_ascii=False), run_id))
+
+
+MAX_TAGS, MAX_TAG_LENGTH = 12, 40
+
+
+def parse_tags(text: str) -> list[str]:
+    """Étiquettes saisies séparées par des virgules : espaces resserrés, doublons retirés sans tenir compte de la casse."""
+    tags: dict[str, str] = {}
+    for raw in text.split(","):
+        tag = " ".join(raw.split())
+        if tag:
+            tags.setdefault(tag.casefold(), tag)
+    if len(tags) > MAX_TAGS or any(len(tag) > MAX_TAG_LENGTH for tag in tags.values()):
+        raise ValueError(f"{MAX_TAGS} étiquettes au plus, de {MAX_TAG_LENGTH} caractères chacune.")
+    return list(tags.values())
+
+
+def set_run_tags(conn: sqlite3.Connection, run_id: str, tags: list[str]) -> None:
+    """IM27 : remplace les étiquettes d'un run (liste vide = aucune)."""
+    if conn.execute("SELECT 1 FROM run WHERE run_id = ?", (run_id,)).fetchone() is None:
+        raise KeyError(run_id)
+    with conn:
+        conn.execute("DELETE FROM run_tag WHERE run_id = ?", (run_id,))
+        conn.executemany("INSERT INTO run_tag (run_id, tag) VALUES (?, ?)", [(run_id, tag) for tag in tags])
+
+
+def run_tags(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """`{run_id: [étiquettes]}` de tous les runs étiquetés, par ordre alphabétique."""
+    out: dict[str, list[str]] = {}
+    for run_id, tag in conn.execute("SELECT run_id, tag FROM run_tag ORDER BY tag COLLATE NOCASE"):
+        out.setdefault(run_id, []).append(tag)
+    return out
 
 
 def record_screening_decisions(conn: sqlite3.Connection, run_id: str, regime: str,
