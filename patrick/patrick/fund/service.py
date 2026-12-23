@@ -317,7 +317,7 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
         "requested": requested.date().isoformat(),   # date demandée (≠ ts quand il n'y a pas de séance)
     }
     return {"strategy": strategy, "orders": orders, "candidate": candidate, "provisional": provisional,
-            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info}
+            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info, "fees_for": lambda q: fees_for(q)[0]}
 
 
 def _remaining(conn, strategy, orders, position_id, today) -> float:
@@ -328,10 +328,13 @@ def _remaining(conn, strategy, orders, position_id, today) -> float:
     return float(pos["quantity"]) if pos else 0.0
 
 
-def _evaluate(conn: sqlite3.Connection, prep: dict, today: dt.date) -> tuple[rules.Check, engine.SimResult, list[str]]:
+def _evaluate(conn: sqlite3.Connection, prep: dict, today: dt.date, suggest: bool = False) -> tuple[rules.Check, engine.SimResult, list[str]]:
+    """`suggest` : si seule la taille bloque l'ordre, `prep["max_quantity"]` reçoit la plus grande quantité acceptée (AM1)."""
     strategy, orders, cand = prep["strategy"], prep["orders"], prep["candidate"]
     market, notes = prices.build_market(conn, orders + [cand], strategy["base_currency"], opened_on=strategy.get("opened_on"))
     check, result = rules.validate(strategy, orders, cand, market, today)
+    if suggest and check.details and cand["action"] in ("open", "increase", "reduce") and all(d["rule"] in rules.SIZE_RULES for d in check.details):
+        prep["max_quantity"] = rules.largest_passing(strategy, orders, cand, market, today, result, prep["fees_for"], cand["instrument_kind"] != "cfd")
     return check, result, notes
 
 
@@ -367,7 +370,7 @@ def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: li
     if c["spec"].get("price_quality") or (prep["opening"] or {}).get("spec", {}).get("price_quality"):
         warnings = [*warnings, CONTINUOUS_SERIES_WARNING]
     return {
-        "ok": not check.blocking, "blocking": check.blocking, "warnings": warnings,
+        "ok": not check.blocking, "blocking": check.blocking, "details": check.details, "max_quantity": prep.get("max_quantity"), "warnings": warnings,
         "order": {k: v for k, v in c.items() if k != "spec"} | {"spec": c["spec"]},
         "preview": {
             "symbol": c["symbol"], "exec_day": c["ts"], "price": price, "price_source": c["price_source"],
@@ -395,8 +398,29 @@ def quote(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> 
         return {"ok": False, "blocking": exc.blocking, "warnings": [], "order": None, "preview": None}
     except store.FundError as exc:       # saisie en cours : motif affiché, pas une erreur HTTP
         return {"ok": False, "blocking": [str(exc)], "warnings": [], "order": None, "preview": None}
-    check, result, notes = _evaluate(conn, prep, today)
+    check, result, notes = _evaluate(conn, prep, today, suggest=True)
     return _preview(prep, check, result, notes)
+
+
+def deletion_effect(conn: sqlite3.Connection, position_id: str, today: dt.date | None = None) -> dict:
+    """AM3 : ce que changerait la suppression d'une position, sans rien écrire : `nav_before`, `nav_after`, `n_orders`, et `new_problems`, les
+    refus que les ordres restants rencontreraient (retirer une position gagnante peut priver de liquidités un achat postérieur)."""
+    today = _today(today)
+    row = conn.execute("SELECT strategy_id FROM fund_order WHERE position_id = ? LIMIT 1", (position_id,)).fetchone()
+    if row is None:
+        raise store.FundError("position introuvable")
+    strategy = store.get_strategy(conn, row[0])
+    orders = store.list_orders(conn, row[0])
+    kept = [o for o in orders if o["position_id"] != position_id]
+    market, _ = prices.build_market(conn, orders, strategy["base_currency"], opened_on=strategy.get("opened_on"))
+    before, after = (engine.simulate(strategy, part, market, end=today) for part in (orders, kept))
+
+    def nav(result: engine.SimResult) -> float:
+        return float(result.daily["nav"].iloc[-1]) if len(result.daily) else float(strategy["initial_capital"])
+    known = {(v["day"], v["message"].split(" (")[0]) for v in before.violations}       # le montant entre parenthèses change, pas le refus
+    problems = [v["message"] for v in after.violations if (v["day"], v["message"].split(" (")[0]) not in known]
+    return {"position_id": position_id, "n_orders": len(orders) - len(kept), "nav_before": nav(before), "nav_after": nav(after),
+            "new_problems": problems}
 
 
 def place_order(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> dict:

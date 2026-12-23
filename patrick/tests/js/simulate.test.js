@@ -41,6 +41,8 @@ function page() {
     form.symbol = new El("input");
     form.date = new El("input");
     form.limit_price = new El("input");
+    form.quantity = new El("input");
+    form.amount = new El("input");
     form.strategy_id = { options: [], selectedIndex: 0 };
     const short = new El("input"); short.parentElement = new El("label");
     form.querySelector = (sel) => (sel.includes(":checked") ? { value: fields.instrument_kind } : short);
@@ -49,6 +51,7 @@ function page() {
     let nextTimer = 0, now = 0;
     const window = {
         I18N: { fund_pv_updating: "mise à jour…", fund_preview_empty: "vide", fund_pv_quote_today: "aujourd'hui", fund_pv_quote_age: "il y a {n} jour(s)",
+                fund_rule_name_funds: "Liquidités", fund_max_quantity: "passerait {q}", fund_max_quantity_use: "Utiliser",
                 fund_pv_quote_day: "Date du cours", fund_pv_quote_read: "relevé à {h}" }, location: { href: "" },
         setTimeout: (f, ms) => { timers.set(++nextTimer, { f, at: now + ms }); return nextTimer; },
         clearTimeout: (id) => timers.delete(id),
@@ -252,6 +255,19 @@ const tests = {
         assert.match(p.text(), /relevé à \d\d:05/);
         await p.type("5"); await p.tick(300); await p.quotes()[4].reply(quote(5, { price_source: "manual", quote_day: null, quote_age_days: null }));
         assert.ok(!/Date du cours/.test(p.text()));
+    },
+    async "AM1 : un refus nomme sa règle et propose la quantité qui passerait"() {
+        const p = page();
+        await p.type("90"); await p.tick(300);
+        await p.quotes()[0].reply(Object.assign(quote(90), { ok: false, blocking: ["trop cher"], max_quantity: 14,
+            details: [{ rule: "funds", message: "trop cher", day: "2026-01-16" }] }));
+        assert.match(p.text(), /Liquidités : trop cher/);
+        assert.match(p.text(), /passerait 14 /);
+        const button = p.body.children.flatMap((c) => c.children).find((c) => c.tagName === "button");
+        p.form.amount.value = "5000";
+        await button.fire("click");
+        assert.equal(p.form.quantity.value, "14");
+        assert.equal(p.form.amount.value, "");
     },
 };
 

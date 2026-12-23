@@ -281,9 +281,34 @@
                     (cfdClasses[p.underlying_class] ? " · " + cfdClasses[p.underlying_class] : "");
             }
         }
-        messages("banner-error", tr("fund_blocking_title"), q.blocking);
+        // AM1 : le nom de la règle devant chaque refus, puis la quantité qu'elle laisserait passer
+        messages("banner-error", tr("fund_blocking_title"), q.details && q.details.length ?
+            q.details.map(function (d) { return tr("fund_rule_name_" + d.rule) + " : " + d.message; }) : q.blocking);
+        if (q.max_quantity !== null && q.max_quantity !== undefined) renderMaxQuantity(q.max_quantity);
         messages("banner-warning", tr("fund_warnings_title"), q.warnings);
         syncSubmit();
+    }
+    function renderMaxQuantity(quantity) {
+        var p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = quantity > 0 ? tr("fund_max_quantity", "", { q: num(quantity, quantity % 1 ? 4 : 0) }) + " " : tr("fund_max_quantity_none");
+        if (quantity > 0) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-secondary";
+            btn.textContent = tr("fund_max_quantity_use");
+            btn.addEventListener("click", function () { useQuantity(quantity); });
+            p.appendChild(btn);
+        }
+        box.appendChild(p);
+    }
+    /* Remplit le champ de taille du type d'instrument choisi, comme si la personne l'avait tapé. */
+    function useQuantity(quantity) {
+        var k = kind(), field = k === "future" ? form.contracts : k === "cfd" ? form.units : form.quantity;
+        field.value = String(quantity);
+        if (field === form.quantity) form.amount.value = "";
+        schedule();
+        field.focus();
     }
     function renderError(message) {
         renderPreview({ ok: false, blocking: [message], warnings: [], preview: null });

@@ -50,10 +50,11 @@ def test_a_valid_order_is_simulated_once(conn, simulations):
 def test_a_refused_order_replays_the_reference_only_once(conn, simulations):
     sid = cto(conn)
     first = service.quote(conn, req(sid, quantity=5000), TODAY)
-    assert not first["ok"] and len(simulations) == 2
+    assert not first["ok"] and simulations.count(0) == 1                            # la référence : aucun ordre
     second = service.quote(conn, req(sid, quantity=6000), TODAY)                    # seule la quantité change : même référence
     third = service.quote(conn, req(sid, "TTE.PA", quantity=60_000), TODAY)         # autre titre candidat : la référence ne le lit pas
-    assert not second["ok"] and not third["ok"] and len(simulations) == 4
+    assert not second["ok"] and not third["ok"] and simulations.count(0) == 1
+    assert len(simulations) < 40                                                    # essais de la quantité qui passerait (AM1) : quelques rejeux
 
 
 def _anomaly(conn):

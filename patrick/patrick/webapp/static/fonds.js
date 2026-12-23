@@ -44,6 +44,23 @@
     function confirmAction(message, label, danger) {
         return window.patrickDialog.confirm(message, label, danger);
     }
+    function tr(key, params) {
+        var text = (window.I18N && window.I18N[key]) || key;
+        return params ? window.PatrickPlural(text, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : text;
+    }
+    function euros(v) {
+        return new Intl.NumberFormat(document.documentElement.lang || "fr", { style: "currency", currency: "EUR" }).format(v);
+    }
+    /* AM3 : la question dit ce que devient la valeur du fonds. Le calcul informe sans bloquer : s'il échoue, la question simple reste. */
+    async function deletionMessage(btn) {
+        var plain = btn.getAttribute("data-confirm"), d;
+        try { d = await call("/api/fund/positions/" + encodeURIComponent(btn.getAttribute("data-position-id")) + "/deletion", "GET"); }
+        catch (e) { return plain; }
+        var out = plain + " " + tr("fund_delete_effect", { n: d.n_orders, a: euros(d.nav_before), b: euros(d.nav_after),
+            c: (d.nav_after >= d.nav_before ? "+" : "") + euros(d.nav_after - d.nav_before) });
+        if (d.new_problems.length) out += " " + tr("fund_delete_problems", { n: d.new_problems.length, m: d.new_problems[0] });
+        return out;
+    }
     function askName(current) {
         var input = renameDialog ? renameDialog.querySelector('input[name="name"]') : null;
         return window.patrickDialog.ask(renameDialog, function () { input.value = current; },
@@ -659,7 +676,7 @@
                 return;
             }
             if (btn.hasAttribute("data-confirm")
-                && !(await confirmAction(btn.getAttribute("data-confirm"), btn.textContent.trim(), act.indexOf("delete") === 0))) return;
+                && !(await confirmAction(act === "delete-position" ? await deletionMessage(btn) : btn.getAttribute("data-confirm"), btn.textContent.trim(), act.indexOf("delete") === 0))) return;
             setBusy(btn, true);
             if (act === "delete-position") {
                 await call("/api/fund/positions/" + encodeURIComponent(btn.getAttribute("data-position-id")), "DELETE");

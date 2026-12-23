@@ -186,11 +186,11 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         o = _split_adjusted(o, market)
         d = pd.Timestamp(o["ts"])
         if d < start:
-            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} antérieur à l'ouverture de la stratégie"})
+            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} antérieur à l'ouverture de la stratégie", "rule": "before_opening"})
             continue
         i = days.searchsorted(d)
         if i >= len(days):
-            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} postérieur à la fin de la période"})
+            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} postérieur à la fin de la période", "rule": "after_end"})
             continue
         by_day.setdefault(days[i], []).append(o)
 
@@ -200,8 +200,8 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
     rows: list[dict] = []
     alert_days: list[str] = []
 
-    def violate(day: str, message: str) -> None:
-        violations.append({"day": day, "message": message})
+    def violate(day: str, message: str, rule: str) -> None:
+        violations.append({"day": day, "message": message, "rule": rule})
 
     def apply_open_or_increase(pos: _Pos, o: dict, fx: float) -> None:
         nonlocal cash
@@ -221,7 +221,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         nonlocal cash
         q = pos.qty if whole else float(o["quantity"])
         if q > pos.qty + 1e-6:
-            violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus")
+            violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus", "oversell")
         q = min(q, pos.qty)
         if q <= EPS:
             return
@@ -303,15 +303,15 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             fx = float(o["fx_rate"])
             if act == "open":
                 if pos is not None:
-                    violate(iso, f"{o['symbol']} : position {pid} déjà ouverte")
+                    violate(iso, f"{o['symbol']} : position {pid} déjà ouverte", "position")
                     continue
                 pos = positions[pid] = _Pos(pid, o["symbol"], o["instrument_kind"], o["side"], o["currency"],
                                             dict(o.get("spec") or {}), iso)
             elif pos is None:
-                violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte")
+                violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte", "position")
                 continue
             elif pos.status != "open":
-                violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}")
+                violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}", "position")
                 continue
             if act in ("open", "increase"):
                 apply_open_or_increase(pos, o, fx)
@@ -321,7 +321,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             elif act == "modify":
                 pos.spec.update({k: v for k, v in (o.get("spec") or {}).items() if k in ("stop", "target", "leverage")})
             else:
-                violate(iso, f"action inconnue : {act!r}")
+                violate(iso, f"action inconnue : {act!r}", "position")
                 continue
             charge_fees(pos, float(o.get("fees") or 0.0))
             pos.last_order_day = iso
@@ -386,7 +386,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         nav = cash + equity_value + cfd_unreal
         buying_power = cash + cfd_unreal - margin
         if risk_up and buying_power < -1e-6:        # alléger ou fermer ne doit jamais être bloqué
-            violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {base})")
+            violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {base})", "funds")
         if margin > EPS and nav < 0.5 * margin:
             alert_days.append(iso)
         rows.append({"date": day, "cash": cash, "equity_value": equity_value, "cfd_unrealized": cfd_unreal,

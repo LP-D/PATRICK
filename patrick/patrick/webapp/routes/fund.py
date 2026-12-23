@@ -437,6 +437,11 @@ def register(app: FastAPI, templates, context) -> None:
     async def api_correct_order(request: Request, order_id: int):
         return await run_in_threadpool(_call, service.correct_order, order_id, await _json_body(request))
 
+    @app.get("/api/fund/positions/{position_id}/deletion")
+    def api_deletion_effect(position_id: str):
+        """AM3 : valeur du fonds avant et après la suppression de cette position ; rien n'est écrit."""
+        return _call(service.deletion_effect, position_id, service.current_date())
+
     @app.delete("/api/fund/positions/{position_id}")
     def api_delete_position(position_id: str):
         def run(conn):
