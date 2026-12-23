@@ -490,15 +490,19 @@ def _classes_compared(conn: sqlite3.Connection) -> int:
         return 0
 
 
-def strategy_snapshot(conn: sqlite3.Connection, strategy: dict, today: dt.date | None = None) -> dict:
+def _n_choices(conn: sqlite3.Connection) -> int:
+    """Choix parmi lesquels une stratégie a été retenue : toutes celles du fonds (archivées comprises) et les classes d'actifs de la Synthèse."""
+    return kpis.deflation_trials(len(store.list_strategies(conn, include_archived=True)), _classes_compared(conn))
+
+
+def strategy_snapshot(conn: sqlite3.Connection, strategy: dict, today: dt.date | None = None, n_choices: int | None = None) -> dict:
+    """`n_choices` : `_n_choices(conn)` déjà calculé, le même pour toutes les stratégies d'une vue d'ensemble."""
     today = _today(today)
     orders = store.list_orders(conn, strategy["strategy_id"])
     market, notes = prices.build_market(conn, orders, strategy["base_currency"], opened_on=strategy.get("opened_on"))
     result = engine.simulate(strategy, orders, market, end=today)
     strategy_kpis = kpis.compute(strategy, result)
-    # Sharpe déflaté : la stratégie a été choisie parmi toutes celles du fonds (archivées comprises) et parmi les classes d'actifs classées par la Synthèse
-    strategy_kpis["deflated"] = kpis.deflated(result.daily, kpis.deflation_trials(
-        len(store.list_strategies(conn, include_archived=True)), _classes_compared(conn)))
+    strategy_kpis["deflated"] = kpis.deflated(result.daily, _n_choices(conn) if n_choices is None else n_choices)
     return {"strategy": strategy, "kpis": strategy_kpis, "positions": result.positions,
             "series": kpis.series_points(result.daily), "orders": orders, "notes": notes,
             "violations": [v["message"] for v in result.violations],
@@ -532,11 +536,12 @@ def overview(conn: sqlite3.Connection, today: dt.date | None = None, on_step=Non
     `groups` (les stratégies, par enveloppe pour les fonds reproductibles, chacune avec son sous-total `fund` ; un seul groupe `wrapper = None`
     pour les fonds quant et les fonds de test). `on_step(i)` (facultatif) est appelée avant chaque stratégie."""
     snaps = []
+    n_choices = _n_choices(conn)
     with prices.bars_memo():        # B20 : un symbole commun à plusieurs stratégies n'est lu qu'une fois
         for index, strategy in enumerate(store.list_strategies(conn)):
             if on_step is not None:
                 on_step(index)      # avancement du calcul (barre de chargement de /fonds et /simulate) : la stratégie `index` commence
-            snaps.append(strategy_snapshot(conn, strategy, today))
+            snaps.append(strategy_snapshot(conn, strategy, today, n_choices))
     total = _totals(snaps)
     categories = []
     for category in store.CATEGORIES:

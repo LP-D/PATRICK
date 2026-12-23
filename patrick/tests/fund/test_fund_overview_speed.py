@@ -31,8 +31,8 @@ def test_overview_reads_each_symbol_once_and_gives_the_same_figures(conn, monkey
         service.place_order(conn, {"strategy_id": sid, "instrument_kind": "equity", "symbol": "MC.PA", "side": "long", "quantity": 3,
                                    "date": "2026-01-07"}, today=fs.TODAY)
     reads = []
-    real = prices.load_bars
-    monkeypatch.setattr(prices, "load_bars", lambda c, s, since=None: reads.append(s) or real(c, s, since))
+    real = prices.load_many                                                    # OP3 : une lecture groupée par période
+    monkeypatch.setattr(prices, "load_many", lambda c, s, since=None: reads.extend(s) or real(c, s, since))
     out = service.overview(conn, today=fs.TODAY)
     assert reads.count("MC.PA") == 1                                           # deux stratégies, une lecture
     reads.clear()

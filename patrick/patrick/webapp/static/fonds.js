@@ -45,8 +45,7 @@
         return window.patrickDialog.confirm(message, label, danger);
     }
     function tr(key, params) {
-        var text = (window.I18N && window.I18N[key]) || key;
-        return params ? window.PatrickPlural(text, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : text;
+        return fill((window.I18N && window.I18N[key]) || key, params);
     }
     function euros(v) {
         return new Intl.NumberFormat(document.documentElement.lang || "fr", { style: "currency", currency: "EUR" }).format(v);
