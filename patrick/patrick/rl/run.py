@@ -18,6 +18,7 @@ from patrick.data.ingest import ensure_launchable_target, ingest
 from patrick.data.session_calendar import CURRENT_SESSION_RULE
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
+from patrick.rl import costs as rl_costs
 from patrick.rl import data as rl_data
 from patrick.rl import reading as rl_reading
 from patrick.rl import walkforward
@@ -134,7 +135,9 @@ def run_rl(config: RLRunConfig, store: DataStore | None = None, db_path: str | N
         "engine_version": int(config.rl.engine_version), "session_rule": int(config.objective.session_rule),
         "start": f"{data.dates[0]:%Y-%m-%d}", "end": f"{data.dates[-1]:%Y-%m-%d}", "n_rows": data.n,
         "n_features_pool": int(data.features.shape[1]),
-        "warnings": [*data.warnings, *diagnostics, *filter(None, [ruin_warning(result, float(config.rl.max_leverage))])], **result,
+        "warnings": [*data.warnings, *diagnostics, *filter(None, [
+            ruin_warning(result, float(config.rl.max_leverage)),
+            rl_costs.cost_warning(config.objective.target_symbol, config.rl.cost_bps, config.rl.slippage_bps)])], **result,
         "elapsed_s": time.time() - t0, "config": json.loads(config.model_dump_json()),
         "artifacts": {"result_json": os.path.join(out_dir, "rl_result.json"), "oos_csv": csv_path,
                       **{f"model_seed{i + 1}": p for i, p in enumerate(saved)}},

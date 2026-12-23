@@ -63,6 +63,13 @@ def test_a_full_run_writes_its_result_and_every_metric_is_finite_or_none(tmp_pat
     assert any(line.startswith("[RL-PROGRESS] 2/2") for line in lines)
 
 
+def test_a_run_cheaper_than_a_fund_says_so_in_its_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
+    cfg = _config(tmp_path, cost_bps=0.0, slippage_bps=0.0, total_timesteps=200)
+    result = rl_run.run_rl(cfg, store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
+    assert any("Frais supposés trop bas" in w for w in result["warnings"])
+
+
 def test_the_run_is_reproducible(tmp_path, monkeypatch):
     monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
     cfg = _config(tmp_path)
