@@ -25,7 +25,9 @@ from patrick.strategylab import (
     templates,
 )
 
-VERSION = 4                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée ; 4 : référence tardive comparée aux dates communes
+VERSION = 5                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
+                            # 4 : référence qui commence tard comparée aux dates communes ; 5 : de même si elle s'arrête avant la fin
+BENCH_GAP = 5               # séances sans cours tolérées pour la référence, comme pour les instruments (`data.build_market`)
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
 RISK_KEYS = ("stop_loss", "take_profit", "trailing", "max_days")
@@ -205,7 +207,7 @@ def _benchmark(m: indicators.Market, s: dict, costs: backtest.Costs, start, end,
         return res.daily["equity"], "équipondéré (rééquilibré chaque mois)"
     if bench not in m.close.columns:
         return None, bench
-    px = m.close[bench].ffill(limit=5)
+    px = m.close[bench].ffill(limit=BENCH_GAP)
     px = px[(px.index >= pd.Timestamp(start)) & (px.index <= pd.Timestamp(end))].dropna()
     if len(px) < 20:
         return None, bench
@@ -391,21 +393,29 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     trades_stats = metrics.trade_stats(res.trades)
     say(0.42, "Indice de référence")
     bench_eq, bench_label = _benchmark(m, s, costs, pd.Timestamp(s["start"]), pd.Timestamp(s["end"]), s["capital"])
-    bench_core, vs, bench_known, bench_since, common_core = None, {}, None, None, None
+    bench_core, vs, bench_known, bench_since, bench_until, common_core = None, {}, None, None, None, None
     if bench_eq is not None:
         bench_eq = bench_eq.reindex(daily.index).ffill()
         first = bench_eq.first_valid_index()
-        known = bench_eq.loc[first:]
+        if s["benchmark"] in m.close.columns:
+            last = m.close[s["benchmark"]].last_valid_index()
+            if int((daily.index > last).sum()) > BENCH_GAP:            # en deçà, le dernier cours est prolongé comme pour tout trou de cotation
+                bench_until = last
+                bench_eq = bench_eq.where(bench_eq.index <= last)
+        known = bench_eq.loc[first:bench_until]
         bench_ret = known.pct_change().fillna(0.0)
         bench_known = bench_ret.iloc[1:]
         own_ret = daily["ret"]
+        # Référence plus courte que l'étude : aucun rendement (surtout pas zéro) hors de ses cours, et la stratégie est remesurée sur ces mêmes
+        # dates pour la comparaison. Si elle commence plus tard, sa courbe part de la valeur de la stratégie ce jour-là.
         if first > daily.index[0]:
-            # Référence qui commence après l'étude : aucun rendement (surtout pas zéro) avant ses premiers cours. La stratégie est remesurée sur ces
-            # mêmes dates pour la comparaison, et la courbe de la référence part de la valeur de la stratégie ce jour-là.
             bench_since = first
-            own_ret = daily["ret"].loc[first:].copy()
-            own_ret.iloc[0] = 0.0
-            common_core = metrics.core(own_ret, daily["equity"].loc[first:], cash)
+        if bench_since is not None or bench_until is not None:
+            own_ret = daily["ret"].loc[first:bench_until].copy()
+            if bench_since is not None:
+                own_ret.iloc[0] = 0.0
+            common_core = metrics.core(own_ret, daily["equity"].loc[first:bench_until], cash)
+        if bench_since is not None:
             bench_eq = bench_eq * (daily["equity"].loc[first] / known.iloc[0])
         bench_core = metrics.core(bench_ret, known, cash)
         vs = metrics.versus(own_ret, bench_ret, cash)
@@ -415,7 +425,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     timed = bool(strat.long_entry or strat.short_entry or strat.selection)      # toujours investi : le calendrier n'a rien à prouver
     rand = robustness.random_timing(res.weights, returns, n=300) if s["robustness"]["random"] and timed else None
     cost_frac = (daily["costs"] / daily["equity"].shift(1).fillna(s["capital"]))
-    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None, since=bench_since)
+    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None,
+                                            since=bench_since, until=bench_until)
     boot = robustness.bootstrap(daily["ret"], n=500, cash_rate=cash) if s["robustness"]["bootstrap"] else None
     ruin = robustness.ruin(daily["ret"]) if s["robustness"]["bootstrap"] else None
     gap = robustness.sharpe_gap(daily["ret"], bench_known, cash)
@@ -429,7 +440,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         dsr = robustness.deflated(daily["ret"].to_numpy(), grid.pop("_daily_sharpes"))
     around = run_neighbourhood(m, s, costs, core, len(res.trades), say) if s["robustness"]["neighbourhood"] else None
     say(0.9, "Mise en forme")
-    judged = bench_core if bench_since is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
+    judged = bench_core if common_core is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
     verdict = robustness.verdict(core, judged, rand, split, cost_sens, dsr, trades_stats.get("count", 0), common=common_core)
 
     eq = daily["equity"]
@@ -465,7 +476,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
                     "time_invested": float((daily["gross"] > 1e-6).mean()), "turnover_annual": float(daily["turnover"].sum() / years),
                     "costs_total": res.costs_total, "costs_annual_share": float(cost_frac.sum() / years)},
         "trade_stats": trades_stats, "trade_distribution": metrics.trade_distribution(res.trades),
-        "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs, "since": bench_since, "strategy": common_core} if bench_core else {"label": bench_label, "metrics": None},
+        "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs, "since": bench_since, "until": bench_until,
+                      "strategy": common_core} if bench_core else {"label": bench_label, "metrics": None},
         "periodic": metrics.periodic(eq), "bench_periodic": metrics.periodic(bench_eq.dropna()) if bench_eq is not None else None,
         "drawdowns": metrics.drawdown_periods(eq), "series": series, "allocation": allocation,
         "rolling": metrics.rolling(daily["ret"], cash_rate=cash),

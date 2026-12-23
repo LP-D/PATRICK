@@ -87,14 +87,15 @@ def _cagr_of(ret: pd.Series) -> float:
 
 
 def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: float, bench_cagr: float | None = None,
-                     since: pd.Timestamp | None = None) -> dict:
+                     since: pd.Timestamp | None = None, until: pd.Timestamp | None = None) -> dict:
     """Rendements recalculés avec des frais multipliés : `net_k = brut - k x frais` (les ordres restent les mêmes, approximation au premier ordre).
-    `since` : premier cours d'une référence qui commence après l'étude ; le seuil face à elle se lit alors sur les séances qui suivent."""
+    `since`, `until` : premier et dernier cours d'une référence plus courte que l'étude ; le seuil face à elle se lit alors entre ces dates."""
+    common = (ret_gross.index > (since or pd.Timestamp.min)) & (ret_gross.index <= (until or pd.Timestamp.max))
     rows, against = [], []
     for k in COST_MULTIPLIERS:
         r = ret_gross - k * cost_frac
         rows.append({"mult": k, "cagr": _cagr_of(r), "sharpe": _sharpe(r.to_numpy(), cash_rate / TD)})
-        against.append(rows[-1]["cagr"] if since is None else _cagr_of(r[r.index > since]))
+        against.append(_cagr_of(r[common]))
     breakeven = None
     for a, b in itertools.pairwise(rows):
         if a["sharpe"] > 0 >= b["sharpe"]:
@@ -322,7 +323,7 @@ def walk_forward(returns: pd.DataFrame, labels: list[str], min_train_years: int 
 def verdict(core: dict, bench: dict | None, rand: dict | None, oos: dict | None, cost: dict | None, dsr: dict | None, n_trades: int,
             common: dict | None = None) -> dict:
     """Une lecture en clair : chaque épreuve passée, échouée ou non jouée, puis un état d'ensemble (robuste, fragile, pas d'avantage).
-    `common` : la stratégie mesurée depuis les premiers cours d'une référence plus courte que l'étude ; c'est elle qui est comparée."""
+    `common` : la stratégie mesurée sur les seules dates d'une référence plus courte que l'étude ; c'est elle qui est comparée."""
     checks = []
 
     def add(key: str, ok: bool | None, value=None):

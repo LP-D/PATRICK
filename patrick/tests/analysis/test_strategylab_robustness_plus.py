@@ -265,6 +265,45 @@ def test_the_cost_break_even_against_a_late_benchmark_uses_the_common_dates():
     assert robustness.cost_sensitivity(ret, free, 0.0, 0.01, since=idx[500])["breakeven_benchmark"] == 0.0
 
 
+def test_a_benchmark_that_stops_early_is_measured_until_its_last_price():
+    old = _ohlc(9, end="2012-12-31")
+    out = service.run(_spec(benchmark="OLD"), _book(AAA=_ohlc(1), BBB=_ohlc(2), OLD=old))
+    bench, px = out["benchmark"], old["close"].loc["2006-01-01":]
+    alone = metrics.core(px.pct_change().fillna(0.0), px, out["spec"]["costs"]["cash_rate"] / 100)
+    assert bench["since"] is None and bench["until"] == px.index[-1].date().isoformat()
+    for key in ("sharpe", "vol", "cagr", "skew", "var95", "years", "max_dd"):
+        assert bench["metrics"][key] == pytest.approx(alone[key]), key          # aucun rendement nul inventé après 2012
+    assert bench["strategy"]["years"] == pytest.approx(alone["years"]) and out["summary"]["years"] > alone["years"] + 2
+    assert out["robustness"]["sharpe_gap"]["days"] == len(px) - 1
+    curve = dict(zip(out["series"]["dates"], out["series"]["benchmark"], strict=True))
+    assert all((v is None) == (d > bench["until"]) for d, v in curve.items())
+    assert curve[out["series"]["dates"][0]] == out["spec"]["capital"]
+
+
+def test_a_benchmark_known_only_in_the_middle_gives_the_beta_of_the_common_dates():
+    aaa = _ohlc(1)
+    twin = aaa.loc["2009-01-01":"2012-12-31"]
+    kw = {"symbols": ["AAA"], "template": "buy_hold", "params": {}, "benchmark": "TWIN", "costs": dict.fromkeys(service.COST_DEFAULTS, 0)}
+    bench = service.run(_spec(**kw), _book(AAA=aaa, TWIN=twin))["benchmark"]
+    assert bench["since"] == "2009-01-01" and bench["until"] == "2012-12-31"
+    assert bench["versus"]["beta"] == pytest.approx(1.0, abs=1e-6) and bench["versus"]["tracking_error"] < 1e-6
+    assert bench["strategy"]["sharpe"] == pytest.approx(bench["metrics"]["sharpe"], abs=1e-6)
+
+
+@pytest.mark.parametrize(("missing", "cut"), [(5, False), (6, True)])
+def test_a_benchmark_a_few_sessions_late_at_the_end_keeps_the_whole_study(missing, cut):
+    late = _ohlc(9).iloc[:-missing]                                             # même tolérance de cinq séances que partout ailleurs
+    assert (service.run(_spec(benchmark="LATE"), _book(AAA=_ohlc(1), BBB=_ohlc(2), LATE=late))["benchmark"]["until"] is not None) is cut
+
+
+def test_the_cost_break_even_ignores_what_follows_the_last_price():
+    idx = pd.bdate_range("2010-01-01", periods=1000)
+    ret = pd.Series(np.r_[np.full(500, -0.0002), np.full(500, 0.002)], index=idx)       # le gain suit la fin de la référence
+    free = pd.Series(0.0001, index=idx)
+    assert robustness.cost_sensitivity(ret, free, 0.0, 0.01)["breakeven_benchmark"] != 0.0
+    assert robustness.cost_sensitivity(ret, free, 0.0, 0.01, until=idx[499])["breakeven_benchmark"] == 0.0
+
+
 def test_a_benchmark_with_too_few_common_sessions_is_not_judged():
     late = _ohlc(9, start="2015-10-01")
     out = service.run(_spec(benchmark="LATE"), _book(AAA=_ohlc(1), BBB=_ohlc(2), LATE=late))

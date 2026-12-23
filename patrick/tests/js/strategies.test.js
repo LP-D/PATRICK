@@ -69,11 +69,18 @@ assert.equal(S.isOnGrid({ axes: [{ param: "z", values: [0.2, 0.30000000000000004
 assert.equal(S.sameValue(0.3, 0.31), false);
 assert.equal(S.sameValue(undefined, 0.3), false);
 
-// ---- référence qui commence après l'étude : dates communes, ou mention sur une étude enregistrée avant la correction
-assert.equal(S.lateBenchmark({ version: 4, benchmark: { since: "2010-01-01" }, series: { benchmark: [null, 1] } }), "since");
-assert.equal(S.lateBenchmark({ version: 3, benchmark: {}, series: { benchmark: [null, 1] } }), "old");
-assert.equal(S.lateBenchmark({ version: 3, benchmark: {}, series: { benchmark: [1, 1] } }), null);
-assert.equal(S.lateBenchmark({ benchmark: { metrics: null }, series: {} }), null);
+// ---- référence plus courte que l'étude : dates communes, ou mention sur une étude enregistrée avant la correction
+const days = ["2020-01-01", "2020-01-10", "2020-01-20", "2020-01-30"];
+const study = (version, benchmark, curve) => ({ version, benchmark, series: { dates: days, benchmark: curve } });
+assert.equal(S.partialBenchmark(study(5, { since: "2020-01-10" }, [null, 1, 2, 3])), "since");
+assert.equal(S.partialBenchmark(study(5, { until: "2020-01-10" }, [1, 2, null, null])), "until");
+assert.equal(S.partialBenchmark(study(5, { since: "2020-01-10", until: "2020-01-20" }, [null, 1, 2, null])), "between");
+assert.equal(S.partialBenchmark(study(4, { since: "2020-01-10" }, [null, 1, 2, 3])), "since");
+assert.equal(S.partialBenchmark(study(3, {}, [null, 1, 2, 3])), "old");
+assert.equal(S.partialBenchmark(study(4, {}, [1, 2, 2, 2])), "old");           // dernier prix prolongé pendant vingt jours
+assert.equal(S.partialBenchmark(study(4, {}, [1, 2, 3, 3])), null);            // dix jours : simple trou de cotation
+assert.equal(S.partialBenchmark(study(5, {}, [1, 2, 2, 2])), null);
+assert.equal(S.partialBenchmark({ benchmark: { metrics: null }, series: {} }), null);
 
 // ---- tons et courbes rebasées
 assert.equal(S.verdictTone("robust"), "ok");

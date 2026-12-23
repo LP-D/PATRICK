@@ -136,15 +136,20 @@
         });
     }
 
-    // Référence dont les cours commencent après l'étude : « since » (dates communes), « old » (étude enregistrée avant la correction), sinon null.
-    function lateBenchmark(r) {
-        if (r.benchmark && r.benchmark.since) return "since";
-        var curve = r.series && r.series.benchmark;
-        return (r.version || 0) < 4 && curve && curve.length && curve[0] === null ? "old" : null;
+    // Référence plus courte que l'étude : « since », « until » ou « between » (dates communes), « old » (étude enregistrée avant la correction), sinon null.
+    // Dans une ancienne étude, une fin sans cours se reconnaît à une courbe restée plate plus de quatorze jours.
+    function partialBenchmark(r) {
+        var b = r.benchmark || {}, se = r.series || {}, c = se.benchmark, v = r.version || 0;
+        if (c && c.length && v < 5) {
+            var i = c.length - 1;
+            while (i > 0 && c[i] !== null && c[i - 1] === c[i]) i--;
+            if ((v < 4 && c[0] === null) || Date.parse(se.dates[c.length - 1]) - Date.parse(se.dates[i]) > 14 * 864e5) return "old";
+        }
+        return b.since && b.until ? "between" : (b.since ? "since" : (b.until ? "until" : null));
     }
     var api = { operandText: operandText, conditionText: conditionText, groupText: groupText, gridMatrix: gridMatrix, signedIntensity: signedIntensity,
                 toCsv: toCsv, tradesCsv: tradesCsv, parseSymbols: parseSymbols, specOf: specOf, verdictTone: verdictTone, checkTone: checkTone, rebase: rebase,
-                shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue, lateBenchmark: lateBenchmark };
+                shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue, partialBenchmark: partialBenchmark };
     if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
     // ------------------------------------------------------------------ page
@@ -668,8 +673,8 @@
     }
 
     function benchNotice(r) {
-        var late = lateBenchmark(r);
-        return late ? hint(late === "old" ? t("st_old_bench") : t("st_since", { d: r.benchmark.since })) : null;
+        var kind = partialBenchmark(r);
+        return kind ? hint(kind === "old" ? t("st_old_bench") : t("st_" + kind, { d: r.benchmark.since, e: r.benchmark.until })) : null;
     }
 
     function kpis(r) {
@@ -823,7 +828,7 @@
             ["st_r_skew", "skew", num], ["st_r_kurt", "kurtosis", num], ["st_r_hit", "hit_days", pct]];
         var same = b && r.benchmark.strategy;
         var head = h("tr", {}, [h("th", { text: "" }), h("th", { class: "n", text: r.spec.name }),
-            same ? h("th", { class: "n", text: t("st_since_col", { n: r.spec.name, d: r.benchmark.since }) }) : null, b ? h("th", { class: "n", text: t("st_bench") + " · " + r.benchmark.label }) : null]);
+            same ? h("th", { class: "n", text: t("st_" + (r.benchmark.since ? (r.benchmark.until ? "between" : "since") : "until") + "_col", { n: r.spec.name, d: r.benchmark.since, e: r.benchmark.until }) }) : null, b ? h("th", { class: "n", text: t("st_bench") + " · " + r.benchmark.label }) : null]);
         var body = rows.map(function (row) {
             return h("tr", {}, [h("td", { text: t(row[0]) }), h("td", { class: "n", text: shown(s, row[1], row[2], t("st_not_computed")) }),
                 same ? h("td", { class: "n", text: shown(same, row[1], row[2], t("st_not_computed")) }) : null,
@@ -1049,8 +1054,8 @@
         var few = fewTrades(r);
         if (few) box.appendChild(few);
         box.appendChild(kpis(r));
-        var late = benchNotice(r);
-        if (late) box.appendChild(late);
+        var partial = benchNotice(r);
+        if (partial) box.appendChild(partial);
         box.appendChild(tabs(r));
         var pane = { perf: perfTab, trades: tradesTab, risk: riskTab, robust: robustTab, compare: compareTab }[state.tab](r);
         box.appendChild(pane);
