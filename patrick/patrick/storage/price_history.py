@@ -107,7 +107,7 @@ def _reasons(key: str, entries: list[dict], cited: set[str], signals: set[str], 
         keep(e, CONFIG)
     symbol = split_run_label(key.removeprefix("raw_"))[0]
     for ts in signals:
-        keep(earliest_covering(entries, ts), EXPLAIN)                                       # signal écrit pendant la séance (avant l'ADR 0049)
+        keep(earliest_covering(entries, ts), EXPLAIN)                                       # signal écrit pendant la séance (avant l'ADR 0050)
         keep(earliest_covering(entries, ts, signal_ready_utc(symbol, "yfinance", datetime.fromisoformat(str(ts)[:10]).date())), EXPLAIN)
     for e in {_when(e).strftime("%Y-%m"): e for e in by_age}.values():
         keep(e, MONTH)

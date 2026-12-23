@@ -115,7 +115,7 @@ TARGET_LAST_OBS_ATTR = "target_last_obs"
 
 # Les derniers jours où une cible Yahoo a réellement coté (`AAAA-MM-JJ`, croissants), posés par une ingestion qui télécharge. Le tableau joint a
 # une ligne par jour où UNE série cote, prolongée par report : week-end d'une crypto, jour férié de la cible, dernière barre que Yahoo n'a
-# pas encore publiée. `predict_live` n'écrit de signal que sur ces jours (ADR 0049).
+# pas encore publiée. `predict_live` n'écrit de signal que sur ces jours (ADR 0050).
 TARGET_DAYS_ATTR = "target_days"
 TARGET_DAYS_KEPT = 90                    # au-delà des 30 barres de rattrapage au plus d'une prédiction
 

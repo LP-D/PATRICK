@@ -204,7 +204,7 @@ def bar_is_final(asset_class: str, session_date: date, now: datetime, symbol: st
 
 
 def signal_ready_utc(symbol: str, source: str, session_date: date) -> datetime:
-    """Moment (UTC) à partir duquel un signal daté `session_date` peut être calculé (ADR 0049) : la clôture de la séance
+    """Moment (UTC) à partir duquel un signal daté `session_date` peut être calculé (ADR 0050) : la clôture de la séance
     (`session_close_utc`), sauf pour une paire `=X`. Sa barre porte le cours du DÉBUT de la journée (`CURRENT_SESSION_RULE`) : elle se lit
     dès minuit UTC, et à 22 h elle donne déjà le cours du lendemain, donc le mouvement à prédire."""
     if is_yahoo_fx_pair(symbol, source):

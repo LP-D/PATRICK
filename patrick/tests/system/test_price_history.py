@@ -143,7 +143,7 @@ def test_the_version_that_explains_the_last_live_signal_is_kept(store, conn):
 
 
 def test_both_versions_that_can_explain_a_signal_are_kept(store, conn):
-    """ADR 0049 : un signal calculé après la clôture se relit sur la version prise après elle, un signal plus ancien sur la première du jour."""
+    """ADR 0050 : un signal calculé après la clôture se relit sur la version prise après elle, un signal plus ancien sur la première du jour."""
     cited, in_session, after_close, _, _ = [_version(store, f"2026-11-{d:02d}") for d in (3, 11, 12, 13, 30)]
     _version(store, _day(1))
     _run(conn, "r1", cited)

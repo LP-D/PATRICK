@@ -1,4 +1,4 @@
-"""ADR 0049 : chaque modèle calculé une fois après chaque clôture de son marché, par la première passe qui arrive.
+"""ADR 0050 : chaque modèle calculé une fois après chaque clôture de son marché, par la première passe qui arrive.
 
 La vraie boucle (`run_daily_predictions(once_per_close=True)`), une vraie base et de vrais verrous ; la prédiction est un faux qui note la séance
 couverte comme le fait `predict_live`. Le 21/12/2026 est un lundi ; AAA et BBB sont des actions américaines (clôture à 21 h 15 UTC).

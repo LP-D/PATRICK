@@ -1,4 +1,4 @@
-"""Dernière séance close d'un actif (ADR 0049) : c'est elle qui dit si un modèle est à jour et jusqu'où ses données sont des clôtures."""
+"""Dernière séance close d'un actif (ADR 0050) : c'est elle qui dit si un modèle est à jour et jusqu'où ses données sont des clôtures."""
 from __future__ import annotations
 
 from datetime import UTC, date, datetime

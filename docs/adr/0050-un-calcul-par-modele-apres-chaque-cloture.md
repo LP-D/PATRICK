@@ -1,4 +1,4 @@
-# ADR 0049 — Chaque modèle calculé une fois, après chaque clôture de son marché
+# ADR 0050 — Chaque modèle calculé une fois, après chaque clôture de son marché
 
 Date : 2026-12-22. Statut : acceptée (choix de Léon du 22/12 : « Oui, après clôture »). Code : `data/session_calendar.py`
 (`signal_ready_utc`, `last_closed_session`), `data/ingest.py` (`TARGET_DAYS_ATTR`), `live/predict.py` (`_closed_data`),

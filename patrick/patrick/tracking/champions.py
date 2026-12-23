@@ -172,9 +172,20 @@ def _delete_in_batches(conn: sqlite3.Connection, table: str, column: str, value)
         time.sleep(0.01)  # lets a concurrent writer (worker) take the lock in between
 
 
+def _files_of_no_other_trial(conn: sqlite3.Connection, paths: list[str]) -> list[str]:
+    """Those of `paths` no trial left in the database refers to (separators are mixed on Windows)."""
+    names = {p: os.path.normcase(os.path.normpath(p)) for p in paths}
+    if not names:
+        return []
+    used = {os.path.normcase(os.path.normpath(p)) for (p,) in conn.execute("SELECT artifact_path FROM trial WHERE artifact_path IS NOT NULL")}
+    return [p for p, name in names.items() if name not in used]
+
+
 def prune_run(conn: sqlite3.Connection, run_id: str) -> dict:
     """Deletes a run's heavy rows and model files, never its `trial_registry`
-    entries. Refuses the champion in title. A shadow challenger (I35) stops being one."""
+    entries. Refuses the champion in title. A shadow challenger (I35) stops being one.
+    A model file another run still refers to stays: before 2026-12-23 two runs of the
+    same configuration could share one (`export._model_path`)."""
     if conn.execute("SELECT 1 FROM champion WHERE run_id = ?", (run_id,)).fetchone():
         raise ValueError(f"{run_id} is a champion in title: never pruned")
     with conn:
@@ -187,9 +198,9 @@ def prune_run(conn: sqlite3.Connection, run_id: str) -> dict:
     for table in ("trial", "baseline_metric", "dm_result", "feature_stability",
                   "run_feature_stability", "run_phase_timing", "run"):
         counts[table] = _delete_in_batches(conn, table, "run_id", run_id)
-    for _trial_id, path in trials:
-        for file_path in (path, path[: -len(".joblib")] + "_meta.json" if path else None):
-            if file_path and os.path.exists(file_path):
+    for path in _files_of_no_other_trial(conn, [path for _trial_id, path in trials if path]):
+        for file_path in (path, path[: -len(".joblib")] + "_meta.json"):
+            if os.path.exists(file_path):
                 os.remove(file_path)
     with conn:
         conn.execute("UPDATE model_archive SET pruned = 1 WHERE run_id = ?", (run_id,))

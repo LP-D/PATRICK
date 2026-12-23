@@ -58,6 +58,16 @@ def artifact_roots() -> list[Path]:
     return list(dict.fromkeys(roots))
 
 
+def find_model(artifact_path: str | None, roots: list[Path] | None = None) -> Path | None:
+    """Le fichier de modèle d'un essai sur ce PC, ou None. `roots` : `artifact_roots()`, à calculer une fois pour toute une liste."""
+    if not artifact_path:
+        return None
+    rel = Path(artifact_path.replace("\\", "/"))
+    if rel.is_absolute():
+        return rel if rel.is_file() else None
+    return next((root / rel for root in (artifact_roots() if roots is None else roots) if (root / rel).is_file()), None)
+
+
 _META_FIELDS = ("algo", "sampler", "regime", "N", "feature_names")
 _META: dict[str, tuple[tuple[int, int], dict]] = {}
 

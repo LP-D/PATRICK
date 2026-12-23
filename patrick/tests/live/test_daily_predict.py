@@ -420,7 +420,7 @@ def test_the_night_skips_the_predictions_the_app_just_made_but_still_runs_the_fu
 
 
 def test_the_night_predicts_again_after_a_recent_app_pass_when_a_market_closed_since(tmp_path, monkeypatch):
-    """ADR 0049 : une passe de l'app finie à 17 h ne dispense pas la nuit de calculer les clôtures du soir."""
+    """ADR 0050 : une passe de l'app finie à 17 h ne dispense pas la nuit de calculer les clôtures du soir."""
     mod, db_path, events = _two_batches(tmp_path, monkeypatch)
     mark_up_to_date(db_path, "run_a")                                            # run_b n'a pas la dernière clôture
     _app_finished_a_pass()
@@ -539,7 +539,7 @@ def test_the_night_bounds_the_other_predictions_and_orders_them_stalest_first(tm
     assert seen["stop_at"].isoformat() == "2026-12-19T21:30:00+01:00"
 
 
-# --- ADR 0049 : un calcul par modèle après chaque clôture ----------------------------------------------------------------
+# --- ADR 0050 : un calcul par modèle après chaque clôture ----------------------------------------------------------------
 
 def test_force_predictions_recomputes_everything_in_each_half_of_the_night(tmp_path, monkeypatch):
     mod, db_path, _ = _two_batches(tmp_path, monkeypatch)

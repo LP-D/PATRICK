@@ -1,4 +1,4 @@
-"""Des modèles déjà calculés après la dernière clôture de leur marché (`live_computed`, ADR 0049), pour les tests des passes de prédictions."""
+"""Des modèles déjà calculés après la dernière clôture de leur marché (`live_computed`, ADR 0050), pour les tests des passes de prédictions."""
 from __future__ import annotations
 
 from patrick.tracking import db as trackdb

@@ -139,7 +139,7 @@ def _load_snapshot_for_prediction(store: DataStore, target: str, run_snapshot_id
       ending on the prediction date): the EARLIEST stored snapshot whose
       last date covers `ts` -- the closest available state to what
       `predict_live` saw, rather than today's revised data. `created_from`
-      (a signal computed after the close, ADR 0049): among those taken from
+      (a signal computed after the close, ADR 0050): among those taken from
       that moment on -- a morning snapshot holds a price of the session.
 
     `None` when no local snapshot covers `ts`."""

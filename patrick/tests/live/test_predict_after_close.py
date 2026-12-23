@@ -1,4 +1,4 @@
-"""ADR 0049 : `predict_live` n'écrit et ne juge que sur des séances closes où la cible a réellement coté.
+"""ADR 0050 : `predict_live` n'écrit et ne juge que sur des séances closes où la cible a réellement coté.
 
 Le vrai `predict_live`, de faux modèles déterministes, un faux téléchargement et une horloge figée. Cible `TGT` : une action américaine
 (clôture à 21 h UTC en hiver, publiée à 21 h 15). Le 21/12/2026 est un lundi.

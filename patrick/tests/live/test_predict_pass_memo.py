@@ -139,10 +139,10 @@ def pass_setup(tmp_path, monkeypatch):
                            store=DataStore(root=str(tmp_path / "store")))
 
 
-def _run_pass(setup, name: str) -> list[tuple]:
+def _run_pass(setup, name: str, **predict_options) -> list[tuple]:
     db = str(setup.tmp / f"{name}.db")
     shutil.copyfile(setup.template, db)
-    fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache(), store=setup.store)
+    fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache(), store=setup.store, **predict_options)
     summary = run_daily_predictions(setup.candidates, predict_live_fn=fn, db_path=db, track_failures=False)
     assert not summary.failures, [o.error for o in summary.failures]
     conn = sqlite3.connect(db)
@@ -201,9 +201,9 @@ def _spy_as_of(monkeypatch) -> list[pd.Timestamp]:
     bars: list[pd.Timestamp] = []
     real = predict_module._pool_as_of
 
-    def spying(model_raw, config, target_col, formulas, t):
+    def spying(model_raw, config, target_col, formulas, t, *a):
         bars.append(t)
-        return real(model_raw, config, target_col, formulas, t)
+        return real(model_raw, config, target_col, formulas, t, *a)
 
     monkeypatch.setattr(predict_module, "_pool_as_of", spying)
     return bars
@@ -273,8 +273,8 @@ def test_window_value_model_ignores_the_bounds_of_an_incomplete_bar(window_value
     expected = _bounds_at(window_value_pass, index[-3])
     real = predict_module._pool_as_of
 
-    def holed(model_raw, config, target_col, formulas, t):
-        pool = real(model_raw, config, target_col, formulas, t)
+    def holed(model_raw, config, target_col, formulas, t, *a):
+        pool = real(model_raw, config, target_col, formulas, t, *a)
         if t == index[-2]:
             pool = pool.copy()
             pool.loc[t] = np.nan
@@ -285,6 +285,94 @@ def test_window_value_model_ignores_the_bounds_of_an_incomplete_bar(window_value
     _thresholds_fail_on(monkeypatch, {index[-1]})
     _run_pass(window_value_pass, "incomplete")
     assert used == [expected]
+
+
+@pytest.fixture
+def hollow_pass(pass_setup, monkeypatch):
+    """Un seul champion, dont les variables sont choisies par le test, sur des données où `AAA` a deux accidents :
+    - un zéro à la 9e barre avant la fin : son rendement sur 5 jours est une division par zéro, donc absent, à la 4e (et à elle seule
+      parmi les barres de rattrapage, qui sont les 4e, 3e et 2e avant la fin) ;
+    - un cours inchangé à la 3e : le rendement du jour y vaut exactement 0, et un rapport divisé par lui est absent."""
+    raw = pass_setup.raw
+    aaa = raw.columns.get_loc("AAA")
+    raw.iloc[-9, aaa] = 0.0
+    raw.iloc[-3, aaa] = raw.iloc[-4, aaa]
+    fitted: list[pd.Timestamp] = []                                # dernière barre de chaque pool paramétrique construit
+    real = engine.build_parametric_pool
+
+    def spying(cut, *a, **k):
+        fitted.append(cut.index[-1])
+        return real(cut, *a, **k)
+
+    monkeypatch.setattr(engine, "build_parametric_pool", spying)
+
+    def run(name: str, names: list[str], formulas: tuple[str, ...] = (), max_backfill: int = 30):
+        candidate = pass_setup.candidates[0]
+        bundle = pass_setup.bundles[candidate.artifact_path]
+        bundle.update(model=_LinearModel(len(names), seed=9), feature_pool=names, feature_names=names, interaction_formulas=list(formulas),
+                      scaler=RobustScaler().fit(np.random.default_rng(3).normal(0, 1, (50, len(names)))))
+        fitted.clear()
+        rows = _run_pass(SimpleNamespace(**{**vars(pass_setup), "candidates": [candidate]}), name, max_backfill=max_backfill)
+        return [r[1] for r in rows], list(fitted), rows
+
+    return SimpleNamespace(run=run, bars=list(raw.index[-4:]), monkeypatch=monkeypatch)
+
+
+def _days(bars) -> list[str]:
+    return [str(b) for b in bars]
+
+
+def test_a_bar_with_a_missing_rolling_feature_is_dropped_before_the_fits(hollow_pass):
+    """22/12/2026 : une barre rattrapée où une variable manque n'a jamais de ligne, et la passe suivante la reprend. Ses modèles de
+    volatilité (l'essentiel du coût d'un pool) étaient pourtant ajustés à chaque passe avant de s'en apercevoir."""
+    _, b3, b2, today = hollow_pass.bars
+    written, fitted, _ = hollow_pass.run("rolling", ["TGT_ret_5d", "AAA_ret_5d", "TGT_kalman_filtered"])
+    assert written == _days([b3, b2, today])
+    assert fitted == [today, b3, b2]                               # avant : la 4e barre avant la fin aussi, pour rien
+
+
+def test_a_bar_with_a_missing_interaction_is_dropped_before_the_fits(hollow_pass):
+    b4, _, b2, today = hollow_pass.bars
+    formula = "TGT_ret_5d__ratio__AAA_ret_1d"                      # deux opérandes présentes, un dénominateur nul à la 3e barre
+    written, fitted, _ = hollow_pass.run("interaction", ["TGT_ret_5d", formula, "TGT_kalman_filtered"], (formula,))
+    assert written == _days([b4, b2, today])
+    assert fitted == [today, b4, b2]
+
+
+def test_a_fitted_feature_missing_still_drops_the_bar_after_its_fit(hollow_pass):
+    """La partie glissante ne dit rien d'une variable ajustée : la barre suit l'ancien chemin, et reste sans ligne."""
+    b4, b3, b2, today = hollow_pass.bars
+    spied = engine.build_parametric_pool
+
+    def holed(cut, *a, **k):
+        pool = spied(cut, *a, **k)
+        if cut.index[-1] == b2:
+            pool.loc[b2, "TGT_kalman_filtered"] = np.nan
+        return pool
+
+    hollow_pass.monkeypatch.setattr(engine, "build_parametric_pool", holed)
+    written, fitted, _ = hollow_pass.run("fitted", ["TGT_ret_5d", "TGT_kalman_filtered"])
+    assert written == _days([b4, b3, today])
+    assert fitted == [today, b4, b3, b2]
+
+
+def test_a_dropped_bar_keeps_its_place_in_the_backfill_limit(hollow_pass):
+    """La barre abandonnée compte toujours parmi les `max_backfill` : sinon une plus ancienne remonterait et recevrait une ligne."""
+    _, _, b2, today = hollow_pass.bars
+    formula = "TGT_ret_5d__ratio__AAA_ret_1d"
+    written, fitted, _ = hollow_pass.run("limit", ["TGT_ret_5d", formula], (formula,), max_backfill=2)
+    assert written == _days([b2, today])                           # la 3e est abandonnée, la 4e hors des deux dernières
+    assert fitted == [today, b2]
+
+
+def test_dropping_a_bar_early_changes_no_row(hollow_pass):
+    formula = "TGT_ret_5d__ratio__AAA_ret_1d"
+    names = ["TGT_ret_5d", "AAA_ret_5d", formula, "TGT_kalman_filtered", "AAA_kalman_filtered", "AAA_heston_theta"]
+    _, fitted, early = hollow_pass.run("early", names, (formula,))
+    hollow_pass.monkeypatch.setattr(predict_module, "rolling_row_complete", lambda *a, **k: True)
+    _, fitted_before, before = hollow_pass.run("before", names, (formula,))
+    assert early == before                                         # toutes les colonnes, au bit près
+    assert (len(fitted), len(fitted_before)) == (2, 4)
 
 
 def _last_bars(root) -> list[pd.Timestamp]:

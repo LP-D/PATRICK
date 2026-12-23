@@ -322,7 +322,7 @@ def test_the_app_does_not_redo_a_pass_the_nightly_task_just_finished_and_shows_i
     live_refresh._refresh_once(db_path)
 
     status = live_refresh.refresh_status()
-    assert calls == ["candidates"]                                               # lus pour savoir si l'un attend une clôture plus récente (ADR 0049)
+    assert calls == ["candidates"]                                               # lus pour savoir si l'un attend une clôture plus récente (ADR 0050)
     assert (status["running"], status["total"], status["done"], status["failed"], status["judged"], status["judged_right"]) == (False, 2958, 2950, 8, 40, 24)
     assert status["finished_at"] == live_refresh.read_pass_state()["finished_at"]
 

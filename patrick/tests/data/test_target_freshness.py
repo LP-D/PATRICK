@@ -254,7 +254,7 @@ def test_the_refusal_has_its_own_failure_cause_with_nothing_to_relaunch():
 
 
 def test_a_forced_ingestion_says_on_which_days_the_target_really_quoted(tmp_path, monkeypatch):
-    """ADR 0049 : le tableau joint a une ligne par jour où UNE série cote ; `predict_live` n'écrit un signal que sur un jour de la cible."""
+    """ADR 0050 : le tableau joint a une ligne par jour où UNE série cote ; `predict_live` n'écrit un signal que sur un jour de la cible."""
     _yahoo(monkeypatch)
     raw = _ingest(DataStore(root=str(tmp_path / "store")), "TFDEAD")
     days = raw.attrs[ingest_module.TARGET_DAYS_ATTR]

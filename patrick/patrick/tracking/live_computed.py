@@ -1,4 +1,4 @@
-"""Jusqu'à quelle clôture chaque modèle a été calculé (`live_computed`, migration 0073, ADR 0049).
+"""Jusqu'à quelle clôture chaque modèle a été calculé (`live_computed`, migration 0073, ADR 0050).
 
 L'application et la tâche de nuit font chacune leur passe de prédictions. Une ligne par run : la dernière séance close dont le signal
 existe, à sa dernière prédiction réussie. Un signal en base ne suffit pas à le dire : il a pu être écrit avant la clôture, sans que rien

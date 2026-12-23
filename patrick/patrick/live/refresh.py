@@ -19,7 +19,7 @@ fini une passe et quand, ou qui en fait une : une autre passe complète terminé
 (12 par défaut, 0 = toujours refaire), ou en cours dans un processus vivant, dispense de refaire les prédictions, tant qu'aucun modèle n'attend
 le calcul d'une clôture plus récente.
 
-Un modèle est calculé une fois après chaque clôture de son marché, par la première passe qui arrive (ADR 0049, 22/12/2026) : `predict_live` note
+Un modèle est calculé une fois après chaque clôture de son marché, par la première passe qui arrive (ADR 0050, 22/12/2026) : `predict_live` note
 la dernière séance dont il a écrit le signal (`tracking/live_computed.py`), et une passe saute les modèles qui ont déjà la dernière clôture. Un
 actif n'est calculé que par un processus à la fois (`_reserved`). La nuit du 21 au 22/12, l'app et la tâche de nuit avaient calculé chacune les 848
 modèles des fonds, 5,7 h de travail en double.
@@ -51,7 +51,7 @@ from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
-from patrick.data.freshness import StaleTargetError
+from patrick.data.freshness import ShortHistoryError, StaleTargetError
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
 from patrick.storage import cache_eviction
 from patrick.system import priority
@@ -83,8 +83,9 @@ class PredictOutcome:
     started_at: str = ""
     finished_at: str = ""
     skipped: bool = False            # le modèle a disparu pendant la passe (champion remplacé, run supprimé) : ni réussite, ni échec
+                                     # (de même pour une cible à l'historique tronqué, `ShortHistoryError`)
     stale_target: bool = False       # sauté parce que sa cible n'a plus de cotation récente (`StaleTargetError`) : idem
-    up_to_date: bool = False         # sauté parce qu'il a déjà été calculé depuis la dernière clôture de son marché (ADR 0049) : idem
+    up_to_date: bool = False         # sauté parce qu'il a déjà été calculé depuis la dernière clôture de son marché (ADR 0050) : idem
 
 
 @dataclass
@@ -379,7 +380,7 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
     progression (affichage de l'avancement dans l'app).
 
     `once_per_close` : sauter les modèles déjà calculés depuis la dernière clôture de leur marché, et réserver chaque actif le temps de son calcul
-    (ADR 0049). Par défaut seulement avec la vraie prédiction, comme `track_failures` ; `False` refait tout (`--force-predictions`).
+    (ADR 0050). Par défaut seulement avec la vraie prédiction, comme `track_failures` ; `False` refait tout (`--force-predictions`).
 
     `track_failures` : noter dans la base (`live_failure`) les modèles qui échouent et effacer la note de ceux qui réussissent ; le conseiller de relance s'en sert
     (suggestion `inputs_lost`). Par défaut seulement avec la vraie prédiction : un `predict_live_fn` injecté (tests) n'écrit jamais dans la base.
@@ -426,7 +427,7 @@ def run_daily_predictions(candidates: list[PredictCandidate], predict_live_fn=No
 
 class _PassLoop:
     """La boucle de `run_daily_predictions` : `step` traite un candidat, `run` les prend dans l'ordre reçu, `run_once_per_close` actif par actif
-    en sautant ceux qui sont à jour (ADR 0049)."""
+    en sautant ceux qui sont à jour (ADR 0050)."""
 
     def __init__(self, total: int, predict_live_fn, db_path: str | None, on_item, track_failures: bool, guard: bool, free_bytes_fn, floor: int,
                  check_every: int, pace, stop_at: datetime | None, clock, conn):
@@ -490,14 +491,16 @@ class _PassLoop:
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
             return PredictOutcome(candidate=candidate, ok=True, detail=detail, started_at=started_at, finished_at=finished_at)
-        except StaleTargetError as exc:
-            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) : pas un défaut du modèle, et le relancer n'y changerait rien.
+        except (StaleTargetError, ShortHistoryError) as exc:
+            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) ou dont il ne sert plus qu'un bout d'historique (CT=F depuis le
+            # 2026-12-10) : pas un défaut du modèle, et le relancer n'y changerait rien.
             # Une ligne au journal, aucune note `live_failure` (elle proposerait une relance sur /sante), la passe continue.
             logger.warning("SKIP  target=%s horizon=%s run_id=%s : %s", candidate.target, candidate.horizon, candidate.run_id, exc)
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
             return PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at,
-                                  finished_at=datetime.now(UTC).isoformat(), skipped=True, stale_target=True)
+                                  finished_at=datetime.now(UTC).isoformat(), skipped=True,
+                                  stale_target=isinstance(exc, StaleTargetError))
         except Exception as exc:
             finished_at = datetime.now(UTC).isoformat()
             if _vanished(exc):
@@ -521,7 +524,7 @@ class _PassLoop:
                 relaunch_stats.record_live_failure(tracker, candidate.run_id, str(exc))
             return PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at, finished_at=finished_at)
 
-    # --- Un calcul par modèle après chaque clôture (ADR 0049) ---
+    # --- Un calcul par modèle après chaque clôture (ADR 0050) ---
 
     def run_once_per_close(self, candidates: list[PredictCandidate]) -> None:
         """Actif par actif, chacun réservé le temps de son calcul. Un actif réservé par un autre processus est laissé pour la fin : ses modèles
@@ -578,7 +581,7 @@ class _PassLoop:
         return due
 
 
-# --- Un calcul par modèle après chaque clôture de son marché (ADR 0049) ------------------------------------------------
+# --- Un calcul par modèle après chaque clôture de son marché (ADR 0050) ------------------------------------------------
 
 RESERVED_POLL_S = 5.0                # entre deux regards sur les actifs réservés par un autre processus
 RESERVED_WAIT_MAX_S = 3600.0         # sans aucun progrès de l'autre processus : bien plus que les modèles d'un actif
@@ -731,7 +734,7 @@ def recent_pass(now: datetime | None = None) -> dict | None:
 
 def useless_pass(candidates: list[PredictCandidate], db_path: str | None = None) -> dict | None:
     """`recent_pass`, sauf qu'une passe récente ne dispense plus de rien si un modèle attend le calcul d'une clôture plus récente : une passe finie
-    à 17 h aurait fait manquer le signal du soir (ADR 0049). Un modèle qui échoue depuis des jours faute de colonnes (`relaunch_stats.live_failure`)
+    à 17 h aurait fait manquer le signal du soir (ADR 0050). Un modèle qui échoue depuis des jours faute de colonnes (`relaunch_stats.live_failure`)
     ne compte pas : il échouerait encore."""
     other = recent_pass()
     if other is None or other["why"] != "recent":

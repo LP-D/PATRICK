@@ -62,7 +62,7 @@ def reason(pred: dict | None, *, trained: bool, suspect: str | None, signal, las
         return "frozen"
     session, latest = _session(pred.get("ts")), _session((last_value or {}).get("session_date"))
     if session is not None and latest is not None:
-        # Un cours en séance ne rend pas le signal de la veille « en retard » : le suivant ne se calcule qu'à la clôture (ADR 0049).
+        # Un cours en séance ne rend pas le signal de la veille « en retard » : le suivant ne se calcule qu'à la clôture (ADR 0050).
         allowed = 0 if (last_value or {}).get("bar_final", True) else IN_SESSION_GRACE_DAYS
         if (latest - session).days > allowed:
             return "stale_prediction"

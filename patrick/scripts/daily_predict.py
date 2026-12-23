@@ -282,7 +282,7 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
     # Une passe complète = une douzaine d'heures de processeur, déjà faite par l'app (ou par la nuit d'avant) : pas refaite (elle n'écrirait aucune
     # nouvelle ligne), mais le pilote automatique et la suite (dérive, AUC regroupée, rapport) tournent comme d'habitude. Seul le passage complet
     # est concerné : `--funds-only` et `--skip-funds` sont des moitiés de passe, toujours faites. Dans tous les cas, un modèle déjà calculé depuis
-    # la dernière clôture de son marché est sauté (ADR 0049), sauf avec `--force-predictions`.
+    # la dernière clôture de son marché est sauté (ADR 0050), sauf avec `--force-predictions`.
     full_pass = not (args.funds_only or args.skip_funds)
     redo = {"once_per_close": False} if args.force_predictions else {}
     other = useless_pass(candidates, args.db_path) if full_pass and not args.force_predictions else None
