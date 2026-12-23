@@ -7,6 +7,13 @@
 
 {% macro info(term, label) %}<button type="button" class="info-icon" data-term="{{ term }}" data-term-label="{{ label }}" aria-label="{{ t('glossary_open_aria', term=label) }}">i</button>{% endmacro %}
 
+{# Comme `metric`, mais la phrase reste visible (jamais repliée derrière le « ? ») : elle dit pourquoi le chiffre manque ou ce qu'il mesure. #}
+{% macro metric_kept(label, value, text, state='neutral') %}<div class="metric">
+  <div class="metric-label">{{ label }}</div>
+  <div class="metric-value pk-mono status-{{ state }}">{{ value }}</div>
+  <div class="metric-reliability hint" data-keep>{{ text }}</div>
+</div>{% endmacro %}
+
 {% block crumb_trail %}{{ crumb(a.name) }}{% endblock %}
 {% block content %}
 <div class="page-header">
@@ -45,11 +52,11 @@
 {% endif %}
 {# AM34, CO34 : sous un an, le rendement de la période au lieu d'un taux annuel extrapolé ; sans taux, la raison #}
 {% if perf.xirr is none %}
-{{ metric(t('pat_xirr_l'), "—", t('pat_xirr_why_' ~ (perf.xirr_reason or 'too_few')), "pending") }}
+{{ metric_kept(t('pat_xirr_l'), "—", t('pat_xirr_why_' ~ (perf.xirr_reason or 'too_few')), "pending") }}
 {% elif perf.annualizable %}
 {{ metric(t('pat_xirr_l'), perf.xirr | pct(2, true), t('pat_xirr'), "neutral") }}
 {% else %}
-{{ metric(t('pat_xirr_l'), perf.xirr_period | pct(2, true), t('pat_xirr_short'), "neutral") }}
+{{ metric_kept(t('pat_mwr_l'), perf.xirr_period | pct(2, true), t('pat_xirr_short')) }}
 {% endif %}
 {% if a.benchmark and perf.benchmark_return is not none %}
 {{ metric("vs " ~ (a.benchmark | iname), perf.excess_vs_benchmark | pct(2, true) if perf.excess_vs_benchmark is not none else "—",

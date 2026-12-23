@@ -10,8 +10,8 @@ def _s(fr: str, en: str) -> dict[str, str]:
 WEALTH_STRINGS: dict[str, dict[str, str]] = {
     # ---- rendements (AM34, CO34)
     "pat_under_year": _s("moins d'un an d'historique : rendement de la période, non annualisé", "less than a year of history: return over the period, not annualised"),
-    "pat_xirr_short": _s("Rendement de la période, pondéré par les capitaux : inclut le calendrier de tes apports. Moins d'un an d'historique, donc pas de taux annuel.",
-                         "Return over the period, money-weighted: includes the timing of your contributions. Less than a year of history, so no annual rate."),
+    "pat_mwr_l": _s("Rendement pondéré par les capitaux", "Money-weighted return"),
+    "pat_xirr_short": _s("Sur la période, pas par an : moins d'un an d'historique.", "Over the period, not per year: less than a year of history."),
     "pat_xirr_why_too_few": _s("Pas de taux : aucun versement ni retrait daté sur ce compte.", "No rate: this account has no dated contribution or withdrawal."),
     "pat_xirr_why_no_outflow": _s("Pas de taux : aucun versement enregistré, seulement des retraits et une valeur finale.", "No rate: no contribution recorded, only withdrawals and a final value."),
     "pat_xirr_why_no_inflow": _s("Pas de taux : des versements, mais ni retrait ni valeur restante.", "No rate: contributions, but no withdrawal and no remaining value."),
