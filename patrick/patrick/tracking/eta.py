@@ -352,6 +352,44 @@ def history(conn: sqlite3.Connection) -> History:
     return built
 
 
+SYNC_MAX_JOBS = 300                 # au-delà, le premier calcul se fait en arrière-plan (4,7 s sur 5 216 jobs, mesuré le 23/12/2026)
+QUICK_JOBS = 60
+
+
+def history_now(conn: sqlite3.Connection) -> History | None:
+    """RA28 : l'historique sans attendre. Déjà en cache, ou assez petit pour être lu tout de suite ; sinon None, et il se calcule en
+    arrière-plan : `quick_history` répond en attendant."""
+    key = str(conn.execute("PRAGMA database_list").fetchone()[2])
+    with _cache_lock:
+        ready = key in _cache
+    if ready or not key:
+        return history(conn)
+    if conn.execute("SELECT COUNT(*) FROM (SELECT 1 FROM job WHERE status = 'done' LIMIT ?)", (SYNC_MAX_JOBS + 1,)).fetchone()[0] <= SYNC_MAX_JOBS:
+        return history(conn)
+    with _cache_lock:
+        start = key not in _rebuilding
+        _rebuilding.add(key)
+    if start:
+        threading.Thread(target=_rebuild_in_background, args=(key,), name="patrick-eta-history", daemon=True).start()
+    return None
+
+
+def quick_history(conn: sqlite3.Connection, idle: list[tuple[float, float]]) -> History:
+    """Une première estimation, sur les `QUICK_JOBS` derniers jobs terminés et par famille seulement (ml / dl / rl), le temps que
+    l'historique complet soit prêt."""
+    buckets: dict[str, _Bucket] = {}
+    for config_json, started_at, finished_at in conn.execute(
+            "SELECT config_json, started_at, finished_at FROM job WHERE status = 'done' ORDER BY rowid DESC LIMIT ?", (QUICK_JOBS,)):
+        start, end = parse_utc(started_at), parse_utc(finished_at)
+        try:
+            cfg = json.loads(config_json)
+        except (TypeError, ValueError):
+            continue
+        if start is not None and end is not None and end > start and isinstance(cfg, dict):
+            buckets.setdefault(family_of(cfg), _Bucket()).totals.append(active_seconds(start, end, idle))
+    return History(version=(), buckets=buckets)
+
+
 # ---------------------------------------------------------------------------------------------------------------- run en cours
 
 def phase_elapsed(conn: sqlite3.Connection, job_id: str, job_start: float, phase: str | None, now: float,

@@ -53,13 +53,6 @@ def measure_pool(conn: sqlite3.Connection, target: str, horizon: int, full_pool:
     return (psi, thresholds) if psi else None
 
 
-def psi_of_pool(conn: sqlite3.Connection, target: str, horizon: int, full_pool: pd.DataFrame, feature_names: list[str],
-                recent_window: int = DRIFT_RECENT_WINDOW) -> dict[str, float] | None:
-    """`{variable: PSI}` de `measure_pool` (sans les seuils)."""
-    measured = measure_pool(conn, target, horizon, full_pool, feature_names, recent_window)
-    return measured[0] if measured else None
-
-
 def record_break(conn: sqlite3.Connection, target: str, horizon: int, close: pd.Series | None, trained_until) -> dict | None:
     """I22 : recherche de rupture de la volatilité de la cible (`drift_policy.structural_break`), enregistrée pour la cellule."""
     if close is None:

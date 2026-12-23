@@ -30,7 +30,7 @@ from patrick.features import pool_cache
 from patrick.pipeline import pause
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage import cache_eviction
-from patrick.system import awake_clock, interprocess_lock, priority
+from patrick.system import awake_clock, interprocess_lock, priority, user_activity
 from patrick.system.keep_awake import keep_awake
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
@@ -382,6 +382,7 @@ def _pause_gate(conn, job_id: str):
         try:
             while jobs_db.pause_requested(conn, job_id):
                 time.sleep(0.5)
+            user_activity.wait_until_quiet(conn, job_id)      # OP16 : quelqu'un se sert du PC (réglage, désactivé par défaut)
         except sqlite3.Error:
             pass
         last[0] = time.monotonic()
@@ -625,8 +626,9 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
     idle_since = time.monotonic()
     print(f"[WORKER] started (pid={pid}, db={db_path})")
     from patrick.desktop import update as app_update
-    from patrick.system import queue_hold
+    from patrick.system import class_budget, queue_hold
     watch = app_update.RestartWatch()
+    gate = class_budget.Gate(time.monotonic)
     while True:
         if queue_hold.held():                         # FO26 : file retenue jusqu'à l'heure choisie ; l'inactivité ne compte pas
             if _leaves_for_update(conn, pid, watch):
@@ -635,9 +637,16 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
             idle_since = time.monotonic()
             time.sleep(max(poll_interval, 5.0))
             continue
-        job = jobs_db.claim_next_job(conn, pid)
+        blocked = gate.blocked(conn)                  # IM25 : classes d'actifs qui ont consommé leurs heures de la semaine
+        job = jobs_db.claim_next_job(conn, pid, blocked)
         if job is None:
             jobs_db.write_heartbeat(conn, pid)
+            if jobs_db.startable_later(conn, blocked):          # même attente qu'une file retenue : la suite part lundi, ou budget relevé
+                if _leaves_for_update(conn, pid, watch):
+                    return
+                idle_since = time.monotonic()
+                time.sleep(max(poll_interval, 5.0))
+                continue
             if time.monotonic() - idle_since > idle_timeout:
                 print(f"[WORKER] idle for {idle_timeout:.0f}s, stopping (pid={pid}).")
                 return
@@ -646,6 +655,7 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
         idle_since = time.monotonic()
         print(f"[WORKER] job {job['job_id']} claimed")
         _run_one_job(conn, job, pid)
+        gate.refresh()
         finished = jobs_db.get_job(conn, job["job_id"]) or {}
         print(f"[WORKER] job {job['job_id']} finished: {finished.get('status')}")
         if _leaves_for_update(conn, pid, watch):      # ce run a fini sur la version qui l'a commencé

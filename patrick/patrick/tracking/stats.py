@@ -341,7 +341,7 @@ def family_of(target: str) -> str:
 
 def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
                         kind: str = "class_specific", family: str = "raw", one_sided: bool = True,
-                        test: str = "brier", method: str = "bh", sidak: str = "effective") -> dict:
+                        test: str = "brier", method: str = "bh", sidak: str = "effective", testable_only: bool = False) -> dict:
     """Phase 6.4 (P6.4) -- FDR correction (Benjamini-Hochberg) across ALL
     targets tested in the run history. Trying several targets and keeping
     the significant one raises the same multiple-testing problem as trying
@@ -402,6 +402,10 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     horizon le plus souvent, prédisent des choses très voisines, et 1 - (1 - p_min)^k les traitait en indépendants (très prudent). Mesuré
     seulement pour les cibles que BH pourrait retenir (retenues quand chaque cible prend son p minimal brut, k = 1) ; une paire sans
     dates communes compte comme indépendante. `"raw"` redonne le k brut. Chaque cible dit `k_effective` (None quand non mesuré).
+
+    `testable_only` (CO30, lot J du 2026-12-23) : seconde lecture, INFORMATIVE -- la famille ne garde que les cibles qui ont une p-value. Les
+    cibles sans test comptent sinon avec p = 1 (prudent : elles ont bien été essayées) ; ici on mesure ce que cette prudence coûte. Tout est
+    refait pour cette famille, y compris les cibles dont le k effectif est mesuré. Défaut `False` : le résultat officiel, inchangé.
 
     Returned counts: `n_tested` = family size m, `n_with_p_value`, `n_by_test` ({"brier", "zero_one"} : cibles par test retenu),
     `n_untestable` (= m - n_with_p_value), `n_selection_biased`,
@@ -470,6 +474,8 @@ def fdr_across_targets(conn: sqlite3.Connection, alpha: float = 0.10,
     for target in per_target:
         test_used.setdefault(target, "zero_one")
     observed = {target: (min(ps), len(ps)) for target, ps in per_target.items()}
+    if testable_only:
+        targets = [t for t in targets if t in observed]
     biased = {t for (t,) in conn.execute(
         "SELECT DISTINCT run.target FROM dm_result JOIN run ON dm_result.run_id = run.run_id "
         f"WHERE dm_result.kind = ? AND dm_result.sample = 'last_wf_fold' AND run.status = 'done' "

@@ -829,6 +829,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "cls_f_alpha": _s("Avec alpha", "With alpha"),
     "cls_f_short": _s("Historique court", "Short history"),
     "cls_col_history": _s("Historique", "History"),
+    "cls_ref_horizon": _s("Mesures comparées à horizon égal : {h}. Un tiret : aucun modèle à cet horizon.", "Metrics compared at the same horizon: {h}. A dash: no model at this horizon."),
     "cls_col_champion": _s("Champion", "Champion"),
     "cls_col_last": _s("Dernier run", "Last run"),
     "cls_years": _s("ans", "years"),

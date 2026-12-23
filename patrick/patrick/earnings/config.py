@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 ENGINE_VERSION = 3                      # à incrémenter quand le calcul des mesures change (invalide le cache)
 RETURN_MODELS = ("market", "market_adjusted", "factor", "sector")
@@ -72,12 +72,3 @@ class EarningsConfig:
 
 
 DEFAULT = EarningsConfig()
-
-
-@dataclass
-class StudyParams:
-    """Réglages d'une carte d'étude. `values` ne contient que les écarts avec les défauts de l'étude."""
-    values: dict = field(default_factory=dict)
-
-    def digest(self) -> str:
-        return hashlib.sha256(json.dumps(self.values, sort_keys=True, default=str).encode()).hexdigest()[:10]

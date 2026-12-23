@@ -13,6 +13,7 @@ import sqlite3
 
 from patrick.config.defaults import ALL_DL_ALGOS
 from patrick.config.target_label import ALPHA_SEP, VALUE_SUFFIX
+from patrick.core.sequences import chunked
 from patrick.tracking import class_balance
 from patrick.tracking.db import status_label
 from patrick.validation import metric_panel, suspicion
@@ -27,11 +28,6 @@ def dm_reading(*, dm_stat, p_value, **fields) -> dict:
     `p_two_sided` et `worse` dit que le modèle a la perte la plus haute."""
     worse = dm_stat is not None and not math.isnan(float(dm_stat)) and float(dm_stat) > 0
     return {**fields, "dm_stat": dm_stat, "p_value": one_sided_better_p(p_value, dm_stat), "p_two_sided": p_value, "worse": worse}
-
-
-def _chunks(items: list, size: int = 500):
-    for start in range(0, len(items), size):
-        yield items[start:start + size]
 
 
 def cited_snapshots(conn: sqlite3.Connection) -> set[str]:
@@ -51,7 +47,7 @@ def latest_live_signals(conn: sqlite3.Connection) -> dict[str, set[str]]:
 def best_trials(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, int]:
     """`{run_id: trial_id}` du meilleur essai (`is_best = 1`, posé à l'export du modèle) des runs donnés."""
     out: dict[str, int] = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         marks = ",".join("?" for _ in chunk)
         out.update(conn.execute(f"SELECT run_id, trial_id FROM trial WHERE run_id IN ({marks}) AND is_best = 1", chunk))
     return out
@@ -64,7 +60,7 @@ def partial_best_trials(conn: sqlite3.Connection, run_ids: list[str]) -> dict[st
     le plus de plis : sans cela un essai de dépistage n'ayant vu qu'un pli, et chanceux, passerait devant les finalistes. Rien n'est écrit :
     c'est une lecture, pour l'affichage."""
     out: dict[str, int] = {}
-    for chunk in _chunks(run_ids, 200):
+    for chunk in chunked(run_ids, 200):
         marks = ",".join("?" for _ in chunk)
         best: dict[str, tuple[int, int, float, int]] = {}
         for run_id, trial_id, n_folds, auc, f1 in conn.execute(
@@ -155,7 +151,7 @@ def batch_fold_series(conn: sqlite3.Connection, best_trial_by_run: dict[str, int
         run_by_trial.setdefault(trial_id, []).append(run_id)
     m_ph = ",".join("?" for _ in metrics)
     trial_ids = list(run_by_trial)
-    for chunk in _chunks(trial_ids):
+    for chunk in chunked(trial_ids):
         t_ph = ",".join("?" for _ in chunk)
         for trial_id, metric, value in conn.execute(
                 f"SELECT trial_id, metric, value FROM fold_metric WHERE trial_id IN ({t_ph}) AND split = 'test' "
@@ -172,7 +168,7 @@ def batch_baseline_metric(conn: sqlite3.Connection, run_ids: list[str], metric: 
                           baseline: str = BENCHMARK_BASELINE) -> dict[str, float]:
     """La mesure `metric` de la référence `baseline` (persistance par défaut) sur les plis de test, par run ; une requête par lot."""
     out: dict[str, float] = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         placeholders = ",".join("?" for _ in chunk)
         out.update({run_id: float(value) for run_id, value in conn.execute(
             f"SELECT run_id, value FROM baseline_metric WHERE run_id IN ({placeholders}) "
@@ -282,7 +278,7 @@ def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: 
     if not run_ids:
         return []
     configs: dict[str, str | None] = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         marks = ",".join("?" for _ in chunk)
         configs.update(conn.execute(f"SELECT run_id, config_json FROM run WHERE run_id IN ({marks})", chunk))
     best = best_trials(conn, run_ids)

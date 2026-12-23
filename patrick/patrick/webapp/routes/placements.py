@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -25,6 +25,8 @@ from patrick.placements import (
     service,
     stats,
     store,
+    tax_rules,
+    tools,
 )
 from patrick.tabular import detect, reader
 from patrick.webapp.i18n import core as i18n
@@ -77,6 +79,32 @@ class SettingsBody(BaseModel):
     cash: str | None = None
     set_cash: bool = False                       # distingue « ne pas toucher » de « aucun fonds monétaire » (cash = null)
     excluded: dict[str, bool] | None = None
+
+
+class ToolBody(BaseModel):
+    """Allocation du dernier résultat sur laquelle porte un outil ; les montants voyagent dans le corps, jamais dans l'adresse."""
+    portfolio: str
+    centering: Literal["prudent", "historique"] = "prudent"
+    approx: bool = False
+
+
+class LumpBody(ToolBody):
+    amount: float = Field(10_000, gt=0, le=1e9)
+    spread_months: int = Field(12, ge=2, le=60)
+    hold_months: int = Field(60, ge=6, le=240)
+
+
+class WithdrawalBody(ToolBody):
+    capital: float = Field(100_000, gt=0, le=1e9)
+    monthly: float = Field(400, ge=0, le=1e8)
+    inflation: float = Field(2.0, ge=-5, le=20)
+    years: int = Field(25, ge=1, le=40)
+
+
+class SavingBody(ToolBody):
+    initial: float = Field(0, ge=0, le=1e9)
+    monthly: float = Field(0, ge=0, le=1e8)
+    years: int = Field(10, ge=1, le=service.MAX_HORIZON)
 
 
 def _problem(exc: Exception, status: int = 400) -> HTTPException:
@@ -198,7 +226,7 @@ def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Reque
     @app.get("/api/placements/catalog")
     def catalog():
         """Enveloppes et leurs paramètres par défaut, catégories, rôles et types de valeurs reconnus (pour les formulaires de la page)."""
-        return {"envelopes": envelopes.ENVELOPES, "bounds": envelopes.BOUNDS, "categories": list(envelopes.CATEGORIES), "roles": list(envelopes.ROLES),
+        return {"envelopes": envelopes.ENVELOPES, "rules": tax_rules.RULES, "bounds": envelopes.BOUNDS, "categories": list(envelopes.CATEGORIES), "roles": list(envelopes.ROLES),
                 "kinds": list(detect.KINDS), "objectives": list(optimize.OBJECTIVES), "default_objectives": list(optimize.DEFAULT_OBJECTIVES),
                 "max_horizon": service.MAX_HORIZON, "contrib_defaults": envelopes.CONTRIB_DEFAULTS}
 
@@ -243,6 +271,29 @@ def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Reque
                                 reopt_months=body.reopt_months, min_train=body.min_train)
         params.validate()
         return jobs.snapshot(jobs.start(dataset_id, params))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/lump")
+    @_guard
+    def tool_lump(dataset_id: str, body: LumpBody):
+        return JSONResponse(tools.run_lump(tools.context(dataset_id, body.portfolio), body.amount, body.spread_months, body.hold_months))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/withdrawal")
+    @_guard
+    def tool_withdrawal(dataset_id: str, body: WithdrawalBody):
+        return JSONResponse(tools.run_withdrawal(tools.context(dataset_id, body.portfolio), body.capital, body.monthly, body.inflation, body.years,
+                                                 body.centering, body.approx))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/frontier")
+    @_guard
+    def tool_frontier(dataset_id: str, body: ToolBody):
+        return JSONResponse(tools.run_frontier(tools.context(dataset_id, body.portfolio)))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/saving")
+    @_guard
+    def tool_saving(dataset_id: str, body: SavingBody):
+        if body.initial + body.monthly <= 0:
+            raise service.AnalysisError("Indiquez un versement initial ou mensuel.")
+        return JSONResponse(tools.run_saving(tools.context(dataset_id, body.portfolio), body.initial, body.monthly, body.years, body.centering, body.approx))
 
     @app.get("/api/placements/jobs/{job_id}")
     def job_status(job_id: str):

@@ -174,13 +174,6 @@ def zone_of(key: str) -> ZoneInfo | None:
     return ZoneInfo(periods[-1].tz) if periods else None
 
 
-def regular_open_utc(key: str, session_date: date) -> datetime | None:
-    sched = schedule_on(key, session_date)
-    if sched is None:
-        return None
-    return datetime.combine(session_date, sched.open, tzinfo=ZoneInfo(sched.tz)).astimezone(UTC)
-
-
 def regular_close_utc(key: str, session_date: date) -> datetime | None:
     """Fin de la séance principale de `session_date` en UTC, heure d'été et changements d'horaires compris."""
     sched = schedule_on(key, session_date)
@@ -231,9 +224,3 @@ def in_evening_overnight(key: str, now: datetime) -> bool:
     local = now.astimezone(zone)
     nxt = schedule_on(key, local.date() + timedelta(days=1))
     return bool(nxt and nxt.overnight and local.time() >= nxt.overnight[0])
-
-
-def changes_for(key: str) -> list[tuple[date, str]]:
-    """Changements d'horaires connus d'une place (ou de la classe `equities_us` pour `us`)."""
-    wanted = "us" if key in ("us", "equities_us") else key
-    return [(day, text) for day, venue, text in CHANGES if venue == wanted]

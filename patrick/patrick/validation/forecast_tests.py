@@ -119,3 +119,66 @@ def pesaran_timmermann(y_up, pred_up, h: int = 1) -> dict:
     stat = (p_hat - p_star) / np.sqrt(var)
     out["stat"], out["p_value"] = round(float(stat), 4), round(float(stats.norm.sf(stat)), 6)
     return out
+
+
+def _aligned(*arrays) -> list[np.ndarray] | None:
+    cols = [np.asarray(a, dtype=float).ravel() for a in arrays]
+    if len({len(c) for c in cols}) != 1:
+        return None
+    keep = np.logical_and.reduce([np.isfinite(c) for c in cols])
+    return [c[keep] for c in cols]
+
+
+def encompassing_test(y_up, p_champion, p_challenger, h: int = 1) -> dict:
+    """Test d'englobement (Harvey, Leybourne et Newbold 1998 ; QT18, lot J) : H0 = le champion contient déjà toute l'information du
+    challenger, aucun mélange des deux ne fait mieux que lui. Unilatéral : un rejet dit que le challenger sait quelque chose de plus.
+
+    Écart testé : `e1 · (e1 - e2) = (y - p1) · (p2 - p1)`, de moyenne nulle sous H0, avec la variance et la correction du Diebold-Mariano
+    (ADR 0042). Rend `stat`, `p_value`, `weight` (poids du challenger dans le meilleur mélange au sens du Brier, borné à [0, 1]), `n`.
+    Limite : un champion mal calibré est aussi rejeté, car un mélange corrige alors son excès de confiance."""
+    from patrick.validation.diebold_mariano import diebold_mariano
+
+    out = {"stat": _NAN, "p_value": _NAN, "weight": _NAN, "n": 0}
+    cols = _aligned(y_up, p_champion, p_challenger)
+    if cols is None:
+        return {**out, "untestable_reason": "misaligned"}
+    y, p1, p2 = cols
+    d = (y - p1) * (p2 - p1)
+    out["n"] = len(d)
+    spread = float(((p2 - p1) ** 2).sum())
+    if spread > 0:
+        out["weight"] = round(float(np.clip(d.sum() / spread, 0.0, 1.0)), 4)
+    res = diebold_mariano(d, np.zeros(len(d)), h)
+    if res.get("untestable_reason"):
+        return {**out, "untestable_reason": res["untestable_reason"]}
+    stat, p = float(res["dm_stat"]), float(res["p_value"])
+    one_sided = 1.0 if spread == 0 else (p / 2 if stat > 0 else 1 - p / 2)
+    return {**out, "stat": stat, "p_value": round(one_sided, 4)}
+
+
+def murphy_diagram(y_up, p_a, p_b, n_theta: int = 99) -> dict:
+    """Diagramme de Murphy (Ehm, Gneiting, Jordan et Krüger 2016 ; QT17, lot J) de deux probabilités de hausse.
+
+    Toute fonction de perte cohérente est un mélange de pertes élémentaires, une par seuil θ : agir quand P(hausse) dépasse θ coûte θ si le
+    cours baisse, ne pas agir coûte 1 - θ s'il monte. Un modèle dont la courbe est partout la plus basse gagne donc quelle que soit la
+    perte retenue ; deux courbes qui se croisent disent que le gagnant dépend du seuil. Deux fois l'aire sous la courbe = le Brier.
+
+    LECTURE DESCRIPTIVE : aucune p-value, un écart entre les courbes peut être du bruit. `verdict` : `a_never_worse`, `b_never_worse`,
+    `crossing` ou `same`."""
+    theta = (np.arange(n_theta) + 0.5) / n_theta
+    cols = _aligned(y_up, p_a, p_b)
+    empty = {"theta": theta.tolist(), "score_a": [], "score_b": [], "share_a_better": None, "share_b_better": None, "verdict": None, "n": 0}
+    if cols is None or len(cols[0]) == 0:
+        return empty
+    y, a, b = cols
+
+    def curve(p: np.ndarray) -> np.ndarray:
+        n = len(p)
+        down, up = np.sort(p[y < 0.5]), np.sort(p[y >= 0.5])
+        return (theta * (len(down) - np.searchsorted(down, theta, side="right")) + (1 - theta) * np.searchsorted(up, theta, side="right")) / n
+
+    sa, sb = curve(a), curve(b)
+    better_a, better_b = float((sa < sb - 1e-12).mean()), float((sb < sa - 1e-12).mean())
+    verdict = ("same" if better_a == better_b == 0 else "a_never_worse" if better_b == 0 else "b_never_worse" if better_a == 0 else "crossing")
+    return {"theta": theta.tolist(), "score_a": sa.tolist(), "score_b": sb.tolist(), "share_a_better": better_a, "share_b_better": better_b,
+            "verdict": verdict, "n": len(y)}

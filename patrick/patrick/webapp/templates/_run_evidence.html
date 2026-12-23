@@ -1,4 +1,6 @@
-{# D1 (2026-12-08) : Sharpe déflaté et MCS du bandeau « niveau de preuve » (chargés après la page). #}
+{# D1 (2026-12-08) : Sharpe déflaté et MCS du bandeau « niveau de preuve » (chargés après la page). AF33 (lot J) : verdicts en clair, chiffres en bulle. #}
 {% from "_components.html" import status_badge %}
-{% if dsr is not none %}{{ status_badge(t('ev_dsr', v='%.2f' | format(dsr)), 'ok' if dsr >= 0.95 else ('warning' if dsr < 0.5 else 'neutral')) }}{% else %}{{ status_badge(t('ev_dsr_none'), 'disabled') }}{% endif %}
-{% if in_set is true %}{{ status_badge(t('ev_mcs_in', k=mcs.mcs.included | length, m=mcs.n_models), 'ok') }}{% elif in_set is false %}{{ status_badge(t('ev_mcs_out', k=mcs.mcs.included | length, m=mcs.n_models), 'warning') }}{% else %}{{ status_badge(t('ev_mcs_none'), 'disabled') }}{% endif %}
+{% from "_evidence_verdict.html" import verdict %}
+{% if blocks is not none and blocks < min_blocks %}{{ verdict(t('evv_blocks_no'), 'warning', t('evv_blocks', b=(blocks | num(1)), m=min_blocks)) }}{% endif %}
+{% if dsr is not none %}{% set s = 'ok' if dsr >= 0.95 else ('warning' if dsr < 0.5 else 'neutral') %}{{ verdict(t('evv_dsr_' ~ s), s, t('ev_dsr', v='%.2f' | format(dsr))) }}{% else %}{{ status_badge(t('ev_dsr_none'), 'disabled') }}{% endif %}
+{% if in_set is not none %}{{ verdict(t('evv_mcs_in' if in_set else 'evv_mcs_out'), 'ok' if in_set else 'warning', t('ev_mcs_in' if in_set else 'ev_mcs_out', k=mcs.mcs.included | length, m=mcs.n_models)) }}{% else %}{{ status_badge(t('ev_mcs_none'), 'disabled') }}{% endif %}

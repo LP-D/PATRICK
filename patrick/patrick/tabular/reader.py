@@ -22,7 +22,6 @@ MAX_SHEETS = 40
 SEPARATORS = (";", ",", "\t", "|")
 TEXT_EXT = (".csv", ".txt", ".tsv", ".prn")
 EXCEL_EXT = (".xlsx", ".xlsm")
-ALL_EXT = TEXT_EXT + EXCEL_EXT + (".xls", ".ods")
 
 
 class TabularError(ValueError):

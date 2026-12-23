@@ -45,3 +45,38 @@ def test_reproduce_replays_the_stored_config_on_its_snapshot_in_a_fresh_folder(t
     assert seen == {"snapshot": "snap1", "out_dir": str(work), "db": str(work / "patrick.db")}
     with pytest.raises(ValueError, match="pas vide"):
         repro.reproduce(src, "run-a", str(work), run_fn=fake_run)
+
+
+def test_stability_replays_each_seed_apart_and_logs_the_holdout_reads(tmp_path, monkeypatch):
+    """AM27 (lot J) : une base et un dossier par graine, vrai cache intact, lectures du contrôle final inscrites dans la base d'origine."""
+    import os
+
+    monkeypatch.setenv("PATRICK_FEATURE_CACHE_ROOT", "le-vrai-cache")
+    src = trackdb.connect(str(tmp_path / "src.db"))
+    _fill(src, "run-a")
+    seen = []
+
+    def fake_run(config, snapshot_id=None, db_path=None):
+        seen.append((config.output.seed, snapshot_id, os.environ["PATRICK_FEATURE_CACHE_ROOT"]))
+        new = trackdb.connect(db_path)
+        _fill(new, f"r{config.output.seed}")
+        tid = new.execute("SELECT trial_id FROM trial").fetchone()[0]
+        new.execute("UPDATE fold_metric SET value = 0.5 + ? WHERE metric = 'AUC_dir'", (0.01 * len(seen),))
+        if len(seen) == 3:
+            new.execute("UPDATE prediction SET y_pred = 0 WHERE ts = '2024-01-02'")
+        trackdb.add_predictions(new, tid, 0, "holdout", ["2025-01-02"], [2], [2], p_up=[0.6])
+        new.commit()
+        new.close()
+
+    work = tmp_path / "work"
+    out = repro.stability(src, "run-a", str(work), n_seeds=3, run_fn=fake_run)
+    seeds = [s for s, *_ in seen]
+    assert seeds == [seeds[0], seeds[0] + 1, seeds[0] + 2]
+    assert {s for _, s, _ in seen} == {"snap1"} and all(str(work) in cache for *_, cache in seen)
+    assert os.environ["PATRICK_FEATURE_CACHE_ROOT"] == "le-vrai-cache"
+    assert out["spread"]["AUC_dir"]["mean"] == pytest.approx(0.52) and out["spread"]["AUC_dir"]["sd"] == pytest.approx(0.01)
+    assert out["same_direction"] == pytest.approx((1 + 0.5 + 0.5) / 3)
+    assert src.execute("SELECT purpose, COUNT(*) FROM holdout_access GROUP BY purpose").fetchall() == [("diagnostic", 3)]
+    assert src.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 1
+    with pytest.raises(ValueError, match="pas vide"):
+        repro.stability(src, "run-a", str(work), run_fn=fake_run)

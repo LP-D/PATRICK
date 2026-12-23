@@ -30,8 +30,6 @@ import pandas as pd
 import pytest
 
 from patrick.features.regime_detection import (
-    RegimeFragmentationError,
-    check_regime_fragmentation,
     detect_regime,
     select_n_states_bic,
 )
@@ -160,26 +158,6 @@ def test_select_n_states_bic_reports_all_candidates_with_increasing_params():
     scores = select_n_states_bic(x, candidates=(2, 3, 4), seed=42)
     assert set(scores.keys()) == {2, 3, 4}
     assert scores[2]["n_params"] < scores[3]["n_params"] < scores[4]["n_params"]
-
-
-def test_fragmentation_guardrail_hard_blocks_on_an_artificially_rare_regime():
-    idx = pd.bdate_range("2015-01-01", periods=2000)
-    # 1995 jours "calme", 5 jours "stress" -- horizon 10 : bien en-dessous du
-    # seuil ~8.33x meme pour l'ensemble complet, a fortiori pour 5 jours.
-    labels = ["calme"] * 1995 + ["stress"] * 5
-    regime = pd.Series(labels, index=idx)
-
-    with pytest.raises(RegimeFragmentationError):
-        check_regime_fragmentation(regime, horizon=10)
-
-
-def test_fragmentation_guardrail_passes_when_every_regime_has_enough_history():
-    idx = pd.bdate_range("2015-01-01", periods=20000)
-    labels = ["calme"] * 10000 + ["normal"] * 8000 + ["stress"] * 2000
-    regime = pd.Series(labels, index=idx)
-
-    result = check_regime_fragmentation(regime, horizon=10)
-    assert all(r.feasible for r in result.values())
 
 
 def test_detect_regime_rejects_invalid_threshold_mode():

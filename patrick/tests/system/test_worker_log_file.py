@@ -62,7 +62,7 @@ def test_worker_writes_its_log_next_to_the_db(tmp_path, db_path):
 
 
 def test_worker_logs_the_traceback_when_its_loop_crashes(tmp_path, db_path, monkeypatch):
-    def boom(conn, pid):
+    def boom(conn, pid, blocked=()):
         raise RuntimeError("boom in claim")
 
     monkeypatch.setattr(worker_module.jobs_db, "claim_next_job", boom)

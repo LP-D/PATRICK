@@ -147,6 +147,8 @@
             mark(rs);
             vis.forEach(function (s) { PK.line(rs, ms, rsh[s[0]], { color: s[2], width: 1.3 }); });
             host.appendChild(titled(T("ra_eq_rs"), rs.node, T("ra_eq_rs_hint")));
+            var gains = H.foldGains && H.foldGains(d, ms, rets.long_short, rets.buy_hold);
+            if (gains) host.appendChild(gains);
             var periods = [["all", 0, N], ["test", 0, Math.min(iHold, N)], ["holdout", iHold, Math.min(iLive, N)]].filter(function (p) { return p[2] - p[1] > 20; });
             var rows = [];
             STRAT.forEach(function (s) {

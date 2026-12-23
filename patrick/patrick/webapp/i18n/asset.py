@@ -61,7 +61,6 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "val_dcf": _s("DCF à {g} de croissance par an : {v} par action, soit {u} par rapport au cours",
                   "DCF at {g} growth a year: {v} per share, {u} versus the price"),
     "val_growth_label": _s("Hypothèse de croissance annuelle", "Annual growth assumption"),
-    "val_apply": _s("Recalculer", "Recompute"),
     "val_grid": _s("Sensibilité : valeur par action selon le taux (lignes) et la croissance (colonnes)",
                    "Sensitivity: value per share by discount rate (rows) and growth (columns)"),
     "val_reason_missing": _s("DCF impossible : flux de trésorerie, valeur d'entreprise ou nombre d'actions manquant.",
@@ -209,6 +208,3 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "cls_signals_hint": _s("Un repère par horizon (1 à 10 jours) : ▲ hausse, ▼ baisse, doublé si le mouvement est fort. Survole pour le détail.",
                            "One marker per horizon (1 to 10 days): ▲ up, ▼ down, doubled for a strong move. Hover for the detail."),
 }
-
-# Clés lues par le navigateur (`window.I18N`) : aucune pour l'instant, les libellés des signaux sont posés par le serveur.
-ASSET_JS_KEYS: tuple[str, ...] = ()

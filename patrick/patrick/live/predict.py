@@ -573,8 +573,8 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         row = conn.execute(
             "SELECT y_pred, y_proba, p_up FROM prediction "
             "WHERE trial_id = ? AND ts = ? AND split = ?", (best["trial_id"], str(last_ts), split)).fetchone()
-        if row and split == "live" and config.objective.target_source == "yfinance":
-            live_computed.record(conn, run_id, str(last_ts.date()))          # sans signal de cette séance (historique trop court...), le modèle reste à faire
+        if row and config.objective.target_source == "yfinance":
+            live_computed.record(conn, live_computed.key(run_id, split), str(last_ts.date()))          # sans signal de cette séance (historique trop court...), le modèle reste à faire
         y_pred, y_proba, p_up_now = (int(row[0]), row[1], row[2]) if row else (None, None, None)
         return {"run_id": run_id, "trial_id": best["trial_id"], "ts": str(last_ts),
                 "y_pred": y_pred, "y_proba": y_proba, "p_up": p_up_now,

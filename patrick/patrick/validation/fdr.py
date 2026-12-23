@@ -15,6 +15,8 @@ builds this dict from `dm_result`/`run`.
 """
 from __future__ import annotations
 
+import numpy as np
+
 from patrick.core.numeric import is_nan
 
 
@@ -66,3 +68,31 @@ def benjamini_hochberg(p_values: dict[str, float], alpha: float = 0.10, method: 
         "n_raw_significant": n_raw_sig, "n_bh_significant": n_bh_sig,
         "results": results,
     }
+
+
+def lord_plus_plus(p_values: list[float], alpha: float = 0.10) -> list[dict]:
+    """QT23 (lot J, 2026-12-23) : taux de fausses découvertes EN LIGNE (LORD++, Ramdas, Yang, Wainwright et Jordan 2017).
+
+    Benjamini-Hochberg attend d'avoir tous les tests ; les duels, eux, arrivent un par un et leurs décisions ne se reprennent pas. LORD++ donne à
+    chaque test son propre seuil au moment où il arrive : un petit budget au départ, qui s'use de test en test et se recharge à chaque
+    découverte. `p_values` : dans l'ordre d'arrivée. Rend `[{p_value, level, discovery}]`, `level` = seuil du test à sa date.
+    La garantie suppose des tests indépendants ; ceux des duels partagent des dates de marché, le taux réel est simulé dans
+    `tests/validation/test_lot_j_sequential.py`."""
+    m = len(p_values)
+    if m == 0:
+        return []
+    j = np.arange(1, max(m, 10_000) + 1, dtype=float)
+    gamma = np.log(np.maximum(j, 2)) / (j * np.exp(np.sqrt(np.log(j))))
+    gamma /= gamma.sum()
+    w0 = alpha / 2
+    found: list[int] = []
+    out = []
+    for t, p in enumerate(p_values):
+        level = w0 * gamma[t]
+        if found:
+            level += (alpha - w0) * gamma[t - found[0] - 1] + alpha * sum(gamma[t - f - 1] for f in found[1:])
+        hit = bool(p <= level)
+        if hit:
+            found.append(t)
+        out.append({"p_value": float(p), "level": float(level), "discovery": hit})
+    return out

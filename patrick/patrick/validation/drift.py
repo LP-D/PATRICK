@@ -26,7 +26,6 @@ continuous monitor.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 
@@ -37,19 +36,6 @@ import numpy as np
 # the `fdr_alpha` family) -- overridable per call, not a DB config row.
 PSI_WARN_THRESHOLD = 0.1
 PSI_ALERT_THRESHOLD = 0.25
-
-# Below this many recent feature observations, a PSI computed against them
-# is noise, not signal -- mirrors the "gated behind a minimum sample size"
-# spirit of `tracking.history.LIVE_HIT_RATE_WARNING_THRESHOLD`'s own
-# `_MIN_DIRECTION_SAMPLES` gate.
-MIN_OBS_FOR_DATA_DRIFT = 30
-
-# Below this many resolved (realized) predictions, a Page-Hinkley read is
-# unreliable -- matches `tracking.history.LIVE_HIT_RATE_WINDOW` (30), the
-# existing rolling-hit-rate window this module's concept-drift signal is a
-# more sensitive companion to (a static <0.5 threshold vs. an actual
-# change-point test).
-MIN_HITS_FOR_CONCEPT_DRIFT = 30
 
 # Page-Hinkley: `delta` (tolerated rise of the error rate, the CUSUM
 # allowance) and `lambda_threshold` (cumulative deviation that triggers).
@@ -248,59 +234,3 @@ def adwin_test(hits: Sequence[int], delta: float = ADWIN_DELTA, min_side: int = 
                        rate_after=round(float(m1[k]), 4))
             break
     return out
-
-
-@dataclass(frozen=True)
-class DriftBadge:
-    symbol: str
-    horizon: int
-    psi: float | None
-    data_drift_status: str  # "stable" | "attention" | "significant" | "insufficient_data"
-    concept_drift_detected: bool | None
-    concept_drift_ph_value: float | None
-    state: str  # "insufficient_data" | "provisional" | "confirmed"
-    reason: str
-
-
-def compute_drift_badge(symbol: str, horizon: int, reference: Sequence[float],
-                         recent: Sequence[float], realized_hits: Sequence[int],
-                         psi_bins: int = 10, psi_warn: float = PSI_WARN_THRESHOLD,
-                         psi_alert: float = PSI_ALERT_THRESHOLD,
-                         min_recent_obs: int = MIN_OBS_FOR_DATA_DRIFT,
-                         min_hits: int = MIN_HITS_FOR_CONCEPT_DRIFT) -> DriftBadge:
-    """Combines both signals into one badge per (symbol, horizon). `state`
-    is the UI-visible distinction the design calls for: `insufficient_data`
-    (not even a trustworthy PSI yet), `provisional` (data drift known,
-    target not realized in enough volume for concept drift),
-    `confirmed` (both signals known)."""
-    recent = np.asarray(recent, dtype=float)
-    if len(recent) < min_recent_obs:
-        return DriftBadge(
-            symbol=symbol, horizon=horizon, psi=None, data_drift_status="insufficient_data",
-            concept_drift_detected=None, concept_drift_ph_value=None, state="insufficient_data",
-            reason=(f"Seulement {len(recent)} observation(s) recente(s) pour {symbol} -- "
-                    f"{min_recent_obs} requises pour un PSI fiable."),
-        )
-
-    psi = population_stability_index(reference, recent, bins=psi_bins)
-    status = data_drift_status(psi, psi_warn, psi_alert)
-
-    if len(realized_hits) < min_hits:
-        return DriftBadge(
-            symbol=symbol, horizon=horizon, psi=psi, data_drift_status=status,
-            concept_drift_detected=None, concept_drift_ph_value=None, state="provisional",
-            reason=(f"Data drift calculable (PSI={psi:.3f}, {status}) mais cible pas encore "
-                    f"realisee en volume suffisant ({len(realized_hits)}/{min_hits}) pour le "
-                    f"concept drift -- badge provisoire tant que l'horizon ({horizon}j) n'est "
-                    "pas ecoule sur assez de predictions."),
-        )
-
-    ph = page_hinkley_test(realized_hits)
-    return DriftBadge(
-        symbol=symbol, horizon=horizon, psi=psi, data_drift_status=status,
-        concept_drift_detected=ph["drift_detected"], concept_drift_ph_value=ph["ph_value"],
-        state="confirmed",
-        reason=(f"Data drift : PSI={psi:.3f} ({status}). Concept drift (Page-Hinkley sur "
-                f"{ph['n']} predictions realisees) : "
-                f"{'detecte' if ph['drift_detected'] else 'non detecte'}."),
-    )

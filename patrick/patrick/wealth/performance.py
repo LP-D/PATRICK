@@ -41,6 +41,7 @@ construction -- it dilutes risk, it is not dropped from the weights.
 """
 from __future__ import annotations
 
+import bisect
 from collections.abc import Callable
 
 import numpy as np
@@ -74,23 +75,54 @@ def term_deposit_value(principal: float, rate: float, start: str, maturity: str,
     return principal * (1.0 + float(rate) * max(days, 0) / 365.0)
 
 
+def _last_position(series: pd.Series, day) -> int:
+    """Position of the last quote up to `day` (-1: none). Bisection on
+    sorted dates: filtering the whole history on each day of the valuation
+    was 99 % of its time (OP35). Unsorted dates: last row up to `day`."""
+    index = series.index
+    if index.is_monotonic_increasing:
+        return int(index.searchsorted(pd.Timestamp(day), side="right")) - 1
+    hits = np.flatnonzero(np.asarray(index <= day))
+    return int(hits[-1]) if len(hits) else -1
+
+
 def _price_at(series: pd.Series | None, day: pd.Timestamp) -> float | None:
     if series is None or series.empty:
         return None
-    s = series[series.index <= day]
-    return float(s.iloc[-1]) if len(s) else None
+    i = _last_position(series, day)
+    return float(series.iat[i]) if i >= 0 else None
 
 
-def _quote(series: pd.Series | None, day, pos: Position) -> float | None:
+class DailyQuotes:
+    """Closes of one symbol read day after day by `valuation_series`: dates
+    as integers, once, instead of pandas on each of the days x positions
+    reads. Same answer as `_quote` on the sorted series."""
+
+    def __init__(self, series: pd.Series):
+        s = series.dropna().sort_index()
+        self.empty = s.empty
+        self._dates = pd.DatetimeIndex(s.index).as_unit("ns").asi8.tolist()
+        self._closes = s.to_numpy(float).tolist()
+
+    def last(self, day, not_before: str | None) -> float | None:
+        i = bisect.bisect_right(self._dates, pd.Timestamp(day).value) - 1
+        if i < 0 or (not_before and self._dates[i] < pd.Timestamp(not_before).value):
+            return None
+        return self._closes[i]
+
+
+def _quote(series: pd.Series | DailyQuotes | None, day, pos: Position) -> float | None:
     """Last close up to `day`, unless the position traded after it (a close
     missing on the trade day: DCAM.PA on 2026-11-26): the trade price is
     then the fresher information -- None, the caller uses it."""
     if series is None or series.empty:
         return None
-    s = series[series.index <= day]
-    if not len(s) or (pos.last_trade_ts and s.index[-1] < pd.Timestamp(pos.last_trade_ts)):
+    if isinstance(series, DailyQuotes):
+        return series.last(day, pos.last_trade_ts)
+    i = _last_position(series, day)
+    if i < 0 or (pos.last_trade_ts and series.index[i] < pd.Timestamp(pos.last_trade_ts)):
         return None
-    return float(s.iloc[-1])
+    return float(series.iat[i])
 
 
 _YIELD_MEMO: dict[tuple, float | None] = {}
@@ -109,7 +141,7 @@ def _trade_yield(pos: Position) -> float | None:
     return _YIELD_MEMO[key]
 
 
-def bond_quote(pos: Position, series: pd.Series | None, day) -> tuple[float, str]:
+def bond_quote(pos: Position, series: pd.Series | DailyQuotes | None, day) -> tuple[float, str]:
     """(clean price as a fraction of nominal, its source) of a bond on `day`."""
     px = _quote(series, day, pos)
     if px is not None:
@@ -147,7 +179,7 @@ def position_value(pos: Position, series: pd.Series | None, day) -> dict:
     return {"value": pos.quantity * (price or 0.0), "price": price, "source": source, "accrued": None, "ytm": None}
 
 
-def _unit_value(pos: Position, series: pd.Series | None, day) -> float:
+def _unit_value(pos: Position, series: pd.Series | DailyQuotes | None, day) -> float:
     """Value of one unit of the position on `day` (a bond: clean price +
     accrued interest per unit of nominal)."""
     if pos.is_bond:
@@ -177,12 +209,12 @@ def valuation_series(movements: list[dict], prices: PriceProvider, start=None, e
             continue
         by_day.setdefault(days[pos], []).append(mv)
 
-    series_cache: dict[str, pd.Series | None] = {}
+    series_cache: dict[str, DailyQuotes | None] = {}
 
-    def series_of(symbol: str) -> pd.Series | None:
+    def series_of(symbol: str) -> DailyQuotes | None:
         if symbol not in series_cache:
             s = prices(symbol)
-            series_cache[symbol] = s.dropna().sort_index() if s is not None else None
+            series_cache[symbol] = DailyQuotes(s) if s is not None else None
         return series_cache[symbol]
 
     state = LedgerState()
@@ -225,21 +257,26 @@ def time_weighted_returns(val: pd.DataFrame) -> pd.Series:
     return pd.Series(out, index=val.index).dropna()
 
 
-def xirr(flows: list[tuple], lo: float = -0.9999, hi: float = 10.0) -> float | None:
-    """Annual money-weighted rate; `flows` = [(date, amount)] from the
-    investor's side (outflow < 0). None if not bracketed (all flows the
-    same sign, or no root in [lo, hi])."""
-    if len(flows) < 2:
-        return None
+XIRR_LO, XIRR_HI = -0.9999, 10.0
+
+
+def _npv(flows: list[tuple]) -> tuple[np.ndarray, np.ndarray, Callable[[float], float]]:
+    """(years since the first flow, amounts, net present value at an annual rate)."""
     t0 = min(pd.Timestamp(d) for d, _ in flows)
     years = np.array([(pd.Timestamp(d) - t0).days / 365.0 for d, _ in flows])
     amounts = np.array([float(a) for _, a in flows])
+    return years, amounts, lambda r: float(np.sum(amounts / (1.0 + r) ** years))
+
+
+def xirr(flows: list[tuple], lo: float = XIRR_LO, hi: float = XIRR_HI) -> float | None:
+    """Annual money-weighted rate; `flows` = [(date, amount)] from the
+    investor's side (outflow < 0). None if not bracketed (all flows the
+    same sign, or no root in [lo, hi]); `xirr_reason` says which."""
+    if len(flows) < 2:
+        return None
+    _, amounts, npv = _npv(flows)
     if not (amounts > 0).any() or not (amounts < 0).any():
         return None
-
-    def npv(r: float) -> float:
-        return float(np.sum(amounts / (1.0 + r) ** years))
-
     try:
         f_lo, f_hi = npv(lo), npv(hi)
         if f_lo * f_hi > 0:
@@ -247,6 +284,34 @@ def xirr(flows: list[tuple], lo: float = -0.9999, hi: float = 10.0) -> float | N
         return float(_scipy_optimize.brentq(npv, lo, hi, xtol=1e-10, maxiter=200))
     except (ValueError, OverflowError, FloatingPointError):
         return None
+
+
+def xirr_reason(flows: list[tuple], lo: float = XIRR_LO, hi: float = XIRR_HI) -> str | None:
+    """Why `xirr` has no answer, as a code (None when it has one):
+    `too_few` (no dated contribution), `no_outflow` / `no_inflow` (money on
+    one side only), `same_day` (no time elapsed: no annual rate), `too_high`
+    / `too_low` (rate outside [lo, hi], typically a few days old account),
+    `several_signs` (contributions and withdrawals alternate: no single
+    rate)."""
+    if xirr(flows, lo, hi) is not None:
+        return None
+    if len(flows) < 2:
+        return "too_few"
+    years, amounts, npv = _npv(flows)
+    if not (amounts < 0).any():
+        return "no_outflow"
+    if not (amounts > 0).any():
+        return "no_inflow"
+    if not years.any():
+        return "same_day"
+    signs = np.sign(amounts[np.argsort(years, kind="stable")])
+    signs = signs[signs != 0]
+    if (np.diff(signs) != 0).sum() > 1:
+        return "several_signs"
+    return "too_high" if npv(hi) > 0 else "too_low"
+
+
+ANNUALIZE_MIN_DAYS = 365          # below one year an annual rate extrapolates: the page shows the period's return
 
 
 def _annualize(total: float, n_days: int) -> float | None:
@@ -270,12 +335,34 @@ def benchmark_replica(val: pd.DataFrame, bench: pd.Series) -> pd.Series:
     return pd.Series(out, index=val.index)
 
 
+def return_gap(val: pd.DataFrame, twr: float | None, twr_index: pd.Series, money_weighted: float | None) -> dict | None:
+    """Money-weighted minus time-weighted return over the SAME period (both
+    not annualised: TWR annualises on sessions and XIRR on days, an
+    annualised gap would mix the two bases). The largest flow after the
+    first day comes with the TWR before and after it: a contribution
+    followed by a fall drags the money-weighted return below the TWR."""
+    if twr is None or money_weighted is None:
+        return None
+    out = {"twr": twr, "money_weighted": money_weighted, "gap": money_weighted - twr, "flow_date": None, "flow_amount": None,
+           "before": None, "after": None}
+    later = val["flow"].iloc[1:]
+    later = later[later != 0]
+    if len(later):
+        day = later.abs().idxmax()
+        level = twr_index[twr_index.index <= day]
+        before = float(level.iloc[-1]) if len(level) else 1.0
+        out.update(flow_date=day.date().isoformat(), flow_amount=float(later[day]), before=before - 1.0,
+                   after=(1.0 + twr) / before - 1.0 if before > 0 else None)
+    return out
+
+
 def performance_summary(movements: list[dict], prices: PriceProvider, benchmark: str | None = None,
                         end=None) -> dict:
     val = valuation_series(movements, prices, end=end)
     if val.empty:
         return {"n_days": 0, "start": None, "end": None, "value": 0.0, "cash": 0.0, "net_deposits": 0.0,
-                "twr": None, "twr_annualized": None, "xirr": None, "volatility": None, "max_drawdown": None,
+                "twr": None, "twr_annualized": None, "xirr": None, "xirr_reason": "too_few", "xirr_period": None,
+                "annualizable": False, "return_gap": None, "volatility": None, "max_drawdown": None,
                 "benchmark": benchmark, "benchmark_return": None, "benchmark_replica_value": None,
                 "excess_vs_benchmark": None, "valuation": val, "twr_index": pd.Series(dtype=float)}
     rets = time_weighted_returns(val)
@@ -288,16 +375,22 @@ def performance_summary(movements: list[dict], prices: PriceProvider, benchmark:
     final_value = float(val["value"].iloc[-1])
     flows.append((val.index[-1], final_value))
     money_weighted = xirr(flows)
+    annualizable = (val.index[-1] - val.index[0]).days >= ANNUALIZE_MIN_DAYS
+    held_years = (val.index[-1] - min(pd.Timestamp(d) for d, _ in flows)).days / 365.0
 
     out = {
         "n_days": len(val), "start": val.index[0].date().isoformat(), "end": val.index[-1].date().isoformat(),
         "value": final_value, "cash": float(val["cash"].iloc[-1]),
         "net_deposits": float(val["flow"].sum()),
-        "twr": twr_total, "twr_annualized": _annualize(twr_total, len(rets)) if twr_total is not None else None,
-        "xirr": money_weighted, "volatility": vol, "max_drawdown": max_dd,
+        "twr": twr_total, "annualizable": annualizable,
+        "twr_annualized": _annualize(twr_total, len(rets)) if twr_total is not None and annualizable else None,
+        "xirr": money_weighted, "xirr_reason": xirr_reason(flows),
+        "xirr_period": (1.0 + money_weighted) ** held_years - 1.0 if money_weighted is not None else None,
+        "volatility": vol, "max_drawdown": max_dd,
         "benchmark": benchmark, "benchmark_return": None, "benchmark_replica_value": None,
         "excess_vs_benchmark": None, "valuation": val, "twr_index": idx,
     }
+    out["return_gap"] = return_gap(val, twr_total, idx, out["xirr_period"])
     if benchmark:
         bench = prices(benchmark)
         if bench is not None and len(bench.dropna()):
@@ -322,7 +415,9 @@ def holdings_table(movements: list[dict], prices: PriceProvider, as_of=None, acc
     state = replay(movements, as_of=day, account=account)
     rows = []
     for sym, pos in sorted(state.positions.items()):
-        v = position_value(pos, None if pos.is_term_deposit else prices(sym), day)
+        series = None if pos.is_term_deposit else prices(sym)
+        v = position_value(pos, series, day)
+        fx = series.attrs.get("fx") if series is not None and v["source"] == "cotation" else None
         value = v["value"]
         rows.append({"symbol": sym, "quantity": pos.quantity, "pru": pos.pru, "price": v["price"],
                      "price_source": v["source"], "value": value, "cost": pos.cost,
@@ -331,7 +426,8 @@ def holdings_table(movements: list[dict], prices: PriceProvider, as_of=None, acc
                      "realized_pnl": pos.realized,
                      "is_term_deposit": pos.is_term_deposit, "is_bond": pos.is_bond,
                      "rate": pos.rate if pos.is_bond else None, "maturity": pos.maturity if pos.is_bond else None,
-                     "accrued": v["accrued"], "ytm": v["ytm"]})
+                     "accrued": v["accrued"], "ytm": v["ytm"],
+                     "fx_age_days": fx["age_days"] if fx else None, "fx_rate_date": fx["rate_date"] if fx else None})
     total = state.cash + sum(r["value"] for r in rows)
     for r in rows:
         r["weight"] = r["value"] / total if total else None
