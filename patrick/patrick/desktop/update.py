@@ -172,9 +172,22 @@ def describe(repo: Path | None = None) -> dict:
             "date": git.out("log", "-1", "--format=%cs") or None}
 
 
+def _validating(git: _Git, fetch: bool) -> int:
+    """Commits de `main` que la CI n'a pas encore validés (absents de `stable`). Une information, jamais un obstacle : 0 si `main` est
+    illisible. Sans elle, le bouton répondait « à jour » juste après une fusion (22/12/2026)."""
+    if fetch and git("fetch", "-q", "origin", BRANCH, timeout=40).returncode != 0:
+        return 0
+    return int(git.out("rev-list", "--count", f"origin/{BRANCH}", "--not", "HEAD", f"origin/{RELEASE_REF}") or 0)
+
+
+def _uptodate(message: str, validating: int) -> str:
+    return f"{message} {validating} nouveauté(s) en cours de validation sur GitHub." if validating else message
+
+
 def check(repo: Path | None = None, *, fetch: bool = True) -> dict:
     """Y a-t-il une nouvelle version ? `{"state", "message", "behind", "news", ...}` avec `state` parmi :
-    `uptodate`, `available`, `unavailable` (pas de git / hors ligne), `skipped` (dépôt de développement)."""
+    `uptodate` (`validating` : nouveautés que la CI n'a pas encore validées), `available`, `unavailable` (pas de git / hors ligne),
+    `skipped` (dépôt de développement)."""
     repo = repo or runtime.repo_root()
     git = _Git(repo)
     if not git.exe or not (repo / ".git").exists():
@@ -202,13 +215,16 @@ def check(repo: Path | None = None, *, fetch: bool = True) -> dict:
     if not local or not remote:
         return {"state": "unavailable", "message": "Version introuvable.", "branch": branch}
     if local == remote:
-        return {"state": "uptodate", "message": "PATRICK est à jour.", "behind": 0, "local": local, "remote": remote,
-                "branch": branch}
+        validating = _validating(git, fetch)
+        return {"state": "uptodate", "message": _uptodate("PATRICK est à jour.", validating), "behind": 0, "validating": validating,
+                "local": local, "remote": remote, "branch": branch}
     if git("merge-base", "--is-ancestor", remote, local).returncode == 0:
         # Cas courant sur le PC de développement : `main` tiré avant que la CI n'avance `stable`. Rien à installer, rien d'anormal.
         ahead = int(git.out("rev-list", "--count", f"origin/{RELEASE_REF}..HEAD") or 0)
-        return {"state": "uptodate", "message": "PATRICK est à jour (cette copie est en avance sur la dernière version validée).",
-                "behind": 0, "ahead": ahead, "local": local, "remote": remote, "branch": branch}
+        validating = _validating(git, fetch)
+        message = _uptodate("PATRICK est à jour (cette copie est en avance sur la dernière version validée).", validating)
+        return {"state": "uptodate", "message": message, "behind": 0, "validating": validating,
+                "ahead": ahead, "local": local, "remote": remote, "branch": branch}
     if git("merge-base", "--is-ancestor", local, remote).returncode != 0:
         return {"state": "skipped", "message": f"La version locale n'est pas un ancêtre de origin/{RELEASE_REF} : "
                                               "mise à jour ignorée.", "local": local, "remote": remote,
