@@ -800,6 +800,12 @@ dialog.modal::backdrop, .history-dialog::backdrop {
 dialog.modal[open]::backdrop, .history-dialog[open]::backdrop { opacity: 1; transition-duration: var(--dur-pop); transition-timing-function: var(--ease-enter); }
 @starting-style { dialog.modal[open]::backdrop, .history-dialog[open]::backdrop { opacity: 0; } }
 dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
+.trade-buttons { display: inline-flex; gap: 6px; white-space: nowrap; }
+.trade-recap { display: grid; gap: 4px; margin: 0 0 12px; padding: 12px; border-radius: var(--radius-lg); background: var(--surface-2); font-size: var(--fs-sm); }
+.trade-recap > div { display: flex; justify-content: space-between; gap: 12px; }
+.trade-recap dt { color: var(--text-2); }
+.trade-recap dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trade-recap[hidden], .trade-recap > div[hidden], [data-trade-form] [hidden] { display: none; }
 .draggable-row { cursor: grab; }
 .draggable-row[data-dragging] { opacity: 0.5; }
 .drop-target[data-over] { outline: 2px dashed var(--brand); outline-offset: -2px; background: var(--brand-soft); }

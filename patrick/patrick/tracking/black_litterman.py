@@ -159,7 +159,6 @@ def bl_overview(conn: sqlite3.Connection, horizon: int, as_of=None, lookback: in
     discipline que `hrp_overview`) et sur les P(hausse) calibrées les plus récentes. Les actifs sans prix suffisant sont listés
     dans `skipped`."""
     from patrick.config import defaults as D
-    from patrick.data.sources.yfinance_source import clean_symbol
     from patrick.data.store import DataStore
     from patrick.tracking.covariance import point_in_time_covariance
     from patrick.tracking.hrp import hrp_weights
@@ -173,11 +172,7 @@ def bl_overview(conn: sqlite3.Connection, horizon: int, as_of=None, lookback: in
         if not store.exists(f"raw_{symbol}"):
             skipped.append(symbol)
             continue
-        df = store.load(f"raw_{symbol}")
-        col = clean_symbol(symbol)
-        if col not in df.columns:
-            col = "Close" if "Close" in df.columns else df.columns[0]
-        prices[symbol] = df[col].dropna()
+        prices[symbol] = store.load_price(symbol)
     if not prices:
         return {**empty, "skipped": sorted(skipped)}
 

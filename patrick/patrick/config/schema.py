@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
@@ -109,6 +109,10 @@ class UniverseConfig(BaseModel):
     # `AGGRESSIVE_CORR_THRESHOLD` are accepted but warned about.
     reduction_corr_threshold: float | None = Field(default=None, gt=0.0, le=1.0)
     reduction_lookback: int = Field(default=252, ge=20)
+    # IM18 : fichiers importés sur /donnees, `{clé user_<nom>: délai de publication en jours ouvrés}` (`data/user_series.py`). Le délai n'a pas
+    # de valeur par défaut et vaut au moins 1 jour : une valeur datée du jour J n'est jamais lue par une décision prise le jour J.
+    # Vide (tout run d'avant le champ) : hors du hachage (`pipeline/identity.py`).
+    user_series: dict[Annotated[str, Field(pattern=r"^user_[a-z0-9_]+$")], Annotated[int, Field(ge=1, le=400)]] = Field(default_factory=dict)
 
 
 class DataQualityConfig(BaseModel):

@@ -302,6 +302,29 @@ def _int_list(raw: str) -> list[int]:
     return out
 
 
+def _parse_user_series(form, errors: list[str]) -> dict[str, int]:
+    """Fichiers importés cochés (IM18) et leur délai de publication, obligatoire : jamais de valeur supposée."""
+    out = {}
+    for key in form.getlist("user_series"):
+        raw = str(form.get(f"user_lag_{key}") or "").strip()
+        if not raw.isdigit() or not 1 <= int(raw) <= 400:
+            errors.append(f"« Délai de publication de {key} » : nombre de jours ouvrés obligatoire, entre 1 et 400.")
+            continue
+        out[key] = int(raw)
+    return out
+
+
+def _user_files(chosen: dict) -> list[dict]:
+    """Les fichiers importés à proposer dans le formulaire ; décochés sauf si le run relancé les utilisait."""
+    from patrick.data import user_series
+    from patrick.data.store import DataStore
+    try:
+        files = user_series.available(DataStore())
+    except (OSError, ValueError):                # dossier de données indisponible : le formulaire s'ouvre quand même
+        files = []
+    return [{**f, "checked": f["key"] in chosen, "lag": chosen.get(f["key"], "")} for f in files]
+
+
 def _checked(form, name: str) -> bool:
     return form.get(name) in ("on", "true", "1")
 
@@ -491,6 +514,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
     elif withdrawn_message(target_symbol):
         errors.append("« Que prédire » : " + withdrawn_message(target_symbol))
     yf_tickers, fred_series = universe_excluding(target_symbol)
+    imported = _parse_user_series(form, errors)
 
     # Cible alpha : rendement excédentaire face à un benchmark (champ vide = déterminé automatiquement).
     target_kind = (form.get("target_kind") or "raw").strip()
@@ -730,6 +754,7 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "yf_coverage": yf_coverage,
             "reduction_corr_threshold": reduction_corr_threshold,
             "fred_point_in_time": D.DEFAULT_FRED_POINT_IN_TIME,
+            **({"user_series": imported} if imported else {}),
         },
         "data_quality": {
             "enabled": _checked(form, "data_quality_enabled"),
@@ -850,6 +875,7 @@ def to_view(cfg: dict) -> dict:
         "regimes": ",".join(obj.get("regimes", [])),
         "start_date": uni.get("start_date", "2000-01-01"),
         "yf_coverage": uni.get("yf_coverage", 0.85),
+        "user_files": _user_files(uni.get("user_series") or {}),
         "reduction_corr_threshold": "" if uni.get("reduction_corr_threshold") is None
         else uni["reduction_corr_threshold"],
         "data_quality_enabled": bool(dq.get("enabled", True)),
@@ -948,6 +974,11 @@ class FormFromView:
             elif key == "regime_threshold_values":
                 self._set("regime_threshold_lo", value[0])
                 self._set("regime_threshold_hi", value[1])
+            elif key == "user_files":                                    # IM18 : une case par fichier importé, et son délai
+                for f in value:
+                    self._set(f"user_lag_{f['key']}", f["lag"])
+                    if f["checked"]:
+                        self._values.setdefault("user_series", []).append(f["key"])
             elif isinstance(value, bool):
                 if value:
                     self._values[key] = ["on"]

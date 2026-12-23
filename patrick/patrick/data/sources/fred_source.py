@@ -33,6 +33,8 @@ import pandas as pd
 import pandas_datareader.data as web
 import requests
 
+from patrick.data.sources import net
+
 FRED_API_KEY_ENV = "FRED_API_KEY"
 FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 
@@ -50,9 +52,7 @@ def _download_via_api(series_id: str, start: str, api_key: str,
         # was known at `realtime_date` (not the current revision).
         params["realtime_start"] = realtime_date
         params["realtime_end"] = realtime_date
-    resp = requests.get(FRED_API_URL, params=params, timeout=30)
-    resp.raise_for_status()
-    observations = resp.json()["observations"]
+    observations = net.get_json(FRED_API_URL, params, session=requests, timeout=30)["observations"]
     data = {o["date"]: float(o["value"]) for o in observations if o["value"] != "."}
     s = pd.Series(data, dtype="float64")
     s.index = pd.to_datetime(s.index)
@@ -74,15 +74,18 @@ def download_first_release(series_id: str, start: str, api_key: str) -> pd.Serie
         "realtime_end": "9999-12-31",
         "output_type": 4,
     }
-    resp = requests.get(FRED_API_URL, params=params, timeout=60)
-    resp.raise_for_status()
-    rows = [(o["realtime_start"], float(o["value"])) for o in resp.json()["observations"]
+    rows = [(o["realtime_start"], float(o["value"])) for o in net.get_json(FRED_API_URL, params, session=requests)["observations"]
             if o.get("value") not in (".", None, "")]
     if not rows:
         return pd.Series(dtype="float64", name=series_id)
     s = pd.Series({pd.Timestamp(d): v for d, v in rows}, dtype="float64", name=series_id)
     s = s[~s.index.duplicated(keep="last")].sort_index()
     return s
+
+
+# Pourquoi le dernier `download_series` d'une série a échoué (`net.ABSENT` / `net.OUTAGE`) : sa signature (None = échec) est celle que
+# connaissent ses appelants et leurs doublures d'essai, le motif passe donc à côté.
+_FAILURES: dict[str, str] = {}
 
 
 def download_series(name: str, series_id: str, start: str,
@@ -96,9 +99,11 @@ def download_series(name: str, series_id: str, start: str,
         s = _download_via_api(series_id, start, api_key, realtime_date) if api_key \
             else web.DataReader(series_id, "fred", start).squeeze()
         s.name = name
+        _FAILURES.pop(series_id, None)
         return s
     except Exception as e:  # noqa: BLE001 -- provider boundary: one failing series never loses the others
-        print(f"  [WARN] FRED {series_id}: {str(e)[:100]}")
+        _FAILURES[series_id] = net.failure_kind(e)
+        print(f"  [WARN] FRED {series_id}: {net.safe_error(e)}")
         return None
 
 
@@ -126,6 +131,7 @@ def download_fred_universe(series_map: dict[str, str], start: str,
 
         cols, modes, last_obs, obs_index = [], {}, {}, {}
         for name, sid in series_map.items():
+            failure = None
             try:
                 result = alfred.alfred_series(sid, start, api_key, name=name)
                 s = result.series
@@ -134,12 +140,12 @@ def download_fred_universe(series_map: dict[str, str], start: str,
                 if result.obs_index is not None:
                     obs_index[name] = result.obs_index
             except Exception as e:  # noqa: BLE001 -- provider boundary: one failing series never loses the others
-                print(f"  [WARN] ALFRED {sid}: {str(e)[:100]}")
-                s = None
+                print(f"  [WARN] ALFRED {sid}: {net.safe_error(e)}")
+                s, failure = None, net.failure_kind(e)
             if s is not None and not s.empty:
                 cols.append(s)
             elif issues is not None:
-                issue = check_fred_missing(name, s)
+                issue = check_fred_missing(name, s, outage=failure == net.OUTAGE)
                 if issue is not None:
                     issues.append(issue)
         # `sort=True` explicite : le tri des dates qu'appliquait pandas par défaut (pandas 3 l'annonce retiré, avec un avertissement à chaque
@@ -167,7 +173,7 @@ def download_fred_universe(series_map: dict[str, str], start: str,
         if s is not None and not s.dropna().empty:
             cols.append(s)
         elif issues is not None:
-            issue = check_fred_missing(name, s)
+            issue = check_fred_missing(name, s, outage=s is None and _FAILURES.get(sid) == net.OUTAGE)
             if issue is not None:
                 issues.append(issue)
     if not cols:

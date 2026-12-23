@@ -34,7 +34,7 @@ def test_a_machine_learning_config_hash_never_sees_the_deep_block(monkeypatch):
                                                                  "enable_cross_market_features", "enable_calendar_features",
                                                                  "enable_cross_sectional_features", "enable_cot_features",
                                                                  "enable_macro_surprise_features"},
-                                                    "data_quality": {"window_years", "ingest_version"},
+                                                    "data_quality": {"window_years", "ingest_version"}, "universe": {"user_series"},
                                                     "tuning": {"pruner"},
                                                     "objective": {"benchmark", "benchmark_source", "target_kind",
                                                                   "leak_guard", "alignment", "session_rule", "task"}}).encode()

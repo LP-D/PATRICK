@@ -41,17 +41,12 @@ def refresh_runner() -> dict:
 
 def price_loader(symbol: str) -> pd.Series | None:
     """Prix de clôture déjà présents dans le data lake local (`raw_<symbole>`), sans aucun téléchargement."""
-    from patrick.data.sources.yfinance_source import clean_symbol
     from patrick.data.store import DataStore
 
     store = DataStore()
     if not store.exists(f"raw_{symbol}"):
         return None
-    df = store.load(f"raw_{symbol}")
-    col = clean_symbol(symbol)
-    if col not in df.columns:
-        col = "Close" if "Close" in df.columns else df.columns[0]
-    return df[col].dropna()
+    return store.load_price(symbol)
 
 
 def _run_refresh() -> None:
