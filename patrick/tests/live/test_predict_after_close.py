@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import OLD_ENOUGH_START
 from sklearn.preprocessing import RobustScaler
 from test_predict_pass_memo import _LinearModel, _WindowModel
 
@@ -45,7 +46,7 @@ class _Lab:
         self.db, self.store, self.col = str(tmp_path / "p.db"), DataStore(root=str(tmp_path / "store")), col
         config = RunConfig.model_validate({
             "name": "after-close", "objective": {"target_symbol": symbol, "horizons": [1]},
-            "universe": {"yf_tickers": ["AAA"], "fred_series": {}, "start_date": "2025-12-01"}, "features": {"families": ["technical"]}})
+            "universe": {"yf_tickers": ["AAA"], "fred_series": {}, "start_date": OLD_ENOUGH_START}, "features": {"families": ["technical"]}})
         pool = engine.build_full_feature_pool(_raw("2026-12-18", col), config, col, [])
         self.names = [c for c in pool.columns if c != col and pool[c].iloc[-30:].notna().all() and pool[c].notna().sum() > 120][::5][:8]
         conn = trackdb.connect(self.db)
