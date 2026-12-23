@@ -1,4 +1,4 @@
-# Reproduit le pipeline VIX établi (notebooks/final_campaign) — sert de test de
+# Reproduit le pipeline VIX établi (notebook maître : notebooks/VIX_RESEARCH_CONSOLIDATED.ipynb) — sert de test de
 # non-régression : doit retrouver F1_dir≈0.610±0.025 sur la config GLOBAL RandomForest
 # h=5j N=8 SHAP SMOTE une fois agrégé sur les 5 folds walk-forward.
 name: vix_direction

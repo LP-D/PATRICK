@@ -30,3 +30,7 @@ graphify-out/
 .agents/
 skills-lock.json
 design-system/**/*-screenshot*.png
+
+# Notebook maître VIX : cache de données et sorties
+notebooks/.cache_vix/
+notebooks/sorties_vix/

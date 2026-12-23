@@ -46,4 +46,4 @@ Ce dossier centralise la documentation du projet PATRICK. Les documents à jour 
 - [historique/audits-2026-09.md](historique/audits-2026-09.md) — trois audits de septembre 2026 (dépôt, environnement, réconciliation).
 - [historique/design-desk-amber.md](historique/design-desk-amber.md) — ancien système visuel « Desk Amber », remplacé par « Cockpit Pro ».
 - [historique/rapports-de-chantier.md](historique/rapports-de-chantier.md) — rapports intermédiaires de chantiers terminés.
-- `notebooks/` — notebooks de recherche d'origine sur le VIX (voir [notebooks/README.md](../notebooks/README.md)).
+- `notebooks/` — recherche d'origine sur le VIX, réunie dans un notebook maître (voir [notebooks/README.md](../notebooks/README.md)).
