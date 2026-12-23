@@ -137,3 +137,15 @@ def test_both_pages_offer_the_buttons_with_raw_quantities(client):
         assert hostile in {a["name"] for a in accounts}
         assert all(a["quantity"] == 2.123456789 and a["price"] == 710 for a in accounts)
         assert "<b>\"x\"" not in page
+
+
+def test_the_same_trade_twice_is_announced_not_refused(client):
+    url = f"/api/wealth/accounts/{_account(client, 'CTO')}/trade"
+    assert client.post(url, json=_raw(preview=True)).json()["duplicates"] == []
+    assert client.post(url, json=_raw()).json()["duplicates"] == []
+    found = client.post(url, json=_raw(preview=True)).json()["duplicates"]
+    assert len(found) == 1 and found[0]["days"] == 0 and found[0]["quantity"] == pytest.approx(3)
+    # l'autre mode de saisie, la même opération : le prix déduit et la quantité déduite sont arrondis avant d'être comparés
+    assert len(client.post(url, json=_raw(preview=True, mode="amount", price="700")).json()["duplicates"]) == 1
+    assert client.post(url, json=_raw(preview=True, total="2300")).json()["duplicates"] == []
+    assert client.post(url, json=_raw()).json()["movement_id"]                       # informé, jamais bloqué

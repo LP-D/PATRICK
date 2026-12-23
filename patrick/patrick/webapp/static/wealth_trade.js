@@ -23,6 +23,14 @@
     function typed(v) { return locale === "fr-FR" ? String(v).replace(".", ",") : String(v); }
     function fail(text) { error.textContent = text || ""; error.hidden = !text; }
 
+    /* Doublon signalé avant l'enregistrement, comme dans la saisie d'un mouvement (wealth.js). Il informe, il ne bloque jamais. */
+    async function confirmDuplicate(found) {
+        if (!found || !found.length) return true;
+        var texts = JSON.parse(document.getElementById("wealth-i18n").textContent), m = found[0];
+        var what = number(m.quantity, 6) + " × " + number(m.price, 6);
+        return window.patrickDialog.confirm(texts.wj_dup_confirm.replace("{d}", m.ts).replace("{what}", what), texts.wj_dup_save, false);
+    }
+
     function setMode(mode) {
         state.mode = mode;
         form.querySelectorAll("[data-trade-mode]").forEach(function (b) {
@@ -124,6 +132,7 @@
         asked++;
         submit.disabled = true;          // un double clic n'enregistre pas deux fois
         try {
+            if (!(await confirmDuplicate((await send(true)).duplicates))) { submit.disabled = false; return; }
             await send(false);
             window.location.reload();
         } catch (e) {

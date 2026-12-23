@@ -16,7 +16,7 @@ import sqlite3
 from datetime import timedelta
 
 from patrick.core.clock import utc_today
-from patrick.wealth import bonds, ledger
+from patrick.wealth import bonds, entry, ledger
 
 SIDES = ("buy", "sell")
 MODES = ("quantity", "amount")
@@ -96,10 +96,13 @@ def build_trade(movements: list[dict], raw: dict) -> dict:
 
 
 def trade(conn: sqlite3.Connection, account_id: str, raw: dict) -> dict:
-    """Calcule l'opération ; l'enregistre sauf si `raw["preview"]` est vrai (`movement_id` alors nul)."""
+    """Calcule l'opération ; l'enregistre sauf si `raw["preview"]` est vrai (`movement_id` alors nul). `duplicates` : les mouvements
+    identiques déjà enregistrés à quelques jours près, que la page fait confirmer avant l'envoi."""
     if ledger.get_account(conn, account_id) is None:
         raise ledger.LedgerError(f"compte introuvable : {account_id}")
-    out = build_trade(ledger.list_movements(conn, account_id), raw)
+    movements = ledger.list_movements(conn, account_id)
+    out = build_trade(movements, raw)
     movement = out.pop("movement")
+    duplicates = entry.find_duplicates(movements, movement)
     movement_id = None if raw.get("preview") else ledger.add_movement(conn, account_id, movement)
-    return {**out, "movement_id": movement_id}
+    return {**out, "movement_id": movement_id, "duplicates": duplicates}
