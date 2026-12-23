@@ -31,6 +31,7 @@ import pandas as pd
 
 from patrick.core import paths
 from patrick.core.clock import parse_utc, utc_today
+from patrick.data import requested_series
 from patrick.system.interprocess_lock import file_lock
 
 
@@ -362,7 +363,10 @@ class DataStore:
     def _confirm(entries: list[dict], entry: dict, meta: dict) -> None:
         """Un contenu déjà là vient d'être produit de nouveau : il prend les champs du jour et redevient la dernière version. `confirmed_at`
         dit à la purge qu'un run en cours va peut-être citer cette version, si ancienne soit-elle."""
+        known = entry.get(requested_series.META)
         entry.update(meta, confirmed_at=datetime.now(UTC).isoformat())
+        if meta.get(requested_series.META):                  # deux univers, un même contenu : l'entrée se souvient des deux
+            entry[requested_series.META] = requested_series.merged(known, meta[requested_series.META])
         entries.remove(entry)
         entries.append(entry)
 
