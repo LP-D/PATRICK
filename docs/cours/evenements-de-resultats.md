@@ -1461,39 +1461,79 @@ La conclusion honnête est : « ce résultat est robuste *dans cet échantillon*
 
 ## Chapitre 27. Exercices corrigés
 
-Chaque exercice se fait avec une calculatrice ; les corrections ont été recalculées avec le programme.
+Chaque exercice se fait avec une calculatrice ; les corrections ont été recalculées avec le programme. Chercher d'abord, ouvrir le corrigé ensuite.
 
 **Exercice 1. Rendements.** (a) Un titre gagne 10 % : quel est son rendement logarithmique ? (b) Un rendement logarithmique de −5 % correspond à quel rendement simple ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* (a) $\ln(1{,}10)=9{,}53\ \%$. (b) $e^{-0{,}05}-1=-4{,}88\ \%$. Le rendement logarithmique est toujours plus petit que le simple pour les hausses, plus grand en valeur absolue pour les baisses.
+
+</details>
 
 **Exercice 2. J0.** (a) Une société de Paris publie le mardi à 8 h 00 (heure de Paris). Quel est J0 ? (b) Un titre américain publie le vendredi à 16 h 30, après la clôture. Quel est J0 ? (c) Yahoo affiche 01:00 (New York) pour une société de Copenhague. À quelle heure locale et dans quelle catégorie est cette publication ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* (a) BMO (avant 9 h) : J0 = le mardi, fenêtre $[0]$. (b) AMC : J0 = la première séance **strictement après** le vendredi, donc le lundi suivant (s'il y a séance). (c) Copenhague a 6 heures d'avance sur New York : 01:00 NY = 07:00 CET, donc BMO (la Bourse de Copenhague ouvre à 9 h). Sans conversion, 01:00 donnerait ici le même verdict, mais pas pour une publication à 16 h 30 heure de New York : c'est 22 h 30 à Copenhague, donc après la clôture (AMC), alors que « 16 h 30 » lu comme une heure locale serait classé à tort « pendant la séance ».
+
+</details>
 
 **Exercice 3. Variance d'un CAR.** Un titre a $\hat\sigma=1{,}5\ \%$ par jour. Sur une fenêtre de $L=3$ jours, $\mathbf s'(X'X)^{-1}\mathbf s=0{,}12$. Le CAR observé est de +6 %. Quel est le $z$ ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* $\operatorname{Var}=\hat\sigma^2(L+0{,}12)=\hat\sigma^2\times3{,}12$, donc l'écart-type vaut $1{,}5\ \%\times\sqrt{3{,}12}=2{,}65\ \%$ et $z=6/2{,}65=2{,}26$, soit $p\approx0{,}024$ (normale, bilatérale). Sans la correction d'erreur de prévision on aurait trouvé $1{,}5\times\sqrt3=2{,}60\ \%$ et $z=2{,}31$ : la correction est modeste ici.
+
+</details>
 
 **Exercice 4. Kolari-Pynnönen.** Sur $N=64$ annonces, $t_{\text{BMP}}=3{,}0$ ($p=0{,}004$) et la corrélation moyenne vaut $\bar r=0{,}03$. Que devient le résultat ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* Facteur $=\sqrt{(1-0{,}03)/(1+63\times0{,}03)}=\sqrt{0{,}97/2{,}89}=0{,}579$ ; $t_{\text{KP}}=3{,}0\times0{,}579=1{,}74$, soit $p\approx0{,}087$ (Student à 63 degrés de liberté). L'échantillon équivalent est $N_{\text{eff}}=64/2{,}89=22{,}1$. Une corrélation moyenne de seulement 3 % fait passer d'un résultat « significatif à 1 % » à un résultat qui ne l'est pas à 5 %.
+
+</details>
 
 **Exercice 5. Benjamini-Hochberg.** Cinq p-values : 0,004 ; 0,011 ; 0,030 ; 0,200 ; 0,600. Lesquelles survivent à un FDR de 10 % ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* Avec $m=5$ : $\frac{m}{i}p_{(i)}=0{,}020;\ 0{,}0275;\ 0{,}050;\ 0{,}250;\ 0{,}600$. En prenant le minimum de la fin vers le début, les $q$ valent $0{,}020;\ 0{,}0275;\ 0{,}050;\ 0{,}250;\ 0{,}600$. Les **trois premières** survivent à 10 % ($q\le0{,}10$), pas les deux dernières. Remarque : la troisième ($p=0{,}030$, $q=0{,}050$) ne survivrait à un seuil de 5 % que de justesse ($q\le\alpha$ avec égalité).
+
+</details>
 
 **Exercice 6. Rétrécissement.** Un titre a $n=9$ annonces, une amplitude moyenne de 5 %, son secteur de 2 %, et $k=\sigma^2/\tau^2=3$. Quelle est l'amplitude rétrécie ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* $w=9/(9+3)=0{,}75$ ; $\hat\theta=0{,}75\times5+0{,}25\times2=4{,}25\ \%$.
+
+</details>
 
 **Exercice 7. Straddle.** Un straddle à l'argent vaut 8 pour un cours de 100. Le mouvement réalisé est de +5 % (en valeur absolue). Quel est le rendement d'un acheteur du straddle, avant et après un coût de 5 % du straddle ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* Mouvement implicite $\approx8\ \%$, réalisé 5 % : ratio $5/8=0{,}625$. Rendement avant coûts $=(5-8)/8=-37{,}5\ \%$ ; après le coût de 5 %, $-42{,}5\ \%$. Un seul cas ne dit rien : la prime de risque de volatilité se juge sur beaucoup d'annonces (test de Wilcoxon).
+
+</details>
 
 **Exercice 8. Lecture critique.** Vous lancez 54 cartes et l'une d'elles affiche $p=0{,}02$. Que répondez-vous à « c'est significatif » ?
 
+<details>
+<summary>Voir le corrigé</summary>
+
 *Corrigé.* Sous l'hypothèse que rien n'existe, on attend en moyenne $54\times0{,}05\approx2{,}7$ cartes à $p<0{,}05$ (simulation : 2,68), et la probabilité d'en avoir **au moins une** est de 94 %. Un $p$ de 0,02 isolé est donc banal. Seule sa q-value du registre FDR compte. Pour qu'une p-value de 0,02 soit retenue à 10 % parmi 54 tests, son rang $i$ doit vérifier $i\ge m\,p/\alpha_{\text{FDR}}=54\times0{,}02/0{,}10=10{,}8$, soit au moins le 11<sup>e</sup> : il faut qu'une dizaine d'autres p-values soient au moins aussi faibles (ou qu'une p-value plus grande soit elle-même retenue).
+
+</details>
 
 ---
 

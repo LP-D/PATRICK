@@ -46,6 +46,10 @@ KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
     "kb_course_back": _s("Tous les cours", "All courses"),
     "kb_course_terms": _s("Notions de ce cours", "Entries in this course"),
     "kb_course_terms_hint": _s("Les définitions courtes du dictionnaire qui renvoient à un chapitre de ce cours.", "The short dictionary definitions that point to a chapter of this course."),
+    "kb_read_count": _s("{n} / {total} sections lues", "{n} / {total} sections read"),
+    "kb_read_mark": _s("lue", "read"),
+    "kb_read_resume": _s("Reprendre la lecture : {section}", "Resume reading: {section}"),
+    "kb_read_restart": _s("Effacer ma progression", "Clear my progress"),
     "kb_course_missing": _s("Cours inconnu.", "Unknown course."),
 
     # --- dictionnaire
