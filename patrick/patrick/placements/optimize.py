@@ -12,7 +12,10 @@ Objectifs, chacun avec ou sans plafond par fonds (hors monétaire) :
   volatilité cible les garde distincts quelles que soient les données. La covariance est rétrécie (Ledoit-Wolf) : sur une soixantaine de
   mois et une quinzaine de fonds, la matrice d'échantillon exagère les corrélations extrêmes et l'optimiseur s'y engouffre ;
 - `max_diversification` : maximise le ratio de diversification (Choueifaty) Σ wᵢσᵢ / σ_portefeuille -- l'objectif qui exploite le plus
-  directement les corrélations faibles entre supports.
+  directement les corrélations faibles entre supports ;
+- `robust_sharpe` : Sharpe au pire cas (QT41) : chaque rendement moyen est abaissé de son erreur d'estimation avant de comparer ;
+- `min_cdar` : minimise la perte maximale moyenne des pires mois (CDaR, QT43).
+Ces deux derniers ne sont pas cochés par défaut : hors échantillon ils ne font pas mieux que les autres de façon nette (`compare.py`).
 L'optimisation est un SLSQP à départs multiples (25 départs : un seul départ s'arrête souvent dans un minimum local sur 15 fonds corrélés).
 
 Un portefeuille optimisé sur tout l'historique est « trop beau » par construction. `walk_forward` le juge honnêtement : on réoptimise chaque
@@ -32,12 +35,14 @@ from patrick.placements.stats import FREQ
 _scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 OBJECTIVES = ("max_return", "max_sharpe", "min_vol", "max_sortino", "risk_parity", "equal",
-              "mv_prudent", "mv_balanced", "mv_dynamic", "max_diversification")
+              "mv_prudent", "mv_balanced", "mv_dynamic", "max_diversification", "robust_sharpe", "min_cdar")
 DEFAULT_OBJECTIVES = ("max_return", "max_sharpe", "min_vol", "max_sortino", "risk_parity",
                       "mv_prudent", "mv_balanced", "mv_dynamic", "max_diversification")
 RISK_LEVELS = {"mv_prudent": 0.25, "mv_balanced": 0.50, "mv_dynamic": 0.75}       # fraction du chemin volatilité min -> volatilité du rendement max
 N_STARTS = 25
 WEIGHT_TOLERANCE = 1e-8
+ROBUST_KAPPA = 1.0          # nombre d'erreurs-types retirées au rendement moyen (Sharpe au pire cas)
+CDAR_TAIL = 0.10            # part des pires mois moyennée : 5 % ne laisserait que 3 mois sur un apprentissage de 60
 
 
 def _multistart(fun: Callable, n: int, bounds: list[tuple[float, float]], k: int = N_STARTS, seed: int = 0, constraints: list | tuple = ()) -> np.ndarray:
@@ -229,6 +234,112 @@ def opt_max_diversification(R: pd.DataFrame, cash: str, cap: float = 1.0, k: int
     return _assemble(R, risky, w, cash, floor, scale)
 
 
+def opt_robust_sharpe(R: pd.DataFrame, cash: str, cap: float = 1.0, k: int = N_STARTS, bounds: dict | None = None, groups: list | None = None) -> pd.Series:
+    """Sharpe au pire cas (Goldfarb et Iyengar, 2003) : `(w·μ - κ·sqrt(w'Ωw)) / sqrt(w'Σw)`, Ω = variances d'estimation des moyennes (diagonale).
+
+    Avec Ω proportionnelle à toute la covariance, le pire cas ôterait la même constante à tous les Sharpe et ne changerait aucun poids ; la
+    diagonale, elle, pénalise la concentration. Si aucun mélange ne garde un excédent positif au pire cas, le ratio n'a plus de sens
+    (il récompenserait la volatilité) : on rend le portefeuille de variance minimale."""
+    risky, floor, scale, bnds, cons = _risky_setup(R, cash, cap, bounds, groups)
+    ex = R[risky].sub(R[cash], axis=0)
+    m_, C = ex.mean().to_numpy() * FREQ, ex.cov().to_numpy() * FREQ
+    omega = np.diag(C) / (len(ex) / FREQ)
+
+    def worst(w):
+        return float(w @ m_ - ROBUST_KAPPA * np.sqrt(max(w @ (omega * w), 1e-18)))
+
+    w_best = _multistart(lambda w: -worst(w), len(risky), bnds, k=2, constraints=cons)          # problème convexe
+    if worst(w_best) <= 0:
+        return opt_min_vol(R, cash, cap, k=min(k, 2), bounds=bounds, groups=groups)
+    w = _multistart(lambda w: -worst(w) / np.sqrt(max(w @ C @ w, 1e-14)), len(risky), bnds, k=min(k, 8), constraints=cons)
+    return _assemble(R, risky, w, cash, floor, scale)
+
+
+def cdar(p: np.ndarray, tail: float = CDAR_TAIL) -> float:
+    """Moyenne des `tail` pires baisses depuis le plus haut (nombre positif), sur le cumul simple des rendements, comme dans l'optimisation."""
+    path = np.concatenate([[0.0], np.cumsum(np.asarray(p, dtype=float))])
+    falls = np.sort((np.maximum.accumulate(path) - path)[1:])[::-1]
+    count = tail * len(falls)
+    whole = int(count)
+    extra = (count - whole) * falls[whole] if whole < len(falls) else 0.0
+    return float((falls[:whole].sum() + extra) / count)
+
+
+def opt_min_cdar(R: pd.DataFrame, cash: str, cap: float = 1.0, k: int = N_STARTS, bounds: dict | None = None, groups: list | None = None) -> pd.Series:
+    """CDaR minimale (Chekhlov, Uryasev et Zabarankin, 2005) : programme linéaire, donc une solution exacte sans départs multiples (`k` ignoré)."""
+    from scipy import sparse
+
+    risky, floor, scale, bnds, cons = _risky_setup(R, cash, cap, bounds, groups)
+    # L'optimum doit porter sur le portefeuille détenu : la part de monétaire imposée est dans le cumul.
+    Y = np.cumsum(R[risky].to_numpy() * scale + R[[cash]].to_numpy() * floor, axis=0)
+    T, n = Y.shape
+    eye, none = sparse.identity(T, format="csr"), sparse.csr_matrix((T, T))
+    prev = sparse.diags([np.ones(T - 1)], [-1], shape=(T, T), format="csr")
+    # variables : poids (n), plus haut u (T), dépassement z (T), seuil ζ ; contraintes A x <= b
+    A = [sparse.hstack([-sparse.csr_matrix(Y), eye, -eye, -np.ones((T, 1))]),          # u - y·w - ζ <= z
+         sparse.hstack([sparse.csr_matrix(Y), -eye, none, np.zeros((T, 1))]),            # u >= y·w
+         sparse.hstack([sparse.csr_matrix((T, n)), prev - eye, none, np.zeros((T, 1))])]  # u croît
+    b = [np.zeros(3 * T)]
+    for c in cons:                                                                        # groupes : fonctions affines des poids, >= 0
+        base = c["fun"](np.zeros(n))
+        slope = np.array([c["fun"](row) - base for row in np.eye(n)])
+        A.append(sparse.csr_matrix(np.concatenate([-slope, np.zeros(2 * T + 1)])[None, :]))
+        b.append(np.array([base]))
+    cost = np.concatenate([np.zeros(n + T), np.full(T, 1 / (CDAR_TAIL * T)), [1.0]])
+    res = _scipy_optimize.linprog(cost, A_ub=sparse.vstack(A, format="csr"), b_ub=np.concatenate(b),
+                                  A_eq=sparse.csr_matrix(np.concatenate([np.ones(n), np.zeros(2 * T + 1)])[None, :]), b_eq=[1.0],
+                                  bounds=[*bnds, *[(0, None)] * (2 * T), (None, None)], method="highs")
+    if not res.success:
+        raise ValueError("L'optimiseur n'a trouvé aucune solution valide (contraintes trop serrées ?).")
+    return _assemble(R, risky, res.x[:n], cash, floor, scale)
+
+
+def resampled_frontier(R: pd.DataFrame, cash: str, cap: float = 1.0, bounds: dict | None = None, groups: list | None = None, draws: int = 60,
+                       ranks: int = 8, seed: int = 3) -> dict:
+    """Frontière rééchantillonnée (Michaud, 1998 ; QT42) : la frontière est recalculée sur `draws` historiques tirés avec remise dans les mois
+    observés, puis les poids de même rang sont moyennés. `cloud` garde les poids de chaque tirage : leur dispersion montre ce que
+    l'historique ne permet pas de distinguer. Rang 0 : variance minimale ; dernier rang : rendement maximal.
+
+    Renvoie `weights` (rangs, supports), `cloud` (tirages, rangs, supports) et `classic` (rangs, supports) sans rééchantillonnage."""
+    cols = list(R.columns)
+    bnds, cons = _bounds(cols, cash, cap, bounds), _groups(cols, groups)
+    X, rng = R.to_numpy(dtype=float), np.random.default_rng(seed)
+    one = {"type": "eq", "fun": lambda w: w.sum() - 1, "jac": lambda w: np.ones_like(w)}
+
+    def line(values: np.ndarray) -> np.ndarray | None:
+        mu, C = values.mean(axis=0) * FREQ, np.cov(values, rowvar=False) * FREQ
+        w_min = _multistart(lambda w: w @ C @ w, len(cols), bnds, k=1, constraints=cons)
+        w_max = _multistart(lambda w: -(w @ mu), len(cols), bnds, k=1, constraints=cons)
+        out = [w_min]
+        for target in np.linspace(w_min @ mu, w_max @ mu, ranks)[1:-1]:
+            goal = {"type": "ineq", "fun": lambda w, t=target: w @ mu - t, "jac": lambda w: mu}
+            res = _scipy_optimize.minimize(lambda w: w @ C @ w, out[-1], jac=lambda w: 2 * C @ w, bounds=bnds, method="SLSQP", constraints=[one, *cons, goal],
+                                           options={"maxiter": 200, "ftol": 1e-12})
+            if not res.success:
+                return None
+            out.append(res.x)
+        return np.array([*out, w_max])
+
+    classic = line(X)          # `draws=0` : la frontière classique seule
+    if classic is None:
+        raise ValueError("La frontière n'a pas pu être calculée sous ces contraintes.")
+    cloud = []
+    for _ in range(draws):
+        try:
+            got = line(X[rng.integers(0, len(X), len(X))])
+        except ValueError:
+            continue
+        if got is not None:
+            cloud.append(got)
+    classic = np.clip(classic, 0.0, 1.0)
+    if not draws:
+        return {"columns": cols, "weights": classic, "cloud": classic[None, :0], "classic": classic}
+    if len(cloud) < max(2, draws // 2):
+        raise ValueError("Trop de tirages sans solution : frontière rééchantillonnée non fiable.")
+    cloud = np.clip(np.array(cloud), 0.0, 1.0)
+    return {"columns": cols, "weights": cloud.mean(axis=0), "cloud": cloud, "classic": classic}
+
+
 def opt_equal(R: pd.DataFrame, cash: str, cap: float = 1.0, k: int = N_STARTS, bounds: dict | None = None, groups: list | None = None) -> pd.Series:
     """1/N sur les supports risqués (la référence naïve, souvent difficile à battre hors échantillon), part minimale du monétaire respectée."""
     risky = _risky(R, cash)
@@ -244,6 +355,7 @@ OPTIMIZERS: dict[str, Callable[..., pd.Series]] = {
     "risk_parity": opt_risk_parity, "equal": opt_equal,
     **{name: _mean_variance(level) for name, level in RISK_LEVELS.items()},
     "max_diversification": opt_max_diversification,
+    "robust_sharpe": opt_robust_sharpe, "min_cdar": opt_min_cdar,
 }
 
 

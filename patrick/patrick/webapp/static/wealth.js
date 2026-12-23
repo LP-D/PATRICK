@@ -17,6 +17,14 @@
         var s = I18N[key] || fallback || key;
         return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
     }
+    function readJson(id) {
+        try { return JSON.parse(document.getElementById(id).textContent) || {}; } catch (e) { return {}; }
+    }
+    var WT = readJson("wealth-i18n");                    // textes propres à ces pages (i18n/wealth.py)
+    function wt(key, params) {
+        var s = WT[key] || key;
+        return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
+    }
     var flash = document.getElementById("wealth-flash");
     function say(text, kind) {
         if (!flash) return;
@@ -74,6 +82,45 @@
         sync(false);
     });
 
+    /* ---- saisie d'un mouvement : doublon signalé avant l'enregistrement (AM33), dernières valeurs du titre proposées (AM32) ---- */
+    function numberText(v) { return Number(v).toLocaleString(document.documentElement.lang || "fr", { maximumFractionDigits: 6 }); }
+    function describe(m) {
+        if (m.quantity && m.price) return numberText(m.quantity) + " × " + numberText(m.price);
+        return numberText(Math.abs(m.amount || 0));
+    }
+    async function confirmDuplicate(form, body) {
+        var found;
+        // Le contrôle informe, il ne bloque jamais : s'il échoue, l'enregistrement suit son cours et le serveur valide la saisie.
+        try { found = (await call(form.getAttribute("data-check"), "POST", body)).duplicates || []; } catch (e) { return true; }
+        if (!found.length) return true;
+        return window.patrickDialog.confirm(wt("wj_dup_confirm", { d: found[0].ts, what: describe(found[0]) }), wt("wj_dup_save"), false);
+    }
+    document.querySelectorAll("form[data-check]").forEach(function (form) {
+        var line = form.querySelector("[data-last-trade]"), trades = readJson("wealth-last-trades");
+        if (!line) return;
+        function propose() {
+            var symbol = (new FormData(form).get("symbol") || "").trim().toUpperCase();
+            var last = trades[symbol + "|" + form.elements.kind.value];
+            line.textContent = "";
+            line.hidden = !last;
+            if (!last) return;
+            line.appendChild(document.createTextNode(wt("wj_last_trade", { d: last.ts, what: describe(last) }) + " "));
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-secondary";
+            btn.textContent = wt("wj_last_use");
+            btn.addEventListener("click", function () {
+                ["quantity", "price", "amount", "fees", "rate", "maturity"].forEach(function (name) {
+                    var field = form.elements[name], value = last[name];
+                    if (field && !field.value && value) field.value = String(value);      // jamais une valeur déjà saisie
+                });
+            });
+            line.appendChild(btn);
+        }
+        form.addEventListener("change", propose);
+        propose();
+    });
+
     /* ---- JSON forms ---- */
     document.querySelectorAll("form[data-api]").forEach(function (form) {
         form.addEventListener("submit", async function (ev) {
@@ -85,6 +132,10 @@
             });
             var submit = form.querySelector("[type=submit]");
             if (submit) submit.disabled = true;
+            if (form.hasAttribute("data-check") && !(await confirmDuplicate(form, body))) {
+                if (submit) submit.disabled = false;
+                return;
+            }
             try {
                 after(form, await call(form.getAttribute("data-api"), form.getAttribute("data-method"), body));
             } catch (e) {
@@ -201,6 +252,34 @@
         });
         return box;
     }
+    /* ---- rapprochement du relevé avec les mouvements saisis (IM29) : lecture seule ---- */
+    function movementText(m) {
+        var name = m.symbol ? (window.PatrickNames ? window.PatrickNames.label(m.symbol) : m.symbol) + " " : "";
+        return m.ts + " · " + kindLabel(m.kind) + " · " + name + describe(m);
+    }
+    function reconciliationBox(rec, named) {
+        var box = document.createElement("div");
+        function add(tag, text, parent) {
+            var el = document.createElement(tag);
+            el.textContent = text;
+            (parent || box).appendChild(el);
+            return el;
+        }
+        add("h3", wt("wj_rec_h") + (named ? " : " + rec.name : ""));
+        var clean = !["missing", "extra", "duplicates", "date_gaps", "gaps"].some(function (k) { return rec[k].length; });
+        add("p", wt("wj_rec_period", { a: rec.start, b: rec.end, n: rec.matched }) + (clean ? " " + wt("wj_rec_ok") : "") + " " + wt("wj_rec_note"));
+        ["missing", "extra", "duplicates"].forEach(function (k) {
+            if (!rec[k].length) return;
+            add("h4", wt("wj_rec_" + k) + " (" + rec[k].length + ")");
+            box.appendChild(hintList(rec[k].map(movementText)));
+        });
+        ["date_gaps", "gaps"].forEach(function (k) {
+            if (!rec[k].length) return;
+            add("h4", wt("wj_rec_" + k) + " (" + rec[k].length + ")");
+            box.appendChild(hintList(rec[k].map(function (g) { return wt("wj_rec_versus", { a: movementText(g.statement), b: movementText(g.ledger) }); })));
+        });
+        return box;
+    }
     function renderPreview(box, accountId, csvText, data, mapping) {
         box.innerHTML = "";
         var multi = Object.keys(data.sources || {}).length > 1;
@@ -257,6 +336,7 @@
             wrap.appendChild(table);
             box.appendChild(wrap);
         }
+        (data.reconciliation || []).forEach(function (rec) { box.appendChild(reconciliationBox(rec, multi)); });
         if (data.to_write) {
             var btn = document.createElement("button");
             btn.type = "button";
@@ -331,9 +411,10 @@
     }
 
     /* ---- account chart ---- */
-    var host = document.getElementById("wealth-chart");
-    var dataEl = document.getElementById("wealth-chart-data");
-    if (host && dataEl) {
+    function drawAccountChart() {
+        var host = document.getElementById("wealth-chart");
+        var dataEl = document.getElementById("wealth-chart-data");
+        if (!host || !dataEl) return;
         var chart = null;
         try { chart = JSON.parse(dataEl.textContent); } catch (e) { chart = null; }
         if (chart) {
@@ -344,8 +425,60 @@
             };
             var series = [line(chart.value, labels.value, "--brand", 2)];
             if ((chart.net_invested || []).length > 1) series.push(line(chart.net_invested, labels.net, "--text-3", 1.25, [4, 4]));
+            if ((chart.gains || []).length > 1) series.push(line(chart.gains, labels.gains, "--ra-c3", 1.5));   // AF37 : ce que les placements ont ajouté
             if ((chart.benchmark_replica || []).length > 1) series.push(line(chart.benchmark_replica, labels.bench, "--ra-c1", 1.25));   // bleu catégoriel : le jaune reste réservé aux alertes
             P.create(host, { type: "line", xKind: "time", series: series, yFmt: eur, ranges: true, legend: true, title: host.getAttribute("aria-label") || "", height: 280 });
         }
     }
+    function drawStack() {
+        var host = document.getElementById("wealth-stack"), data = readJson("wealth-stack-data");
+        if (host && data.dates && window.PatrickWealthCharts) window.PatrickWealthCharts.mountStack(host, data, { money: eur, total: wt("wj_stack_total"), lang: LANG });
+    }
+    drawAccountChart();
+    drawStack();
+
+    /* ---- IM33 : épargne de précaution. Tout se calcule dans la page : les dépenses saisies restent dans ce navigateur, rien n'est envoyé. ---- */
+    (function precaution() {
+        var box = document.getElementById("wealth-precaution");
+        if (!box) return;
+        var KEY = "patrick.precaution.v1", out = box.querySelector("output");
+        var available = box.querySelector('[name="available"]'), monthly = box.querySelector('[name="monthly"]');
+        try { monthly.value = window.localStorage.getItem(KEY) || ""; } catch (e) { /* stockage refusé : champ vide */ }
+        function show() {
+            var months = window.PatrickWealthCharts.monthsCovered(parseFloat(available.value), parseFloat(monthly.value));
+            var text = function (v, d) { return v.toLocaleString(document.documentElement.lang === "en" ? "en-GB" : "fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }); };
+            out.textContent = months === null ? wt("wj_prec_empty") : months < 24 ? wt("wj_prec_months", { m: text(months, 1) }) : wt("wj_prec_years", { m: text(months, 0), y: text(months / 12, 1) });
+        }
+        box.addEventListener("input", function () {
+            try { window.localStorage.setItem(KEY, monthly.value); } catch (e) { /* idem */ }
+            show();
+        });
+        show();
+    })();
+
+    /* ---- RA30 : la page est affichée avec les derniers cours connus ; les zones `data-live` sont remplacées une fois les cours téléchargés.
+       Les formulaires, l'import et les mouvements sont hors de ces zones : une saisie en cours n'est jamais effacée. ---- */
+    async function refreshPrices(note) {
+        var url = new URL(window.location.href);
+        url.searchParams.set("fresh", "1");
+        try {
+            var res = await fetch(url, { headers: { Accept: "text/html" } });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            var page = new DOMParser().parseFromString(await res.text(), "text/html");
+            document.querySelectorAll("[data-live]").forEach(function (zone) {
+                var next = page.querySelector('[data-live="' + zone.getAttribute("data-live") + '"]');
+                if (!next) return;
+                zone.innerHTML = next.innerHTML;
+                zone.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
+            });
+            drawAccountChart();
+            drawStack();
+            var failed = page.querySelector("[data-wealth-failed]");
+            note.textContent = failed ? failed.textContent : wt("wj_fresh_done");
+        } catch (e) {
+            note.textContent = wt("wj_fresh_error");
+        }
+    }
+    var known = document.querySelector("[data-wealth-refresh]");
+    if (known) refreshPrices(known);
 })();
