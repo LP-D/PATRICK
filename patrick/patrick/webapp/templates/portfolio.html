@@ -100,7 +100,7 @@
 </h2>
 
 {% if not hrp.weights is defined or hrp.weights is none or hrp.n_assets == 0 %}
-{{ empty_state(t('pf_hrp_empty'), t('pf_hrp_empty_hint')) }}
+{{ empty_state(t('pf_hrp_empty'), t('pf_hrp_empty_hint'), '/ml?profile=quick', t('es_launch_quick')) }}
 {% else %}
 {% set hrp_rows = [] %}
 {% for symbol, weight in hrp.weights.items() %}

@@ -1,7 +1,8 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import lazy_block %}
+{% from "_components.html" import crumb, lazy_block %}
 {% block title %}PATRICK — {{ t('earn_e_title') }} {{ symbol }} {{ day }}{% endblock %}
 
+{% block crumb_trail %}{{ crumb(symbol | iname, '/resultats/titre/' ~ (symbol | urlencode)) }}{{ crumb(day) }}{% endblock %}
 {% block content %}
 <h1 class="page-title">{{ t('earn_e_title') }} · {{ symbol }} · {{ day }}</h1>
 <p class="hint"><a href="/resultats/titre/{{ symbol | urlencode }}">{{ t('earn_e_back') }}</a></p>

@@ -1,6 +1,6 @@
 {% extends "base_v2.html" %}
 {% set stats_help = true %}
-{% from "_components.html" import status_badge, data_table, metric, empty_state, up_down, crumb, asset_panel, lazy_block, mcc_gap, rel_time %}
+{% from "_components.html" import status_badge, data_table, metric, empty_state, empty_line, up_down, crumb, asset_panel, lazy_block, mcc_gap, rel_time %}
 {% block title %}PATRICK — {{ target | iname }}{% endblock %}
 
 {% block crumb_trail %}{{ crumb(target | iname) }}{% endblock %}
@@ -231,7 +231,7 @@
 </div>
 <div class="shap-waterfall-output"></div>
 {% else %}
-<p class="hint">{{ t('shap_no_model') }}</p>
+{{ empty_line(t('shap_no_model'), '/ml?profile=quick&target=' ~ (target | urlencode), t('es_launch_quick')) }}
 {% endif %}
 </section>
 

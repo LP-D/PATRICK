@@ -569,7 +569,7 @@
                          dup: !!known[p.url] };
             });
             var cur = here();
-            var recents = readList(RECENT_KEY).filter(function (r) { return r.url !== cur; }).slice(0, 5).map(function (r) {
+            var recents = readList(RECENT_KEY).filter(function (r) { return r.url !== cur && !pins.some(function (p) { return p.url === r.url; }); }).slice(0, 5).map(function (r) {
                 return { url: r.url, label: r.title, group: T("recent_title", "Recent"), slug: (known[r.url] || {}).slug || "recent", hint: r.url, recent: true };
             });
             items.length = 0;
@@ -779,6 +779,36 @@
             store(key, box.value || null);
             if (box.value) root.setAttribute(attr, box.value); else root.removeAttribute(attr);
             announceTheme();                                  // le texte des graphiques suit
+        });
+    });
+
+    /* --- Quitter un formulaire de lancement modifié (CO24) ---------------------------------------------------------------------
+       Le navigateur demande confirmation seulement si un réglage a changé depuis la première action sur la page (les scripts
+       remplissent eux-mêmes des champs à l'ouverture). L'écoute n'existe que pendant ce temps : posée en permanence, elle
+       empêcherait le retour arrière instantané. Un lancement parti (bouton désactivé par le script de la page) vaut enregistrement. */
+    document.querySelectorAll("#run-form, #rl-form, #ml-rule-form").forEach(function (form) {
+        var baseline = null, dirty = false;
+        function signature() {
+            return Array.prototype.map.call(form.elements, function (el) {
+                if (!el.name || el.type === "hidden") return "";
+                if (el.type === "checkbox" || el.type === "radio") return String(el.checked);
+                if (el.multiple && el.options) return Array.prototype.map.call(el.selectedOptions, function (o) { return o.value; }).join(",");
+                return el.value;
+            }).join("|");
+        }
+        function hold(ev) { ev.preventDefault(); ev.returnValue = ""; }
+        function setDirty(on) {
+            if (on === dirty) return;
+            dirty = on;
+            if (on) window.addEventListener("beforeunload", hold); else window.removeEventListener("beforeunload", hold);
+        }
+        function start() { if (baseline === null) baseline = signature(); }
+        function check() { if (baseline !== null) setDirty(signature() !== baseline); }
+        ["pointerdown", "keydown"].forEach(function (type) { document.addEventListener(type, start, { capture: true, once: true }); });
+        ["input", "change"].forEach(function (type) { form.addEventListener(type, function () { window.setTimeout(check, 0); }); });
+        document.addEventListener("submit", function (ev) {
+            var send = ev.target === form && form.querySelector('button[type="submit"]');
+            if (send && send.disabled) { baseline = signature(); setDirty(false); }
         });
     });
 })();

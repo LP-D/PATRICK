@@ -1,7 +1,8 @@
 {# Tuile « Fonds, dernière séance » de la Synthèse (`/fragments/home-funds`, `webapp/home_tiles.py::fund_day`) : une ligne par catégorie de
    fonds, jamais un total qui mélangerait un capital virtuel et un fonds réel. Valeur nette (frais déduits), baisses en rouge. #}
+{% from "_components.html" import empty_line %}
 {% if not days %}
-<p class="hint">{{ t('hf_empty') }}</p>
+{{ empty_line(t('hf_empty'), '/fonds', t('nav_fonds')) }}
 {% else %}
 <dl class="facts">
 {% for d in days %}

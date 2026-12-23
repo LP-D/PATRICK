@@ -1,7 +1,8 @@
 {# D19 (2026-12-08) : carte de régimes de chaque champion (`/fragments/champion-regimes/{symbol}`). `maps` = [{horizon, run_id, algo,
    table: lignes de `sec_perf._group_table` par régime ou None, share: part du temps dans chaque régime, reason}]. #}
+{% from "_components.html" import empty_line %}
 {% if not maps %}
-<p class="hint">{{ t('cr_none') }}</p>
+{{ empty_line(t('cr_none'), '#entrainements', t('es_train_asset')) }}
 {% else %}
 <div class="table-scroll">
 <table class="data-table cr-table" aria-label="{{ t('cr_title') }}">

@@ -73,7 +73,7 @@
     {% endfor %}
   </div>
   {% else %}
-  {{ empty_state(t('mv_no_account'), t('pat_empty_hint')) }}
+  {{ empty_state(t('mv_no_account'), t('pat_empty_hint'), action_label=t('wealth_new_account'), dialog='new-account-dialog') }}
   {% endif %}
 </section>
 

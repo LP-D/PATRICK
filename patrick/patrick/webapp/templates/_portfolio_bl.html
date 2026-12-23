@@ -3,9 +3,9 @@
 {% from "_components.html" import data_table, empty_state %}
 {% include "_snapshot_line.html" %}
 {% if bl.n_assets == 0 %}
-{{ empty_state(t('pf_bl_no_prices'), t('pf_hrp_empty_hint')) }}
+{{ empty_state(t('pf_bl_no_prices'), t('pf_hrp_empty_hint'), '/ml?profile=quick', t('es_launch_quick')) }}
 {% elif bl.n_views == 0 %}
-{{ empty_state(t('pf_bl_empty'), t('pf_bl_empty_hint')) }}
+{{ empty_state(t('pf_bl_empty'), t('pf_bl_empty_hint'), '/ml?profile=robust', t('es_launch_robust')) }}
 {% else %}
 {% set bl_rows = [] %}
 {% for r in rows %}

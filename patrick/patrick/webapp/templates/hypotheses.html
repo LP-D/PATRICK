@@ -1,4 +1,5 @@
 {% extends "base_v2.html" %}
+{% from "_components.html" import empty_state %}
 {% block title %}PATRICK — {{ t('hyp_title') }}{% endblock %}
 
 {% block content %}
@@ -25,6 +26,6 @@
     </tbody>
 </table>
 {% else %}
-<p>{{ t('hyp_empty') }}</p>
+{{ empty_state(t('hyp_empty'), '', '/ml', t('nav_ml')) }}
 {% endif %}
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric %}
+{% from "_components.html" import metric, empty_line %}
 {% block title %}PATRICK — {{ t('la_title') }}{% endblock %}
 
 {# D34 (200 idées, 2026-12-08) : ce que la garde anti-fuite (`data/alignment.py`) a retardé ou retiré, d'après les décisions écrites à chaque
@@ -53,7 +53,9 @@
 <td>{% for tg in s.targets[:4] %}<a href="/audit-fuite?target={{ tg | urlencode }}">{{ tg }}</a>{{ ', ' if not loop.last else '' }}{% endfor %}{% if s.targets | length > 4 %} …{% endif %}</td></tr>
 {% endfor %}
 </tbody></table>
-{% else %}<p class="hint">{{ t('la_empty') }}</p>{% endif %}
+{% else %}
+{{ empty_line(t('la_empty'), '/ml?profile=quick', t('es_launch_quick')) }}
+{% endif %}
 </section>
 <details class="card"><summary>{{ t('la_method_title') }}</summary><p>{{ t('la_method') }}</p></details>
 {% endblock %}

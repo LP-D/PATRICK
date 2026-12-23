@@ -1,7 +1,7 @@
 {# Frise des champions d'un actif (D26, `tracking/champion_history.py`) : un règne par ligne, barre proportionnelle à sa durée. #}
-{% from "_components.html" import empty_state, status_badge %}
+{% from "_components.html" import empty_line, status_badge %}
 {% if not by_horizon %}
-<p class="hint">{{ t('ch_none') }}</p>
+{{ empty_line(t('ch_none'), '#entrainements', t('es_train_asset')) }}
 {% else %}
 {% for horizon, reigns in by_horizon.items() %}
 <h3 class="ch-h">{{ horizon | hlabel }} <span class="hint">· {{ t('ch_n_reigns', n=reigns | length) }}</span></h3>

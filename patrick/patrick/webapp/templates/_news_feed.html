@@ -3,7 +3,7 @@
    `set` (échappement automatique), jamais par `~` avec du Markup. Seuls les liens http(s) deviennent des liens. #}
 {% from "_components.html" import data_table, empty_state %}
 {% if not items %}
-{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint')) }}
+{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint'), '/news' if symbol else '', t('nav_news')) }}
 {% else %}
 {% set out = [] %}
 {% for it in items %}

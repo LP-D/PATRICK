@@ -69,3 +69,53 @@ def test_run_state_is_announced_once_not_at_every_refresh():
     app_js = _read("app.js")
     assert "announceRun(data)" in app_js
     assert 'stepsList.removeAttribute("aria-live")' in app_js      # réécrite à chaque lecture : tout serait relu
+
+
+# --- CO24, AF26, AF27 -----------------------------------------------------------------------------------------------------------
+
+def test_leaving_a_modified_launch_page_asks_first():
+    shell = _read("shell.js")
+    block = shell.split("CO24", 1)[1]
+    assert "beforeunload" in block and "#run-form, #rl-form, #ml-rule-form" in block
+    # l'écoute ne vit que pendant une modification : posée en permanence, elle priverait la page du retour arrière instantané
+    assert 'removeEventListener("beforeunload"' in block
+
+
+def test_three_level_pages_show_where_they_sit():
+    client = TestClient(app)
+    course = client.get("/connaissances/cours/econometrie").text
+    event = client.get("/resultats/evenement?symbol=AAPL&day=2026-10-30").text
+    title = client.get("/resultats/titre/AAPL").text
+    for html in (course, event, title):
+        assert "is-top-page" not in html
+    trail = event.split('class="topbar-crumbs"', 1)[1].split("</div>", 1)[0]
+    assert 'href="/resultats"' in trail and 'href="/resultats/titre/AAPL"' in trail and "2026-10-30" in trail
+
+
+_TEMPLATES = _STATIC.parent / "templates"
+# Rien ne manque ici : l'état vide est une bonne nouvelle, ou sa phrase dit déjà la raison et ce qui le remplira.
+_SELF_EXPLAINED = {"portfolio_no_contradiction", "news_agenda_no_data", "val_unavailable"}
+
+
+def test_an_empty_state_says_why_or_what_to_do():
+    bare = []
+    for path in _TEMPLATES.glob("*.html"):
+        for key, rest in re.findall(r"\{\{ empty_state\(t\('(\w+)'\)(.*?)\) \}\}", path.read_text(encoding="utf-8")):
+            if not rest and key not in _SELF_EXPLAINED:
+                bare.append((path.name, key))
+    assert not bare
+
+
+def test_empty_states_that_a_page_can_fill_link_to_it():
+    expected = {
+        "hypotheses.html": "hyp_empty", "leak_audit.html": "la_empty", "_champion_history.html": "ch_none", "_model_set.html": "ms_none",
+        "_champion_regimes.html": "cr_none", "_price_signals.html": "ps_no_champion", "_fund_rule_form_block.html": "fund_rule_no_model",
+        "_home_funds.html": "hf_empty", "mouvements.html": "mv_no_account", "patrimoine.html": "mv_no_account", "portfolio.html": "pf_hrp_empty",
+        "_portfolio_bl.html": "pf_bl_empty", "patrimoine_account.html": "pat_chart_none", "target.html": "shap_no_model",
+    }
+    missing = []
+    for name, key in expected.items():
+        line = next(text for text in (_TEMPLATES / name).read_text(encoding="utf-8").splitlines() if f"t('{key}')" in text and "empty_" in text)
+        if not re.search(r"'(/\w+|#[\w-]+)", line) and "dialog=" not in line:
+            missing.append(name)
+    assert not missing

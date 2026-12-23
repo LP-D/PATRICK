@@ -152,14 +152,18 @@
 {% endif %}
 {% endmacro %}
 
-{% macro empty_state(message, hint='', action_url='', action_label='') %}
+{% macro empty_state(message, hint='', action_url='', action_label='', dialog='') %}
 <div class="empty-state">
   <p class="empty-state-message">{{ message }}</p>
   {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
   {# Un état vide propose le geste qui le remplit (ADR 0010) : lien vers la page où agir. #}
-  {% if action_url and action_label %}<p><a class="btn-secondary" href="{{ action_url }}">{{ action_label }}</a></p>{% endif %}
+  {% if action_url and action_label %}<p><a class="btn-secondary" href="{{ action_url }}">{{ action_label }}</a></p>
+  {% elif dialog and action_label %}<p><button type="button" class="btn-secondary" data-open-dialog="{{ dialog }}">{{ action_label }}</button></p>{% endif %}
 </div>
 {% endmacro %}
+
+{# Le même en une ligne, pour une section vide au milieu d'une page pleine : ce qui manque, puis le lien qui y remédie (AF27). #}
+{% macro empty_line(message, url, label) %}<p class="hint">{{ message }} <a href="{{ url }}">{{ label }}</a></p>{% endmacro %}
 
 {% macro error_state(message, hint='') %}
 <div class="error-state">

@@ -70,7 +70,7 @@
   {% endif %}
 </section>
 {% else %}
-{{ empty_state(t('mv_no_account'), t('mv_no_account_hint')) }}
+{{ empty_state(t('mv_no_account'), t('mv_no_account_hint'), '/patrimoine', t('wealth_new_account')) }}
 {% endif %}
 <script src="{{ asset('wealth.js') }}" defer></script>
 {% endblock %}
