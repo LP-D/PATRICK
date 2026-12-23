@@ -11,8 +11,13 @@
     <div class="ra-controls" id="dx-tabs"></div>
     <section class="card ra-section" id="dx-p-lake" data-panel="lake"><h2>{{ t('dx_tab_lake') }}</h2><p class="hint">{{ t('dx_lake_hint') }}</p><div class="ra-controls" id="dx-lake-controls"></div><div id="dx-lake"></div></section>
     <section class="card ra-section" id="dx-p-pit" data-panel="pit" hidden><h2>{{ t('dx_tab_pit') }}</h2><p class="hint">{{ t('dx_pit_hint') }}</p><div class="ra-controls" id="dx-pit-controls"></div><div id="dx-pit"></div><div id="dx-series"></div></section>
-    <section class="card ra-section" id="dx-p-rev" data-panel="rev" hidden><h2>{{ t('dx_tab_rev') }}</h2><p class="hint">{{ t('dx_rev_hint') }}</p><div class="ra-controls" id="dx-rev-controls"></div><div id="dx-rev"></div></section>
-    <section class="card ra-section" id="dx-p-cal" data-panel="cal" hidden><h2>{{ t('dx_tab_cal') }}</h2><p class="hint">{{ t('dx_cal_hint') }}</p><div id="dx-cal"></div></section>
+    <section class="card ra-section" id="dx-p-rev" data-panel="rev" hidden><h2>{{ t('dx_tab_rev') }}</h2><p class="hint">{{ t('dx_rev_hint') }}</p><div class="ra-controls" id="dx-rev-controls"></div><div id="dx-rev"></div><div id="dx-revbars"></div>
+        <h3>{{ t('dx_j_title') }}</h3><p class="hint">{{ t('dx_j_hint') }}</p><div id="dx-journal"></div></section>
+    <section class="card ra-section" id="dx-p-gaps" data-panel="gaps" hidden><h2>{{ t('dx_tab_gaps') }}</h2><p class="hint">{{ t('dx_g_hint') }}</p><div class="ra-controls" id="dx-gaps-controls"></div><div id="dx-gaps"></div></section>
+    <section class="card ra-section" id="dx-p-quar" data-panel="quar" hidden><h2>{{ t('dx_tab_quar') }}</h2><p class="hint">{{ t('dx_u_hint') }}</p><div id="dx-quar"></div></section>
+    <section class="card ra-section" id="dx-p-cal" data-panel="cal" hidden><h2>{{ t('dx_tab_cal') }}</h2><p class="hint">{{ t('dx_cal_hint') }}</p><div id="dx-cal"></div>
+        <h3>{{ t('dx_s_title') }}</h3><p class="hint">{{ t('dx_s_hint') }}</p><div id="dx-sessions"></div></section>
+    <section class="card ra-section" id="dx-p-fred" data-panel="fred" hidden><h2>{{ t('dx_tab_fred') }}</h2><p class="hint">{{ t('dx_f_hint') }}</p><div class="ra-controls" id="dx-fred-controls"></div><div id="dx-fred"></div></section>
     <section class="card ra-section" id="dx-p-watch" data-panel="watch" hidden><h2>{{ t('dx_tab_watch') }}</h2><p class="hint">{{ t('dx_w_hint') }}</p><div class="ra-controls" id="dx-watch-controls"></div><div id="dx-watch-form"></div><div id="dx-watch"></div>
         <h3>{{ t('dx_w_check') }}</h3><p class="hint">{{ t('dx_w_check_hint') }}</p><div class="ra-controls" id="dx-check-controls"></div><div id="dx-check"></div></section>
     <section class="card ra-section" id="dx-p-import" data-panel="import" hidden><h2>{{ t('dx_tab_import') }}</h2><p class="hint">{{ t('dx_i_hint') }}</p><div class="ra-controls" id="dx-import-controls"></div><div id="dx-import"></div></section>

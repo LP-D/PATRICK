@@ -38,6 +38,7 @@ from patrick.config import universe_extension as UX
 from patrick.tracking import db as trackdb
 from patrick.wealth import entry, importer, ledger, reconcile, service, symbols
 from patrick.wealth import prices as wealth_prices
+from patrick.wealth import trade as wealth_trade
 from patrick.webapp import numfmt
 from patrick.webapp.i18n import server as i18n_server
 from patrick.webapp.i18n.wealth import WEALTH_JS_KEYS, WEALTH_STRINGS
@@ -253,6 +254,13 @@ def register(app: FastAPI, templates, context) -> None:
         b = _json_body(await request.body())
         return {"duplicates": _ledger_call(
             lambda conn: entry.find_duplicates(ledger.list_movements(conn, account_id), ledger.normalize_movement(b)))}
+
+    @app.post("/api/wealth/accounts/{account_id}/trade")
+    async def api_trade(request: Request, account_id: str):
+        """Buy or sell from a position (`wealth.trade`); `preview: true`
+        returns the computed trade without writing anything."""
+        b = _json_body(await request.body())
+        return _ledger_call(wealth_trade.trade, account_id, b)
 
     @app.delete("/api/wealth/movements/{movement_id}")
     def api_delete_movement(movement_id: int):

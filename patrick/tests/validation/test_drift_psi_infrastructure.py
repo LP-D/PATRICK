@@ -174,7 +174,7 @@ def test_compute_drift_for_ticker_horizon_detects_simulated_drift_and_records_hi
     drifted_raw = _synthetic_raw(shift_after=1300, shift_size=5000.0)
     monkeypatch.setattr(
         explain_module, "ingest",
-        lambda objective, universe, store=None, data_quality=None: drifted_raw)
+        lambda objective, universe, store=None, data_quality=None, any_universe=False: drifted_raw)
 
     first = explain_module.compute_drift_for_ticker_horizon(
         TARGET_SYMBOL, HORIZON, db_path=db_path, store=store)

@@ -2,7 +2,8 @@
 
 Conventions : rendements quotidiens nets de frais ; Sharpe et Sortino sur l'EXCÉDENT de rendement par rapport au taux des liquidités ;
 annualisation sur 252 séances ; le rendement annualisé (CAGR) se calcule sur la durée calendaire réelle. Les durées de drawdown sont en
-séances et en jours calendaires.
+séances et en jours calendaires. Indice d'ulcère : moyenne quadratique des baisses depuis le dernier sommet, séance par séance (profondeur ET
+durée) ; ratio de Martin : rendement annualisé au-delà des liquidités, divisé par cet indice.
 """
 from __future__ import annotations
 
@@ -66,6 +67,7 @@ def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0) -> dict:
     downside = np.sqrt(np.mean(np.minimum(ex, 0) ** 2))
     dd = drawdown(equity)
     mdd = float(dd.min()) if len(dd) else float("nan")
+    ulcer = float(np.sqrt(np.mean(dd.to_numpy(dtype=float) ** 2))) if len(dd) else float("nan")
     c = cagr(equity)
     q05 = ret.quantile(0.05)
     under = (dd < 0).astype(int)
@@ -76,6 +78,7 @@ def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0) -> dict:
         "sharpe": float(ex.mean() / sd * np.sqrt(TD)) if sd > 0 else float("nan"),
         "sortino": float(ex.mean() / downside * np.sqrt(TD)) if downside > 0 else float("nan"),
         "max_dd": mdd, "calmar": float(c / abs(mdd)) if mdd < 0 else float("nan"),
+        "ulcer": ulcer, "martin": float((c - cash_rate) / ulcer) if ulcer > 0 else float("nan"),
         "longest_dd_days": longest, "current_dd": float(dd.iloc[-1]) if len(dd) else 0.0,
         "best_day": float(ret.max()), "worst_day": float(ret.min()), "hit_days": float((ret > 0).sum() / max((ret != 0).sum(), 1)),
         "skew": float(ret.skew()), "kurtosis": float(ret.kurt()), "var95": float(q05), "cvar95": float(ret[ret <= q05].mean()) if (ret <= q05).any() else float("nan"),
@@ -100,6 +103,28 @@ def periodic(equity: pd.Series) -> dict:
             "positive_years": _f((yret > 0).mean())}
 
 
+TOP_TRADES = 5
+MIN_INDEPENDENT = 30
+
+
+def top_trades(pnl: np.ndarray, n: int = TOP_TRADES) -> dict:
+    """AM14 : part du gain total des opérations due aux `n` meilleures. Sans gain total (nul ou négatif) une part n'a pas de sens : `share` est
+    None et l'état le dit. La part dépasse 100 % quand toutes les autres opérations réunies perdent. Avec `n` opérations ou moins, « few »."""
+    total, best = float(pnl.sum()), float(np.sort(pnl)[::-1][:n].sum())
+    state = "no_gain" if total <= 0 else ("few" if len(pnl) <= n else "ok")
+    return {"state": state, "n": min(n, len(pnl)), "pnl": best, "total": total, "rest": total - best, "share": best / total if state == "ok" else None}
+
+
+def independent_trades(trades: list[dict]) -> int:
+    """AM13 : plus grand nombre d'opérations qui ne se chevauchent pas dans le temps, tous instruments confondus. Dix positions ouvertes ensemble
+    subissent le même marché : elles ne valent pas dix observations. Une opération encore ouverte court jusqu'à la fin de l'étude."""
+    count, last = 0, ""
+    for exit_, entry in sorted((t.get("exit") or "9999-12-31", t["entry"]) for t in trades):
+        if entry >= last:
+            count, last = count + 1, exit_
+    return count
+
+
 def trade_stats(trades: list[dict]) -> dict:
     closed = [t for t in trades if t.get("return") is not None]
     if not closed:
@@ -116,7 +141,9 @@ def trade_stats(trades: list[dict]) -> dict:
             "profit_factor": float(wins.sum() / -losses.sum()) if len(losses) and losses.sum() < 0 else None,
             "expectancy": float(pnl.mean()), "avg_days": float(np.mean([t.get("days", 0) for t in closed])),
             "best": float(r.max()), "worst": float(r.min()), "max_losing_streak": int(best),
-            "long_share": float(np.mean([t["side"] > 0 for t in closed]))}
+            "long_share": float(np.mean([t["side"] > 0 for t in closed])),
+            "top": top_trades(np.array([t.get("pnl", 0.0) or 0.0 for t in closed], dtype=float)),
+            "independent": independent_trades([t for t in closed if t.get("entry")]), "independent_min": MIN_INDEPENDENT}
 
 
 def trade_distribution(trades: list[dict], bins: int = 24, max_qq: int = 200) -> dict | None:
