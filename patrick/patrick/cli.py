@@ -920,7 +920,7 @@ def simulate_night_cmd(
         typer.echo(f"{label} : {len(part['models'])} à calculer sur {part['total']}, {part['up_to_date']} déjà à jour, {part['paused']} en pause, "
                    f"{part['deferred']} reporté(s) à l'heure limite.")
         for m in part["models"] if show else ():
-            typer.echo(f"  {m['target']} h{m['horizon']}{' (en retard)' if m['late'] else ''}")
+            typer.echo(f"  {m['target']} h{m['horizon']}{' (suivi)' if m.get('followed') else ' (en retard)' if m['late'] else ''}")
     typer.echo(f"Challengers en ombre : {out['shadows']['n']} à calculer, dont {out['shadows']['deferred']} reporté(s).")
     hours = f"{out['seconds'] / 3600:.1f}".replace(".", ",")
     typer.echo(f"Durée prévue : {hours} h, fin le {out['ends_at'].astimezone(night_status.TZ):%d/%m à %H:%M}.")

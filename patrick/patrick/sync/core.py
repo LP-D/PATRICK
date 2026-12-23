@@ -1483,7 +1483,9 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
         out["skipped"].append(f"synchronisation reportée : {problem}")
         return out
     if os.path.isdir(folder):
-        from patrick.sync import clock_skew      # se sert des lots, qui se servent de ce module
+        from patrick.sync import (
+            clock_skew,  # se sert des lots, qui se servent de ce module
+        )
 
         out["skipped"] += clock_skew.warnings(folder, pc_name())             # avant toute fusion à la date
         _drop_research_conflicts(folder, out)

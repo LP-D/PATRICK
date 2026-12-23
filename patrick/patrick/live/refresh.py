@@ -76,6 +76,7 @@ class PredictCandidate:
     trial_id: int
     artifact_path: str
     late: bool = False               # en retard sur son marché : la passe traite ces modèles avant tous les autres (`order_stalest_first`)
+    followed: bool = False           # suivi (`_followed`) : traité avant même les retards
 
 
 @dataclass
@@ -162,7 +163,10 @@ def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None 
     """Rotation de la passe bornée par une heure limite (18/12/2026). Les quelque 4 000 autres modèles ne tiennent plus dans une nuit : la passe du
     14/12 a tourné jusqu'au 18/12, et Windows a refusé trois nuits de suite (ni sauvegarde, ni cycle des fonds).
 
-    Deux groupes (23/12/2026) : les modèles jamais prédits ou en retard de plus de `LATE_SESSIONS` séances (`late`), puis les autres. Avant, un actif
+    Les modèles suivis d'abord (AM21, `followed`) : actifs des listes de suivi, et champions qui ont un challenger en ombre, car les deux ne se
+    comparent que sur les jours où chacun a un signal.
+
+    Ensuite deux groupes (23/12/2026) : les modèles jamais prédits ou en retard de plus de `LATE_SESSIONS` séances (`late`), puis les autres. Avant, un actif
     était classé selon le pire de ses modèles : un seul modèle jamais prédit faisait passer devant tous les autres modèles de l'actif, même à jour.
     Dans chaque groupe, l'actif au modèle le plus ancien passe d'abord et ses modèles (horizons, `__val`, alpha) restent ensemble : la passe réutilise
     ses données et ses variables d'un horizon à l'autre (`RawCache`, `column_memo`).
@@ -174,21 +178,40 @@ def order_stalest_first(candidates: list[PredictCandidate], db_path: str | None 
         conn = trackdb.connect(db_path)
         try:
             latest = live_rows.latest_ts(conn, [c.trial_id for c in candidates])
+            symbols, cells = _followed(conn)
         finally:
             conn.close()
     except Exception:
         logger.exception("ÉTAPE EN ÉCHEC step=ordre de passage : ordre d'origine conservé")
         return list(candidates)
     attempts, now = read_attempts(db_path), utc_now()
-    groups: dict[bool, dict[str, list[tuple[tuple[str, str], PredictCandidate]]]] = {True: {}, False: {}}
+    groups: dict[int, dict[str, list[tuple[tuple[str, str], PredictCandidate]]]] = {rank: {} for rank in RANKS}
     for c in candidates:
         symbol, signal = split_run_label(c.target)[0], latest.get(c.trial_id, "")[:10]
         seen = max(signal, attempts.get(c.run_id, ""))
         late = not seen or _missed_sessions(symbol, date.fromisoformat(seen), now) > LATE_SESSIONS
-        groups[late].setdefault(symbol, []).append(((seen, signal), dataclasses.replace(c, late=late)))
-    return [c for late in (True, False)
-            for _, members in sorted(groups[late].items(), key=lambda item: (min(age for age, _ in item[1]), item[0]))
+        c = dataclasses.replace(c, late=late, followed=symbol in symbols or (c.target, c.horizon) in cells)
+        groups[_rank(c)].setdefault(symbol, []).append(((seen, signal), c))
+    return [c for rank in RANKS
+            for _, members in sorted(groups[rank].items(), key=lambda item: (min(age for age, _ in item[1]), item[0]))
             for _, c in members]
+
+
+RANKS = (0, 1, 2)                    # suivis, en retard, autres
+
+
+def _rank(c: PredictCandidate) -> int:
+    return 0 if c.followed else 1 if c.late else 2
+
+
+def _followed(conn) -> tuple[set[str], set[tuple[str, int]]]:
+    """Les actifs des listes de suivi, et les cellules (cible, horizon) dont le champion a un challenger en ombre."""
+    from patrick.tracking import champions, watchlists
+
+    def step():
+        return ({symbol for row in watchlists.list_all(conn) for symbol in row["symbols"]},
+                {(s["target"], s["horizon"]) for s in champions.list_shadows(conn)})
+    return annex_step("modèles suivis", step, (set(), set()))
 
 
 def _missed_sessions(symbol: str, day: date, now: datetime) -> int:
@@ -270,6 +293,41 @@ def shadows_to_predict(champions, conn) -> list[dict]:
             if (champions.current(conn, s["target"], s["horizon"]) or {}).get("run_id") != s["run_id"]]
 
 
+def order_shadows(conn, shadows: list[dict]) -> list[dict]:
+    """L'actif à l'ombre calculée il y a le plus longtemps (ou jamais) d'abord, ses ombres ensemble : une passe trop courte ne laisse pas toujours
+    les mêmes de côté."""
+    seen = {s["run_id"]: live_computed.through(conn, live_computed.key(s["run_id"], "shadow")) or "" for s in shadows}
+    oldest: dict[str, str] = {}
+    for s in shadows:
+        symbol = split_run_label(s["target"])[0]
+        oldest[symbol] = min(oldest.get(symbol, "9"), seen[s["run_id"]])
+    return sorted(shadows, key=lambda s: (oldest[symbol := split_run_label(s["target"])[0]], symbol, seen[s["run_id"]], s["target"], s["horizon"]))
+
+
+SHADOW_SHARE = 0.15                  # part de la passe bornée réservée aux ombres, avant la longue file des autres modèles
+SHADOW_SLOT_MIN = timedelta(minutes=10)
+
+
+def shadow_slot_end(now: datetime, stop_at: datetime | None) -> datetime | None:
+    """Fin du créneau réservé aux ombres dans une passe qui commence à `now` et s'arrête à `stop_at` ; None : pas d'heure limite (les ombres
+    passeront à la fin) ou soirée trop courte pour en réserver un."""
+    if stop_at is None or (stop_at - now) * SHADOW_SHARE < SHADOW_SLOT_MIN:
+        return None
+    return now + (stop_at - now) * SHADOW_SHARE
+
+
+def shadow_slot(db_path: str | None, stop_at: datetime | None, tried: dict[str, str], clock=None, **kwargs) -> None:
+    """Le créneau des ombres au début de la passe bornée (AM21). Elles passaient après tous les champions, dont la file ne tient pas dans une
+    nuit : simulation du 23/12/2026, 124 ombres reportées sur 124, donc aucune comparaison réelle avec leur champion. `tried` reçoit le résultat
+    de chacune ; le passage de fin de nuit (`shadow_round`) ne les refait pas et les compte."""
+    clock = clock or utc_now
+    end = shadow_slot_end(clock(), stop_at)
+    if end is None or _stop_for_low_space(data_root_free_bytes, min_free_bytes(), 0):
+        return
+    annex_step("créneau des ombres", lambda: run_shadow_predictions(db_path, stop_at=end, clock=clock, tried=tried, **kwargs))
+    logger.info("Créneau des ombres : %d essayée(s), %d signal(aux).", len(tried), sum(state == "ok" for state in tried.values()))
+
+
 def shadow_state(conn, shadow: dict, now: datetime) -> str:
     """`due` (à calculer), `up_to_date` (déjà calculée depuis la dernière clôture de son marché) ou `paused` (échoue depuis plusieurs jours)."""
     if not _is_due(conn, shadow["run_id"], shadow["target"], now, split="shadow"):
@@ -278,7 +336,8 @@ def shadow_state(conn, shadow: dict, now: datetime) -> str:
 
 
 def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None, stop_at: datetime | None = None, clock=None, pace=None,
-                           once_per_close: bool | None = None, track_failures: bool | None = None) -> dict:
+                           once_per_close: bool | None = None, track_failures: bool | None = None,
+                           tried: dict[str, str] | None = None) -> dict:
     """I35 : signal du jour de chaque challenger en ombre (`split='shadow'`), après ceux des champions. Une erreur sur une ombre est
     journalisée et n'arrête pas les autres. Passé `stop_at`, les ombres restantes sont reportées (une centaine d'ombres = plusieurs heures).
 
@@ -286,6 +345,7 @@ def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None, sto
     /sante, CO26), cinq jours d'échec mettent l'ombre en pause, une ombre déjà calculée depuis la dernière clôture n'est pas refaite (la nuit et
     l'application s'en chargent toutes les deux, CO28) et une ombre dont l'actif est en cours de calcul ailleurs attend la passe suivante.
     `once_per_close` et `track_failures` : par défaut seulement avec la vraie prédiction, comme `run_daily_predictions`.
+    `tried` : résultat des ombres déjà essayées cette nuit, comptées sans être refaites ; les nouvelles y sont ajoutées.
     `{"n", "ok", "failed", "deferred", "up_to_date", "paused", "skipped"}`."""
     from patrick.tracking import champions
 
@@ -296,15 +356,21 @@ def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None, sto
         predict_live_fn = partial(predict_module.predict_live, raw_cache=predict_module.RawCache())
     conn = trackdb.connect(db_path)
     try:
-        shadows = shadows_to_predict(champions, conn)
+        shadows = order_shadows(conn, shadows_to_predict(champions, conn))
+        tried = {} if tried is None else tried
         out = {"n": len(shadows), "ok": 0, "failed": 0, "deferred": 0, "up_to_date": 0, "paused": 0, "skipped": 0}
-        for index, shadow in enumerate(shadows):
+        for shadow in shadows:
+            run_id = shadow["run_id"]
+            if run_id in tried:
+                out[tried[run_id]] += 1
+                continue
             if _past(stop_at, clock):
-                out["deferred"] += len(shadows) - index
-                logger.warning("Heure limite atteinte : %d challenger(s) en ombre reporté(s) à la prochaine passe", len(shadows) - index)
-                break
+                state = shadow_state(conn, shadow, utc_now()) if once_per_close else "due"
+                out["deferred" if state == "due" else state] += 1
+                continue
             if not once_per_close:
-                out[_predict_shadow(shadow, predict_live_fn, db_path, conn if track_failures else None)] += 1
+                tried[run_id] = _predict_shadow(shadow, predict_live_fn, db_path, conn if track_failures else None)
+                out[tried[run_id]] += 1
                 continue
             state = shadow_state(conn, shadow, utc_now())
             if state != "due":
@@ -314,7 +380,11 @@ def run_shadow_predictions(db_path: str | None = None, predict_live_fn=None, sto
                 pace()
             with _reserved(split_run_label(shadow["target"])[0], db_path) as ours:
                 state = shadow_state(conn, shadow, utc_now()) if ours else "deferred"        # relu : un autre processus vient peut-être de la finir
-                out[_predict_shadow(shadow, predict_live_fn, db_path, conn if track_failures else None) if state == "due" else state] += 1
+                if state == "due":
+                    state = tried[run_id] = _predict_shadow(shadow, predict_live_fn, db_path, conn if track_failures else None)
+                out[state] += 1
+        if out["deferred"]:
+            logger.warning("%d challenger(s) en ombre reporté(s) (heure limite, ou actif en cours de calcul ailleurs)", out["deferred"])
         return out
     finally:
         conn.close()
@@ -379,7 +449,7 @@ def replace_legacy_champions(db_path: str | None = None) -> list[dict]:
 
 def shadow_round(db_path: str | None = None, **kwargs) -> dict:
     """Les ombres prédisent, puis celles qui le méritent prennent le titre : la même suite pour la nuit et pour l'application ouverte (CO28).
-    Elles restent les dernières servies : tant que des champions attendent, elles attendent aussi.
+    Elles passent après les champions ; dans une nuit bornée, un créneau leur est réservé avant (`shadow_slot`).
     `{"shadows", "promoted", "replaced"}` ; `kwargs` : ceux de `run_shadow_predictions`."""
     shadows = annex_step("challengers en ombre", lambda: run_shadow_predictions(db_path, **kwargs), {"n": 0})
     promoted = promote_shadows(db_path) if shadows["n"] else []
@@ -675,18 +745,22 @@ class _PassLoop:
         sont alors le plus souvent à jour. S'il reste réservé sans avancer, il est calculé quand même : un doublon vaut mieux qu'un signal
         manquant.
 
-        Les modèles en retard d'abord, tous actifs confondus, puis les autres : un actif qui a des modèles dans les deux groupes est visité deux
-        fois. Un actif en retard réservé ailleurs est regardé une seconde fois avant le second groupe, sans attendre."""
+        Les modèles suivis d'abord, puis ceux en retard, tous actifs confondus, puis les autres : un actif qui a des modèles dans plusieurs groupes
+        est visité plusieurs fois. Un actif réservé ailleurs est regardé une seconde fois avant le groupe suivant, sans attendre."""
         if self.conn is not None:
             with contextlib.suppress(sqlite3.Error):                   # illisible : au pire un doublon
                 self.computed_before = live_computed.moments(self.conn)
         self.wanted = candidates
-        groups: dict[bool, dict[str, list[PredictCandidate]]] = {True: {}, False: {}}
+        groups: dict[int, dict[str, list[PredictCandidate]]] = {rank: {} for rank in RANKS}
         for c in candidates:
-            groups[c.late].setdefault(split_run_label(c.target)[0], []).append(c)
-        waiting = self._visit(self._visit(list(groups[True].items())))
-        if not self.over:
-            waiting += self._visit(list(groups[False].items()))
+            groups[_rank(c)].setdefault(split_run_label(c.target)[0], []).append(c)
+        waiting: list[tuple[str, list[PredictCandidate]]] = []
+        for rank in RANKS:
+            waiting += self._visit(list(groups[rank].items()))
+            if waiting and rank != RANKS[-1] and not self.over:
+                waiting = self._visit(waiting)
+            if self.over:
+                break
         last_progress = time.monotonic()
         while waiting and not self.over and not self.out_of_time():
             before = sum(len(members) for _, members in waiting)
