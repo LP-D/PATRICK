@@ -92,6 +92,7 @@ from patrick.webapp import (
     home_board,
     home_tiles,
     icons,
+    instrument_profile,
     instruments,
     launch_batches,
     live_edge_view,
@@ -2896,6 +2897,7 @@ def target_page(request: Request, ticker: str, fdr_alpha: float = 0.10):
         conn.close()
     asset = {"symbol": ticker, "group": group, "class_key": class_key,
              "class_url": asset_classes.BY_KEY[class_key].url if class_key else None,
+             "profile_symbol": instrument_profile.profile_symbol(ticker),
              "source": forms.TARGET_SOURCE_BY_SYMBOL.get(ticker, "yfinance"), "history": asset_view.history(ticker),
              "freshness": asset_view.freshness(ticker, forms.TARGET_SOURCE_BY_SYMBOL.get(ticker, "yfinance")),     # D40
              "peers": [] if non_target else asset_view.peers(ticker, group, forms.TARGET_GROUPS), "funds": funds,

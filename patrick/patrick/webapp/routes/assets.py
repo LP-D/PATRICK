@@ -65,16 +65,15 @@ def register(app: FastAPI, templates, i18n_context) -> None:
     @app.get("/fragments/instrument-profile/{symbol}")
     def instrument_profile_fragment(request: Request, symbol: str):
         """De quoi il s'agit (fiche d'un actif) : type, secteur, pays, place, activité. Faits Yahoo gardés 30 jours. Seuls les symboles
-        connus de l'application sont acceptés : l'URL ne permet pas d'interroger Yahoo sur n'importe quoi."""
-        from patrick.config.instrument_names import INSTRUMENTS
+        connus de l'application sont acceptés (`instrument_profile.profile_symbol`)."""
         from patrick.webapp import instrument_profile
 
-        known = forms.TARGET_SOURCE_BY_SYMBOL.get(symbol) or ("yfinance" if INSTRUMENTS.get(symbol, ("macro",))[0] != "macro" else None)
-        if known != "yfinance":
+        known = instrument_profile.profile_symbol(symbol)
+        if known is None:
             raise HTTPException(status_code=404, detail="Cible inconnue")
         context = i18n_context(request)
         return templates.TemplateResponse(request, "_instrument_profile.html", {
-            **context, "p": instrument_profile.describe(symbol, context["lang"]), "slug": instrument_profile.slug})
+            **context, "p": instrument_profile.describe(known, context["lang"]), "slug": instrument_profile.slug})
 
 
     @app.get("/fragments/valuation/{symbol}")

@@ -5,6 +5,7 @@ Trois lots, en plus des profils d'entraînement :
   sélectionne d'un clic toutes les cibles de la classe (actions US, Europe, Asie-Pacifique, futures, devises, crypto, volatilité, macro…) ;
   le compte dit combien n'ont encore aucun run de la famille (RL : aucun run RL) ;
 - **horizons jamais lancés** : pour les cibles déjà entraînées, les horizons par défaut sans run (couple cible × horizon) ;
+- **RL seulement** : cibles jamais lancées, et runs à refaire (ancien moteur ou alerte de fuite, `rl_batches`) ;
 - **runs conseillés** (ML) : pour chaque cible, le meilleur réentraînement proposé par le conseiller
   (`tracking/retrain_advisor.py`), appliqué à la configuration de son dernier run terminé ; `BATCH_SIZE` cibles par clic, dans l'ordre
   d'une liste roulante (jamais relancées d'abord, pires résultats deux fois plus souvent).
@@ -368,21 +369,25 @@ LOST_DUELS = frozenset({"champion_wins", "holdout_not_evaluable", "descriptive_n
 def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
     """`{cible: {"n", "last_key", "last_lost", "last_at", "failed"}}` des relances déjà faites depuis une proposition du conseiller (lot ou page
     du run, table `relaunch_log`) : `n` relances, la proposition de la dernière, si celle-ci a perdu tous ses duels tranchés (le champion est
-    resté), et `failed` : TOUTES les propositions qui ont perdu depuis le dernier changement de champion de la cible. Ne retenir que la
-    dernière laissait une cible alterner entre deux idées perdantes."""
+    resté), et `failed` : TOUTES les propositions battues par les champions encore en place. Ne retenir que la dernière laissait une cible
+    alterner entre deux idées perdantes. Une défaite s'efface quand le champion d'un des horizons disputés a changé APRÈS le duel : la date du
+    duel compte, pas celle du lancement (un job attend parfois des jours en file), et une promotion à un autre horizon ne change rien."""
     try:
         rows = conn.execute(
             "SELECT l.job_id, COALESCE(r.target, json_extract(j.config_json, '$.objective.target_symbol')), l.suggestion_key, l.created_at "
             "FROM relaunch_log l LEFT JOIN run r ON r.run_id = l.parent_run_id LEFT JOIN job j ON j.job_id = l.job_id "
             "ORDER BY l.created_at, l.rowid").fetchall()
-        duels = conn.execute("SELECT job_id, decision FROM duel_outcome WHERE job_id IS NOT NULL "
+        duels = conn.execute("SELECT job_id, decision, target, horizon, decided_at FROM duel_outcome WHERE job_id IS NOT NULL "
                              "AND decision IN ('challenger_wins', 'champion_wins', 'holdout_not_evaluable', 'descriptive_not_compared')").fetchall()
-        promoted = dict(conn.execute("SELECT target, MAX(promoted_at) FROM champion GROUP BY target").fetchall())
+        promoted = {(t, h): at for t, h, at in conn.execute("SELECT target, horizon, promoted_at FROM champion")}
     except sqlite3.Error:
         return {}
     decided: dict[str, set[str]] = {}
-    for job_id, decision in duels:
+    outdated: set[str] = set()                      # jobs dont un des champions affrontés a été remplacé depuis
+    for job_id, decision, target, horizon, decided_at in duels:
         decided.setdefault(job_id, set()).add(decision)
+        if str(promoted.get((target, horizon)) or "") > str(decided_at):
+            outdated.add(job_id)
     out: dict[str, dict] = {}
     for job_id, target, key, created_at in rows:
         if not target:
@@ -391,7 +396,7 @@ def relaunch_history(conn: sqlite3.Connection) -> dict[str, dict]:
         entry["n"] += 1
         lost = bool(decided.get(job_id)) and decided[job_id] <= LOST_DUELS
         entry.update(last_key=key, last_at=created_at, last_lost=lost)
-        if lost and str(created_at) >= str(promoted.get(target) or ""):
+        if lost and job_id not in outdated:
             entry["failed"].add(key)
     return out
 

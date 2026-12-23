@@ -18,6 +18,7 @@ import threading
 from patrick.analysis import valuation
 from patrick.core import paths
 from patrick.core.clock import utc_today
+from patrick.fund.prices import iso_currency
 from patrick.webapp import instruments
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,19 @@ def _age_days(entry: dict) -> int | None:
         return None
 
 
+def profile_symbol(target: str) -> str | None:
+    """Symbole à décrire pour une cible, étiquette dérivée comprise (`AAPL__val` -> `AAPL`) ; None pour une série macro ou un symbole
+    inconnu de l'application. La fiche et le fragment suivent cette même règle : un bloc affiché a toujours sa réponse, et l'URL ne permet
+    pas d'interroger Yahoo sur n'importe quoi."""
+    from patrick.config.instrument_names import INSTRUMENTS
+    from patrick.config.target_label import split_run_label
+    from patrick.webapp import forms
+
+    symbol = split_run_label(target)[0]
+    source = forms.TARGET_SOURCE_BY_SYMBOL.get(symbol) or ("yfinance" if INSTRUMENTS.get(symbol, ("macro",))[0] != "macro" else None)
+    return symbol if source == "yfinance" else None
+
+
 def facts(symbol: str, fetch=None) -> dict:
     """`{"fetched": "AAAA-MM-JJ", champ: valeur…}` d'après Yahoo, `{}` quand rien n'est connu. Une réponse récente est relue sur disque."""
     cached = _read().get(symbol)
@@ -97,7 +111,8 @@ def split_summary(text: str | None, lead_chars: int = LEAD_CHARS) -> tuple[str, 
 
 
 def compact_amount(value, currency: str | None, lang: str) -> str | None:
-    """« 3 520 Md USD » / « 3,520 bn USD » ; None si la valeur n'est pas un nombre positif."""
+    """« 3 520 Md USD » / « 3,520 bn USD » ; None si la valeur n'est pas un nombre positif. Yahoo cote Londres en pence (« GBp ») mais donne la
+    capitalisation en livres : le montant porte la devise entière, sans changer d'échelle."""
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -113,7 +128,7 @@ def compact_amount(value, currency: str | None, lang: str) -> str | None:
     else:
         unit = "Md" if big else "M"
         text = text.replace(",", " ").replace(".", ",")
-    return f"{text} {unit} {currency or ''}".strip()
+    return f"{text} {unit} {iso_currency(currency)[0] or ''}".strip()
 
 
 def slug(text: str | None) -> str:

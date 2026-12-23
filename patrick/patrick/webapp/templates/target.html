@@ -28,10 +28,10 @@
     <a class="btn-ghost" href="/news?symbol={{ target | urlencode }}">{{ t('as_news_all') }}</a>
 </p>
 
-{% if fiche.source == 'yfinance' %}
+{% if fiche.profile_symbol %}
 <section id="description" class="card asset-profile">
     <h2>{{ t('ip_h') }}</h2>
-    {{ lazy_block('/fragments/instrument-profile/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
+    {{ lazy_block('/fragments/instrument-profile/' ~ (fiche.profile_symbol | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
 {% endif %}
 
