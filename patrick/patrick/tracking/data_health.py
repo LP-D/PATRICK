@@ -114,8 +114,12 @@ REASON_INFO: dict[str, tuple[str, str, str]] = {
          "s'arrête en janvier 2022)."), "Série retirée."),
     "fred_absent_ou_discontinue": (
         "Série FRED absente",
-        "FRED n'a renvoyé aucune observation (série discontinuée, identifiant invalide ou échec réseau).",
+        "FRED n'a renvoyé aucune observation (série discontinuée ou identifiant invalide ; avant le 23/12/2026, aussi un échec réseau).",
         "Série absente du pool."),
+    "fred_panne_reseau": (
+        "FRED injoignable",
+        "Le téléchargement de la série a échoué (réseau, délai dépassé ou clé d'API refusée). La série existe sans doute toujours.",
+        "Série absente du pool pour ce run seulement."),
     "contrat_continu_non_ajuste": (
         "Contrat à terme continu non ajusté",
         ("Yahoo ne fournit que des contrats « continus » (GC=F, CL=F, NG=F...) raccordés sans ajustement documenté : à chaque "

@@ -22,14 +22,15 @@ d'un coup toutes les séries quotidiennes : DGS10 en a 5126) et mis en cache 12 
 from __future__ import annotations
 
 import os
-import time
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 import requests
 
+from patrick.core.clock import utc_now
 from patrick.data import publication_lag
+from patrick.data.sources import net
 from patrick.storage.cache_manager import LocalCache
 
 API_BASE = "https://api.stlouisfed.org/fred"
@@ -55,21 +56,8 @@ class AlfredResult:
 
 # ------------------------------------------------------------------------------------------------ appels API
 
-def _get_json(url: str, params: dict, *, retries: int = 3, session=requests) -> dict:
-    last: Exception | None = None
-    for attempt in range(retries):
-        try:
-            resp = session.get(url, params=params, timeout=60)
-            if resp.status_code == 429 or resp.status_code >= 500:     # limite de débit / panne passagère
-                time.sleep(2 * (attempt + 1))
-                last = requests.HTTPError(f"HTTP {resp.status_code}")
-                continue
-            resp.raise_for_status()
-            return resp.json()
-        except requests.ConnectionError as exc:
-            last = exc
-            time.sleep(2 * (attempt + 1))
-    raise last or RuntimeError("ALFRED : échec sans détail")
+def _get_json(url: str, params: dict, *, session=requests) -> dict:
+    return net.get_json(url, params, session=session)
 
 
 def vintage_dates(series_id: str, api_key: str, *, session=requests) -> list[str] | None:
@@ -78,7 +66,8 @@ def vintage_dates(series_id: str, api_key: str, *, session=requests) -> list[str
         data = _get_json(VINTAGES_URL, {"series_id": series_id, "api_key": api_key, "file_type": "json",
                                         "realtime_start": FAR_PAST, "realtime_end": FAR_FUTURE}, session=session)
     except requests.HTTPError as exc:
-        if exc.response is not None and exc.response.status_code == 400:
+        # FRED répond 400 à une série inconnue comme à une clé refusée : seule la première veut dire « absente d'ALFRED ».
+        if isinstance(exc, net.SeriesAbsentError):
             return None
         raise
     return sorted(data.get("vintage_dates", []))
@@ -202,10 +191,28 @@ def load_series_data(series_id: str, start: str, api_key: str, *, ttl_hours: flo
     """(premières publications, version actuelle, premier vintage) d'une série, depuis le cache ou l'API."""
     cache = cache or LocalCache()
     key = f"{_CACHE_PREFIX}{series_id}"
-    if not refresh:
-        payload = cache.load_json(key, max_age_days=1)
-        if payload and payload.get("start") == start and _fresh(cache.read_meta(key), ttl_hours):
+
+    def cached(ttl: float) -> dict | None:
+        try:
+            payload = cache.load_json(key, max_age_days=1)
+        except ValueError:                               # fichier lu pendant qu'un autre programme l'écrit
+            return None
+        return payload if payload and payload.get("start") == start and _fresh(cache.read_meta(key), ttl) else None
+
+    asked = utc_now()
+    payload = None if refresh else cached(ttl_hours)
+    if payload is not None:
+        return _from_payload(payload)
+    with net.single_flight(key):
+        # Un autre programme vient peut-être de la télécharger pendant l'attente du verrou.
+        payload = cached((utc_now() - asked).total_seconds() / 3600 if refresh else ttl_hours)
+        if payload is not None:
             return _from_payload(payload)
+        return _download_series_data(series_id, start, api_key, cache, key, session)
+
+
+def _download_series_data(series_id: str, start: str, api_key: str, cache: LocalCache, key: str,
+                          session) -> tuple[pd.DataFrame, pd.Series, str | None]:
     vintages = vintage_dates(series_id, api_key, session=session)
     releases = (initial_releases(series_id, start, api_key, vintages, session=session)
                 if vintages else pd.DataFrame(columns=["obs_date", "release_date", "value"]))
@@ -225,7 +232,7 @@ def alfred_series(series_id: str, start: str, api_key: str | None = None, *, nam
         releases, current, first_vintage = load_series_data(series_id, start, api_key, cache=cache, session=session,
                                                             refresh=refresh)
     except Exception as exc:  # noqa: BLE001 -- une série en panne ne doit pas faire perdre les autres
-        print(f"  [WARN] ALFRED {series_id}: {str(exc)[:100]} -- repli sur FRED + date de publication estimée.")
+        print(f"  [WARN] ALFRED {series_id}: {net.safe_error(exc)} -- repli sur FRED + date de publication estimée.")
         current = current_series(series_id, start, api_key, session=session)
         releases, first_vintage = pd.DataFrame(columns=["obs_date", "release_date", "value"]), None
     result = assemble(series_id, releases, current, first_vintage)

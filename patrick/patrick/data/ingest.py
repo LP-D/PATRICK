@@ -9,7 +9,14 @@ import time
 import pandas as pd
 
 from patrick.config.schema import DataQualityConfig, ObjectiveConfig, UniverseConfig
-from patrick.data import freshness, history_repair, publication_lag
+from patrick.data import (
+    freshness,
+    history_repair,
+    publication_lag,
+    quarantine,
+    requested_series,
+    user_series,
+)
 from patrick.data import quality as quality_module
 from patrick.data.session_calendar import session_lag_days, session_rule_tag
 from patrick.data.sources import fred_source, yfinance_source
@@ -367,8 +374,11 @@ def load_snapshot(objective: ObjectiveConfig, universe: UniverseConfig, snapshot
 
 def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
            store: DataStore | None = None, force: bool = False,
-           data_quality: DataQualityConfig | None = None) -> pd.DataFrame:
-    """`cache_key` only depends on `target_symbol`, not on `universe.
+           data_quality: DataQualityConfig | None = None, any_universe: bool = False) -> pd.DataFrame:
+    """Un instantané en cache n'est resservi que s'il vient des mêmes séries demandées (`data/requested_series.py`) ; `any_universe=True` lève
+    ce contrôle, pour une page qui relit la dernière version sans jamais déclencher un téléchargement parce que l'univers a changé.
+
+    `cache_key` only depends on `target_symbol`, not on `universe.
     vintage_realtime_date`/`objective.disable_session_lag` (correction
     report, C7): an existing cache can therefore mask a change to these two
     toggles. Callers that vary them for the same `target_symbol` (e.g.
@@ -388,8 +398,16 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
            + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule)
            + quality_window_tag(dq) + ingest_version_tag(dq))
     latest = store.latest_entry(cache_key)
-    if not force and latest is not None and latest.get("pit_version") == pit:
-        df = store.load(cache_key)
+    wanted = requested_series.digest(universe, store)
+    other_universe = requested_series.differs(latest, wanted)
+    if not force and latest is not None and latest.get("pit_version") == pit and other_universe:
+        same = requested_series.matching_entry(store.list_snapshots(cache_key), pit, wanted)
+        if same is not None:
+            latest, other_universe = same, False
+        elif any_universe:
+            other_universe = False
+    if not force and latest is not None and latest.get("pit_version") == pit and not other_universe:
+        df = store.load(cache_key, latest["snapshot_id"])
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         if TARGET_FROZEN_ATTR in latest:
@@ -397,19 +415,25 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         print(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
         return df
     local_meta = local_cache.read_meta(f"{cache_key}_local") if cached_local is not None else {}
-    if not force and cached_local is not None and local_meta.get("pit_version") == pit:
+    # Une copie locale d'avant le contrôle ne dit pas de quel univers elle vient : servie, sauf si le magasin sait déjà que l'univers a changé.
+    local_ok = wanted in local_meta.get(requested_series.META, []) or (not other_universe and not requested_series.differs(local_meta, wanted))
+    if not force and cached_local is not None and local_meta.get("pit_version") == pit and local_ok:
         df = cached_local.copy()
         frozen_meta = {TARGET_FROZEN_ATTR: local_meta[TARGET_FROZEN_ATTR]} if TARGET_FROZEN_ATTR in local_meta else {}
         # Registered in the data lake (content-deduplicated): the run then
         # records a real snapshot_id that `/simulate` and `explain` can
         # reload, never an ad hoc one that exists nowhere on disk.
-        df = store.save_or_reuse(cache_key, df, meta={"pit_version": pit, **frozen_meta})
+        # L'empreinte est celle de la copie (aucune si elle ne la connaît pas), jamais celle de la demande.
+        marks = {requested_series.META: local_meta[requested_series.META]} if local_meta.get(requested_series.META) else {}
+        df = store.save_or_reuse(cache_key, df, meta={"pit_version": pit, **marks, **frozen_meta})
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         df.attrs.update(frozen_meta)
         print(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
         return df
-    if not force and latest is not None:
+    if not force and latest is not None and latest.get("pit_version") == pit:
+        print(f"[CACHE] {cache_key}: cached snapshot was built for another list of series -- refetching.")
+    elif not force and latest is not None:
         print(f"[CACHE] {cache_key}: cached snapshot built without point-in-time alignment "
               f"({latest.get('pit_version') or 'pre-F01'}) -- refetching.")
 
@@ -451,6 +475,13 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             if universe.fred_point_in_time != "reference_date":
                 target = publication_lag.to_availability_index(target, objective.target_symbol)
 
+    suspects: dict[str, list[dict]] = {}                       # barres aberrantes à valider à la main (`data/quarantine.py`), jamais écartées ici
+    if objective.target_source == "yfinance":
+        for days in quarantine.rejected_days(store, {objective.target_symbol: target}).values():
+            target = target.drop(days)
+        if dq.enabled:
+            suspects[objective.target_symbol] = quarantine.find(target, dq.max_robust_z)
+
     df = target.to_frame()
     store.record_series_observations({objective.target_symbol: _last_date(target)},
                                      source=objective.target_source)
@@ -472,6 +503,10 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         _follow_served_bars(store, yf_df, yf_reported, partial, reverse)
         store.record_series_observations(
             {reverse.get(c, c): _last_date(yf_reported[c]) for c in yf_reported.columns}, source="yfinance")
+        for symbol, days in quarantine.rejected_days(store, {reverse.get(c, c): yf_reported[c] for c in yf_reported.columns}).items():
+            col = yfinance_source.clean_symbol(symbol)
+            yf_reported[col] = yf_reported[col].mask(yf_reported.index.isin(days))
+            yf_df[col] = yf_df[col].mask(yf_df.index.isin(days)).ffill()
         if dq.ingest_version >= 1:
             for col in list(yf_df.columns):
                 if is_futures(reverse.get(col, col)):
@@ -490,6 +525,9 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             # gaps are only visible before the fill.
             to_drop = _run_extra_quality_checks(yf_reported, requested_end, dq, issues, prefilled=False,
                                                 window_start=window_start)
+            for issue in issues:
+                if issue.reason == "rendement_aberrant" and issue.series in to_drop:
+                    suspects[reverse.get(issue.series, issue.series)] = quarantine.find(yf_reported[issue.series], dq.max_robust_z)
             yf_df = yf_df.drop(columns=[c for c in to_drop if c in yf_df.columns])
         if lost:
             repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end,
@@ -528,6 +566,14 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                 fred_df, universe.fred_series, df.index,
                 already_point_in_time=already_pit or universe.fred_point_in_time == "reference_date")
             df = pd.concat([df, fred_df], axis=1)
+
+    if universe.user_series:
+        df = pd.concat([df, user_series.columns(store, universe.user_series, df.index)], axis=1)
+
+    try:
+        quarantine.report(store, suspects)
+    except (OSError, TimeoutError) as exc:                     # une liste à relire, jamais une cause d'échec
+        print(f"  [QUARANTINE] not recorded ({type(exc).__name__}).")
 
     if dq.enabled and n_requested > 0:
         exclusion_frac = len(issues) / n_requested
@@ -569,8 +615,9 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}
     if verdict is not None and verdict["issue"] is not None:
         print(f"  [QUALITY] target {objective.target_symbol}: prix_figes -- {verdict['issue']['detail']}")
-    df = store.save_or_reuse(cache_key, df, meta={"pit_version": pit, **frozen_meta})
-    local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit, **frozen_meta})
+    meta = {"pit_version": pit, requested_series.META: [requested_series.remember(store, universe)], **frozen_meta}
+    df = store.save_or_reuse(cache_key, df, meta=meta)
+    local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta=meta)
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
     df.attrs[TARGET_REPAIRED_ATTR] = target_repaired

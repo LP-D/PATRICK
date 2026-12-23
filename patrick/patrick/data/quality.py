@@ -351,11 +351,13 @@ def check_fred_series(s: pd.Series, series_id: str, requested_end: pd.Timestamp,
     return None
 
 
-def check_fred_missing(name: str, s: pd.Series | None) -> QualityIssue | None:
+def check_fred_missing(name: str, s: pd.Series | None, outage: bool = False) -> QualityIssue | None:
+    """`outage` : le téléchargement a échoué (réseau, délai, clé refusée). La série existe sans doute : à réessayer, pas à retirer."""
     if s is None or s.dropna().empty:
+        if outage:
+            return QualityIssue(name, "fred_panne_reseau", "download failed (network, timeout or refused key): try again later")
         return QualityIssue(name, "fred_absent_ou_discontinue",
-                             "no observation returned (discontinued series, invalid identifier, "
-                             "or fetch failure)")
+                             "no observation returned (discontinued series or invalid identifier)")
     return None
 
 
