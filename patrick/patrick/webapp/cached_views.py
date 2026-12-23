@@ -11,6 +11,7 @@ Mesures à froid sur la vraie base (76 Go) avant ce cache, ce que la page attend
 | Classes d'actifs | `class-stats` | 1-8 s |
 | Portefeuille | `portfolio`, `portfolio-bl` | 3-6 s, 1-3 s |
 | Résultat réel | `live-board` | 2 s |
+| Qualité des données | `data-quality` | 0,6-1 s |
 
 Les routes (`app.py`, `routes/fund.py`, `routes/analysis.py`) ne calculent plus rien : elles lisent la vue. Le tableau de `/predictions` a la sienne
 (`webapp/predictions_snapshot.py`). Deux familles de signal pour recalculer :
@@ -26,6 +27,7 @@ import threading
 import time
 from datetime import timedelta
 
+from patrick.config import defaults as D
 from patrick.core.clock import utc_now
 from patrick.tracking import memo
 from patrick.webapp import view_cache
@@ -40,6 +42,16 @@ def runs_marker(conn) -> tuple:
 def judged_marker(conn) -> tuple:
     """Des signaux live viennent d'être jugés ou écrits : de quoi rafraîchir « Résultat réel »."""
     return tuple(conn.execute("SELECT COUNT(*), COUNT(y_true), MAX(ts) FROM prediction WHERE split = 'live'").fetchone())
+
+
+def quality_marker(conn) -> tuple:
+    """Un échec, une série écartée, un instantané de données ou un score suspect de plus. Les signaux live n'y comptent pas (rien n'en dépend) et
+    les grandes tables sont lues par leur dernière ligne : compter `data_quality_issue` prend 175 ms, sa dernière ligne 0,1 ms."""
+    one = conn.execute
+    return (tuple(one("SELECT COUNT(*), MAX(finished_at) FROM run").fetchone()),
+            tuple(one("SELECT COUNT(*), MAX(finished_at) FROM job WHERE status = 'error'").fetchone()),
+            *(one(f"SELECT MAX(rowid) FROM {table}").fetchone()[0] for table in ("snapshot", "data_quality_issue", "holdout_diagnostic")),
+            one("SELECT COUNT(*) FROM excluded_symbol").fetchone()[0])
 
 
 def fund_state(conn) -> tuple:
@@ -198,6 +210,19 @@ def _launch_advice(db_path, key, progress: Progress) -> dict:
     return home_tiles.advice(ranked, launch_batches.BATCH_SIZE)
 
 
+def _data_quality(db_path, key, progress: Progress) -> dict:
+    """`key` = le seuil « Historique minimum (années) ». Sans aucun libellé traduit : l'instantané sert les lecteurs des deux langues."""
+    from patrick.tracking import data_health
+    from patrick.tracking.db import connect
+    from patrick.webapp import forms
+
+    conn = connect(db_path)
+    try:
+        return data_health.overview(conn, forms.TARGET_GROUPS, key)
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------------------------------------------------------------- les vues
 
 HOME_SUMMARY = CachedView("home-summary", _home_summary, max_age=timedelta(minutes=30), min_interval=timedelta(minutes=2),
@@ -220,15 +245,19 @@ FUND_OVERVIEW = CachedView("fund-overview", _fund_overview, max_age=timedelta(ho
 
 # Conseils de lancement de la Synthèse (18/12/2026) : lourds, calculés seulement à la demande de la tuile (hors `DEFAULT_KEYS`).
 LAUNCH_ADVICE = CachedView("launch-advice", _launch_advice, max_age=timedelta(hours=2), min_interval=timedelta(minutes=30), marker=runs_marker)
+# Qualité des données : un calcul d'une seconde, donc relancé dès que la base a bougé depuis plus d'une minute.
+DATA_QUALITY = CachedView("data-quality", _data_quality, max_age=timedelta(hours=2), min_interval=timedelta(minutes=1), marker=quality_marker)
+DEFAULT_DATA_QUALITY_YEARS = D.DEFAULT_MIN_HISTORY_YEARS
 
 ALL = (HOME_SUMMARY, HOME_OVERVIEW, CLASS_STATS, ANALYSIS_USAGE, PORTFOLIO, PORTFOLIO_BL, LIVE_BOARD, FUND_MODELS, FUND_OVERVIEW,
-       LAUNCH_ADVICE)
+       LAUNCH_ADVICE, DATA_QUALITY)
 FIRST_BUILD_WAIT_S = view_cache.FIRST_BUILD_WAIT_S
 
 # Les clés que les pages demandent par défaut : ce sont elles qu'on prépare la nuit, à la fin d'une actualisation live et au démarrage ; une autre
 # clé (un autre seuil de FDR, d'autres paires, un autre horizon) se calcule à sa première demande.
 DEFAULT_KEYS = ((HOME_SUMMARY, None), (HOME_OVERVIEW, 0.10), (CLASS_STATS, None), (ANALYSIS_USAGE, None), (PORTFOLIO, ""),
-                (PORTFOLIO_BL, 5), (LIVE_BOARD, None), (FUND_MODELS, None), (FUND_OVERVIEW, None))
+                (PORTFOLIO_BL, 5), (LIVE_BOARD, None), (FUND_MODELS, None), (FUND_OVERVIEW, None),
+                (DATA_QUALITY, DEFAULT_DATA_QUALITY_YEARS))
 logger = logging.getLogger("patrick.cached_views")
 
 
