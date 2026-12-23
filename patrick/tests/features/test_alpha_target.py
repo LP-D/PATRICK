@@ -1,7 +1,7 @@
 """Cible alpha vs benchmark, jalon 1 : β point-in-time, rendement excédentaire, cible 4 classes, baselines.
 
 Chaque test de fuite corrompt le FUTUR d'une date et exige que tout ce qui était connu à cette date soit identique
-au bit près (docs/ways-of-working.md : test de fuite par corruption)."""
+au bit près (docs/CONTRIBUTING.md : test de fuite par corruption)."""
 from __future__ import annotations
 
 import numpy as np

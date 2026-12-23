@@ -1,14 +1,12 @@
 # Design System Master File — v5 « Tuiles »
 
-> **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.
-> If that file exists, its rules **override** this Master file.
-> If not, strictly follow the rules below.
+> Une seule source pour toute l'interface : ce fichier. Aucune page n'a de règles à part.
 
 ---
 
 **Project:** PATRICK
-**v5 (tuiles) :** 2026-12-13 — rendu Apple et formats de GridX et Trade Republic (demande de Léon). Décision : `docs/adr/0039-design-v5-tuiles.md` ; audit : `v5/AUDIT.md`.
-**v4 « Terminal » (remplacée) :** 2026-11-09 — « très pro, style Bloomberg, avec la propreté d'Apple » (demande de Léon). Remplace v3 « Cockpit Pro » (2026-09-25 : bleu de marque, cartes à 20 px avec ombre douce, boutons en pilule à dégradé). Décision et mesures : `docs/adr/0019-design-v4-terminal.md`. Historique v3 : `git log -- design-system/patrick/MASTER.md`. Cartographie de l'existant faite avant la refonte : `design-system/patrick/v4/research/01…06`.
+**v5 (tuiles) :** 2026-12-13 — rendu Apple et formats de GridX et Trade Republic (demande de Léon). Décision : `docs/adr/0039-design-v5-tuiles.md` ; audit : `audit-v5-2026-12-12.md`.
+**v4 « Terminal » (remplacée) :** 2026-11-09 — « très pro, style Bloomberg, avec la propreté d'Apple » (demande de Léon). Remplace v3 « Cockpit Pro » (2026-09-25 : bleu de marque, cartes à 20 px avec ombre douce, boutons en pilule à dégradé). Décision et mesures : `docs/adr/0019-design-v4-terminal.md`. Historique v3 : `git log --follow -- docs/design/MASTER.md`.
 **Category:** Financial Dashboard — outil interne de recherche quantitative, pas un produit commercial.
 
 **Fichiers :** `webapp/static/patrick.css` (feuille principale), `analysis.css` (pages d'analyse), `knowledge.css` (Connaissances), `webapp/templates/base_v2.html` (shell), `webapp/static/shell.js` (thème, rail, tiroir, palette), `webapp/icons.py` (icônes).

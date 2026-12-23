@@ -42,7 +42,7 @@ Tout est enregistré dans `~/.patrick/settings.json` (même fichier que les rég
 | Clé | Défaut | Effet |
 |---|---|---|
 | `sync_folder` | absente | dossier partagé; absente = ce PC travaille seul |
-| `sync_wealth_reference` | `false` | ce PC est la référence du patrimoine (voir partage entre PC) |
+| `sync_wealth_reference` | `false` | ne sert plus qu'une fois, au passage à la fusion du patrimoine (ADR 0031) |
 | `setup_done` | `false` | l'assistant a été traité |
 | `auto_update` | `true` | installe les nouvelles versions sans rien demander (démarrage, fermeture, entre deux runs, PATRICK inutilisé) |
 | `sync_on_start` / `sync_on_close` | `true` | fusion au démarrage / publication à la fermeture |
@@ -74,8 +74,9 @@ Chaque sauvegarde est une copie complète de la base (des dizaines de Go) : on n
 en-tête ne l'annonce) ne compte pas et est supprimée au bout d'une heure.
 Relançable sans risque. Les données (`~/.patrick`) ne sont jamais touchées.
 
-Sur le 2e PC, choisir le **même** dossier OneDrive que sur le premier et **ne pas** cocher « référence du
-patrimoine » : il adopte le patrimoine publié par le PC de référence.
+Sur le 2e PC, choisir le **même** dossier partagé que sur le premier. Le patrimoine des deux PC est fusionné, sans PC de référence
+([ADR 0031](../adr/0031-patrimoine-fusionne-sans-pc-de-reference.md)). Un seul PC pilote les fonds
+([ADR 0048](../adr/0048-un-seul-pc-pilote-les-fonds.md)).
 
 ## Fichiers et journaux
 
@@ -92,8 +93,8 @@ patrimoine » : il adopte le patrimoine publié par le PC de référence.
 ## Développement
 
 - Le lanceur n'importe que la bibliothèque standard, `psutil` et `patrick.core.settings/sync` : `import patrick` ne charge
-  plus pandas (`patrick/__init__.py` charge les ré-exports de `phase9` à la demande), ce qui garde le démarrage rapide.
-- Tests : `tests/test_desktop_*.py`, `tests/webapp/test_settings_routes.py`, `tests/repo/test_package_lazy_import.py`.
+  que la version (`patrick/__init__.py` n'importe ni pandas ni aucun module), ce qui garde le démarrage rapide.
+- Tests : `tests/desktop/`, `tests/webapp/test_settings_routes.py`, `tests/repo/test_package_lazy_import.py`.
   La fixture `fake_task` (conftest) remplace la tâche planifiée Windows : un test ne doit jamais toucher la vraie.
 - Essai à blanc d'un lanceur complet sans toucher à ses vraies données : définir `PATRICK_SETTINGS_PATH`,
   `PATRICK_DB_PATH`, `PATRICK_STORE_ROOT` et `PATRICK_CACHE_ROOT` vers un dossier temporaire, puis

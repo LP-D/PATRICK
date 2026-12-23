@@ -50,7 +50,7 @@ ALFRED leur première publication tombe le soir même, donc la valeur du jour d 
   de holdout significatif à 5 % sont à relire comme des artefacts.
 - Les actions Asie-Pacifique et, plus légèrement, Europe auront des métriques plus basses sous la garde v2 : c'est attendu. Les runs déjà faits ne
   sont pas réécrits (leur spécification d'alignement reste la leur).
-- L'audit de non-régression sur les 506 snapshots est dans `docs/modelisation/triage-critique-2026-10-28.md`.
+- L'audit de non-régression sur les 506 snapshots est dans `docs/historique/triage-critique-2026-10-28.md`.
 - Limite : la règle 2 vaut pour les paires Yahoo `=X`. Les contrats à terme de change (`6E=F`) et le DXY ont un cours de clôture réel et ne sont
   pas concernés. Les classes États-Unis, futures, crypto et volatilité sont au niveau du bruit : aucune règle n'y a été ajoutée.
 

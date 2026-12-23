@@ -1,4 +1,4 @@
-# Suivi des optimisations de vitesse, état au 22/12/2026
+# Suivi des optimisations de vitesse, état au 23/12/2026
 
 Suite du document `audit-performance-stockage-suivi-2026-12-21.pdf`. Ce fichier-ci est la source de vérité de l'avancement : une ligne par
 chantier, avec la mesure qui le justifie. Statuts : **fait** · **en cours** · **à faire** · **décision** (à trancher par Léon) ·
@@ -52,7 +52,7 @@ des champions écrit le holdout après la fin du run est relu.
 |---|---|---|
 | `/sante` : 3 à 6 s | fait en partie | presque tout venait de `schtasks`, qui détaillait les 304 tâches de Windows (6 à 14 s sous charge) ; celles de PATRICK sont demandées par leur nom (0,1 s chacune), le reste est listé en arrière-plan ; la page n'attend plus cette liste, qui a pris de 12 à plus de 40 s ce jour ; page complète : 5,0 s puis 3,1 s, processeur à 100 %, donc pas de gain démontré sur la durée ordinaire |
 | Recalcul des vues historiques | fait en partie | voir le tableau ci-dessus ; restent `launch-advice` (135 s) et `fund-overview` (197 s, dont 54 s pour un seul fonds) |
-| `/data-quality` : 645 à 878 ms | à faire | compter dans SQLite plutôt qu'en Python ne gagne rien (mesuré, liste identique) : il faut mettre la vue en cache comme les autres |
+| `/data-quality` : 645 à 878 ms | fait | PR 210 : vue en cache, page complète d'environ 80 ms |
 | Cache FRED / Yahoo périmé | à faire | servir la copie de moins de 7 jours tout de suite, télécharger en arrière-plan |
 | Mesure des 9 routes à données, P50 / P95 | à faire | sur une copie de la base, sans tâche concurrente |
 | Résultats d'un titre sans historique (erreur 500) | fait | PR 187 |
@@ -64,11 +64,11 @@ des champions écrit le holdout après la fin du run est relu.
 |---|---|---|
 | Passe des fonds (848 modèles) | fait en partie | 7,3 h le 14/12, 6,9 h le 19/12, 5,7 h le 21/12 (31,0, 29,4 puis 24,3 s par modèle) : Hurst (PR 178) |
 | Duels | fait | variables du champion partagées (PR 177), filtre particulaire repris (PR 181) |
-| Ancien filtre de Kalman | en cours | PR 192, ouverte |
+| Filtres de Kalman | fait | PR 192 (ancien, 1,50 s à 3,4 ms par série) et PR 200 (`kalman_mm` des runs neufs, 1,41 s à 2,6 ms), identiques au bit près |
 | Pools des barres rattrapées, jamais relus | fait | PR 189 |
-| Barres rattrapées incomplètes, reprises à chaque passe | en cours | PR 202, ouverte ; 1 043 barres chez 168 modèles au 22/12 ; abandonnées avant l'ajustement des modèles de volatilité ; gain modeste depuis la PR 192 |
+| Barres rattrapées incomplètes, reprises à chaque passe | fait | PR 202 ; 1 043 barres chez 168 modèles au 22/12 ; abandonnées avant l'ajustement des modèles de volatilité ; gain modeste depuis la PR 192 |
 | Choix des modèles des fonds avant la passe (`split_for_funds`) | fait en partie | 264 s à l'audit ; 42 sélections au lieu de 56, environ 2 min (estimé sur 12) ; les modèles sans holdout sont encore relus à chaque fois |
-| Aperçu d'un ordre (`/api/fund/quote`) | à faire | la simulation est faite deux fois |
+| Aperçu d'un ordre (`/api/fund/quote`) | fait | PR 212 : une seule simulation, 654 à 385 ms sur 6 mois, 7,4 à 3,7 s sur 3 ans |
 
 ## Relevé par l'audit, hors vitesse
 
@@ -76,9 +76,26 @@ Non revérifié ce jour, sauf la première ligne.
 
 | Point | Statut |
 |---|---|
-| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC le 18/12 (lots 1 à 14, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage | à faire, en premier |
+| 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC le 18/12 (lots 1 à 14, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage. PR 201 et ADR 0049 : 394 modèles restaurés le 23/12 | fait en partie : 38 restent à retrouver sur l'autre PC ou à ré-entraîner |
 | Changer la liste des séries d'une cible n'invalide pas toujours les cours déjà enregistrés (`raw_cache_key`) | à faire |
-| Aperçu périmé du ticket sur `/simulate` si deux réponses se croisent | à faire |
-| Santé ne surveille que le disque de la base, pas D: ; la fraîcheur affichée est celle du signal le plus récent, qui peut masquer des modèles en retard | à faire |
-| scikit-learn 1.9.0 installé, modèles enregistrés avec 1.9.1 | à faire |
+| Aperçu périmé du ticket sur `/simulate` si deux réponses se croisent | fait (PR 212) |
+| Santé ne surveille que le disque de la base, pas D: ; la fraîcheur affichée est celle du signal le plus récent, qui peut masquer des modèles en retard | fait (PR 210) |
+| scikit-learn 1.9.0 installé, modèles enregistrés avec 1.9.1 | fait (PR 208 : verrou en 1.9.1, 150 modèles sur 150 identiques) |
 | Compactage de la base (43 % de pages libres) | décision : fenêtre calme, sauvegarde d'abord |
+
+## Entraînement : reste de l'ancien « NEXT_STEPS »
+
+Outil de contrôle : `python -m patrick.benchmark run`, puis `python -m patrick.benchmark compare benchmarks/baseline/walkforward <dossier>`. Une
+optimisation exacte donne des empreintes identiques.
+
+| Point | Statut | Détail |
+|---|---|---|
+| Pools paramétriques en parallèle (`PATRICK_PARAMETRIC_JOBS`) | fait | 559 à 479 s (−14 %) avec 2 processus, mémoire de pointe 525 à 1 002 Mo ; défaut 2 quand 4 Gio sont libres |
+| Sélection SHAP et ajustements en parallèle (`PATRICK_SCAN_JOBS`) | fait, non chronométré | résultats identiques ; la seule mesure (1 538 s) a été prise sur une machine saturée |
+| Ordre SHAP calculé une fois pour toutes les tailles | fait | la sélection pesait 28 % du temps en walk-forward, 48 % en CPCV |
+| Études Optuna en parallèle (`PATRICK_TUNING_JOBS`) | fait | défaut 1 ; résultats identiques sur le petit profil |
+| Chronométrer 1, 2 et 4 processus, puis 3 et 4 pour les pools paramétriques | à faire | machine au repos, `OMP_NUM_THREADS` fixé |
+| Paralléliser `holdout_diagnostic` et l'export des modèles | à faire | 16 % du temps en walk-forward |
+| Plis préparés gardés en mémoire, écritures SQLite groupées | écarté | environ 2 et 3 s sur 839 |
+| Cache de téléchargement | écarté | 93 % des instantanés viennent déjà du cache |
+| Élagage Optuna plus agressif, moins de sélections CPCV | décision | change les champions |

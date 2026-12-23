@@ -449,12 +449,12 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "classe, souple mais instable sur peu de lignes (repli Platt quand une classe en a trop peu). Platt : une sigmoïde par "
                "classe. Température : un seul paramètre pour les 4 classes, garde l'ordre des classes de chaque ligne ; la meilleure "
                "calibration de P(hausse) mesurée (Brier, ECE) quand le modèle a déjà les bonnes proportions de classes. Venn-Abers : "
-               "garantie de validité sous échangeabilité, meilleur RPS mesuré pour la logistique. Mesures : idees/suivi.md, paquet 7."),
+               "garantie de validité sous échangeabilité, meilleur RPS mesuré pour la logistique. Mesures : docs/historique/suivi-200-idees.md, paquet 7."),
         "en": ("Calibration method, fitted on the ~7.5 % of history set aside for it. Isotonic: a step map per class, flexible but "
                "unstable on few rows (Platt fallback when a class has too few). Platt: one sigmoid per class. Temperature: a single "
                "parameter for the 4 classes, keeps each row's class order; the best measured P(up) calibration (Brier, ECE) when the "
                "model already has the right class proportions. Venn-Abers: validity guarantee under exchangeability, best measured RPS "
-               "for the logistic model. Measurements: idees/suivi.md, packet 7."),
+               "for the logistic model. Measurements: docs/historique/suivi-200-idees.md, packet 7."),
     },
     "stacking": {
         "fr": ("Stacking : ajoute à la grille un modèle qui empile N modèles de base (N saisi à la main) : un méta-modèle apprend à "
