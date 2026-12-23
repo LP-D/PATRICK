@@ -1,6 +1,5 @@
 """C42 (200 idées) : une date de début LITTÉRALE dans un test qui passe par l'ingestion casse dès que la règle d'historique minimum
-(`data/ingest.py`, `D.DEFAULT_MIN_HISTORY_YEARS`) la dépasse : quatre fois la même famille d'échecs (KNOWN_ISSUES, points 1, 2, 4
-et 6). Les nouveaux tests prennent `tests/conftest.py::OLD_ENOUGH_START` (aujourd'hui − 30 ans). Cliquet : les occurrences
+(`data/ingest.py`, `D.DEFAULT_MIN_HISTORY_YEARS`) la dépasse : quatre fois la même famille d'échecs. Les nouveaux tests prennent `tests/conftest.py::OLD_ENOUGH_START` (aujourd'hui − 30 ans). Cliquet : les occurrences
 existantes sont figées par fichier, le compte ne peut que baisser."""
 from __future__ import annotations
 

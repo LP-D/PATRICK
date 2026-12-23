@@ -17,7 +17,7 @@ deliberately the LATE end of each release window: arriving a few days late
 costs a little signal, arriving early is a look-ahead. They are
 approximations of calendars that move (holidays, shutdowns -- e.g. the
 October 2025 CPI was never published); the exact alternative is the ALFRED
-path (`data/sources/fred_source.py::download_first_release`, FRED API key),
+path (`data/alfred.py`, FRED API key),
 which indexes each first release on its true `realtime_start` and also
 removes the revision look-ahead this table cannot (the value used remains
 the latest revision).

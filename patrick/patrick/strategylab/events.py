@@ -18,8 +18,6 @@ MAX_SYMBOLS = 250            # téléchargements Yahoo seulement : des cours imp
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.=^_\-]{0,22}$")
 SYMBOL_NAMES = ("symbol", "ticker", "symbole")
 DATE_NAMES = ("published_at", "at", "date", "event_date", "trade_date", "ipo_date", "priced_date", "date_evenement")
-PRICE_NAMES = ("entry_price", "offer_price", "prix_offre", "prix_entree")
-GROUP_NAMES = ("group", "cohort", "cohorte", "secteur", "sector", "groupe")
 
 
 class EventsError(ValueError):

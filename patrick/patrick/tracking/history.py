@@ -1157,7 +1157,7 @@ def drift_badges(conn: sqlite3.Connection, targets: list[str], horizons: list[in
     staleness follow `validation.drift_policy.assess` (policy of
     2026-09-26). `state`: `insufficient_data` (no PSI measured),
     `provisional` (PSI, concept drift not testable yet), `confirmed` (both)
-    -- the three states of `validation.drift.DriftBadge`. `min_hits` is kept
+    -- the three states shown to the reader. `min_hits` is kept
     for callers; the policy's threshold applies to INDEPENDENT calls."""
     from patrick.core.clock import utc_today
     from patrick.validation import drift as drift_lib

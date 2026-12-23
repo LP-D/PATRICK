@@ -53,7 +53,7 @@ des champions écrit le holdout après la fin du run est relu.
 | `/sante` : 3 à 6 s | fait en partie | presque tout venait de `schtasks`, qui détaillait les 304 tâches de Windows (6 à 14 s sous charge) ; celles de PATRICK sont demandées par leur nom (0,1 s chacune), le reste est listé en arrière-plan ; la page n'attend plus cette liste, qui a pris de 12 à plus de 40 s ce jour ; page complète : 5,0 s puis 3,1 s, processeur à 100 %, donc pas de gain démontré sur la durée ordinaire |
 | Recalcul des vues historiques | fait en partie | voir le tableau ci-dessus ; restent `launch-advice` (135 s) et `fund-overview` (197 s, dont 54 s pour un seul fonds) |
 | `/data-quality` : 645 à 878 ms | fait | PR 210 : vue en cache, page complète d'environ 80 ms |
-| Cache FRED / Yahoo périmé | à faire | servir la copie de moins de 7 jours tout de suite, télécharger en arrière-plan |
+| Cache FRED / Yahoo périmé | fait | PR 214 : copie de moins de 7 jours servie tout de suite, actualisée derrière |
 | Mesure des 9 routes à données, P50 / P95 | à faire | sur une copie de la base, sans tâche concurrente |
 | Résultats d'un titre sans historique (erreur 500) | fait | PR 187 |
 | `health.overall()` tout inconnu, contrôle du worker, tests Git | fait | dans `main` |
@@ -77,7 +77,7 @@ Non revérifié ce jour, sauf la première ligne.
 | Point | Statut |
 |---|---|
 | 11 cellules retenues par des fonds dont le champion n'a pas de fichier de modèle (priorité 0 de l'audit). Relevé du 22/12, tous champions : 432 sur 5 601 sans fichier sur ce PC, dont 394 reçus de l'autre PC le 18/12 (lots 1 à 14, dossiers absents de D:). Cause inconnue, lots d'origine encore sur le partage. PR 201 et ADR 0049 : 394 modèles restaurés le 23/12 | fait en partie : 38 restent à retrouver sur l'autre PC ou à ré-entraîner |
-| Changer la liste des séries d'une cible n'invalide pas toujours les cours déjà enregistrés (`raw_cache_key`) | à faire |
+| Changer la liste des séries d'une cible n'invalide pas toujours les cours déjà enregistrés (`raw_cache_key`) | fait (PR 214) |
 | Aperçu périmé du ticket sur `/simulate` si deux réponses se croisent | fait (PR 212) |
 | Santé ne surveille que le disque de la base, pas D: ; la fraîcheur affichée est celle du signal le plus récent, qui peut masquer des modèles en retard | fait (PR 210) |
 | scikit-learn 1.9.0 installé, modèles enregistrés avec 1.9.1 | fait (PR 208 : verrou en 1.9.1, 150 modèles sur 150 identiques) |

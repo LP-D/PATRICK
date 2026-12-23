@@ -22,9 +22,9 @@ git et dans les [ADR](adr/README.md). Les titres de section sont cités par des 
 
 ## Plomberie future volontaire (non retirée)
 
-Code sans appelant dans l'application, gardé par décision. Tout le reste a été retiré le 23/12/2026, dont le moteur de stratégie, le journal en
-mémoire et l'exécution simulée de `research/phase9.py` : `simulate/`, `strategylab/` et `fund/` font ce travail. Il n'y reste que la classification
-de régime, lue par `fund/regime.py`.
+Code sans appelant dans l'application, gardé par décision. D'autres restes, dans des fichiers que des PR ouvertes modifiaient le 23/12/2026,
+sont listés dans la PR 222. Le même ménage a retiré le moteur de stratégie, le journal en mémoire et l'exécution simulée de
+`research/phase9.py` : `simulate/`, `strategylab/` et `fund/` font ce travail. Il n'y reste que la classification de régime, lue par `fund/regime.py`.
 
 - `wealth/signal_replay.py` : rejeu des signaux sur un patrimoine.
 - `text/topics.py` : thèmes des nouvelles, pas encore affichés.
