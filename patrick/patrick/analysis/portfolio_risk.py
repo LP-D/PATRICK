@@ -104,6 +104,32 @@ def returns_frame(series: dict[str, pd.Series], lookback: int | None = None) -> 
     return df.iloc[-lookback:] if lookback else df
 
 
+def common_window(series: dict[str, pd.Series], weights: dict[str, float], wanted: int | None = None, max_steps: int = 3) -> dict:
+    """CO12 : quelle ligne raccourcit la fenêtre commune, et combien de jours son retrait rendrait.
+
+    La plus récente n'est pas toujours la coupable : une ligne dont les cours s'arrêtent, ou qui cote sur un autre calendrier, coupe aussi.
+    On retire donc à chaque étape la ligne qui rend le plus de jours (à égalité, la plus récente), tant que la fenêtre reste plus courte que
+    `wanted` et au plus `max_steps` fois : deux lignes récentes ensemble ne rendent rien si une seule part."""
+    present = pd.DataFrame({s: safe_pct_change(v) for s, v in series.items()}).notna()
+    n = int(present.all(axis=1).sum())
+    out: dict = {"n": n, "short": wanted is None or n < wanted, "steps": []}
+    left, current = list(series), n
+    while out["short"] and len(left) > 1 and len(out["steps"]) < max_steps and (wanted is None or current < wanted):
+        missing = ~present[left]
+        alone = missing.sum(axis=1) == 1                                    # jours perdus par la faute d'une seule ligne
+        gain = {s: int((missing[s] & alone).sum()) for s in left}
+        worst = max(left, key=lambda s: (gain[s], series[s].index[0]))
+        if gain[worst] == 0 and all(series[s].index[0] == series[worst].index[0] and series[s].index[-1] == series[worst].index[-1] for s in left):
+            break                                                           # même période pour toutes : aucune n'est en cause
+        current += gain[worst]
+        left.remove(worst)
+        out["steps"].append({"symbol": worst, "weight": float(weights.get(worst, 0.0)), "first": str(series[worst].index[0].date()),
+                             "last": str(series[worst].index[-1].date()), "n": current, "gain": gain[worst]})
+    while out["steps"] and out["steps"][-1]["gain"] == 0:                   # retirer cette ligne ne rend rien : inutile de la citer
+        out["steps"].pop()
+    return out
+
+
 # ------------------------------------------------------------------------------------------------------------- VaR / ES
 def _z(level: float) -> float:
     from scipy.stats import norm
@@ -317,6 +343,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         return out
     full = returns_frame(series)                                            # l'historique d'avant la fenêtre sert d'amorce au test de la VaR
     df = full.iloc[-lookback:]
+    out["common"] = common_window(series, weights, lookback)
     if len(df) < min_obs:
         out["excluded"] += [{"symbol": "*", "reason": "common_window", "n": len(df)}]
         return out
@@ -426,7 +453,8 @@ def backtest(holdings: dict, prices: PriceFn, methods=METHODS, lookback: int = 2
         out["reason"] = "need_two_assets"
         return out
     df = returns_frame(series)
-    limiting = max(series, key=lambda s: series[s].index.min())
+    out["common"] = common_window(series, weights, lookback + 61)
+    limiting = out["common"]["steps"][0]["symbol"] if out["common"]["steps"] else max(series, key=lambda s: series[s].index.min())
     out["common_start"] = str(df.index[0].date()) if len(df) else None
     out["limiting_asset"] = limiting
     if len(df) <= lookback + 60:

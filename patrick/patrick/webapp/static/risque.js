@@ -69,6 +69,13 @@
         if (!list || !list.length) return null;
         return PK.info(T("rk_excluded") + " " + list.map(function (e) { return PK.inst(e.symbol) + " (" + T("rk_ex_" + e.reason, { n: e.n }) + ")"; }).join(", "), "warn");
     }
+    // CO12 : la ou les lignes qui raccourcissent l'historique commun, et ce que leur retrait rendrait.
+    function commonNote(c) {
+        if (!c || !c.short || !c.steps.length) return null;
+        return PK.info([T("rk_common_head", { n: int(c.n) })].concat(c.steps.map(function (s, i) {
+            return T(i ? "rk_common_next" : "rk_common_step", { s: PK.inst(s.symbol), a: s.first, b: s.last, w: pct(s.weight, 1), n: int(s.n) });
+        })).join(" "));
+    }
     function renderReport(r) {
         st.report = r;
         var status = box("rk-status");
@@ -76,6 +83,8 @@
         (r.warnings || []).forEach(function (w) { status.appendChild(PK.info(T("rk_warn_" + w), "warn")); });
         var ex = excludedNote(r.excluded);
         if (ex) status.appendChild(ex);
+        var shorter = commonNote(r.common);
+        if (shorter) status.appendChild(shorter);
         if (!r.available) {
             status.appendChild(PK.empty(r.risky_share > 0 ? T("rk_unavailable") : T("rk_empty")));
             done();
@@ -212,6 +221,8 @@
         if (ex) host.appendChild(ex);
         if (!d.available) {
             host.appendChild(PK.empty(T("rk_bt_reason_" + (d.reason || "need_two_assets"), { n: d.n_common || 0 })));
+            var cut = commonNote(d.common);
+            if (cut) host.appendChild(cut);
             box("rk-attr");
             done();
             return;
