@@ -79,6 +79,12 @@ def place(client, strategy_id, **kw) -> dict:
 
 
 def json_script(html: str, script_id: str):
+    if script_id == "i18n-data":             # textes servis à part depuis le 23/12/2026 (`webapp/page_assets.py`)
+        from fastapi.testclient import TestClient
+        from page_support import shared_data
+
+        from patrick.webapp.app import app
+        return shared_data(TestClient(app), html)["I18N"]
     match = re.search(rf'<script id="{script_id}" type="application/json">(.*?)</script>', html, re.DOTALL)
     assert match, script_id
     return json.loads(match.group(1))

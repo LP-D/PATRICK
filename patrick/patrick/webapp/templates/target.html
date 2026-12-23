@@ -251,7 +251,7 @@
 </div>
 <div class="drift-output"></div>
 </section>
-<script src="{{ asset('feature_drift.js') }}"></script>
+<script src="{{ asset('feature_drift.js') }}" defer></script>
 {% endif %}
 
 {% endif %}
@@ -299,5 +299,5 @@ window.DRIFT_PHASE_LABELS = {{ phase_labels | default({}) | tojson }};
 window.DRIFT_CHAMPIONS = {{ champion_runs | default([]) | tojson }};
 window.DRIFT_CHAMPION_LABEL = {{ t('tg_champion_mark') | tojson }};
 </script>
-<script src="{{ asset('drift.js') }}"></script>
+<script src="{{ asset('drift.js') }}" defer></script>
 {% endblock %}

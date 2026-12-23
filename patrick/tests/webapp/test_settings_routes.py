@@ -2,12 +2,12 @@
 d'autres sites. Les actions système (processus détachés, explorateur, raccourcis) sont remplacées."""
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.core import paths
 from patrick.desktop import launcher, prefs, runtime, share, update
@@ -62,7 +62,7 @@ def test_page_renders_in_both_languages(client):
 def test_settings_link_is_in_the_shell_of_every_page_and_in_the_palette(client):
     html = client.get("/").text
     assert 'href="/reglages"' in html and 'id="nav-settings"' in html
-    palette = json.loads(re.search(r'<script id="cmdk-data"[^>]*>(.*?)</script>', html, re.DOTALL).group(1))
+    palette = shared_data(client, html)["PATRICK_PALETTE"]
     assert any(item["url"] == "/reglages" for item in palette)
 
 

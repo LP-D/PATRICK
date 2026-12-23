@@ -7,6 +7,7 @@ web interface.
 from __future__ import annotations
 
 import contextlib
+import gzip
 import hashlib
 import html
 import json
@@ -29,6 +30,7 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
+    Response,
     StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
@@ -100,6 +102,7 @@ from patrick.webapp import (
     market_regime,
     nav_registry,
     numfmt,
+    page_assets,
     predictions_snapshot,
     progress_steps,
     rl_compare,
@@ -244,9 +247,29 @@ class _RevalidatedStaticFiles(StaticFiles):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["Cache-Control"] = "no-cache"
+        if response.status_code == 200 and path.endswith((".js", ".css")):
+            response = await self._packed(response, scope)
         return response
 
+    async def _packed(self, response, scope):
+        """RA13 : scripts et styles compressés une seule fois par version de fichier, puis gardés en mémoire (moins de 0,5 Mo en tout), au lieu
+        de l'être à chaque réponse. Jamais de `.gz` écrit à côté du fichier : le dossier est celui que la mise à jour automatique compare."""
+        response.headers["Vary"] = "Accept-Encoding"
+        file = getattr(response, "path", None)
+        accepted = next((v for k, v in scope["headers"] if k == b"accept-encoding"), b"")
+        if scope["method"] != "GET" or file is None or b"gzip" not in accepted:
+            return response
+        st = response.stat_result
+        stamp = (st.st_mtime_ns, st.st_size)
+        known = _PACKED.get(str(file))
+        if known is None or known[0] != stamp:
+            data = await run_in_threadpool(lambda: gzip.compress(Path(file).read_bytes(), 9, mtime=0))
+            known = _PACKED[str(file)] = (stamp, data)
+        headers = {k: v for k, v in response.headers.items() if k not in ("content-length", "accept-ranges")}
+        return Response(known[1], headers={**headers, "Content-Encoding": "gzip"})
 
+
+_PACKED: dict[str, tuple[tuple[int, int], bytes]] = {}
 _ASSET_VERSIONS: dict[str, tuple[tuple[int, int], str]] = {}
 
 
@@ -263,6 +286,17 @@ def asset(path: str) -> str:
         known = (stamp, hashlib.blake2s(repr(stamp).encode(), digest_size=4).hexdigest())
         _ASSET_VERSIONS[path] = known
     return f"/static/{path}?v={known[1]}"
+
+
+@app.get("/api/ui-data/{name}.js", include_in_schema=False)
+def ui_data(name: str, lang: str = i18n.DEFAULT_LANG, page: str = "", v: str = ""):
+    """Données communes des scripts (textes, glossaire, palette, noms) : `webapp/page_assets.py`. Gardées un an par le navigateur tant que
+    l'empreinte de l'adresse est celle du contenu servi."""
+    text = page_assets.body(name, lang, page)
+    if text is None:
+        raise HTTPException(status_code=404, detail="Fichier inconnu")
+    cache = "public, max-age=31536000, immutable" if v == page_assets.version(text) else "no-cache"
+    return Response(text, media_type="text/javascript", headers={"Cache-Control": cache})
 
 
 app.mount("/static", _RevalidatedStaticFiles(directory=str(BASE_DIR / "static")), name="static")
@@ -311,6 +345,7 @@ templates.env.filters["iname_h"] = instruments.display_html
 templates.env.globals["instrument_names"] = instruments.names_for_browser
 templates.env.globals["instr_name"] = instruments.display_instrument
 templates.env.globals["asset"] = asset
+templates.env.globals["page_scripts"] = page_assets.for_page
 templates.env.globals["nav_icon"] = icons.nav_icon
 # 252/504/756-day horizons are descriptive (decisions of 2026-09-26 and ADR 0045): labelled everywhere.
 templates.env.globals["descriptive_horizons"] = D.DESCRIPTIVE_HORIZONS

@@ -44,7 +44,7 @@
 <p class="hint">{{ t('cmp_rl_diff_hint') }}</p>
 <p><a class="btn-secondary" href="/runs?family=rl">{{ t('cmp_back') }}</a></p>
 {% if comparison.chart %}
-<script src="{{ asset('charts.js') }}"></script>
-<script src="{{ asset('rl_compare.js') }}"></script>
+<script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('rl_compare.js') }}" defer></script>
 {% endif %}
 {% endblock %}

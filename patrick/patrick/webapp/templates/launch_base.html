@@ -674,7 +674,7 @@
 <script>
     window.INITIAL_RUN_ID = {{ initial_run_id | tojson }};
 </script>
-<script src="{{ asset('app.js') }}"></script>
+<script src="{{ asset('app.js') }}" defer></script>
 <script src="{{ asset('trial_budget.js') }}" defer></script>
 <script>
 (function () {

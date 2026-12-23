@@ -1,6 +1,6 @@
 /* Noms d'affichage des instruments côté navigateur : `window.PatrickNames`.
    Le symbole (`^GSPC`, `AAPL`, `GC=F`) reste l'identifiant ; la page montre le nom (cf. webapp/instruments.py, qui fournit les données
-   dans `<script id="instrument-names">` et dont ce fichier reprend la règle).
+   dans `/api/ui-data/noms.js`, chargé juste avant ce fichier, et dont ce fichier reprend la règle).
      label(symbole)  -> « Apple », « Future · Or », « Indice · S&P 500 », « Apple · α vs S&P 500 » ; le symbole lui-même s'il est inconnu
      name(symbole)   -> le nom seul, sans genre
      tip(symbole)    -> le symbole, pour un attribut `title` (vide si le nom EST le symbole)
@@ -12,6 +12,7 @@
 
     function data() {
         if (cache) return cache;
+        if (root.PATRICK_NAMES) { cache = root.PATRICK_NAMES; return cache; }        // `/api/ui-data/noms.js` (webapp/page_assets.py)
         var el = root.document && root.document.getElementById("instrument-names");
         // tant que le bloc n'est pas dans la page (appel pendant le chargement de l'en-tête), on ne mémorise rien
         if (!el) return {};

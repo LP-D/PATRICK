@@ -152,7 +152,8 @@
     var list = document.getElementById("cmdk-list");
     var trigger = document.getElementById("cmdk-open");
     var items = [];
-    try { items = JSON.parse(document.getElementById("cmdk-data").textContent || "[]"); } catch (e) { items = []; }
+    if (window.PATRICK_PALETTE) items = window.PATRICK_PALETTE.slice();          // `/api/ui-data/ui.js` (webapp/page_assets.py)
+    else try { items = JSON.parse(document.getElementById("cmdk-data").textContent || "[]"); } catch (e) { items = []; }
     // L'icône d'une entrée est copiée depuis la barre latérale (ou le bouton de la barre du haut) : elle n'est plus répétée dans les données de la page.
     function iconFor(it) {
         var src = document.querySelector('.sidebar-nav a[href="' + it.url + '"] svg') || document.querySelector("#nav-" + it.slug + " svg");

@@ -187,5 +187,5 @@
   {{ data_table([t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_qty'), t('mv_col_price'), t('mv_col_amount'), t('mv_col_note'), ""], mv_rows, t('mv_empty'), num_cols=[3, 4, 5],
                 footer=t('pat_mv_foot', n=detail.movements | length)) }}
 </section>
-<script src="{{ asset('wealth.js') }}"></script>
+<script src="{{ asset('wealth.js') }}" defer></script>
 {% endblock %}

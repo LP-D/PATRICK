@@ -6,6 +6,15 @@ Coque : onglets d'espace en haut (une catégorie du registre de navigation par o
 ouvert, pages d'usage (vocabulaire, réglages…) en pied de barre latérale. `webapp/nav_registry.py` reste la SEULE source des liens.
 Thèmes clair et sombre : le choix explicite est gardé dans localStorage et posé avant le premier affichage par le script ci-dessous.
 -->
+{% set sections = nav_sections(request.url.path) %}
+{% set ns = namespace(cat=None, entry=None) %}
+{% for section in sections %}{% for item in section.entries %}{% if item.active %}{% set ns.cat = section %}{% set ns.entry = item %}{% endif %}{% endfor %}{% endfor %}
+{# Le contenu de la page est rendu AVANT l'en-tête : `page_scripts` (webapp/page_assets.py) y lit les scripts posés et n'ajoute que ceux dont ils
+   dépendent. `is defined` : un serveur démarré avant la mise à jour relit ce gabarit à chaud avec l'ancien Python ; il garde alors l'ancienne
+   forme (tout charger, données dans la page). #}
+{% set page_content %}{% block content %}{% endblock %}{% endset %}
+{% set has_ticker = request.url.path == '/' or (ns.cat and ns.cat.key in ('classes_actifs', 'modeles')) %}
+{% set scripts = page_scripts(page_content, lang | default('fr'), i18n_js | default(none), ticker=has_ticker) if page_scripts is defined else none %}
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -35,22 +44,21 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
     <link rel="preload" href="/static/fonts/jetbrainsmono-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ asset('patrick.css') }}">
     <link rel="stylesheet" href="{{ asset('patrick-pages.css') }}">
-    {# Moteur de graphiques : chargé dès l'en-tête, car les scripts des pages (dans le bloc content) tracent avant les scripts de pied de page. #}
+    {% if scripts %}
+    {# Lancés dans l'ordre du document, page affichée (`defer`) : textes, noms d'instruments et moteur de graphiques avant les scripts de la page. #}
+    {% for s in scripts.head %}<script src="{{ s.url if s.url else asset(s.static) }}"{% if s.defer %} defer{% endif %}></script>
+    {% endfor %}
+    {% if scripts.extra_texts %}<script id="i18n-data" type="application/json">{{ scripts.extra_texts | tojson }}</script>{% endif %}
+    {% else %}
     <script src="{{ asset('plural.js') }}"></script>
     <script src="{{ asset('chart_kit.js') }}"></script>
-    {# Noms des instruments pour les scripts (window.PatrickNames) : les données sont dans la page, lues au premier appel. #}
     <script src="{{ asset('names.js') }}"></script>
     <script id="i18n-data" type="application/json">{{ i18n_js | default({}) | tojson }}</script>
-    {# avant tout script de page : les récapitulatifs calculés au chargement ont besoin des noms #}
     <script id="instrument-names" type="application/json">{{ instrument_names(lang | default('fr')) | tojson }}</script>
-    <script>
-        window.I18N = JSON.parse(document.getElementById("i18n-data").textContent || "{}");
-    </script>
+    <script>window.I18N = JSON.parse(document.getElementById("i18n-data").textContent || "{}");</script>
+    {% endif %}
 </head>
 <body>
-    {% set sections = nav_sections(request.url.path) %}
-    {% set ns = namespace(cat=None, entry=None) %}
-    {% for section in sections %}{% for item in section.entries %}{% if item.active %}{% set ns.cat = section %}{% set ns.entry = item %}{% endif %}{% endfor %}{% endfor %}
     <a class="visually-hidden" href="#main">{{ t('skip_to_content') if t else 'Aller au contenu' }}</a>
     <div class="app-shell">
         <aside class="sidebar" id="sidebar">
@@ -141,7 +149,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
                à la sélection). Ailleurs il n'apprend rien : il n'est pas posé. ticker.js le rafraîchit ; la copie posée ici évite un bandeau vide au
                premier affichage. Masqué tant que le classement n'est pas calculé. Le test `is defined` garde les pages affichables par un
                serveur démarré avant la fusion (ancien Python, gabarits relus à chaud). #}
-            {% if request.url.path == '/' or (ns.cat and ns.cat.key in ('classes_actifs', 'modeles')) %}
+            {% if has_ticker %}
             {% set ticker_data = movers_snapshot() if movers_snapshot is defined else {} %}
             <div class="ticker" id="market-ticker" role="region" aria-label="{{ t('movers_title') }}"{% if not (ticker_data.gainers or ticker_data.losers) %} hidden{% endif %}>
                 <div class="ticker-viewport"{% if ticker_data.updated_at %} title="{{ t('movers_updated_at', time=ticker_data.updated_at) }}"{% endif %}>
@@ -247,7 +255,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
                 <script src="{{ asset('refresh_bar.js') }}" defer></script>
                 {% endif %}
                 {% block session_context %}{% endblock %}
-                {% block content %}{% endblock %}
+                {{ page_content }}
             </main>
         </div>
     </div>
@@ -265,6 +273,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
             <div class="cmdk-foot"><span><span class="kbd">↑</span> <span class="kbd">↓</span> {{ t('cmdk_move') if t else 'naviguer' }}</span><span><span class="kbd">↵</span> {{ t('cmdk_open') if t else 'ouvrir' }}</span></div>
         </div>
     </div>
+    {% if not scripts %}
     {% set cmdk_items = [] %}
     {% for section in sections %}{% for item in section.entries %}
     {% set _ = cmdk_items.append({"url": item.url, "label": t(item.label_key) if (t and item.label_key) else item.label, "group": t(section.label_key) if t else section.label, "slug": item.slug}) %}
@@ -273,6 +282,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
     {% set _ = cmdk_items.append({"url": u.url, "label": t(u.label_key) if (t and u.label_key) else u.label, "group": "PATRICK", "slug": u.slug}) %}
     {% endfor %}
     <script id="cmdk-data" type="application/json">{{ cmdk_items | tojson }}</script>
+    {% endif %}
 
     {# Aide statistique (p-values, procédure du run affiché) : une pastille en bas à droite, dépliée à la demande. Seulement sur les pages qui affichent
        un test : le gabarit de la page pose `{% set stats_help = true %}` en tête. #}
@@ -318,8 +328,10 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
             </div>
         </form>
     </dialog>
+    {% if not scripts %}
     <script id="glossary-data" type="application/json">{{ glossary | default({}) | tojson }}</script>
     <script id="glossary-labels" type="application/json">{{ glossary_labels | default({}) | tojson }}</script>
+    {% endif %}
     <button type="button" class="to-top" id="to-top" aria-label="{{ t('to_top') }}" title="{{ t('to_top') }}" hidden>{{ icon('arrow-up', 18) }}</button>
     {# Aide des raccourcis clavier (« ? »). #}
     <div class="kbd-help" id="kbd-help" role="dialog" aria-modal="true" aria-labelledby="kbd-help-title" hidden>
@@ -346,20 +358,19 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
             {% block kbd_extra %}{% endblock %}
         </div>
     </div>
-    <script src="{{ asset('confirm.js') }}"></script>
-    <script src="{{ asset('shell.js') }}"></script>
+    <script src="{{ asset('confirm.js') }}" defer></script>
+    <script src="{{ asset('shell.js') }}" defer></script>
     <script src="{{ asset('motion.js') }}" defer></script>
     <script src="{{ asset('run_notify.js') }}" defer></script>
-    <script src="{{ asset('rows.js') }}"></script>
+    <script src="{{ asset('rows.js') }}" defer></script>
     <script src="{{ asset('table_tools.js') }}" defer></script>
     <script src="{{ asset('lazy.js') }}" defer></script>
-    <script src="{{ asset('glossary.js') }}"></script>
-    <script src="{{ asset('help.js') }}"></script>
-    <script src="{{ asset('market.js') }}"></script>
-    <script src="{{ asset('ticker.js') }}" defer></script>
-    {# No-op sauf sur /commodities et /macro (garde `.asset-panel[data-symbol]`). #}
-    <script src="{{ asset('asset_stats.js') }}"></script>
-    {# No-op sauf sur /targets/{ticker} (garde `#shap-waterfall-widget[data-target]`). #}
-    <script src="{{ asset('shap_waterfall.js') }}"></script>
+    {% if has_ticker %}<script src="{{ asset('ticker.js') }}" defer></script>{% endif %}
+    {# Aperçu de cible (lancement), panneaux d'actifs, SHAP : seulement si la page porte leur repère (`page_assets.MARKERS`). #}
+    {% for name in (scripts.foot if scripts else ['market.js', 'asset_stats.js', 'shap_waterfall.js']) %}<script src="{{ asset(name) }}" defer></script>
+    {% endfor %}
+    {# En dernier : le glossaire pose ses pastilles, puis l'aide replie les textes que les scripts précédents ont pu écrire. #}
+    <script src="{{ asset('glossary.js') }}" defer></script>
+    <script src="{{ asset('help.js') }}" defer></script>
 </body>
 </html>
