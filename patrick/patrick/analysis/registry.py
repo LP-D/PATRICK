@@ -23,6 +23,7 @@ from patrick.analysis import (
 )
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx
+from patrick.tracking import result_store
 
 FRAME_TTL_S = 180
 FRAME_CACHE_MAX = 6
@@ -48,6 +49,10 @@ SECTIONS: dict[str, Callable[[Ctx], dict]] = {
     "notes": sec_meta.notes,
     "guide": sec_robust.guide,
 }
+
+# RA29 : sections qui ne dépendent QUE de la frame et des paramètres ; leur dernier résultat est gardé sur disque (`tracking/result_store.py`). Les
+# autres lisent d'autres tables (compteur d'essais, notes, champions...) et restent calculées à chaque ouverture.
+STORED = frozenset({"timeline", "rolling", "scatter", "confusion", "calibration", "errors", "regimes", "robustness"})
 
 _cache: OrderedDict[tuple, tuple[float, frames.Frame]] = OrderedDict()
 _lock = threading.Lock()
@@ -76,6 +81,14 @@ def get_frame(conn: sqlite3.Connection, run_id: str, trial_id: int | None = None
     return fr
 
 
+def _frame_key(fr: frames.Frame) -> str:
+    """Empreinte de tout ce qu'une section pure lit ; calculée une fois par frame."""
+    if fr.fingerprint is None:
+        series = [s if s is not None else "none" for s in (fr.levels, fr.fwd, fr.daily)]
+        fr.fingerprint = result_store.fingerprint(fr.df, *series, fr.run, fr.config, fr.trial, fr.horizon, fr.is_alpha, fr.notes)
+    return fr.fingerprint
+
+
 def build(conn: sqlite3.Connection, run_id: str, section: str, params: dict | None = None, db_key: str = "") -> dict | None:
     if section not in SECTIONS:
         raise KeyError(section)
@@ -89,4 +102,9 @@ def build(conn: sqlite3.Connection, run_id: str, section: str, params: dict | No
     fr = get_frame(conn, run_id, trial_id, db_key)
     if fr is None:
         return None
-    return sc.jsonable(SECTIONS[section](Ctx(conn, fr, params)))
+    def compute() -> dict:
+        return sc.jsonable(SECTIONS[section](Ctx(conn, fr, params)))
+
+    if section not in STORED:
+        return compute()
+    return result_store.cached(conn, f"analysis-{section}", result_store.fingerprint(_frame_key(fr), section, params), compute)

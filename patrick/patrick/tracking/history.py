@@ -225,6 +225,7 @@ def min_backtest_for_run(conn: sqlite3.Connection, trial_id: int, target: str, h
 def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) -> dict[str, dict]:
     """I13 et I38 sur les prédictions du holdout (chemin principal) de l'essai, dans l'ordre du temps : `{"holdout_ci":
     metric_panel.bootstrap_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
+    from patrick.tracking import result_store
     from patrick.validation import metric_panel, placebo
 
     rows = conn.execute(
@@ -235,8 +236,10 @@ def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) ->
     y_true = [r[0] for r in rows]
     y_pred = [r[1] for r in rows]
     p_up = None if all(r[2] is None for r in rows) else [np.nan if r[2] is None else r[2] for r in rows]
-    return {"holdout_ci": metric_panel.bootstrap_intervals(y_true, y_pred, p_up, horizon=horizon),
-            "holdout_placebo": placebo.block_permutation(y_true, y_pred, p_up, horizon=horizon)}
+    # OP28 : mêmes prédictions, même graine -> mêmes nombres ; relus du disque tant que ni les prédictions ni le code n'ont bougé
+    return result_store.cached(conn, "holdout-statistics", result_store.fingerprint([list(r) for r in rows], int(horizon)), lambda: {
+        "holdout_ci": metric_panel.bootstrap_intervals(y_true, y_pred, p_up, horizon=horizon),
+        "holdout_placebo": placebo.block_permutation(y_true, y_pred, p_up, horizon=horizon)})
 
 
 def phase_breakdown_for_run(conn: sqlite3.Connection, run_id: str) -> dict:
