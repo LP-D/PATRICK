@@ -15,6 +15,11 @@
               {% else %}{{ t('hl_tasks_none') }}{% endif %}
             {% elif c.key == 'backup' %}{{ t('hl_backup_fact', h=c.value) if c.value is not none else t('hl_backup_none') }}
             {% elif c.key == 'signals' %}{{ t('hl_signals_fact', day=c.value or '—', n=c.detail) if c.detail else t('hl_signals_none') }}
+            {% elif c.key == 'champion_models' %}{% if c.value is none %}{{ t('hl_signals_none') }}{% else %}
+              {% if not c.value %}{{ t('hl_champion_models_all', total=c.detail.total) }}
+              {% else %}{{ t('hl_champion_models_fact', n=c.value, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }}{% if not loop.last %} · {% endif %}{% endfor %}{% if c.value > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
+              {% if c.detail.waiting %}<div>{{ t('hl_champion_models_waiting', n=c.detail.waiting) }}</div>{% endif %}
+              {% if c.value or c.detail.waiting %}<div class="hint">{{ t('hl_champion_models_do') }}</div><div class="pk-mono">patrick champions restore-models</div>{% endif %}{% endif %}
             {% elif c.key == 'live_failures' %}{{ t('hl_live_failures_fact', n=c.value) }}{% for s in c.detail %}<div class="pk-mono">{{ s.series }} · {{ t('hl_lost_models', n=s.n_models) }}</div>{% endfor %}
             {% elif c.key == 'job_errors' %}{{ t('hl_job_errors_fact', n=c.value) }}
             {% elif c.key == 'worker' %}{{ t('hl_worker_busy', n=c.detail, m=c.value if c.value is not none else '—') if c.detail else t('hl_worker_idle') }}

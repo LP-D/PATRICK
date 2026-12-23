@@ -121,6 +121,14 @@ def test_newest_champion_wins_and_follows_its_shifted_trial(tmp_path):
     conn.close()
 
     sync_merge.merge_databases(str(local), str(remote))
+    assert _q(local, "SELECT run_id FROM champion WHERE target = 'SHARED_T'") == [("a1",)]         # son modèle n'est pas encore copié
+    model = tmp_path / "b1.joblib"
+    model.write_bytes(b"modele")
+    conn = db.connect(str(local))
+    with conn:
+        conn.execute("UPDATE trial SET artifact_path = ? WHERE run_id = 'b1' AND is_best = 1", (str(model),))
+    conn.close()
+    assert sync_merge.apply_pending_champions(str(local))[1] == 1
 
     ((run_id, trial_id, reason),) = _q(local, "SELECT run_id, trial_id, reason FROM champion WHERE target = 'SHARED_T'")
     assert (run_id, reason) == ("b1", "test")                                   # le plus récent (distant) gagne

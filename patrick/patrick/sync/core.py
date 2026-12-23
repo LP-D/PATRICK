@@ -48,7 +48,7 @@ import time
 import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from patrick.core import paths
 from patrick.core import settings as settings_mod
@@ -177,10 +177,10 @@ def _neutralise_runtime_state(conn: sqlite3.Connection) -> None:
 
 
 def _anonymise(path: str) -> str:
-    """Chemin sans séparateur Windows ni dossier personnel (pour le manifeste)."""
+    """Chemin publié d'un modèle introuvable ici. Relatif (`runs/...`), il reste le même ; complet, il ne garde que son nom de fichier : le
+    dossier d'un PC ne sert à rien à l'autre, et le nom d'utilisateur qu'il porte parfois ferait refuser toute la publication."""
     norm = path.replace("\\", "/")
-    home = str(Path.home()).replace("\\", "/")
-    return norm.replace(home, "~") if home else norm
+    return f"absent/{norm.rsplit('/', 1)[-1]}" if norm.startswith("/") or PureWindowsPath(norm).drive else norm
 
 
 def _gzip_file(src: Path, dest: Path) -> None:
@@ -396,12 +396,16 @@ def _merge_store_indexes(root: Path, remote_index: dict, remote_series: dict) ->
 # Lecture d'un partage en clair (format 2). Les chemins viennent du manifeste d'un autre PC : `sync_tree.safe_rel` les contrôle.
 
 def _copy_from_share(src: Path, target: Path, size: int | None = None) -> bool:
-    """Copie `src` (dans le partage) vers `target` (ce PC) sauf si `target` existe déjà avec la bonne taille ; vrai si copié. Un
-    fichier local coupé par une interruption est donc recopié."""
+    """Copie `src` (dans le partage) vers `target` (ce PC) sauf si `target` existe déjà avec la bonne taille ; vrai si copié. Écrit sous un nom
+    provisoire puis renommé : un modèle coupé en route, laissé sous son nom, passerait pour présent et son champion prendrait le titre."""
     if target.exists() and (size is None or target.stat().st_size == size):
         return False
-    sync_tree.copy_file(src, target, free_bytes=_free_bytes, floor=MIN_FREE_BYTES,
-                        low_space=lambda: _disk_full_message(target.parent))
+    partial = target.with_name(target.name + ".partial")
+    try:
+        sync_tree.copy_file(src, partial, free_bytes=_free_bytes, floor=MIN_FREE_BYTES, low_space=lambda: _disk_full_message(target.parent))
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
     return True
 
 
@@ -510,11 +514,27 @@ def _restore_store_any(files: dict, manifest: dict, store_root: str, snapshot_id
 
 def _restore_models_merged_any(files: dict, manifest: dict, models_dir: str, work_db: str, offset: int,
                                new_src_ids: set[int]) -> int:
+    _point_nowhere(work_db, models_dir, offset, new_src_ids)
     if sync_tree.is_tree(manifest):
         return (_restore_models_merged_tree(files[TREE_ROOT], manifest, models_dir, work_db, offset, new_src_ids)
                 if sync_tree.MODELS_INDEX_REL in manifest["files"] else 0)
     return (_restore_models_merged(files[MODELS_ASSET], models_dir, work_db, offset, new_src_ids)
             if MODELS_ASSET in files else 0)
+
+
+def _point_nowhere(work_db: str, models_dir: str, offset: int, new_src_ids: set[int]) -> None:
+    """Avant la copie des modèles d'une fusion, chaque essai importé reçoit le chemin où le sien sera rangé. Celui dont l'autre PC n'avait plus
+    le fichier garde ce chemin, qui ne mène à rien : l'ancien (`runs/mon_run/X/X_best_model_h5.joblib`) désigne parfois, ici, le modèle d'un
+    autre run. Même règle que la réception des lots (`reception._models`)."""
+    conn = sqlite3.connect(work_db)
+    try:
+        rows = conn.execute("SELECT trial_id, artifact_path FROM trial WHERE artifact_path IS NOT NULL AND trial_id > ?", (offset,)).fetchall()
+        with conn:
+            conn.executemany("UPDATE trial SET artifact_path = ? WHERE trial_id = ?",
+                             [(str(Path(models_dir) / str(trial_id) / PurePosixPath(path.replace("\\", "/")).name), trial_id)
+                              for trial_id, path in rows if trial_id - offset in new_src_ids])
+    finally:
+        conn.close()
 
 
 # --------------------------------------------------------------------------
@@ -1276,6 +1296,7 @@ def _merge_in_place(files: dict, manifest: dict, incoming: Path, *, db_path: str
                 if adopt_personal and manifest.get("personal_included") else {})
     models = _restore_models_merged_any(files, manifest, models_dir or str(paths.models_dir()),
                                         db_path, report["trial_offset"], set(report["new_trial_ids"]))
+    report["added"]["champion"] += sync_merge.apply_pending_champions(db_path)[1]       # ils attendaient leur modèle, copié à l'instant
     return {"runs_before": runs_before, "runs_after": _count_runs(db_path), "new_runs": report["new_runs"],
             "new_run_ids": report["new_run_ids"], "local_only_runs": report["local_only_runs"], "models": models,
             "store_files": 0, "backup": backup, "backup_skipped": backup_skipped, "champion_snapshot": champions,

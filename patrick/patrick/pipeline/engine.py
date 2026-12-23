@@ -2568,7 +2568,7 @@ def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tup
                                          st.config.output.dir, seed=st.seed,
                                          interaction_formulas=interaction_formulas,
                                          conn=st.conn, symbol=st.config.objective.target_symbol,
-                                         universe_reduction=reduction_info)
+                                         universe_reduction=reduction_info, run_id=st.run_ids[horizon])
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, time.time())
         model_paths[horizon] = h_model_path
 

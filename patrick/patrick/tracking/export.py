@@ -77,12 +77,22 @@ def _fit_live_calibrator(config: RunConfig, X_n: np.ndarray, y: np.ndarray, samp
                         "n_calibration_rows": int(split.thr_start - split.cal_start), "gap": int(horizon)}
 
 
+def _model_path(out_dir: str, stem: str, run_id: str | None) -> str:
+    """Two runs of the same configuration share their output folder: the end of `run_id` tells their files apart. Under a common name, the
+    second model replaced the one of the first run, sometimes the champion in title, which was then left with none once the second run was
+    pruned (CL__val, ^EVZ h10, 2026-12-22). Always added, even when the name is free: it may be the name of a champion whose file is lost."""
+    return os.path.join(out_dir, f"{stem}_{run_id.rsplit('_', 1)[-1]}.joblib" if run_id else f"{stem}.joblib")
+
+
 def export_best_model(pool, target_col: str, feature_pool: list[str], config: RunConfig,
                        best_cfg: dict, out_dir: str, seed: int = 42,
                        interaction_formulas: list[str] | None = None,
                        conn=None, symbol: str | None = None,
-                       universe_reduction: dict | None = None) -> str:
-    """`universe_reduction`: the whole-history reduction decision the
+                       universe_reduction: dict | None = None, run_id: str | None = None) -> str:
+    """`run_id`: the run the model belongs to. The end of it goes in the file
+    name: a run never writes over the model of another one (`_model_path`).
+
+    `universe_reduction`: the whole-history reduction decision the
     caller already applied to `feature_pool` (kept/dropped series,
     threshold) -- recorded in the bundle and the meta json, never applied
     here. None = no reduction (key absent from both).
@@ -168,7 +178,7 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
     # the horizon-less name -- untouched here, never rewritten, so their
     # already-recorded `trial.artifact_path` in the DB keeps resolving
     # (nothing re-derives that path from this convention, see predict.py).
-    model_path = os.path.join(out_dir, f"{config.name}_best_model_h{horizon}.joblib")
+    model_path = _model_path(out_dir, f"{config.name}_best_model_h{horizon}", run_id)
     # `feature_pool`/`interaction_formulas` (Phase 4.6, `patrick predict
     # --live`): the FULL pool (before selection) and the recipe to rebuild it
     # identically on fresh data -- `scaler.transform` requires the same
