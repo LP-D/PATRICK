@@ -103,7 +103,8 @@ def score_pending(conn: sqlite3.Connection, linker: EntityLinker | None = None, 
         ctx = items[items["known_at"] >= floor]
         series = novelty.novelty_scores([_text(r) for _, r in ctx.iterrows()], ctx["known_at"],
                                         window_days=NOVELTY_WINDOW_DAYS, index=ctx["item_id"],
-                                        reference=(ctx["lag_hours"] <= MAX_LAG_HOURS).to_numpy())       # C47
+                                        reference=((ctx["lag_hours"] <= MAX_LAG_HOURS)                    # C47
+                                                   & ~ctx["item_id"].isin(store.set_aside_ids(conn))).to_numpy())        # CO37
         store.save_scores(conn, NOVELTY, NOVELTY_VERSION, {int(i): (float(series[i]), None) for i in pending_nov})
 
     links = []
@@ -254,13 +255,14 @@ def summary(conn: sqlite3.Connection, now=None) -> dict:
     """Chiffres de tête de /news (comptages SQL seulement : la page doit s'ouvrir tout de suite)."""
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     day_ago = (now - pd.Timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    n_items, n_sources, last = conn.execute(
-        "SELECT COUNT(*), COUNT(DISTINCT source), MAX(MAX(published_at, first_seen_at)) FROM news_item").fetchone()
-    n_24h = conn.execute("SELECT COUNT(*) FROM news_item WHERE MAX(published_at, first_seen_at) >= ?", (day_ago,)).fetchone()[0]
+    n_items, n_sources = conn.execute("SELECT COUNT(*), COUNT(DISTINCT source) FROM news_item").fetchone()
+    last, n_24h = conn.execute(
+        "SELECT MAX(MAX(published_at, first_seen_at)), COALESCE(SUM(MAX(published_at, first_seen_at) >= ?), 0) "
+        f"FROM news_item WHERE NOT {store.SET_ASIDE_SQL}", (day_ago,)).fetchone()
     n_linked, n_symbols = conn.execute("SELECT COUNT(DISTINCT item_id), COUNT(DISTINCT symbol) FROM news_link").fetchone()
     n_stale = conn.execute(f"SELECT COUNT(*) FROM news_item WHERE {store.LAG_SQL} > ?", (MAX_LAG_HOURS,)).fetchone()[0]
     return {"n_items": n_items, "n_24h": n_24h, "n_linked": n_linked, "n_symbols": n_symbols, "n_sources": n_sources,
-            "last_known_at": last, "n_stale": n_stale, "history": readiness.quick_counts(conn)}
+            "last_known_at": last, "n_stale": n_stale, "n_set_aside": sum(store.set_aside_counts(conn).values()), "history": readiness.quick_counts(conn)}
 
 
 def scored_items_for_symbol(conn: sqlite3.Connection, symbol: str) -> pd.DataFrame:

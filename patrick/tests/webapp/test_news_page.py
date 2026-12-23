@@ -228,3 +228,14 @@ def test_a_non_http_link_is_never_rendered_as_a_link(tmp_path, monkeypatch):
     conn.close()
     text = TestClient(app).get("/fragments/news-feed").text
     assert "javascript:" not in text and "Gold rallies" in text
+
+
+def test_the_frame_says_how_many_stories_are_set_aside(seeded):
+    """CO37 : une dépêche datée du futur est comptée à part, dite sur la page, absente du fil."""
+    assert "mise" not in TestClient(app).get("/news").text.split("metric-grid")[1][:900]
+    conn = db.connect(seeded)
+    store.add_items(conn, [store.NewsItem("rss:press", "news", "f", (NOW + pd.Timedelta(days=2)).isoformat(), "Annonce de demain",
+                                          first_seen_at=NOW.isoformat())])
+    conn.close()
+    assert "1 mise à part (date future ou sans fuseau)" in TestClient(app).get("/news").text
+    assert "Annonce de demain" not in TestClient(app).get("/fragments/news-feed").text
