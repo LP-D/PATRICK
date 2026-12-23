@@ -64,7 +64,7 @@ DATA_STRINGS: dict[str, dict[str, str]] = {
     "dx_u_pic": _s("pic isolé", "isolated spike"), "dx_u_rupture": _s("changement de niveau", "level shift"),
     "dx_u_a_valider": _s("à valider", "to review"), "dx_u_rejetee": _s("rejeté", "rejected"), "dx_u_gardee": _s("gardé", "kept"),
     "dx_u_reject": _s("Rejeter", "Reject"), "dx_u_keep": _s("Garder", "Keep"), "dx_u_undo": _s("Annuler", "Undo"),
-    "dx_c_z": _s("Écart robuste (z)", "Robust z-score"), "dx_c_decision": _s("Décision", "Decision"),
+    "dx_c_flagged": _s("Cours signalé", "Flagged price"), "dx_c_z": _s("Écart robuste (z)", "Robust z-score"), "dx_c_decision": _s("Décision", "Decision"),
     "dx_err_not_a_spike": _s("Un changement de niveau ne se corrige pas en retirant un cours : il peut seulement être gardé.", "A level shift cannot be fixed by removing one price: it can only be kept."),
     # cal
     "dx_s_title": _s("Fermetures et demi-séances des places", "Exchange closures and half days"),

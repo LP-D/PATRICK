@@ -259,7 +259,7 @@
     function gapRow(r, lo, hi) {
         var span = Math.max(1, hi - lo);
         function at(day) { return Math.max(0, Math.min(100, (PK.dateMs(day) - lo) / span * 100)); }
-        var bar = h("div", { style: { position: "relative", height: "12px", minWidth: "220px", background: "var(--surface-2)", borderRadius: "3px", overflow: "hidden" } });
+        var bar = h("div", { style: { position: "relative", height: "12px", "min-width": "220px", background: "var(--surface-2)", "border-radius": "3px", overflow: "hidden" } });
         function piece(from, to, color, title) {
             bar.appendChild(h("span", { title: title || "", style: { position: "absolute", top: "0", bottom: "0", left: at(from) + "%", width: "max(2px, " + (at(to) - at(from)) + "%)", background: color } }));
         }
@@ -310,8 +310,8 @@
             return c;
         }
         var kinds = { a_valider: "warn", rejetee: "neutral", gardee: "ok" };
-        host.appendChild(PK.table([T("dx_c_symbol"), T("dx_c_date"), T("dx_c_kind"), T("dx_c_before"), T("dx_c_value"), T("dx_c_z"), T("dx_c_status"), T("dx_c_decision")],
-            d.rows.map(function (r) { return [{ cell: r.symbol, cls: "pk-mono" }, r.date, T("dx_u_" + r.kind), fmtVal(r.previous), fmtVal(r.value), num(r.z, 1), { cell: PK.chip(T("dx_u_" + r.status), kinds[r.status]) }, { cell: buttons(r) }]; }), { num: [3, 4, 5] }));
+        host.appendChild(PK.table([T("dx_c_symbol"), T("dx_c_date"), T("dx_c_kind"), T("dx_c_before"), T("dx_c_flagged"), T("dx_c_z"), T("dx_c_status"), T("dx_c_decision")],
+            d.rows.map(function (r) { return [{ cell: r.symbol, cls: "pk-mono" }, { cell: h("span", { style: { "white-space": "nowrap" }, text: r.date }) }, T("dx_u_" + r.kind), fmtVal(r.previous), fmtVal(r.value), num(r.z, 1), { cell: PK.chip(T("dx_u_" + r.status), kinds[r.status]) }, { cell: buttons(r) }]; }), { num: [3, 4, 5] }));
         host.appendChild(msg);
         done();
     }
@@ -472,7 +472,7 @@
     }
     function initImport() {
         var c = box("dx-import-controls");
-        var file = h("input", { type: "file", accept: ".csv,.txt,.xlsx,.xlsm", "aria-label": T("dx_i_file") });
+        var file = h("input", { type: "file", style: { "max-width": "100%", "min-width": "0" }, accept: ".csv,.txt,.xlsx,.xlsm", "aria-label": T("dx_i_file") });
         var datecol = textInput("", T("dx_i_datecol"), "160px");
         var dayfirst = "";
         c.appendChild(label(T("dx_i_file"), file));
