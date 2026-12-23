@@ -110,7 +110,8 @@ def e_process(p_model, p_reference, up, horizon: int = 1) -> list[float]:
     Ville : sous H0, la chance qu'il dépasse un jour 20 est d'au plus 5 %, quelle que soit la date où l'on s'arrête).
 
     H0 : à chaque date, sachant le passé, la référence vaut au moins le modèle. À l'horizon h, une mise attend h lignes : les signaux forment
-    h files entrelacées, chacune avec son capital, et l'e-valeur est leur moyenne. Rend la liste alignée sur les jugements."""
+    h files entrelacées, chacune avec son capital, et l'e-valeur est leur moyenne ; la garantie n'est démontrée qu'à h = 1, au-delà elle est
+    vérifiée par simulation (0,05 % de fausses alarmes à 5 jours). Rend la liste alignée sur les jugements."""
     h = max(1, int(horizon))
     capital = [[1.0] * len(E_BETS) for _ in range(h)]
     streams = [1.0] * h

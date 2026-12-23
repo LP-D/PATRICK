@@ -34,6 +34,9 @@ def _duel(conn, day, p, winner="champion", delong=True):
 def test_backfilled_bars_never_count_as_live(world):
     conn, *_ = world
     conn.execute("UPDATE prediction SET y_true = 1 WHERE split = 'live'")
+    conn.execute("UPDATE run SET config_json = json_set(config_json, '$.validation.method_version', 1)")
+    assert E.live_shift(conn) == []                              # méthode 1 : le contrôle final écartait les jours plats, pas le réel
+    conn.execute("UPDATE run SET config_json = json_set(config_json, '$.validation.method_version', 2)")
     row = E.live_shift(conn)[0]
     assert row["n"] == 3 and row["measurable"] is False and row["shift"] is None and row["live"] is not None
     conn.execute("UPDATE prediction SET live_backfill = 1 WHERE split = 'live'")

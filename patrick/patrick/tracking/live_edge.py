@@ -186,28 +186,30 @@ def holdout_shift(rows: Iterable[tuple[str, float, float]], horizon: int, level:
     """QT21 (lot J, 2026-12-23) : de combien la précision baisse-t-elle entre le contrôle final et le réel ? `rows` : `(jour, juste 0/1, précision du
     contrôle final du même modèle)`, un par signal réel jugé. Écart = réel - contrôle final, dans la même unité (part de bonnes directions).
 
-    Comme `edge_stats` : les actifs d'un même jour bougent ensemble (moyenne par jour d'abord) et les horizons se recouvrent (`jours / horizon`
-    observations). Sous `MIN_EFFECTIVE` observations : `measurable` faux, pas d'intervalle. La précision du contrôle final est prise telle
-    quelle : l'écart contient à la fois la chance du gagnant et le changement de marché, il ne les sépare pas."""
+    Chaque SIGNAL compte une fois ; les actifs d'un même jour bougent ensemble, l'incertitude vient donc de l'écart entre jours (estimateur par
+    ratio, grappes = jours) et les horizons se recouvrent (variance multipliée par l'horizon). Donner une voix à chaque JOUR faisait peser un
+    samedi à deux cryptos autant qu'un lundi à 400 actifs : l'écart à un jour passait de -0,6 à -3,8 points. Observations indépendantes : jours
+    effectifs `(somme n)² / somme n²`, divisés par l'horizon ; sous `MIN_EFFECTIVE`, pas d'intervalle. L'écart contient à la fois la chance du
+    gagnant et le changement de marché, il ne les sépare pas."""
     from scipy import stats
 
-    per_day: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    n = 0
+    per_day: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     for day, hit, holdout in rows:
-        per_day[day].append((float(hit), float(holdout)))
-        n += 1
-    days = len(per_day)
-    n_eff = days / max(1, horizon)
-    out = {"horizon": horizon, "n": n, "days": days, "n_eff": round(n_eff, 1), "measurable": n_eff >= MIN_EFFECTIVE, "live": None, "holdout": None,
-           "shift": None, "lo": None, "hi": None}
-    if not days:
+        cell = per_day[day]
+        cell[0] += 1
+        cell[1] += float(hit)
+        cell[2] += float(holdout)
+    days, n = len(per_day), sum(c[0] for c in per_day.values())
+    n_eff = n * n / sum(c[0] ** 2 for c in per_day.values()) / max(1, horizon) if n else 0.0
+    out = {"horizon": horizon, "n": int(n), "days": days, "n_eff": round(n_eff, 1), "measurable": n_eff >= MIN_EFFECTIVE, "live": None,
+           "holdout": None, "shift": None, "lo": None, "hi": None}
+    if not n:
         return out
-    lives, helds = ([sum(x[k] for x in v) / len(v) for v in per_day.values()] for k in (0, 1))      # un jour = une voix, comme l'écart
-    out.update(live=sum(lives) / days, holdout=sum(helds) / days)
+    out.update(live=sum(c[1] for c in per_day.values()) / n, holdout=sum(c[2] for c in per_day.values()) / n)
     if not out["measurable"]:
         return out
-    daily = [a - b for a, b in zip(lives, helds, strict=True)]
-    mean = sum(daily) / days
-    sd = math.sqrt(sum((x - mean) ** 2 for x in daily) / (days - 1))
-    half = float(stats.t.ppf(0.5 + level / 2, max(1.0, n_eff - 1))) * max(sd, SD_FLOOR) / math.sqrt(n_eff)
+    mean = out["live"] - out["holdout"]
+    between = sum((c[1] - c[2] - mean * c[0]) ** 2 for c in per_day.values()) * days / (days - 1)
+    se = max(math.sqrt(between * max(1, horizon)) / n, SD_FLOOR / math.sqrt(n_eff))
+    half = float(stats.t.ppf(0.5 + level / 2, max(1.0, n_eff - 1))) * se
     return {**out, "shift": mean, "lo": mean - half, "hi": mean + half}

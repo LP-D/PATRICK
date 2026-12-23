@@ -54,8 +54,13 @@ def champion_shrinkage(conn: sqlite3.Connection, class_of: dict[str, str]) -> li
 
 
 def live_shift(conn: sqlite3.Connection) -> list[dict]:
-    """Une ligne par horizon : les signaux réels des champions en titre (barres reconstituées exclues), contre la précision de leur contrôle final."""
-    held = {trial: (int(h), float(acc)) for _t, h, trial, acc, _n in _champions(conn, "Acc_dir") if acc is not None}
+    """Une ligne par horizon : les signaux réels des champions en titre (barres reconstituées exclues), contre la précision de leur contrôle final.
+
+    Seulement les champions de la méthode 2 (ADR 0008) : avant elle, le contrôle final écartait les jours presque plats, que le réel juge ; les deux
+    précisions ne portaient pas sur les mêmes jours."""
+    same_days = {trial for (trial,) in conn.execute(
+        "SELECT c.trial_id FROM champion c JOIN run r ON r.run_id = c.run_id WHERE json_extract(r.config_json, '$.validation.method_version') >= 2")}
+    held = {trial: (int(h), float(acc)) for _t, h, trial, acc, _n in _champions(conn, "Acc_dir") if acc is not None and trial in same_days}
     rows: dict[int, list[tuple]] = defaultdict(list)
     if held:
         for trial, ts, hit in live_rows.fetch(conn, "ts, (y_pred >= 2) = (y_true >= 0.5)", held,

@@ -21,6 +21,8 @@ MODELS_REGISTRY_STRINGS: dict[str, dict[str, str]] = {
     "am_c_versions": _s("Versions", "Versions"),
     "am_c_live": _s("Live (jugés · réussite)", "Live (judged · hit rate)"),
     "am_c_age": _s("Âge", "Age"),
+    "am_short_holdout": _s("n. m.", "n. m."),
+    "am_short_holdout_h": _s("Non mesurable : contrôle final trop court pour cet horizon.", "Not measurable: final check too short for this horizon."),
     "am_c_data_age": _s("Âge des données", "Data age"),
     "am_data_end": _s("Dernier jour appris : {d}", "Last day learned: {d}"),
     "am_c_file": _s("Fichier", "File"),

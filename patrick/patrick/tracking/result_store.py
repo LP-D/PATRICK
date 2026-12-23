@@ -33,12 +33,12 @@ _PREFIX = "result--"
 
 @functools.lru_cache(maxsize=1)
 def code_fingerprint() -> str:
-    """Empreinte du code qui calcule : tout `analysis/` et `validation/` (large exprès : mieux vaut recalculer une fois de trop)."""
+    """Empreinte du code qui calcule : tout `analysis/` et `validation/`, plus la détection des régimes (large exprès : mieux vaut recalculer une fois de trop)."""
     root = Path(__file__).resolve().parent.parent
     digest = hashlib.blake2s(f"{np.__version__}|{pd.__version__}".encode())
-    for folder in ("analysis", "validation"):
-        for path in sorted((root / folder).glob("*.py")):
-            digest.update(path.name.encode() + path.read_bytes())
+    sources = [p for folder in ("analysis", "validation") for p in sorted((root / folder).glob("*.py"))]
+    for path in (*sources, root / "features" / "regime_detection.py"):              # la section « régimes » s'en sert
+        digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
 
 

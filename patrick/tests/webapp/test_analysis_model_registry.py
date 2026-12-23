@@ -44,6 +44,15 @@ def seeded(tmp_path, monkeypatch):
     registry.clear_cache()
 
 
+@pytest.mark.parametrize(("rows", "expected"), [(29, False), (30, True), (None, None)])
+def test_a_short_final_check_is_flagged(seeded, rows, expected):
+    conn, _ = seeded                                             # horizon 2 : 15 blocs = 30 lignes
+    run = mr.overview(conn)["items"][0]["run_id"]
+    conn.execute("DELETE FROM holdout_access")
+    trackdb.record_holdout_access(conn, "TST", 2, "final_eval", run_id=run, n_rows=rows)
+    assert mr.overview(conn)["items"][0]["holdout_measurable"] is expected
+
+
 def test_overview_uses_latest_run_as_implicit_champion(seeded):
     conn, _ = seeded
     d = mr.overview(conn)

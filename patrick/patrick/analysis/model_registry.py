@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from patrick.analysis import stats_core as sc
 from patrick.tracking import champions, live_rows
 from patrick.validation import metric_panel
+from patrick.validation.feasibility import is_measurable
 
 STALE_MODEL_DAYS = 90
 MIN_LIVE_JUDGED = 30
@@ -48,6 +49,12 @@ def _metrics(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict]:
     return out
 
 
+def _holdout_measurable(conn: sqlite3.Connection, horizons: dict[str, int]) -> dict[str, bool]:
+    """CO29 (lot J) : `{run: contrôle final assez long}`, d'après l'effectif inscrit au registre d'accès ; un run sans effectif inscrit est absent."""
+    rows = conn.execute("SELECT run_id, MAX(n_rows) FROM holdout_access WHERE run_id IS NOT NULL AND n_rows IS NOT NULL GROUP BY run_id")
+    return {run: is_measurable(n, horizons[run]) for run, n in rows if run in horizons}
+
+
 def _panels(m: dict) -> dict:
     """`{panel_test, panel_holdout}` (ADR 0023) à partir des clés `test_<métrique>` / `holdout_<métrique>` de `_metrics`."""
     return {f"panel_{split}": metric_panel.panel({k: m.get(f"{split}_{k}") for k in metric_panel.PANEL_KEYS}) for split in ("test", "holdout")}
@@ -76,6 +83,7 @@ def overview(conn: sqlite3.Connection) -> dict:
                        "promoted_at": c["promoted_at"] if pick and c else None}
     tids = [v["trial_id"] for v in chosen.values()]
     met, live, learned = _metrics(conn, tids), _live(conn, tids), champions.training_data_end(conn, tids)
+    measurable = _holdout_measurable(conn, {v["run_id"]: key[1] for key, v in chosen.items()})
     targets = sorted({k[0] for k in chosen})
     horizons = sorted({k[1] for k in chosen})
     badges = history.drift_badges(conn, targets, horizons) if chosen else {}
@@ -90,7 +98,7 @@ def overview(conn: sqlite3.Connection) -> dict:
             except ValueError:
                 age = None
         data_end = learned.get(v["trial_id"])
-        items.append({"data_end": data_end, "data_age_days": (today.date() - date.fromisoformat(data_end)).days if data_end else None,
+        items.append({"holdout_measurable": measurable.get(v["run_id"]), "data_end": data_end, "data_age_days": (today.date() - date.fromisoformat(data_end)).days if data_end else None,
                       "target": key[0], "horizon": key[1], "run_id": v["run_id"], "algo": v["algo"], "sampler": v["sampler"], "n_features": v["n_features"],
                       "implicit": v["implicit"], "reason": v["reason"], "promoted_at": v["promoted_at"], "n_versions": len(versions[key]),
                       **_panels(m),

@@ -136,7 +136,10 @@ def stability(conn: sqlite3.Connection, run_id: str, work_dir: str, n_seeds: int
     entre deux modèles plus petit que l'écart entre deux graines du même modèle ne veut rien dire.
 
     Le rapport ne lit que les plis de TEST. Le pipeline évalue aussi le contrôle final de chaque rejeu : ces lectures sont inscrites au registre
-    de la base d'origine (`holdout_access`, motif `diagnostic`), et aucun chiffre du contrôle final n'est rendu ici. Rien n'est promu."""
+    de la base d'origine (`holdout_access`, motif `diagnostic`), et aucun chiffre du contrôle final n'est rendu ici. Rien n'est promu.
+
+    Un modèle qui ne tire rien au hasard (LightGBM sans rééchantillonnage : son `subsample` est inactif) donne un écart nul, sans être stable pour
+    autant. L'OHLC de la cible n'est dans aucun instantané : comme tout entraînement, un rejeu le lit dans le cache brut, ou le télécharge."""
     from patrick.config.schema import RunConfig
     from patrick.tracking import db as trackdb
 
@@ -159,6 +162,7 @@ def stability(conn: sqlite3.Connection, run_id: str, work_dir: str, n_seeds: int
             os.makedirs(folder)
             config = RunConfig.from_stored_json(config_json)
             config.output.seed = seed
+            config.objective.horizons = [int(horizon)]           # les autres horizons du lancement coûteraient du temps et liraient leur contrôle final
             config.output.dir = folder
             db_path = os.path.join(folder, "patrick.db")
             run_fn(config, snapshot_id=snapshot_id, db_path=db_path)

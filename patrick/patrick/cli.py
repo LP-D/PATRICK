@@ -349,6 +349,8 @@ def stability_cmd(
         typer.echo(f"{metric} : moyenne {s['mean']:.4f}, écart-type {s['sd']:.4f}, de {s['min']:.4f} à {s['max']:.4f}")
     if out["same_direction"] is not None:
         typer.echo(f"Deux graines annoncent la même direction {out['same_direction'] * 100:.0f} % du temps.")
+    if out["spread"] and all(s["sd"] == 0 for s in out["spread"].values()):
+        typer.echo("La graine ne change rien à ce modèle : son entraînement ne tire rien au hasard. Ce n'est pas une preuve de stabilité.")
 
 
 @app.command(name="resume")

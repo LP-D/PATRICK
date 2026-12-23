@@ -57,13 +57,14 @@ def e_path(rng, h, n=250, b1=0.0):
     return e_process(w["p1"], np.full(n, 0.54), w["y"], h), w["y"], w["p1"]
 
 
-def shift_coverage(rng, h, days=60, assets=8, true=-0.03):
+def shift_coverage(rng, h, days=90, assets=8, true=-0.03):
     """Précision du réel = 0,53 + `true`, mais les actifs d'un même jour partagent leur sort et les jours se recouvrent."""
     eps = rng.normal(size=days + h)
     c = np.concatenate([[0.0], np.cumsum(eps)])
     common = (c[h:h + days] - c[:days]) / np.sqrt(h)
+    sizes = np.where(np.arange(days) % 5 == 4, 1, assets)                # un jour sur cinq n'a qu'un signal (week-end des cryptos)
     hits = np.sqrt(0.5) * common[:, None] + np.sqrt(0.5) * rng.normal(size=(days, assets)) < norm.ppf(0.53 + true)
-    r = holdout_shift([(str(d), hits[d, a], 0.53) for d in range(days) for a in range(assets)], h)
+    r = holdout_shift([(str(d), hits[d, a], 0.53) for d in range(days) for a in range(sizes[d])], h)
     return r["lo"] <= true <= r["hi"]
 
 
@@ -118,6 +119,11 @@ def test_holdout_shift_needs_twelve_independent_days():
     assert holdout_shift([(str(d), 1, 0.5) for d in range(40)], 5)["measurable"] is False
     r = holdout_shift([(str(d), d % 2, 0.6) for d in range(100)], 1)
     assert r["shift"] == pytest.approx(-0.1) and r["lo"] < -0.1 < r["hi"]
+
+
+def test_a_day_with_two_signals_does_not_weigh_as_much_as_a_day_with_a_hundred():
+    rows = [(f"lundi{d}", a < 50, 0.5) for d in range(30) for a in range(100)] + [(f"samedi{d}", 0, 0.5) for d in range(10) for _ in range(2)]
+    assert holdout_shift(rows, 1)["shift"] == pytest.approx(-10 / 3020)
 
 
 # ---------------------------------------------------------------------------------------------------------------- versions longues

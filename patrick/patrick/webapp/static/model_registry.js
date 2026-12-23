@@ -13,7 +13,8 @@
 
     // ================================================================ liste
     function pv(r, split, key) { var p = r && r["panel_" + split]; return p && isNum(p[key]) ? p[key] : null; }
-    function tH(r, key) { var t = pv(r, "test", key), ho = pv(r, "holdout", key); return t === null && ho === null ? "—" : (t === null ? "—" : num(t, 3)) + " / " + (ho === null ? "—" : num(ho, 3)); }
+    function judged(r, key) { return r.holdout_measurable === false ? null : pv(r, "holdout", key); }          // un contrôle final trop court ne classe pas
+    function tH(r, key) { var t = pv(r, "test", key), ho = pv(r, "holdout", key); if (ho !== null && r.holdout_measurable === false) { return h("span", { title: T("am_short_holdout_h"), text: (t === null ? "—" : num(t, 3)) + " / " + T("am_short_holdout") }); } return t === null && ho === null ? "—" : (t === null ? "—" : num(t, 3)) + " / " + (ho === null ? "—" : num(ho, 3)); }
     var listRoot = document.getElementById("am-root");
     if (listRoot) {
         var st = { items: [], q: "", status: "", sortKey: "target", sortDir: 1, page: 0, per: 50 };
@@ -24,9 +25,9 @@
             { key: "implicit", label: "am_c_title", cell: function (r) { return PK.chip(r.implicit ? T("am_implicit") : T("am_explicit"), r.implicit ? "neutral" : "ok"); }, sort: function (r) { return r.implicit ? 1 : 0; } },
             { key: "n_versions", label: "am_c_versions", num: true, cell: function (r) { return String(r.n_versions); }, sort: function (r) { return r.n_versions; } },
             // Panneau (ADR 0023) : test / holdout pour l'AUC de direction, le Brier et le MCC.
-            { key: "auc_dir", label: "pm_AUC_dir", num: true, cell: function (r) { return tH(r, "AUC_dir"); }, sort: function (r) { return pv(r, "holdout", "AUC_dir"); } },
-            { key: "brier", label: "pm_Brier_up", num: true, cell: function (r) { return tH(r, "Brier_up"); }, sort: function (r) { return pv(r, "holdout", "Brier_up"); } },
-            { key: "mcc", label: "pm_MCC_4cls", num: true, cell: function (r) { return tH(r, "MCC_4cls"); }, sort: function (r) { return pv(r, "holdout", "MCC_4cls"); } },
+            { key: "auc_dir", label: "pm_AUC_dir", num: true, cell: function (r) { return tH(r, "AUC_dir"); }, sort: function (r) { return judged(r, "AUC_dir"); } },
+            { key: "brier", label: "pm_Brier_up", num: true, cell: function (r) { return tH(r, "Brier_up"); }, sort: function (r) { return judged(r, "Brier_up"); } },
+            { key: "mcc", label: "pm_MCC_4cls", num: true, cell: function (r) { return tH(r, "MCC_4cls"); }, sort: function (r) { return judged(r, "MCC_4cls"); } },
             { key: "live_judged", label: "am_c_live", num: true, cell: function (r) { return r.live_judged ? r.live_judged + " · " + pct(r.live_hit, 0) : "—"; }, sort: function (r) { return r.live_judged; } },
             { key: "drift", label: "nav_drift", cell: function (r) { return driftChip(r.drift); }, sort: function (r) { return r.drift || ""; } },
             { key: "age_days", label: "am_c_age", num: true, cell: function (r) { return r.age_days === null || r.age_days === undefined ? "—" : T("ad_days", { n: r.age_days }); }, sort: function (r) { return r.age_days; } },
