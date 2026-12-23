@@ -173,6 +173,17 @@
             <label>{{ t('field_reduction_corr_threshold') }}{{ info('reduction') }}
                 <input type="number" step="any" min="0" max="1" name="reduction_corr_threshold" value="{{ view.reduction_corr_threshold }}">
             </label>
+            {% if view.user_files %}
+            <div class="subfieldset">
+                <p class="hint">{{ t('dx_l_hint') }}</p>
+                {% for f in view.user_files %}
+                <label class="checkbox"><input type="checkbox" name="user_series" value="{{ f.key }}" {% if f.checked %}checked{% endif %}> {{ f.key }} ({{ f.date_min }} – {{ f.date_max }})</label>
+                <label>{{ t('dx_l_lag') }}
+                    <input type="number" step="1" min="1" max="400" name="user_lag_{{ f.key }}" value="{{ f.lag }}">
+                </label>
+                {% endfor %}
+            </div>
+            {% endif %}
             </div>
         </details>
 

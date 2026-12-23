@@ -1,0 +1,41 @@
+{# Boutons « Acheter » / « Vendre » d'une position et leur boîte de saisie unique (wealth_trade.js ; calcul : wealth/trade.py).
+   `accounts` = [{id, name, quantity, price}] des comptes qui détiennent le titre : quantités brutes, jamais arrondies pour l'affichage.
+   La boîte se place HORS d'une zone que la page remplace après coup ; les boutons sont écoutés par délégation. #}
+{% macro trade_buttons(r, accounts, t) %}{% if not r.is_term_deposit %}<span class="trade-buttons" data-trade-symbol="{{ r.symbol }}" data-trade-name="{{ r.symbol | iname }}"{% if r.is_bond %} data-trade-bond{% endif %} data-trade-accounts='{{ accounts | tojson }}'><button type="button" class="btn-secondary" data-trade="buy" aria-label="{{ t('wt_buy') }} : {{ r.symbol | iname }}">{{ t('wt_buy') }}</button> <button type="button" class="btn-secondary" data-trade="sell" aria-label="{{ t('wt_sell') }} : {{ r.symbol | iname }}">{{ t('wt_sell') }}</button></span>{% endif %}{% endmacro %}
+
+{% macro trade_dialog(t) %}
+<dialog id="trade-dialog" class="modal" aria-labelledby="trade-title">
+  <form class="form" data-trade-form novalidate>
+    <h2 id="trade-title" data-buy="{{ t('wt_buy') }}" data-sell="{{ t('wt_sell') }}">{{ t('wt_buy') }}</h2>
+    <label data-trade-account-row>{{ t('wt_account') }} <select name="account_id"></select></label>
+    <div class="segmented" role="group" aria-label="{{ t('wt_mode') }}">
+      <button type="button" class="range-btn" data-trade-mode="quantity">{{ t('wt_by_quantity') }}</button>
+      <button type="button" class="range-btn" data-trade-mode="amount">{{ t('wt_by_amount') }}</button>
+    </div>
+    <div class="subgrid">
+      <label data-trade-for="quantity"><span data-trade-label data-plain="{{ t('wt_quantity') }}" data-bond="{{ t('wt_nominal') }}"></span>
+        <input type="text" inputmode="decimal" name="quantity" autocomplete="off"></label>
+      <label>{{ t('wt_total') }} <input type="text" inputmode="decimal" name="total" autocomplete="off"></label>
+      <label data-trade-for="amount"><span data-trade-label data-plain="{{ t('wt_price') }}" data-bond="{{ t('wt_price_bond') }}"></span>
+        <input type="text" inputmode="decimal" name="price" autocomplete="off"></label>
+      <label>{{ t('wt_fees') }} <input type="text" inputmode="decimal" name="fees" autocomplete="off" placeholder="0"></label>
+      <label>{{ t('wt_date') }} <input type="date" name="ts"></label>
+    </div>
+    <button type="button" class="btn-ghost" data-trade-all>{{ t('wt_all') }}</button>
+    <dl class="trade-recap" data-trade-recap aria-live="polite" hidden>
+      <div data-recap-for="amount"><dt>{{ t('wt_r_quantity') }}</dt><dd data-recap="quantity"></dd></div>
+      <div data-recap-for="quantity"><dt>{{ t('wt_r_price') }}</dt><dd data-recap="unit_price"></dd></div>
+      <div><dt data-recap-net data-buy="{{ t('wt_r_debit') }}" data-sell="{{ t('wt_r_credit') }}"></dt><dd data-recap="net"></dd></div>
+      <div><dt>{{ t('wt_r_held') }}</dt><dd data-recap="held_after"></dd></div>
+      <div><dt>{{ t('wt_r_cash') }}</dt><dd data-recap="cash_after"></dd></div>
+    </dl>
+    <p class="banner banner-error" data-trade-error role="alert" hidden></p>
+    <p class="hint" data-keep>{{ t('wt_note') }}</p>
+    <div class="row row-end">
+      <button type="button" class="btn-secondary" data-close-dialog>{{ t('pat_cancel') }}</button>
+      <button type="submit" class="btn" data-buy="{{ t('wt_save_buy') }}" data-sell="{{ t('wt_save_sell') }}">{{ t('wt_save_buy') }}</button>
+    </div>
+  </form>
+</dialog>
+<script src="{{ asset('wealth_trade.js') }}" defer></script>
+{% endmacro %}

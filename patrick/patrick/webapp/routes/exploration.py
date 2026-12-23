@@ -45,11 +45,11 @@ def loader(symbol: str, source: str) -> pd.Series | None:
         if not data.get("dates"):
             return None
         return pd.Series(data["closes"], index=pd.to_datetime(data["dates"]))
-    from patrick.data.sources import yfinance_source
+    from patrick.data.sources import page_copy
     with _lock:
         guard = _symbol_locks.setdefault(symbol, threading.Lock())
     with guard:                                   # un seul téléchargement / écriture de cache à la fois pour un même symbole
-        return yfinance_source.download_one(symbol, P.LONG_START)
+        return page_copy.yahoo_series(symbol, P.LONG_START)
 
 
 # Sélections de départ (symboles absents de l'application ignorés) : clé de libellé i18n -> symboles.

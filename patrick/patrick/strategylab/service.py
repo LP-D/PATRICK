@@ -25,7 +25,9 @@ from patrick.strategylab import (
     templates,
 )
 
-VERSION = 2
+VERSION = 5                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
+                            # 4 : référence qui commence tard comparée aux dates communes ; 5 : de même si elle s'arrête avant la fin
+BENCH_GAP = 5               # séances sans cours tolérées pour la référence, comme pour les instruments (`data.build_market`)
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
 RISK_KEYS = ("stop_loss", "take_profit", "trailing", "max_days")
@@ -131,7 +133,8 @@ def normalise(spec: dict) -> dict:
     ev = s.get("events") or {}
     s["events"] = {"source": ev.get("source") or "earnings", "dates": str(ev.get("dates") or "")[:20_000], "quarters": int(ev.get("quarters") or 40)}
     rob = s.get("robustness") or {}
-    s["robustness"] = {"random": bool(rob.get("random", True)), "bootstrap": bool(rob.get("bootstrap", True)), "grid": rob.get("grid") or None}
+    s["robustness"] = {"random": bool(rob.get("random", True)), "bootstrap": bool(rob.get("bootstrap", True)), "grid": rob.get("grid") or None,
+                       "neighbourhood": bool(rob.get("neighbourhood", False))}
     s["allow_yahoo"] = bool(s.get("allow_yahoo", True))
     return s
 
@@ -204,7 +207,7 @@ def _benchmark(m: indicators.Market, s: dict, costs: backtest.Costs, start, end,
         return res.daily["equity"], "équipondéré (rééquilibré chaque mois)"
     if bench not in m.close.columns:
         return None, bench
-    px = m.close[bench].ffill(limit=5)
+    px = m.close[bench].ffill(limit=BENCH_GAP)
     px = px[(px.index >= pd.Timestamp(start)) & (px.index <= pd.Timestamp(end))].dropna()
     if len(px) < 20:
         return None, bench
@@ -250,26 +253,13 @@ def run_grid(m: indicators.Market, s: dict, costs: backtest.Costs, axes: list[tu
     combos = [[]]
     for name, values in axes:
         combos = [c + [(name, v)] for c in combos for v in values]
-    returns, cells, labels = {}, [], []
-    cash = s["costs"]["cash_rate"] / 100
+    returns, cells = {}, []
     for i, combo in enumerate(combos):
         say(0.55 + 0.30 * i / len(combos), f"Grille {i + 1}/{len(combos)}")
-        variant = copy.deepcopy(s)
-        variant["params"] = {**s["params"], **dict(combo)}
-        label = ", ".join(f"{k} = {v}" for k, v in combo)
-        try:
-            variant["params"] = templates.resolve(s["template"], variant["params"])
-            strat, _ = compile_strategy(variant)
-            res = run_once(m, variant, strat, costs)
-        except (templates.TemplateError, backtest.BacktestError, rules.RuleError, StudyError) as exc:
-            cells.append({"params": dict(combo), "error": str(exc)})
-            continue
-        ret = res.daily["ret"]
-        returns[label] = ret
-        labels.append(label)
-        core = metrics.core(ret, res.daily["equity"], cash)
-        cells.append({"params": dict(combo), "sharpe": core["sharpe"], "cagr": core["cagr"], "max_dd": core["max_dd"],
-                      "trades": len(res.trades)})
+        cell, res = _cell(m, s, costs, dict(combo))
+        cells.append(cell)
+        if res is not None:
+            returns[", ".join(f"{k} = {v}" for k, v in combo)] = res.daily["ret"]
     frame = pd.DataFrame(returns).fillna(0.0) if returns else pd.DataFrame()
     daily_sr = np.array([(frame[c].mean() / frame[c].std()) if frame[c].std() > 0 else np.nan for c in frame.columns]) if len(frame.columns) else np.array([])
     wf = robustness.walk_forward(frame, list(frame.columns)) if len(frame.columns) >= 2 else None
@@ -281,6 +271,93 @@ def run_grid(m: indicators.Market, s: dict, costs: backtest.Costs, axes: list[tu
     pbo = robustness.pbo_of(frame) if len(frame.columns) >= 2 else None
     return {"axes": [{"param": n, "values": v} for n, v in axes], "cells": cells, "walk_forward": wf, "plateau": plateau, "pbo": pbo,
             "_daily_sharpes": daily_sr}
+
+
+def _cell(m: indicators.Market, s: dict, costs: backtest.Costs, combo: dict) -> tuple[dict, backtest.Result | None]:
+    """Un réglage essayé : l'étude relancée avec ces paramètres, ou l'erreur si le réglage est impossible."""
+    variant = copy.deepcopy(s)
+    try:
+        variant["params"] = templates.resolve(s["template"], {**s["params"], **combo})
+        strat, _ = compile_strategy(variant)
+        res = run_once(m, variant, strat, costs)
+    except (templates.TemplateError, backtest.BacktestError, rules.RuleError, StudyError) as exc:
+        return {"params": combo, "error": str(exc)}, None
+    core = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate)
+    return {"params": combo, "sharpe": core["sharpe"], "cagr": core["cagr"], "max_dd": core["max_dd"], "trades": len(res.trades)}, res
+
+
+NEIGHBOUR_STEPS = (-2, -1, 0, 1, 2)
+NEIGHBOUR_WIDTH = 0.15
+
+
+def neighbourhood_axes(s: dict) -> list[tuple[str, list]]:
+    """QT9 : au plus deux paramètres et cinq valeurs chacun, centrées sur le réglage choisi (pas d'environ 15 %, au moins le pas du modèle, dans ses
+    bornes). Les paramètres de la grille passent d'abord. Un paramètre qui ne change rien à la stratégie compilée (règles modifiées, pondération
+    imposée) est écarté : ses voisins, tous identiques, feraient un faux plateau."""
+    meta = templates.TEMPLATES[s["template"]]["params"]
+    grid = s["robustness"].get("grid") or {}
+    asked = [(grid.get(a) or {}).get("param") for a in ("x", "y")]
+    names = list(dict.fromkeys([p for p in asked if p in meta] + list(meta)))
+    base = compile_strategy(s)[1]
+    axes: list[tuple[str, list]] = []
+    for name in names:
+        p = meta[name]
+        if p["type"] not in ("int", "float") or len(axes) == 2:
+            continue
+        centre, step = s["params"][name], p["step"]
+        width = step * max(1, round(NEIGHBOUR_WIDTH * abs(centre) / step))
+        values = [centre + k * width for k in NEIGHBOUR_STEPS]
+        values = [v if p["type"] == "int" or v == centre else round(v, 6) for v in values if p["min"] <= v <= p["max"]]
+
+        def acts(v, name=name) -> bool:
+            try:
+                return compile_strategy({**s, "params": templates.resolve(s["template"], {**s["params"], name: v})})[1] != base
+            except templates.TemplateError:
+                return False
+        if any(acts(v) for v in values if v != centre):
+            axes.append((name, values))
+    return axes
+
+
+def run_neighbourhood(m: indicators.Market, s: dict, costs: backtest.Costs, core: dict, n_trades: int, say) -> dict:
+    """QT9 : part des réglages voisins (centre exclu, réglages impossibles exclus) dont le Sharpe reste positif. Diagnostic d'un réglage déjà
+    choisi : ces essais ne sont pas transmis au Sharpe déflaté (voir `robustness`)."""
+    axes = neighbourhood_axes(s)
+    if not axes:
+        return {"available": False}
+    combos: list[dict] = [{}]
+    for name, values in axes:
+        combos = [{**c, name: v} for c in combos for v in values]
+    cells, around = [], []
+    for i, combo in enumerate(combos):
+        if all(s["params"][k] == v for k, v in combo.items()):
+            cells.append({"params": combo, "sharpe": core["sharpe"], "cagr": core["cagr"], "max_dd": core["max_dd"], "trades": n_trades})
+            continue
+        say(0.85 + 0.05 * i / len(combos), f"Voisinage {i + 1}/{len(combos)}")
+        cell, _ = _cell(m, s, costs, combo)
+        cells.append(cell)
+        around.append(cell)
+    valid = [c for c in around if c.get("sharpe") is not None and math.isfinite(c["sharpe"])]
+    positive = sum(c["sharpe"] > 0 for c in valid)
+    return {"available": True, "axes": [{"param": n, "values": v} for n, v in axes], "cells": cells, "tried": len(around), "valid": len(valid),
+            "invalid": len(around) - len(valid), "positive": positive, "share": positive / len(valid) if valid else None}
+
+
+DELAYS = (0, 1, 2)
+
+
+def run_delays(m: indicators.Market, s: dict, strat: backtest.Strategy, costs: backtest.Costs, core: dict) -> dict:
+    """AM11 : la même étude exécutée une et deux séances plus tard, frais compris. Au-delà du délai maximal du moteur, la ligne reste vide."""
+    rows = []
+    for extra in DELAYS:
+        lag, c = s["execution"]["lag"] + extra, core
+        if extra:
+            c = {}
+            if lag <= backtest.MAX_LAG:
+                res = run_once(m, {**s, "execution": {**s["execution"], "lag": lag}}, strat, costs)
+                c = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate)
+        rows.append({"extra": extra, "lag": lag, **{k: c.get(k) for k in ("cagr", "sharpe", "max_dd")}})
+    return {"rows": rows}
 
 
 def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None] | None = None, file_events: pd.DataFrame | None = None,
@@ -316,20 +393,44 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     trades_stats = metrics.trade_stats(res.trades)
     say(0.42, "Indice de référence")
     bench_eq, bench_label = _benchmark(m, s, costs, pd.Timestamp(s["start"]), pd.Timestamp(s["end"]), s["capital"])
-    bench_core, vs, bench_ret = None, {}, None
+    bench_core, vs, bench_known, bench_since, bench_until, common_core = None, {}, None, None, None, None
     if bench_eq is not None:
         bench_eq = bench_eq.reindex(daily.index).ffill()
-        bench_ret = bench_eq.pct_change().fillna(0.0)
-        bench_core = metrics.core(bench_ret, bench_eq, cash)
-        vs = metrics.versus(daily["ret"], bench_ret, cash)
+        first = bench_eq.first_valid_index()
+        if s["benchmark"] in m.close.columns:
+            last = m.close[s["benchmark"]].last_valid_index()
+            if int((daily.index > last).sum()) > BENCH_GAP:            # en deçà, le dernier cours est prolongé comme pour tout trou de cotation
+                bench_until = last
+                bench_eq = bench_eq.where(bench_eq.index <= last)
+        known = bench_eq.loc[first:bench_until]
+        bench_ret = known.pct_change().fillna(0.0)
+        bench_known = bench_ret.iloc[1:]
+        own_ret = daily["ret"]
+        # Référence plus courte que l'étude : aucun rendement (surtout pas zéro) hors de ses cours, et la stratégie est remesurée sur ces mêmes
+        # dates pour la comparaison. Si elle commence plus tard, sa courbe part de la valeur de la stratégie ce jour-là.
+        if first > daily.index[0]:
+            bench_since = first
+        if bench_since is not None or bench_until is not None:
+            own_ret = daily["ret"].loc[first:bench_until].copy()
+            if bench_since is not None:
+                own_ret.iloc[0] = 0.0
+            common_core = metrics.core(own_ret, daily["equity"].loc[first:bench_until], cash)
+        if bench_since is not None:
+            bench_eq = bench_eq * (daily["equity"].loc[first] / known.iloc[0])
+        bench_core = metrics.core(bench_ret, known, cash)
+        vs = metrics.versus(own_ret, bench_ret, cash)
     say(0.46, "Robustesse")
     split = robustness.split(daily["ret"], s["oos_start"], cash) if s["oos_start"] else None
     returns = m.returns()[m.traded]
     timed = bool(strat.long_entry or strat.short_entry or strat.selection)      # toujours investi : le calendrier n'a rien à prouver
     rand = robustness.random_timing(res.weights, returns, n=300) if s["robustness"]["random"] and timed else None
     cost_frac = (daily["costs"] / daily["equity"].shift(1).fillna(s["capital"]))
-    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None)
+    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None,
+                                            since=bench_since, until=bench_until)
     boot = robustness.bootstrap(daily["ret"], n=500, cash_rate=cash) if s["robustness"]["bootstrap"] else None
+    ruin = robustness.ruin(daily["ret"]) if s["robustness"]["bootstrap"] else None
+    gap = robustness.sharpe_gap(daily["ret"], bench_known, cash)
+    delay = run_delays(m, s, strat, costs, core)
     psr = robustness.psr(daily["ret"].to_numpy())
     grid = None
     dsr = None
@@ -337,8 +438,10 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     if axes:
         grid = run_grid(m, s, costs, axes, say)
         dsr = robustness.deflated(daily["ret"].to_numpy(), grid.pop("_daily_sharpes"))
+    around = run_neighbourhood(m, s, costs, core, len(res.trades), say) if s["robustness"]["neighbourhood"] else None
     say(0.9, "Mise en forme")
-    verdict = robustness.verdict(core, bench_core, rand, split, cost_sens, dsr, trades_stats.get("count", 0))
+    judged = bench_core if common_core is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
+    verdict = robustness.verdict(core, judged, rand, split, cost_sens, dsr, trades_stats.get("count", 0), common=common_core)
 
     eq = daily["equity"]
     dd = metrics.drawdown(eq)
@@ -373,13 +476,15 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
                     "time_invested": float((daily["gross"] > 1e-6).mean()), "turnover_annual": float(daily["turnover"].sum() / years),
                     "costs_total": res.costs_total, "costs_annual_share": float(cost_frac.sum() / years)},
         "trade_stats": trades_stats, "trade_distribution": metrics.trade_distribution(res.trades),
-        "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs} if bench_core else {"label": bench_label, "metrics": None},
-        "periodic": metrics.periodic(eq), "bench_periodic": metrics.periodic(bench_eq) if bench_eq is not None else None,
+        "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs, "since": bench_since, "until": bench_until,
+                      "strategy": common_core} if bench_core else {"label": bench_label, "metrics": None},
+        "periodic": metrics.periodic(eq), "bench_periodic": metrics.periodic(bench_eq.dropna()) if bench_eq is not None else None,
         "drawdowns": metrics.drawdown_periods(eq), "series": series, "allocation": allocation,
         "rolling": metrics.rolling(daily["ret"], cash_rate=cash),
         "trades": res.trades[-MAX_TRADES_SHOWN:], "trades_total": len(res.trades), "contributions": contrib,
         "costs": {"total": res.costs_total, "by_year": {str(k): float(v) for k, v in by_year.items()}},
-        "robustness": {"split": split, "random": rand, "costs": cost_sens, "bootstrap": boot, "psr": psr, "grid": grid, "dsr": dsr},
+        "robustness": {"split": split, "random": rand, "costs": cost_sens, "bootstrap": boot, "psr": psr, "grid": grid, "dsr": dsr, "sharpe_gap": gap,
+                       "delay": delay, "ruin": ruin, "neighbourhood": around},
         "verdict": verdict,
     }
     say(1.0, "Terminé")
