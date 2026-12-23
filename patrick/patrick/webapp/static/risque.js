@@ -84,10 +84,17 @@
             return T(i ? "rk_common_next" : "rk_common_step", { s: PK.inst(s.symbol), a: s.first, b: s.last, w: pct(s.weight, 1), n: int(s.n) });
         })).join(" "));
     }
+    // AF11 : l'essentiel en deux phrases, des constats chiffrés seulement.
+    function summary(r, v95) {
+        var top = r.contributions[0], crisis = r.stress.filter(function (w) { return w.sufficient; }).sort(function (a, b) { return a.return_total - b.return_total; })[0];
+        return [T("rk_sum_loss", { n: int(r.n_days), v: pct(v95.hist, 1), a: eur(v95.hist * r.total), e: pct(v95.es_hist, 1), d: pct(r.perf.max_dd, 0) }),
+            r.contributions.length > 1 ? T("rk_sum_top", { s: PK.inst(top.symbol), p: pct(top.share, 0), w: pct(top.weight, 0) }) : null,
+            crisis ? T("rk_sum_crisis", { c: T("rk_w_" + crisis.key), r: spct(crisis.return_total, 0) }) : null].filter(Boolean).join(" ");
+    }
     function renderReport(r) {
         st.report = r;
         var status = box("rk-status");
-        ["rk-kpis", "rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(box);
+        ["rk-summary", "rk-kpis", "rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(box);
         (r.warnings || []).forEach(function (w) { status.appendChild(PK.info(T("rk_warn_" + w), "warn")); });
         var ex = excludedNote(r.excluded);
         if (ex) status.appendChild(ex);
@@ -99,6 +106,7 @@
             return;
         }
         var v95 = r.var.filter(function (x) { return x.level === 0.95 && x.horizon === 1; })[0] || {};
+        document.getElementById("rk-summary").appendChild(PK.info(summary(r, v95)));
         var k = document.getElementById("rk-kpis");
         k.appendChild(PK.kpi(T("rk_k_total"), eur(r.total), null, "neutral"));
         k.appendChild(PK.kpi(T("rk_k_risky"), pct(r.risky_share, 0), T("rk_k_risky_sub"), "neutral"));
@@ -267,7 +275,7 @@
     }
     function loadReport() {
         var n = ++seq.report;
-        box("rk-status"); box("rk-kpis");
+        box("rk-status"); box("rk-summary"); box("rk-kpis");
         ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(loading);
         PK.fetchJSON("/api/risque/report?" + PK.qs({ source: st.source, lookback: st.lookback })).then(function (r) { if (n === seq.report) renderReport(r); })
             .catch(function (e) { if (n === seq.report) { ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(function (id) { fail(id, e); }); } });
