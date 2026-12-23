@@ -1,4 +1,5 @@
-"""Est-ce que la stratégie tient, ou est-ce un beau hasard ? Six épreuves, toutes calculées sur les rendements quotidiens du backtest.
+"""Est-ce que la stratégie tient, ou est-ce un beau hasard ? Dix épreuves, calculées sur les rendements quotidiens du backtest
+(8 et 10 relancent le backtest : voir `service`).
 
 1. Hors échantillon : les indicateurs avant et après une date de coupure choisie AVANT de regarder les résultats.
 2. Hasard : la même exposition, instrument par instrument, décalée dans le temps (permutation circulaire des poids détenus) ; si des
@@ -12,6 +13,12 @@
    en tenant compte du nombre de variantes essayées (une grille de 100 réglages en trouve toujours une qui brille).
 6. Walk-forward de la grille : chaque année, le réglage au meilleur Sharpe sur les années PRÉCÉDENTES seulement est appliqué l'année
    suivante. C'est la performance qu'aurait obtenue quelqu'un qui optimise honnêtement, sans connaître l'avenir.
+7. Écart de Sharpe avec la référence (Ledoit et Wolf, 2008) : bootstrap par blocs studentisé, valeur p et intervalle à 95 %.
+8. Exécution retardée d'une et deux séances de plus, frais compris.
+9. Risque de grosse perte : probabilité de baisser de 20, 30 ou 50 % depuis un sommet au cours d'une année (bootstrap par blocs).
+10. Plateau : part des réglages voisins du réglage choisi qui gardent un Sharpe positif. C'est un DIAGNOSTIC : ces essais ne servent pas à
+    choisir et n'entrent donc pas dans le Sharpe déflaté (très proches les uns des autres, ils en abaisseraient même le seuil). Pour choisir un
+    réglage, la grille de l'épreuve 5 compte tous ses essais.
 """
 from __future__ import annotations
 
@@ -75,14 +82,20 @@ def random_timing(weights: pd.DataFrame, returns: pd.DataFrame, n: int = 300, se
             "hist": {"counts": counts.tolist(), "edges": edges.tolist()}, "n": len(sims)}
 
 
-def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: float, bench_cagr: float | None = None) -> dict:
-    """Rendements recalculés avec des frais multipliés : `net_k = brut - k x frais` (les ordres restent les mêmes, approximation au premier ordre)."""
-    rows = []
+def _cagr_of(ret: pd.Series) -> float:
+    return metrics.cagr(pd.concat([pd.Series([1.0], index=[ret.index[0] - pd.Timedelta(days=1)]), (1 + ret).cumprod()]))
+
+
+def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: float, bench_cagr: float | None = None,
+                     since: pd.Timestamp | None = None, until: pd.Timestamp | None = None) -> dict:
+    """Rendements recalculés avec des frais multipliés : `net_k = brut - k x frais` (les ordres restent les mêmes, approximation au premier ordre).
+    `since`, `until` : premier et dernier cours d'une référence plus courte que l'étude ; le seuil face à elle se lit alors entre ces dates."""
+    common = (ret_gross.index > (since or pd.Timestamp.min)) & (ret_gross.index <= (until or pd.Timestamp.max))
+    rows, against = [], []
     for k in COST_MULTIPLIERS:
         r = ret_gross - k * cost_frac
-        eq = (1 + r).cumprod()
-        rows.append({"mult": k, "cagr": metrics.cagr(pd.concat([pd.Series([1.0], index=[r.index[0] - pd.Timedelta(days=1)]), eq])),
-                     "sharpe": _sharpe(r.to_numpy(), cash_rate / TD)})
+        rows.append({"mult": k, "cagr": _cagr_of(r), "sharpe": _sharpe(r.to_numpy(), cash_rate / TD)})
+        against.append(_cagr_of(r[common]))
     breakeven = None
     for a, b in itertools.pairwise(rows):
         if a["sharpe"] > 0 >= b["sharpe"]:
@@ -92,26 +105,27 @@ def cost_sensitivity(ret_gross: pd.Series, cost_frac: pd.Series, cash_rate: floa
         breakeven = 0.0
     beat = None
     if bench_cagr is not None:
-        for a, b in itertools.pairwise(rows):
-            if a["cagr"] > bench_cagr >= b["cagr"]:
-                beat = a["mult"] + (b["mult"] - a["mult"]) * (a["cagr"] - bench_cagr) / (a["cagr"] - b["cagr"])
+        for (ka, a), (kb, b) in itertools.pairwise(zip(COST_MULTIPLIERS, against, strict=True)):
+            if a > bench_cagr >= b:
+                beat = ka + (kb - ka) * (a - bench_cagr) / (a - b)
                 break
-        if beat is None and rows[0]["cagr"] <= bench_cagr:
+        if beat is None and against[0] <= bench_cagr:
             beat = 0.0
     return {"rows": rows, "breakeven_sharpe": breakeven, "breakeven_benchmark": beat, "annual_cost": float(cost_frac.sum() / max(len(cost_frac) / TD, 1e-9))}
 
 
-def stationary_bootstrap(r: np.ndarray, n: int, mean_block: int, seed: int) -> np.ndarray:
-    """`n` séries rééchantillonnées de même longueur (indices), blocs de longueur géométrique (Politis et Romano)."""
+def stationary_bootstrap(r: np.ndarray, n: int, mean_block: int, seed: int, length: int | None = None) -> np.ndarray:
+    """`n` séries rééchantillonnées (indices), de même longueur ou de `length` séances, blocs de longueur géométrique (Politis et Romano)."""
     T = len(r)
+    L = T if length is None else int(length)
     rng = np.random.default_rng(seed)
     p = 1.0 / mean_block
-    starts = rng.integers(0, T, size=(n, T))
-    new_block = rng.random((n, T)) < p
+    starts = rng.integers(0, T, size=(n, L))
+    new_block = rng.random((n, L)) < p
     new_block[:, 0] = True
-    idx = np.empty((n, T), dtype=np.int64)
+    idx = np.empty((n, L), dtype=np.int64)
     idx[:, 0] = starts[:, 0]
-    for t in range(1, T):
+    for t in range(1, L):
         idx[:, t] = np.where(new_block[:, t], starts[:, t], (idx[:, t - 1] + 1) % T)
     return idx
 
@@ -131,6 +145,105 @@ def bootstrap(ret: pd.Series, n: int = 1000, mean_block: int = 20, seed: int = 3
     mdd = (growth / peak - 1).min(axis=1)
     q = lambda x: {"p05": float(np.nanpercentile(x, 5)), "p50": float(np.nanpercentile(x, 50)), "p95": float(np.nanpercentile(x, 95))}
     return {"available": True, "n": n, "cagr": q(cagr), "sharpe": q(sharpe), "max_dd": q(mdd), "prob_loss": float((cagr < 0).mean())}
+
+
+RUIN_LOSSES = (0.20, 0.30, 0.50)
+
+
+def ruin(ret: pd.Series, n: int = 2000, mean_block: int = 20, seed: int = 5, horizon: int = TD) -> dict:
+    """QT10 : probabilité de perdre au moins 20, 30 ou 50 % depuis un sommet au cours d'une année. `n` années de `horizon` séances tirées par blocs
+    dans tout l'historique ; le capital de départ est un sommet possible. Le tirage ne peut pas inventer une séance pire que celles déjà vues."""
+    r = ret.to_numpy(dtype=float)
+    if len(r) < horizon:
+        return {"available": False}
+    growth = np.cumprod(1 + r[stationary_bootstrap(r, n, mean_block, seed, length=horizon)], axis=1)
+    growth = np.hstack([np.ones((n, 1)), growth])
+    worst = (growth / np.maximum.accumulate(growth, axis=1) - 1).min(axis=1)
+    return {"available": True, "n": n, "days": horizon, "rows": [{"loss": x, "p": float((worst <= -x + 1e-12).mean())} for x in RUIN_LOSSES]}
+
+
+GAP_BLOCK = 10
+MIN_GAP_DAYS = 250
+MIN_GAP_TRACKING = 0.001          # écart de suivi annuel sous lequel les deux séries sont la même
+
+
+def _long_run_variance(u: np.ndarray) -> float:
+    """Variance de long terme d'une série centrée : préblanchiment AR(1), noyau de Parzen, fenêtre automatique d'Andrews (1991)."""
+    def ar1(x):
+        den = float(x[:-1] @ x[:-1])
+        return float(np.clip(x[1:] @ x[:-1] / den, -0.97, 0.97)) if den > 0 else 0.0
+
+    phi = ar1(u)
+    e = u[1:] - phi * u[:-1]
+    T = len(e)
+    rho = ar1(e)
+    width = 2.6614 * (4 * rho ** 2 / (1 - rho) ** 4 * T) ** 0.2
+    out = float(e @ e) / T
+    for j in range(1, min(math.ceil(width), T - 1)):
+        x = j / width
+        if x >= 1:
+            break
+        w = 1 - 6 * x ** 2 + 6 * x ** 3 if x <= 0.5 else 2 * (1 - x) ** 3
+        out += 2 * w * float(e[j:] @ e[:-j]) / T
+    return out / (1 - phi) ** 2
+
+
+def _gap_and_gradient(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Écart de Sharpe et son gradient d'après les moments `m` = (E a, E b, E a², E b²) sur le dernier axe."""
+    ma, mb, qa, qb = (m[..., i] for i in range(4))
+    va, vb = np.maximum(qa - ma ** 2, 1e-300), np.maximum(qb - mb ** 2, 1e-300)
+    grad = np.stack([qa / va ** 1.5, -qb / vb ** 1.5, -0.5 * ma / va ** 1.5, 0.5 * mb / vb ** 1.5], axis=-1)
+    return ma / np.sqrt(va) - mb / np.sqrt(vb), grad
+
+
+def sharpe_gap(ret: pd.Series, bench: pd.Series | None, cash_rate: float = 0.0, n: int = 4999, block: int = GAP_BLOCK, seed: int = 11) -> dict:
+    """QT8 : l'écart de Sharpe entre la stratégie et sa référence se distingue-t-il du hasard ? Ledoit et Wolf (2008), « Robust performance
+    hypothesis testing with the Sharpe ratio » : écart divisé par son erreur type (robuste aux queues épaisses et à l'autocorrélation), comparé à
+    `n` rééchantillonnages par blocs circulaires de `block` séances, les MÊMES dates pour les deux séries, chacun divisé par sa propre erreur type.
+
+    Taille mesurée le 23/12/2026 à Sharpe vrais égaux, seuil de 5 %, 4 000 couples de séries par cas (erreur de tirage 0,34 point), chocs de
+    Student corrélés à 0,5, volatilités du simple au double, Sharpe annuel 0,5 (1,0 pour le dernier cas) :
+    autocorrélation 0 : 4,65 % ; 0,2 : 4,78 % ; 0,4 : 5,33 % (1 250 séances) ; 0,2 sur 2 500 séances : 5,20 %.
+    Mesure faite avec 499 tirages par test (4 999 dans une étude), sans regroupement de la volatilité, même autocorrélation des deux côtés.
+    La longueur de bloc (10) a été choisie sur d'autres graines. Simulation : `_pairs` et `_rejections` de `test_strategylab_robustness_plus`.
+    """
+    if bench is None:
+        return {"available": False, "reason": "no_benchmark"}
+    both = pd.concat([ret, bench], axis=1).dropna()
+    if len(both) < MIN_GAP_DAYS:
+        return {"available": False, "reason": "short"}
+    x = both.to_numpy(dtype=float) - cash_rate / TD
+    if (x.std(axis=0) < 1e-9).any():
+        return {"available": False, "reason": "flat"}
+    if (x[:, 0] - x[:, 1]).std() * math.sqrt(TD) < MIN_GAP_TRACKING:
+        return {"available": False, "reason": "identical"}
+    x = x / x.std(axis=0)                                       # le Sharpe ne dépend pas de l'échelle ; les moments restent bien conditionnés
+    y = np.hstack([x, x ** 2])
+    T = len(y)
+    gap, grad = _gap_and_gradient(y.mean(axis=0))
+    gap = float(gap)
+    se = math.sqrt(_long_run_variance((y - y.mean(axis=0)) @ grad) / T)
+    # somme des moments sur chaque bloc circulaire possible : un tirage ne fait plus que choisir des débuts de blocs
+    cum = np.vstack([np.zeros((1, 4)), np.cumsum(np.vstack([y, y[:block - 1]]), axis=0)])
+    sums = cum[block:] - cum[:-block]
+    n_blocks = T // block
+    rng = np.random.default_rng(seed)
+    stats = []
+    for lo in range(0, n, 500):
+        drawn = sums[rng.integers(0, T, size=(min(500, n - lo), n_blocks))]
+        mean = drawn.sum(axis=1) / (n_blocks * block)
+        g, gr = _gap_and_gradient(mean)
+        zeta = np.einsum("nbk,nk->nb", drawn - block * mean[:, None, :], gr) / math.sqrt(block)
+        se_star = np.sqrt((zeta ** 2).mean(axis=1) / (n_blocks * block))
+        stats.append(np.abs(g - gap) / np.where(se_star > 0, se_star, np.nan))
+    d = np.concatenate(stats)
+    d = d[np.isfinite(d)]
+    if not se > 0 or len(d) < n // 2:
+        return {"available": False, "reason": "flat"}
+    half = float(np.quantile(d, 0.95)) * se
+    k = math.sqrt(TD)
+    return {"available": True, "gap": gap * k, "se": se * k, "p_value": float((1 + (d >= abs(gap) / se).sum()) / (len(d) + 1)),
+            "low": (gap - half) * k, "high": (gap + half) * k, "n": len(d), "block": block, "days": T, "start": both.index[0].date().isoformat()}
 
 
 def psr(r: np.ndarray, sr0_daily: float = 0.0) -> float | None:
@@ -207,16 +320,18 @@ def walk_forward(returns: pd.DataFrame, labels: list[str], min_train_years: int 
             "equity": [float(v) for v in eq.iloc[::5]], "start": oos.index[0].date().isoformat()}
 
 
-def verdict(core: dict, bench: dict | None, rand: dict | None, oos: dict | None, cost: dict | None, dsr: dict | None, n_trades: int) -> dict:
-    """Une lecture en clair : chaque épreuve passée, échouée ou non jouée, puis un état d'ensemble (robuste, fragile, pas d'avantage)."""
+def verdict(core: dict, bench: dict | None, rand: dict | None, oos: dict | None, cost: dict | None, dsr: dict | None, n_trades: int,
+            common: dict | None = None) -> dict:
+    """Une lecture en clair : chaque épreuve passée, échouée ou non jouée, puis un état d'ensemble (robuste, fragile, pas d'avantage).
+    `common` : la stratégie mesurée sur les seules dates d'une référence plus courte que l'étude ; c'est elle qui est comparée."""
     checks = []
 
     def add(key: str, ok: bool | None, value=None):
         checks.append({"key": key, "ok": ok, "value": value})
 
     if bench:
-        add("beats_benchmark", bool(core.get("sharpe") is not None and bench.get("sharpe") is not None and core["sharpe"] > bench["sharpe"]),
-            [core.get("sharpe"), bench.get("sharpe")])
+        own = (common or core).get("sharpe")
+        add("beats_benchmark", bool(own is not None and bench.get("sharpe") is not None and own > bench["sharpe"]), [own, bench.get("sharpe")])
     else:
         add("beats_benchmark", None)
     add("positive_sharpe", bool((core.get("sharpe") or 0) > 0), core.get("sharpe"))

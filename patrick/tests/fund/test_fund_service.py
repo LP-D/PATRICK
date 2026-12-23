@@ -504,3 +504,20 @@ def test_the_deflation_counts_at_least_the_asset_classes_the_synthesis_ranked(co
                               {"target": "GC=F", "horizon": 1, "auc": 0.51, **row}, {"target": "EURUSD=X", "horizon": 1, "auc": 0.55, **row},
                               {"target": "^GSPC", "horizon": 5, "auc": 0.50, **row}])
     assert service._classes_compared(conn) == 4                                               # équités US, Europe, futures, change
+
+
+def test_the_preview_dates_the_quote_it_uses(conn):
+    """AM2 : jour et âge du cours ; l'heure du relevé n'a de sens que pour le cours du jour."""
+    sid = cto(conn)
+    live = service.quote(conn, equity(sid, quantity=1, date="2026-01-16"), TODAY)["preview"]
+    assert live["quote_day"] == "2026-01-16" and live["quote_age_days"] == 0
+    assert dt.datetime.fromisoformat(live["quote_read_at"]).tzinfo is not None
+    past = service.quote(conn, equity(sid, quantity=1), TODAY)["preview"]
+    assert past["quote_day"] == "2026-01-07" and past["quote_age_days"] == 9 and past["quote_read_at"] is None
+    sunday = service.quote(conn, equity(sid, quantity=1, date="2026-01-18"), dt.date(2026, 1, 18))["preview"]
+    assert sunday["quote_day"] == "2026-01-16" and sunday["quote_age_days"] == 2
+
+
+def test_a_typed_price_has_no_quote_date(conn):
+    pv = service.quote(conn, equity(cto(conn), quantity=1, price=650.0), TODAY)["preview"]
+    assert pv["quote_day"] is None and pv["quote_age_days"] is None and pv["quote_read_at"] is None

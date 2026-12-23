@@ -2,7 +2,7 @@
 
 Trois blocs, tous calculés à partir des cours que le fournisseur de prix du patrimoine sait lire (`wealth.prices`) :
 
-* `risk_report`   : VaR / ES (historique, gaussienne, Cornish-Fisher), baisse maximale, contributions au risque, corrélations,
+* `risk_report`   : VaR / ES (historique, gaussienne, Cornish-Fisher), test de la VaR hors échantillon, baisse maximale, contributions au risque, corrélations,
                     scénarios historiques (fenêtres de crise) et chocs uniformes sur la part risquée ;
 * `backtest`      : simulation « marche avant » de règles d'allocation (poids égaux, inverse de la volatilité, HRP, poids actuels)
                     avec coûts de transaction sur la rotation, attribution par ligne, intervalle de confiance du Sharpe ;
@@ -29,6 +29,9 @@ from patrick.wealth import ledger, performance
 MAX_POINTS = 700
 LEVELS = (0.95, 0.99)
 METHODS = ("equal", "inv_vol", "hrp", "current")
+VAR_WINDOW = 250                            # rendements passés qui servent à estimer la VaR de chaque jour testé (un an de bourse)
+CF_Z_RANGE = 5.0                            # domaine de Cornish-Fisher : quantile croissant exigé sur ±5 écarts-types (6e-7 de probabilité au-delà)
+MIN_INDEPENDENT_WINDOWS = 20                # sous ce nombre de fenêtres sans recouvrement, la VaR à plusieurs jours n'est pas mesurée
 MIN_COVERAGE = 0.5                          # part minimale du poids risqué qui doit exister sur une fenêtre de crise
 
 # Fenêtres de crise : date de sommet → date de creux de l'indice S&P 500 (cours de clôture historiques).
@@ -107,43 +110,129 @@ def _z(level: float) -> float:
     return float(norm.ppf(1.0 - level))
 
 
+def _loss_quantile(r: np.ndarray, level: float, axis=None):
+    """Quantile bas de rang (n + 1)·p. Avec cette définition, le rendement suivant passe dessous avec la probabilité p exactement si les
+    rendements sont échangeables ; l'interpolation par défaut de numpy donnerait 1,4 % de dépassements au lieu de 1 % sur 250 jours."""
+    return np.quantile(r, 1.0 - level, axis=axis, method="weibull")
+
+
+def cornish_fisher_valid(skew: float, kurt: float) -> bool:
+    """Le quantile de Cornish-Fisher est-il croissant sur ±`CF_Z_RANGE` ? Hors de ce domaine, il peut baisser quand la confiance monte.
+
+    Sa dérivée en z est le trinôme a·z² + b·z + c ci-dessous. L'exiger positive pour tout z réel écarterait un échantillon presque
+    gaussien dont l'aplatissement est à peine négatif, pour un défaut situé à 20 écarts-types : on borne donc z."""
+    if not (math.isfinite(skew) and math.isfinite(kurt)):
+        return False
+    a, b, c = kurt / 8 - skew * skew / 6, skew / 3, 1 - kurt / 8 + 5 * skew * skew / 36
+    points = [-CF_Z_RANGE, CF_Z_RANGE]
+    if a > 0 and abs(b / (2 * a)) < CF_Z_RANGE:
+        points.append(-b / (2 * a))
+    return all(a * z * z + b * z + c > 0 for z in points)
+
+
 def var_es(returns, level: float = 0.95, horizon: int = 1) -> dict:
     """Perte (valeur positive) non dépassée avec la probabilité `level`, et perte moyenne au-delà (ES).
 
     Trois estimations : historique (percentile des rendements réels), gaussienne (moyenne et écart-type) et Cornish-Fisher
-    (gaussienne corrigée de l'asymétrie et de l'aplatissement). L'horizon multiple utilise la racine du temps (hypothèse indépendante)."""
+    (gaussienne corrigée de l'asymétrie et de l'aplatissement).
+
+    Horizon h, rendements supposés indépendants : la moyenne est multipliée par h et l'écart à la moyenne par racine(h).
+    * gaussienne : formule exacte pour une somme de h rendements gaussiens ;
+    * Cornish-Fisher : même règle, avec l'asymétrie divisée par racine(h) et l'excès d'aplatissement par h (cumulants d'une somme) ;
+    * historique : l'écart entre le percentile et la moyenne est multiplié par racine(h), pour rester comparable aux deux autres. C'est une
+      approximation, car elle garde la forme de la distribution à un jour ; `var_overlapping` donne la mesure directe.
+
+    `cf_status` : `ok`, `out_of_domain` (pas de chiffre, voir `cornish_fisher_valid`) ou None (non mesurable)."""
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r)]
     n = len(r)
     if n < 30:
-        return {"n": n, "hist": None, "es_hist": None, "gauss": None, "es_gauss": None, "cf": None}
-    scale = math.sqrt(horizon)
-    q = float(np.quantile(r, 1.0 - level))
-    tail = r[r <= q]
+        return {"n": n, "level": level, "horizon": horizon, "skew": None, "kurt": None, "hist": None, "es_hist": None, "gauss": None,
+                "es_gauss": None, "cf": None, "cf_status": None}
+    root = math.sqrt(horizon)
     mu, sd = float(r.mean()), float(r.std(ddof=1))
+
+    def loss(deviation: float) -> float:
+        return max(0.0, -(mu * horizon + deviation * root))
+
+    q = float(_loss_quantile(r, level))
+    tail = r[r <= q]
     z = _z(level)
     from scipy.stats import kurtosis, norm, skew
-    s, k = float(skew(r)), float(kurtosis(r))        # k : excès d'aplatissement
-    zcf = z + (z * z - 1) * s / 6 + (z ** 3 - 3 * z) * k / 24 - (2 * z ** 3 - 5 * z) * s * s / 36
+    s = k = cf = status = None
+    if sd > 1e-12:
+        s, k = float(skew(r)), float(kurtosis(r))        # k : excès d'aplatissement
+        sh, kh = s / root, k / horizon
+        status = "ok" if cornish_fisher_valid(sh, kh) else "out_of_domain"
+        if status == "ok":
+            zcf = z + (z * z - 1) * sh / 6 + (z ** 3 - 3 * z) * kh / 24 - (2 * z ** 3 - 5 * z) * sh * sh / 36
+            cf = loss(zcf * sd)
     return {"n": n, "level": level, "horizon": horizon, "skew": s, "kurt": k,
-            "hist": max(0.0, -q) * scale, "es_hist": max(0.0, -float(tail.mean())) * scale if len(tail) else None,
-            "gauss": max(0.0, -(mu + z * sd)) * scale, "es_gauss": max(0.0, -(mu - sd * float(norm.pdf(z)) / (1.0 - level))) * scale,
-            "cf": max(0.0, -(mu + zcf * sd)) * scale}
+            "hist": loss(q - mu), "es_hist": loss(float(tail.mean()) - mu) if len(tail) else None,
+            "gauss": loss(z * sd), "es_gauss": loss(-sd * float(norm.pdf(z)) / (1.0 - level)), "cf": cf, "cf_status": status}
 
 
-def kupiec(returns, var_hist: float, level: float = 0.95) -> dict:
-    """Test de Kupiec : la fréquence réelle de dépassement de la VaR est-elle compatible avec 1 - level ? (sur l'échantillon même, donc indicatif)."""
+def var_overlapping(returns, level: float = 0.95, horizon: int = 10) -> dict:
+    """VaR à `horizon` jours mesurée directement : percentile des sommes glissantes de `horizon` rendements, sans hypothèse d'indépendance.
+
+    Deux fenêtres voisines partagent presque tous leurs jours : l'information vient de `independent` = n // horizon fenêtres sans
+    recouvrement. `thin_tail` : moins d'une fenêtre indépendante attendue au-delà de la VaR, le chiffre tient alors à un seul épisode."""
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r)]
-    n = len(r)
-    if n < 100 or var_hist is None:
-        return {"n": n, "breaches": None, "expected": None, "p": None}
-    x = int((r < -var_hist).sum())
-    p0 = 1.0 - level
-    from scipy.stats import chi2
-    ph = min(max(x / n, 1e-9), 1 - 1e-9)
-    lr = -2.0 * ((n - x) * math.log(1 - p0) + x * math.log(p0) - (n - x) * math.log(1 - ph) - x * math.log(ph))
-    return {"n": n, "breaches": x, "expected": n * p0, "p": float(chi2.sf(max(lr, 0.0), 1))}
+    windows, independent = max(0, len(r) - horizon + 1), len(r) // horizon
+    out = {"value": None, "windows": windows, "independent": independent, "thin_tail": bool(round(independent * (1.0 - level), 9) < 1.0)}
+    if independent >= MIN_INDEPENDENT_WINDOWS:
+        sums = np.lib.stride_tricks.sliding_window_view(r, horizon).sum(axis=1)
+        out["value"] = max(0.0, -float(_loss_quantile(sums, level)))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ test hors échantillon
+def rolling_var(returns, level: float = 0.95, window: int = VAR_WINDOW) -> np.ndarray:
+    """VaR historique de chaque jour t, estimée sur les rendements t - window … t - 1 seulement (NaN tant que l'historique manque)."""
+    r = np.asarray(returns, dtype=float)
+    out = np.full(len(r), np.nan)
+    past = np.lib.stride_tricks.sliding_window_view(r, window)[:-1] if len(r) > window else np.empty((0, window))   # ligne i : passé du jour i + window
+    for i in range(0, len(past), 4096):                                                             # par blocs : la vue entière serait recopiée en mémoire
+        block = past[i:i + 4096]
+        out[window + i:window + i + len(block)] = np.maximum(0.0, -_loss_quantile(block, level, axis=1))
+    return out
+
+
+def var_backtest(returns: pd.Series, level: float = 0.95, tested: int = 504, window: int = VAR_WINDOW) -> dict:
+    """La VaR historique annoncée la veille a-t-elle été dépassée aussi souvent que prévu ? Jugée sur les `tested` derniers jours de `returns`.
+
+    Chaque jour est comparé à une VaR qui ne connaît que son passé (`rolling_var`), puis Kupiec (fréquence) et Christoffersen (dépassements
+    groupés) jugent la suite de dépassements. Il faut au moins 100 jours testés et 2,5 dépassements attendus, sinon `measurable` est faux."""
+    from patrick.econometrics.forecast_eval import christoffersen
+    p = 1.0 - level
+    var = rolling_var(returns.to_numpy(), level, window)
+    first = max(window, len(returns) - tested)
+    r, var = returns.iloc[first:], var[first:]
+    n, min_days = len(r), max(100, round(2.5 / p))
+    out = {"level": level, "window": window, "n": n, "min_days": min_days, "measurable": n >= min_days, "expected": n * p,
+           "breaches": None, "p_kupiec": None, "p_independence": None, "p_joint": None, "days": [], "start": None, "end": None}
+    if n < min_days:
+        return out
+    hits = r.to_numpy() < -var
+    day = [str(d.date()) if hasattr(d, "date") else str(d) for d in r.index]
+    test = christoffersen(hits, p)
+    out.update({"breaches": int(hits.sum()), "p_kupiec": test["unconditional"]["pvalue"], "start": day[0], "end": day[-1],
+                "days": [{"date": day[i], "return": float(r.iloc[i]), "var": float(var[i])} for i in np.flatnonzero(hits)]})
+    if out["breaches"] >= 2:                                                                         # sous deux dépassements, rien à dire de leur regroupement
+        out["p_independence"], out["p_joint"] = test["independence"]["pvalue"], test["conditional"]["pvalue"]
+    return out
+
+
+def _returns_curve(port_full: pd.Series, n_shown: int, backtests: list[dict]) -> dict:
+    """Rendements journaliers affichés et VaR hors échantillon ; la courbe allégée garde toujours les jours de dépassement."""
+    shown = port_full.iloc[-n_shown:]
+    dates = [str(d.date()) for d in shown.index]
+    keep = {d["date"] for bt in backtests for d in bt["days"]}
+    idx = sorted(set(sc.thin_indices(len(shown), MAX_POINTS).tolist()) | {i for i, d in enumerate(dates) if d in keep})
+    var = {f"{lvl:g}": rolling_var(port_full.to_numpy(), lvl)[-n_shown:] for lvl in LEVELS}
+    return {"dates": [dates[i] for i in idx], "returns": [float(shown.iloc[i]) for i in idx],
+            "var": {k: [float(v[i]) if np.isfinite(v[i]) else None for i in idx] for k, v in var.items()}}
 
 
 # ----------------------------------------------------------------------------------------------------- contributions
@@ -226,14 +315,16 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     out["excluded"] = excluded
     if not series:
         return out
-    df = returns_frame(series, lookback)
+    full = returns_frame(series)                                            # l'historique d'avant la fenêtre sert d'amorce au test de la VaR
+    df = full.iloc[-lookback:]
     if len(df) < min_obs:
         out["excluded"] += [{"symbol": "*", "reason": "common_window", "n": len(df)}]
         return out
     w = {s: weights[s] for s in df.columns}
     covered = sum(w.values())
     wv = np.array([w[s] for s in df.columns])
-    port = pd.Series(df.to_numpy() @ wv, index=df.index)                   # rendement total (la part non cotée contribue 0)
+    port_full = pd.Series(full.to_numpy() @ wv, index=full.index)          # rendement total (la part non cotée contribue 0)
+    port = port_full.iloc[-len(df):]
     eq = sc.equity_from_returns(port.to_numpy())
     dd = sc.drawdown_series(eq)
     cov = _ledoit_wolf(df)
@@ -243,7 +334,8 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     for lvl in LEVELS:
         for hz in (1, 10):
             v = var_es(port.to_numpy(), lvl, hz)
-            risk_rows.append({**v, "kupiec": kupiec(port.to_numpy(), v["hist"], lvl) if hz == 1 else None})
+            risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None})
+    backtests = [var_backtest(port_full, lvl, tested=len(df)) for lvl in LEVELS]
     idx = sc.thin_indices(len(port), MAX_POINTS)
     corr = df.corr()
     order = [c["symbol"] for c in contrib]
@@ -251,8 +343,8 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         "available": True, "start": str(df.index[0].date()), "end": str(df.index[-1].date()), "n_days": len(df),
         "covered_weight": float(covered), "shrinkage": cov.attrs.get("shrinkage"), "volatility": pvol,
         "perf": sc.performance_summary(port.to_numpy()), "var": risk_rows, "contributions": contrib,
+        "var_backtest": backtests, "returns_curve": _returns_curve(port_full, len(df), backtests),
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
-        "daily_returns": [float(v) for v in port.to_numpy()[idx]],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
         "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order]},
         "stress": stress_windows({s: series[s] for s in w}, w), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),

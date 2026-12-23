@@ -5,7 +5,7 @@
     var PK = window.PK, root = document.getElementById("dx-root");
     if (!PK || !root) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
-    var PANELS = ["lake", "pit", "rev", "cal", "watch", "import"];
+    var PANELS = ["lake", "pit", "gaps", "rev", "quar", "cal", "fred", "watch", "import"];
     var st = { tab: "lake", lake: null, key: "", snapshot: "", asOf: "", compare: "", column: "", frame: null, onlyStale: false, filter: "", loaded: {}, wid: null, preview: null, file: null };
     var seq = { frame: 0, series: 0, watch: 0 };
 
@@ -41,11 +41,11 @@
     function show(tab) {
         st.tab = tab;
         PANELS.forEach(function (p) { document.getElementById("dx-p-" + p).hidden = p !== tab; });
-        if (!st.loaded[tab]) { st.loaded[tab] = true; ({ lake: loadLake, pit: initPit, rev: initRev, cal: loadCal, watch: initWatch, import: initImport })[tab](); }
+        if (!st.loaded[tab]) { st.loaded[tab] = true; ({ lake: loadLake, pit: initPit, gaps: initGaps, rev: initRev, quar: loadQuar, cal: loadCal, fred: loadFred, watch: initWatch, import: initImport })[tab](); }
         else if (tab === "rev") initRev();
         done();
     }
-    function openKey(key) { st.key = key; st.snapshot = ""; st.compare = ""; st.column = ""; st.loaded.pit = false; st.loaded.rev = false; show("pit"); }
+    function openKey(key) { st.key = key; st.snapshot = ""; st.compare = ""; st.column = ""; st.loaded.pit = false; st.loaded.rev = false; st.loaded.gaps = false; show("pit"); }
 
     // ------------------------------------------------------------------------------------------------ lake
     function loadLake() {
@@ -174,6 +174,8 @@
     function initRev() {
         var c = box("dx-rev-controls");
         box("dx-rev");
+        box("dx-revbars");
+        loadJournal();
         var key = textInput(st.key, T("dx_f_key"), "220px", "dx-keys");
         c.appendChild(label(T("dx_f_key"), key));
         var go = h("button", { type: "button", class: "btn-secondary", text: T("dx_open") });
@@ -199,6 +201,7 @@
     }
     function loadRev(a, b) {
         box("dx-rev").appendChild(skeleton());
+        box("dx-revbars");
         PK.fetchJSON("/api/donnees/revisions?" + PK.qs({ key: st.key, a: a, b: b })).then(function (d) {
             var host = box("dx-rev");
             host.appendChild(PK.info(T("dx_rev_head", { o: (d.older_created || "").slice(0, 10), n: (d.newer_created || "").slice(0, 10), c: int(d.common_rows), cc: int(d.cells_changed), ro: int(d.cells_revised_old), ca: int(d.cells_appeared), cv: int(d.cells_vanished) }), d.cells_revised_old ? "warn" : ""));
@@ -206,13 +209,125 @@
             if (d.columns_only_older.length || d.columns_only_newer.length) host.appendChild(PK.info(T("dx_rev_cols_only", { a: d.columns_only_older.join(", ") || "—", b: d.columns_only_newer.join(", ") || "—" })));
             if (!d.columns.length) host.appendChild(PK.info(T("dx_rev_clean"), "ok"));
             else host.appendChild(PK.table([T("dx_c_column"), T("dx_c_changed"), T("dx_c_revold"), T("dx_c_appeared"), T("dx_c_vanished"), T("dx_c_maxrel"), T("dx_c_first_d"), T("dx_c_last_d")],
-                d.columns.map(function (c) { return [c.column, int(c.changed), { cell: int(c.revised_old), cls: c.revised_old ? "neg" : "" }, int(c.appeared), int(c.vanished), isNum(c.max_rel) ? pct(c.max_rel, 3) : "—", c.first, c.last]; }), { num: [1, 2, 3, 4, 5] }));
+                d.columns.map(function (c) { return [{ cell: action(c.column, function () { loadRevBars(d, c.column); }) }, int(c.changed), { cell: int(c.revised_old), cls: c.revised_old ? "neg" : "" }, int(c.appeared), int(c.vanished), isNum(c.max_rel) ? pct(c.max_rel, 3) : "—", c.first, c.last]; }), { num: [1, 2, 3, 4, 5] }));
             done();
         }).catch(function (e) { fail("dx-rev", e); });
     }
 
+    function action(text, onClick) {
+        var b = h("button", { type: "button", class: "range-btn", text: text });
+        b.addEventListener("click", onClick);
+        return b;
+    }
+    function loadRevBars(rev, column) {
+        box("dx-revbars").appendChild(skeleton());
+        PK.fetchJSON("/api/donnees/revision-bars?" + PK.qs({ key: rev.key, a: rev.older, b: rev.newer, column: column })).then(function (d) {
+            var host = box("dx-revbars");
+            host.appendChild(h("h3", { text: T("dx_rb_title", { c: d.column }) }));
+            host.appendChild(PK.info(T(d.n > d.rows.length ? "dx_rb_head_cut" : "dx_rb_head", { n: int(d.n), m: int(d.rows.length) })));
+            host.appendChild(PK.table([T("dx_c_date"), T("dx_c_kind"), T("dx_c_before"), T("dx_c_after"), T("dx_c_gap")],
+                d.rows.map(function (r) { return [r.date, T("dx_rb_" + r.kind), fmtVal(r.old), fmtVal(r.new), isNum(r.rel) ? spct(r.rel, 3) : "—"]; }), { num: [2, 3, 4] }));
+            done();
+        }).catch(function (e) { fail("dx-revbars", e); });
+    }
+    function loadJournal() {
+        PK.fetchJSON("/api/donnees/revision-journal").then(function (d) {
+            var host = box("dx-journal");
+            if (!d.n) { host.appendChild(PK.empty(T("dx_j_none"))); return; }
+            if (d.n > d.rows.length) host.appendChild(PK.info(T("dx_shown_of", { n: int(d.rows.length), t: int(d.n) })));
+            host.appendChild(PK.table([T("dx_c_seen"), T("dx_c_key"), T("dx_c_kind"), T("dx_c_nbars"), T("dx_c_first_d"), T("dx_c_last_d"), T("dx_c_size")],
+                d.rows.map(function (r) {
+                    var whole = r.kind === "reajustement";
+                    return [r.seen_at.slice(0, 16).replace("T", " "), { cell: r.key, cls: "pk-mono" }, T(whole ? "dx_j_adjust" : "dx_j_bars"), int(r.n), r.first, r.last,
+                        whole ? "× " + num(r.factor, 4) : (isNum(r.max_rel) ? pct(r.max_rel, 3) : "—")];
+                }), { num: [3, 6] }));
+            done();
+        }).catch(function (e) { fail("dx-journal", e); });
+    }
+
+    // ------------------------------------------------------------------------------------------------ trous
+    function initGaps() {
+        var c = box("dx-gaps-controls"), key = textInput(st.key, T("dx_f_key"), "220px", "dx-keys");
+        var go = h("button", { type: "button", class: "btn-secondary", text: T("dx_open") });
+        box("dx-gaps");
+        go.addEventListener("click", function () { if (key.value.trim()) { st.key = key.value.trim(); loadGaps(); } });
+        c.appendChild(label(T("dx_f_key"), key));
+        c.appendChild(go);
+        if (st.key) loadGaps();
+    }
+    /* Une ligne de la frise : fond plein là où la série est suivie, trous par-dessus. Titres au survol, détail chiffré dans le tableau. */
+    function gapRow(r, lo, hi) {
+        var span = Math.max(1, hi - lo);
+        function at(day) { return Math.max(0, Math.min(100, (PK.dateMs(day) - lo) / span * 100)); }
+        var bar = h("div", { style: { position: "relative", height: "12px", "min-width": "220px", background: "var(--surface-2)", "border-radius": "3px", overflow: "hidden" } });
+        function piece(from, to, color, title) {
+            bar.appendChild(h("span", { title: title || "", style: { position: "absolute", top: "0", bottom: "0", left: at(from) + "%", width: "max(2px, " + (at(to) - at(from)) + "%)", background: color } }));
+        }
+        if (r.first) piece(r.first, new Date(hi).toISOString().slice(0, 10), "var(--ra-c1)");
+        r.gaps.forEach(function (g) {
+            piece(g.from, g.resumed || new Date(hi).toISOString().slice(0, 10), "var(--warn)", T(g.resumed ? "dx_g_gap" : "dx_g_gap_open", { a: g.from, b: g.resumed || "", n: int(g.days) }));
+        });
+        return bar;
+    }
+    function loadGaps() {
+        box("dx-gaps").appendChild(skeleton());
+        PK.fetchJSON("/api/donnees/gaps?" + PK.qs({ key: st.key })).then(function (d) {
+            var host = box("dx-gaps"), lo = PK.dateMs(d.date_min), hi = PK.dateMs(d.date_max);
+            host.appendChild(PK.info(T("dx_g_head", { k: d.key, a: d.date_min, b: d.date_max, n: int(d.n_with_gaps), t: int(d.columns.length) })));
+            if (!d.n_with_gaps) { host.appendChild(PK.info(T("dx_g_clean"), "ok")); done(); return; }
+            host.appendChild(PK.legend([{ color: "var(--ra-c1)", label: T("dx_g_ok") }, { color: "var(--warn)", label: T("dx_g_bad") }]));
+            var rows = d.columns.filter(function (r) { return r.n_gaps; }).slice(0, 60);
+            if (rows.length < d.n_with_gaps) host.appendChild(PK.info(T("dx_shown_of", { n: int(rows.length), t: int(d.n_with_gaps) })));
+            var last = function (r) { return r.gaps[r.gaps.length - 1]; };
+            host.appendChild(PK.table([T("dx_c_column"), T("dx_c_timeline"), T("dx_c_ngaps"), T("dx_c_gapdays"), T("dx_c_lastgap"), T("dx_c_resumed")],
+                rows.map(function (r) { return [{ cell: r.column, cls: "pk-mono" }, { cell: gapRow(r, lo, hi) }, int(r.n_gaps), int(r.gap_days), last(r).from, last(r).resumed || { cell: PK.chip(T("dx_g_open"), "warn") }]; }), { num: [2, 3] }));
+            done();
+        }).catch(function (e) { fail("dx-gaps", e); });
+    }
+
+    // ------------------------------------------------------------------------------------------------ quarantaine
+    function loadQuar() {
+        box("dx-quar").appendChild(skeleton());
+        PK.fetchJSON("/api/donnees/quarantine").then(renderQuar).catch(function (e) { fail("dx-quar", e); });
+    }
+    function renderQuar(d) {
+        var host = box("dx-quar");
+        if (!d.n) { host.appendChild(PK.empty(T("dx_u_none"))); done(); return; }
+        host.appendChild(PK.info(T("dx_u_head", { n: int(d.n_pending), t: int(d.n) }), d.n_pending ? "warn" : "ok"));
+        if (d.n > d.rows.length) host.appendChild(PK.info(T("dx_shown_of", { n: int(d.rows.length), t: int(d.n) })));
+        var msg = h("p", { class: "hint", role: "status", "data-keep": "1" });
+        function decide(r, decision) {
+            msg.textContent = "";
+            send("POST", "/api/donnees/quarantine", { symbol: r.symbol, date: r.date, decision: decision }).then(loadQuar).catch(function (e) { msg.textContent = errText(e); msg.className = "hint status-error"; });
+        }
+        function buttons(r) {
+            var c = h("div", { class: "ra-seg", role: "group", "aria-label": r.symbol + " " + r.date });
+            if (r.status !== "a_valider") c.appendChild(action(T("dx_u_undo"), function () { decide(r, "a_valider"); }));
+            else {
+                if (r.kind === "pic") c.appendChild(action(T("dx_u_reject"), function () { decide(r, "rejetee"); }));
+                c.appendChild(action(T("dx_u_keep"), function () { decide(r, "gardee"); }));
+            }
+            return c;
+        }
+        var kinds = { a_valider: "warn", rejetee: "neutral", gardee: "ok" };
+        host.appendChild(PK.table([T("dx_c_symbol"), T("dx_c_date"), T("dx_c_kind"), T("dx_c_before"), T("dx_c_flagged"), T("dx_c_z"), T("dx_c_status"), T("dx_c_decision")],
+            d.rows.map(function (r) { return [{ cell: r.symbol, cls: "pk-mono" }, { cell: h("span", { style: { "white-space": "nowrap" }, text: r.date }) }, T("dx_u_" + r.kind), fmtVal(r.previous), fmtVal(r.value), num(r.z, 1), { cell: PK.chip(T("dx_u_" + r.status), kinds[r.status]) }, { cell: buttons(r) }]; }), { num: [3, 4, 5] }));
+        host.appendChild(msg);
+        done();
+    }
+
     // ------------------------------------------------------------------------------------------------ calendrier
+    function loadSessions() {
+        PK.fetchJSON("/api/donnees/sessions").then(function (rows) {
+            var host = box("dx-sessions");
+            if (!rows.length) { host.appendChild(PK.empty(T("dx_s_none"))); return; }
+            host.appendChild(PK.table([T("dx_c_date"), T("dx_c_place"), T("dx_c_status")],
+                rows.map(function (r) { return [r.date, r.place, r.kind === "closed" ? T("dx_s_closed") : (r.close ? T("dx_s_half_at", { h: r.close }) : T("dx_s_half"))]; })));
+            done();
+        }).catch(function (e) { fail("dx-sessions", e); });
+    }
     function loadCal() {
+        loadSessions();
         box("dx-cal").appendChild(skeleton());
         PK.fetchJSON("/api/donnees/calendar").then(function (d) {
             var host = box("dx-cal");
@@ -222,6 +337,40 @@
                 d.rows.map(function (r) { return [{ cell: r.series, cls: "pk-mono" }, r.label, T("dx_per_" + r.periodicity), r.last_obs || "—", r.next_expected || "—", isNum(r.days_until) ? int(r.days_until) : "—", isNum(r.late_bdays) ? int(r.late_bdays) : "—", { cell: PK.chip(T("dx_st_" + r.state), kinds[r.state]) }]; }), { num: [5, 6] }));
             done();
         }).catch(function (e) { fail("dx-cal", e); });
+    }
+
+    // ------------------------------------------------------------------------------------------------ catalogue FRED (hors ligne)
+    function plain(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+    function loadFred() {
+        box("dx-fred").appendChild(skeleton());
+        PK.fetchJSON("/api/donnees/fred-catalog").then(function (d) {
+            var q = "", domain = "all", scope = "all", c = box("dx-fred-controls"), domains = [];
+            d.rows.forEach(function (r) { if (domains.indexOf(r.domain) < 0) domains.push(r.domain); });
+            domains.sort(function (a, b) { return T("dx_dom_" + a).localeCompare(T("dx_dom_" + b)); });
+            var inp = textInput("", T("dx_f_fred_search"), "220px");
+            inp.setAttribute("aria-label", T("dx_f_fred_search"));
+            inp.addEventListener("input", function () { q = plain(inp.value.trim()); draw(); });
+            c.appendChild(inp);
+            c.appendChild(PK.select(["all"].concat(domains).map(function (v) { return { value: v, label: T("dx_dom_" + v) }; }), domain, function (v) { domain = v; draw(); }, T("dx_c_domain")));
+            c.appendChild(PK.select(["all", "trained", "other"].map(function (v) { return { value: v, label: T("dx_f_" + v) }; }), scope, function (v) { scope = v; draw(); }, T("dx_c_use")));
+            function draw() {
+                var words = q.split(/\s+/);
+                var rows = d.rows.filter(function (r) {
+                    var text = plain(r.id + " " + r.name + " " + T("dx_dom_" + r.domain));
+                    return (domain === "all" || r.domain === domain) && (scope === "all" || r.trained === (scope === "trained")) && words.every(function (w) { return text.indexOf(w) >= 0; });
+                });
+                var host = box("dx-fred");
+                host.appendChild(PK.info(T("dx_f_head", { n: int(rows.length), t: int(d.rows.length), d: d.checked_on })));
+                if (!rows.length) { host.appendChild(PK.empty(T("dx_f_none"))); done(); return; }
+                host.appendChild(PK.table([T("dx_c_series"), T("dx_c_label"), T("dx_c_domain"), T("dx_c_per"), T("dx_c_since"), T("dx_c_delay"), T("dx_c_use")], rows.map(function (r) {
+                    return [{ cell: h("a", { href: "https://fred.stlouisfed.org/series/" + encodeURIComponent(r.id), target: "_blank", rel: "noopener noreferrer", text: r.id }), cls: "pk-mono" }, r.name, T("dx_dom_" + r.domain),
+                        T("dx_per_" + r.periodicity), r.first.slice(0, 4) + (r.stopped ? " – " + r.stopped.slice(0, 4) : ""), r.delay === null ? "—" : T("dx_delay_" + r.delay_unit, { n: r.delay }),
+                        { cell: r.stopped ? PK.chip(T("dx_f_stopped"), "warn") : PK.chip(T(r.trained ? "dx_f_trained" : "dx_f_other"), r.trained ? "ok" : "neutral") }];
+                })));
+                done();
+            }
+            draw();
+        }).catch(function (e) { fail("dx-fred", e); });
     }
 
     // ------------------------------------------------------------------------------------------------ listes de suivi
@@ -323,7 +472,7 @@
     }
     function initImport() {
         var c = box("dx-import-controls");
-        var file = h("input", { type: "file", accept: ".csv,.txt,.xlsx,.xlsm", "aria-label": T("dx_i_file") });
+        var file = h("input", { type: "file", style: { "max-width": "100%", "min-width": "0" }, accept: ".csv,.txt,.xlsx,.xlsm", "aria-label": T("dx_i_file") });
         var datecol = textInput("", T("dx_i_datecol"), "160px");
         var dayfirst = "";
         c.appendChild(label(T("dx_i_file"), file));

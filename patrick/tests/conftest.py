@@ -141,6 +141,7 @@ def _isolated_machine_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_INSTRUMENT_LOOKUP", "0")             # un affichage n'apprend jamais un nom par le réseau (webapp/instruments.py)
     # Le fragment des lots préchauffe l'analyse des runs conseillés dans un fil d'arrière-plan : un test de page ne doit pas en laisser un derrière lui.
     monkeypatch.setenv("PATRICK_ADVICE_PREWARM", "0")
+    monkeypatch.setenv("PATRICK_PAGE_REFRESH", "0")                  # idem pour l'actualisation des copies affichées par les pages
 
 
 class FakeScheduledTask:

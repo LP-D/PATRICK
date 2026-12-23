@@ -72,7 +72,7 @@ def test_the_health_checks_do_not_count_macro_champions(conn, world, tmp_path):
     signals = health._signals(conn, NOW)
     drift = health._drift(conn)
 
-    assert signals["value"] == "2026-10-01" and signals["detail"] == 1 and signals["status"] == "error"      # plus de signal depuis un mois
+    assert signals["value"] == "2026-10-01" and signals["detail"]["total"] == 1 and signals["status"] == "error"      # plus de signal depuis un mois
     assert (drift["value"], drift["detail"]) == (0, 1)
 
 

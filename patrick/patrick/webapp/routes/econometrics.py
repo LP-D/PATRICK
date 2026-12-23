@@ -58,9 +58,9 @@ def loader(symbol: str, source: str) -> pd.Series | None:
 
 
 def ohlc_loader(symbol: str) -> pd.DataFrame | None:
-    from patrick.data.sources import yfinance_source
+    from patrick.data.sources import page_copy
 
-    return yfinance_source.download_ohlc(symbol, P.LONG_START)
+    return page_copy.yahoo_ohlc(symbol, P.LONG_START)
 
 
 def clear_cache() -> None:

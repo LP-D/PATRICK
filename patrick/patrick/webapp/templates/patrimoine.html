@@ -1,5 +1,6 @@
 {% extends "base_v2.html" %}
 {% from "_components.html" import metric, data_table, empty_state, status_badge, help_icon %}
+{% from "_wealth_trade.html" import trade_buttons, trade_dialog %}
 {% block title %}PATRICK — {{ t('wealth_title') }}{% endblock %}
 
 {# Roadmap bloc 4 -- vue d'ensemble du patrimoine (webapp/routes/wealth.py,
@@ -84,15 +85,17 @@
   {# Cellules HTML via {% set %} : une concatenation `~` avec un operande
      Markup (| e, icon(), macro) echapperait les morceaux HTML litteraux. #}
   {% set symbol_cell %}<span title="{{ r.symbol }}">{{ r.symbol | iname }}</span>{% if r.is_term_deposit %} <span class="tag">DAT</span>{% elif r.is_bond %} <span class="tag">{{ t('pat_bond_tag') }}</span>{% endif %}{% endset %}
+  {% set trade_cell %}{{ trade_buttons(r, r.accounts, t) }}{% endset %}
   {% set _ = rows.append([
       symbol_cell,
       r.quantity | qty,
       r.value | eur,
       r.weight | pct,
       '<span class="' ~ ('pos' if r.latent_pnl >= 0 else 'neg') ~ '">' ~ (r.latent_pnl | eur) ~ ' · ' ~ (r.latent_pnl_pct | pct(1, true)) ~ '</span>',
+      trade_cell,
   ]) %}
   {% endfor %}
-  {{ data_table([t('mv_col_asset'), t('pat_c_qty'), t('pat_c_value'), t('pat_c_weight'), t('pat_c_pnl')], rows,
+  {{ data_table([t('mv_col_asset'), t('pat_c_qty'), t('pat_c_value'), t('pat_c_weight'), t('pat_c_pnl'), t('wt_actions')], rows,
                 t('pat_c_none'), num_cols=[1, 2, 3, 4],
                 footer=t('pat_c_foot')) }}
 </section>
@@ -122,5 +125,6 @@
     </div>
   </form>
 </dialog>
+{{ trade_dialog(t) }}
 <script src="{{ asset('wealth.js') }}"></script>
 {% endblock %}

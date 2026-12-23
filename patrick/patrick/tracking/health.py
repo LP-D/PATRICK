@@ -8,23 +8,33 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import shutil
 import sqlite3
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
+import numpy as np
+
+from patrick.config import defaults as D
+from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
+from patrick.data.session_calendar import classify_asset_class, last_closed_session
+from patrick.data.store import DataStore
 from patrick.tracking import backup, live_rows, pooled_signal, relaunch_stats, usage
 from patrick.tracking import jobs as jobs_db
 
 TASK_PREFIX = "Patrick"                 # tâches planifiées installées par `scripts/schtasks_*.ps1` et par l'installeur
 BACKUP_WARN_HOURS, BACKUP_ERROR_HOURS = 36, 96
-SIGNAL_WARN_HOURS, SIGNAL_ERROR_HOURS = 48, 120
+# Un champion est en retard quand il lui manque PLUS de deux séances de son marché : la première est la passe qui n'a pas encore tourné, la
+# seconde un jour férié que PATRICK n'a pas encore constaté. Au-delà d'un champion sur quatre, c'est la passe entière qui ne suit plus.
+SIGNAL_LATE_SESSIONS = 2
+SIGNAL_ERROR_SHARE = 0.25
 POOLED_WARN_DAYS = 10
 DRIFT_WARN_SHARE = 0.25
 LOST_MODELS_ERROR_SHARE = 0.01          # part des champions sans fichier de modèle au-delà de laquelle c'est « à corriger »
@@ -150,14 +160,64 @@ def _followed_champions(conn: sqlite3.Connection) -> list[tuple[int, str, int]]:
             if not is_withdrawn_target(target)]
 
 
+class _SessionCount:
+    """Séances de son marché qu'un signal n'a pas suivies. Le calendrier (`last_closed_session`) connaît les week-ends et les marchés ouverts
+    7 j/7, pas les jours fériés : ils sont constatés. Une séance sans barre lors du dernier téléchargement de la série (`checked_at` après la
+    clôture, `date_max` avant) n'a rien à prédire. L'excuse s'arrête à `DEFAULT_QUALITY_MAX_GAP_BDAYS` séances : au-delà, la série est arrêtée.
+    Les séries macro, publiées lentement, n'arrivent jamais ici (`_followed_champions`)."""
+
+    def __init__(self, now: datetime):
+        self._now, self._venues = now, {}
+        try:
+            self._observed = DataStore()._read_series_index()
+        except (paths.DataRootUnavailable, OSError):         # disque des données débranché : le calendrier seul
+            self._observed = {}
+
+    @staticmethod
+    def _between(start: date, end: date, every_day: bool) -> int:
+        return max(0, (end - start).days if every_day else int(np.busday_count(start, end)))
+
+    def _venue(self, symbol: str) -> tuple[bool, date, date | None, date | None]:
+        """`(coté 7 j/7, dernière séance due, dernière barre connue, dernière séance close au dernier téléchargement)`."""
+        if symbol not in self._venues:
+            seen = self._observed.get(symbol) or {}
+            bar = checked = None
+            if seen.get("date_max") and seen.get("checked_at"):
+                at = datetime.fromisoformat(seen["checked_at"])
+                bar = date.fromisoformat(seen["date_max"][:10])
+                checked = last_closed_session(symbol, "yfinance", min(at if at.tzinfo else at.replace(tzinfo=UTC), self._now))
+            self._venues[symbol] = (classify_asset_class(symbol) == "crypto", last_closed_session(symbol, "yfinance", self._now), bar, checked)
+        return self._venues[symbol]
+
+    def missed(self, symbol: str, day: date) -> int:
+        every_day, due, bar, checked = self._venue(symbol)
+        closed = 0 if bar is None or checked is None else self._between(max(bar, day), checked, every_day)
+        return self._between(day, due, every_day) - (closed if closed <= D.DEFAULT_QUALITY_MAX_GAP_BDAYS else 0)
+
+
 def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
     followed = _followed_champions(conn)
     if not followed:
         return _check("signals", "unknown", None, 0)
-    latest = max(live_rows.latest_ts(conn, [t for t, _, _ in followed]).values(), default=None)
-    hours = _hours_since(latest, now)
-    # un signal porte la date de sa séance (minuit) : 48 h couvrent un week-end court sans alarme
-    return _check("signals", _graded(hours, SIGNAL_WARN_HOURS + 48, SIGNAL_ERROR_HOURS + 48), str(latest)[:10] if latest else None, len(followed))
+    latest = live_rows.latest_ts(conn, [t for t, _, _ in followed])
+    promoted = dict(conn.execute("SELECT trial_id, promoted_at FROM champion"))
+    sessions = _SessionCount(now)
+    late, never, new = [], 0, 0
+    for trial_id, target, horizon in followed:
+        symbol = split_run_label(target)[0]
+        if trial_id in latest:
+            day = str(latest[trial_id])[:10]
+            if sessions.missed(symbol, date.fromisoformat(day)) > SIGNAL_LATE_SESSIONS:
+                late.append({"series": target, "horizon": horizon, "day": day})
+        elif sessions.missed(symbol, date.fromisoformat(str(promoted[trial_id])[:10])) > SIGNAL_LATE_SESSIONS:
+            never += 1
+        else:
+            new += 1                                         # promu à l'instant : son premier signal vient avec la prochaine passe
+    share = (len(late) + never) / len(followed)
+    status = "ok" if not share else ("error" if share >= SIGNAL_ERROR_SHARE else "warning")
+    late.sort(key=lambda c: (c["day"], c["series"], c["horizon"]))
+    return _check("signals", status, max((str(ts)[:10] for ts in latest.values()), default=None),
+                  {"total": len(followed), "late": len(late), "never": never, "new": new, "examples": late[:5]})
 
 
 def _champion_models(conn: sqlite3.Connection) -> dict:
@@ -227,26 +287,54 @@ def _worker(conn: sqlite3.Connection, now: datetime) -> dict:
     return _check("worker", status, minutes, int(busy))
 
 
+def _free_space(key: str, folder: Path, detail) -> dict:
+    """Espace libre du disque de `folder`. Disque débranché ou qui redémarre : `error` sans valeur, jamais l'espace d'un autre disque."""
+    try:
+        free_gb = shutil.disk_usage(folder).free / 1e9
+    except OSError:
+        return _check(key, "error", None, detail)
+    status = "ok" if free_gb >= FREE_WARN_GB else ("warning" if free_gb >= FREE_ERROR_GB else "error")
+    return _check(key, status, round(free_gb, 1), detail)
+
+
 def _disk(db_file: str | None) -> dict:
     db = Path(db_file or paths.db_path())
-    size_gb = db.stat().st_size / 1e9 if db.exists() else 0.0
-    free_gb = shutil.disk_usage(db.parent if db.parent.exists() else Path.home()).free / 1e9
-    status = "ok" if free_gb >= FREE_WARN_GB else ("warning" if free_gb >= FREE_ERROR_GB else "error")
-    return _check("disk", status, round(free_gb, 1), round(size_gb, 1))
+    return _free_space("disk", db.parent, round(db.stat().st_size / 1e9, 1) if db.exists() else 0.0)
+
+
+def _volume(path: Path) -> int | None:
+    """Identifiant du disque qui porte `path` (numéro de série du volume sous Windows) ; `None` s'il ne répond pas."""
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
+
+
+def _data_disk(db_file: str | None) -> dict | None:
+    """Disque de la racine de données ; `None` quand c'est celui de la base, déjà mesuré par `_disk`."""
+    try:
+        root = paths.data_root()
+    except paths.DataRootUnavailable:
+        return _check("data_disk", "error", None, paths.data_root_missing())
+    volume = _volume(root)
+    if volume is not None and volume == _volume(Path(db_file or paths.db_path()).parent):
+        return None
+    return _free_space("data_disk", root, str(root))
 
 
 def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_file: str | None = None) -> list[dict]:
-    """Tous les contrôles, dans l'ordre de la page."""
+    """Tous les contrôles, dans un ordre fixe (la page met les défauts en tête). `data_disk` n'y est que si les données ont leur propre disque."""
     now = now or datetime.now(UTC)
     readers = (("tasks", lambda: _tasks(run)), ("backup", lambda: _backup(now)), ("signals", lambda: _signals(conn, now)),
                ("champion_models", lambda: _champion_models(conn)),
                ("live_failures", lambda: _live_failures(conn)), ("job_errors", lambda: _job_errors(conn)),
                ("worker", lambda: _worker(conn, now)), ("pooled", lambda: _pooled(conn, now)), ("drift", lambda: _drift(conn)),
-               ("disk", lambda: _disk(db_file)))
+               ("disk", lambda: _disk(db_file)), ("data_disk", lambda: _data_disk(db_file)))
     out = []
     for key, read in readers:
         try:
-            out.append(read())
+            if (item := read()) is not None:
+                out.append(item)
         except Exception as exc:  # noqa: BLE001 -- un contrôle en panne ne masque jamais les autres
             out.append(_check(key, "unknown", None, f"{type(exc).__name__}: {exc}"))
     return out

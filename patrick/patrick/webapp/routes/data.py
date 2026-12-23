@@ -1,5 +1,5 @@
 """Page `/donnees` (explorateur de données) et API `/api/donnees/*`. Lecture seule sur le data lake, sauf l'import d'une série personnelle
-(clé `user_<nom>`, jamais une clé du pipeline) et les listes de suivi (table `watchlist`). Calculs dans `patrick/analysis/data_explorer.py`."""
+(clé `user_<nom>`, jamais une clé du pipeline), les listes de suivi (table `watchlist`) et la décision prise sur une barre en quarantaine. Calculs dans `patrick/analysis/data_explorer.py`."""
 from __future__ import annotations
 
 import json
@@ -10,12 +10,17 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.analysis import data_explorer as dx
+from patrick.analysis import data_history as dh
+from patrick.core.clock import utc_today
+from patrick.data import exchange_holidays, fred_catalog, quarantine, revisions
 from patrick.data.store import DataStore
 from patrick.tracking import db as trackdb
 from patrick.tracking import watchlists as wl
+from patrick.webapp.i18n.core import get_lang
 
 _NOT_FOUND = {"unknown_key", "unknown_snapshot", "unknown_column"}
 MAX_BODY_BYTES = 12_000_000                      # 8 Mo de fichier une fois encodé en base64 (+ un tiers)
+MAX_JOURNAL = 200                                # lignes affichées ; le compte renvoyé est complet
 _SYMBOL = re.compile(r"^[A-Za-z0-9^=.\-_]{1,24}$")
 
 
@@ -71,6 +76,50 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/api/donnees/revisions")
     async def data_revisions(key: str, a: str, b: str):
         return JSONResponse(await run_in_threadpool(lambda: _data_call(dx.snapshot_revisions, DataStore(), key, a, b)))
+
+    @app.get("/api/donnees/revision-bars")
+    async def data_revision_bars(key: str, a: str, b: str, column: str):
+        return JSONResponse(await run_in_threadpool(lambda: _data_call(dh.revision_bars, DataStore(), key, a, b, column)))
+
+    @app.get("/api/donnees/revision-journal")
+    async def data_revision_journal(key: str | None = None):
+        def work():
+            rows = revisions.journal(DataStore(), key or None)
+            return {"n": len(rows), "rows": rows[:MAX_JOURNAL]}
+        return JSONResponse(await run_in_threadpool(work))
+
+    @app.get("/api/donnees/gaps")
+    async def data_gaps(key: str, snapshot: str | None = None):
+        return JSONResponse(await run_in_threadpool(lambda: _data_call(dh.gap_timeline, DataStore(), key, snapshot)))
+
+    @app.get("/api/donnees/quarantine")
+    async def data_quarantine():
+        def work():
+            rows = quarantine.bars(DataStore())
+            return {"n": len(rows), "n_pending": sum(r["status"] == quarantine.PENDING for r in rows), "rows": rows[:MAX_JOURNAL]}
+        return JSONResponse(await run_in_threadpool(work))
+
+    @app.post("/api/donnees/quarantine")
+    async def data_quarantine_decide(request: Request):
+        """`{symbol, date, decision}` : `rejetee` (retirée aux prochaines ingestions), `gardee` (vue, conservée) ou `a_valider` (annuler)."""
+        b = _json_body(await request.body())
+
+        def work():
+            try:
+                return quarantine.decide(DataStore(), str(b.get("symbol") or ""), str(b.get("date") or ""), str(b.get("decision") or ""))
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail="not_found") from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return JSONResponse(await run_in_threadpool(work))
+
+    @app.get("/api/donnees/sessions")
+    async def data_sessions():
+        return JSONResponse(await run_in_threadpool(lambda: exchange_holidays.upcoming(utc_today())))
+
+    @app.get("/api/donnees/fred-catalog")
+    async def data_fred_catalog(request: Request):
+        return JSONResponse({"checked_on": fred_catalog.CHECKED_ON, "rows": fred_catalog.catalog(get_lang(request))})
 
     @app.get("/api/donnees/calendar")
     async def data_calendar():
