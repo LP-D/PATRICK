@@ -1,7 +1,7 @@
 {# FO1/FO2 (25/11, validation/model_set.py) : par horizon à champion, modèles indiscernables du meilleur (MCS) et test SPA contre le pile ou face. #}
 {% from "_components.html" import empty_line %}
 {% if not results %}
-{{ empty_line(t('ms_none'), '#entrainements', t('es_train_asset')) }}
+{{ empty_line(t('ms_none'), '#entrainements', t('es_see_runs')) }}
 {% else %}
 {% for r in results %}
 <h3 class="ch-h">{{ r.horizon | hlabel }} <span class="hint">· {{ t('ms_n', m=r.n_models, n=r.n_obs) }}</span></h3>

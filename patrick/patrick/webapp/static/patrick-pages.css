@@ -418,7 +418,7 @@
   .pp-stage .pp-tools { opacity: 1; pointer-events: auto; }
   .pp-hint { display: none; }
   /* au doigt les outils restent affichés : sous le tracé, sur une ligne, au lieu de le couvrir */
-  .pp:not(.pp-compact) > .pp-stage:has(.pp-btn) { margin-bottom: 48px; }
+  .pp:not(.pp-compact) > .pp-stage:has(.pp-btn) { margin-bottom: 48px; overflow: visible; }
   .pp:not(.pp-compact) .pp-stage .pp-tools { top: 100%; left: 0; right: 0; max-width: none; flex-wrap: nowrap; justify-content: flex-start; padding: 2px 0; background: transparent; }
   .pp:not(.pp-compact) .pp-tools .pp-btn { flex: 0 1 44px; min-width: 0; }
 }

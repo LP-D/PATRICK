@@ -51,6 +51,9 @@ def test_windows_high_contrast_keeps_borders_focus_and_meaning():
     block = css.split("@media (forced-colors: active)", 1)[1]
     for expected in ("CanvasText", "Highlight", "forced-color-adjust: none"):
         assert expected in block
+    # les pastilles d'état sont des fonds de couleur : sans exception, ce mode les efface
+    dots = re.search(r":is\(([^{]*)\)::before \{ forced-color-adjust: none; \}", block).group(1)
+    assert all(name in dots for name in (".status-badge", ".run-toast", ".home-action > a", ".algo-tag"))
 
 
 def test_text_size_is_a_setting_that_scales_every_token():
@@ -79,6 +82,8 @@ def test_leaving_a_modified_launch_page_asks_first():
     assert "beforeunload" in block and "#run-form, #rl-form, #ml-rule-form" in block
     # l'écoute ne vit que pendant une modification : posée en permanence, elle priverait la page du retour arrière instantané
     assert 'removeEventListener("beforeunload"' in block
+    # un lancement refusé n'a rien enregistré : la question doit revenir quand le bouton se réactive avec une erreur affichée
+    assert "MutationObserver" in block and "#rl-errors" in block and ".fund-form-error" in block
 
 
 def test_three_level_pages_show_where_they_sit():

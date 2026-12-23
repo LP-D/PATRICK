@@ -808,7 +808,19 @@
         ["input", "change"].forEach(function (type) { form.addEventListener(type, function () { window.setTimeout(check, 0); }); });
         document.addEventListener("submit", function (ev) {
             var send = ev.target === form && form.querySelector('button[type="submit"]');
-            if (send && send.disabled) { baseline = signature(); setDirty(false); }
+            if (!send || !send.disabled) return;
+            var before = baseline;
+            baseline = signature();
+            setDirty(false);
+            // bouton réactivé avec une erreur affichée : le lancement est refusé, rien n'est enregistré, la question revient
+            var watch = new MutationObserver(function () {
+                if (send.disabled) return;
+                watch.disconnect();
+                var refused = Array.prototype.some.call(document.querySelectorAll("#run-errors, #rl-errors, .fund-form-error"),
+                                                        function (box) { return box.getClientRects().length > 0; });
+                if (refused) { baseline = before; check(); }
+            });
+            watch.observe(send, { attributes: true, attributeFilter: ["disabled"] });
         });
     });
 

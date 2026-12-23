@@ -231,7 +231,7 @@
 </div>
 <div class="shap-waterfall-output"></div>
 {% else %}
-{{ empty_line(t('shap_no_model'), '/ml?profile=quick&target=' ~ (target | urlencode), t('es_launch_quick')) }}
+{% if fiche.non_target %}<p class="hint">{{ t('shap_no_model') }}</p>{% else %}{{ empty_line(t('shap_no_model'), '/ml?profile=quick&target=' ~ (target | urlencode), t('es_launch_quick')) }}{% endif %}
 {% endif %}
 </section>
 

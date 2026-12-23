@@ -1585,5 +1585,7 @@ legend {
     forced-color-adjust: none; background: Highlight !important; color: HighlightText !important;
   }
   :is(.pp-dot, .cmp-swatch, .ng-swatch, .pl-swatch, .ha-dot, .mc-dot, .rl-dot, .sc-dot, .range-dot, .progress-fill, .refresh-bar-fill, .an-bar-fill, .ms-bar,
-      .pbo-hist-bar, .risk-seg, .phase-seg, .pl-stack-seg, .sh-bar, .nq-bar, .funnel-bar, .corr-grid td, .ph-grid td, .dcc-table td, .fund-tree > div) { forced-color-adjust: none; }
+      .pbo-hist-bar, .risk-seg, .phase-seg, .pl-stack-seg, .sh-bar, .nq-bar, .funnel-bar, .corr-grid td, .ph-grid td, .dcc-table td, .fund-tree > div, .ha-key) { forced-color-adjust: none; }
+  /* pastilles d'état : peintes par un fond, que ce mode efface */
+  :is(.status-badge, .kind-badge, .exp-chip, .run-toast, .home-action > a, .algo-tag, .tag)::before { forced-color-adjust: none; }
 }
