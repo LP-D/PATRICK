@@ -59,30 +59,6 @@ def _download_via_api(series_id: str, start: str, api_key: str,
     return s
 
 
-def download_first_release(series_id: str, start: str, api_key: str) -> pd.Series:
-    """F01 -- ALFRED "initial release only" (`output_type=4`): each
-    observation's FIRST published value, indexed on its `realtime_start`
-    (the day it was published) rather than on its reference date. Exactly
-    point-in-time: no publication look-ahead, no revision look-ahead. API
-    path only (a key is required)."""
-    params = {
-        "series_id": series_id,
-        "api_key": api_key,
-        "file_type": "json",
-        "observation_start": start,
-        "realtime_start": "1776-07-04",
-        "realtime_end": "9999-12-31",
-        "output_type": 4,
-    }
-    rows = [(o["realtime_start"], float(o["value"])) for o in net.get_json(FRED_API_URL, params, session=requests)["observations"]
-            if o.get("value") not in (".", None, "")]
-    if not rows:
-        return pd.Series(dtype="float64", name=series_id)
-    s = pd.Series({pd.Timestamp(d): v for d, v in rows}, dtype="float64", name=series_id)
-    s = s[~s.index.duplicated(keep="last")].sort_index()
-    return s
-
-
 # Pourquoi le dernier `download_series` d'une série a échoué (`net.ABSENT` / `net.OUTAGE`) : sa signature (None = échec) est celle que
 # connaissent ses appelants et leurs doublures d'essai, le motif passe donc à côté.
 _FAILURES: dict[str, str] = {}
@@ -117,7 +93,7 @@ def download_fred_universe(series_map: dict[str, str], start: str,
     (fetch failure or discontinued series) adds a `QualityIssue` to it.
 
     `first_release` (F01): ALFRED first releases indexed on their
-    publication date (`download_first_release`) -- requires FRED_API_KEY;
+    publication date (`data/alfred.py`) -- requires FRED_API_KEY;
     the caller checks `frame.attrs["point_in_time"]` to know whether the
     frame is already point-in-time or still on reference dates."""
     from patrick.data.quality import check_fred_missing

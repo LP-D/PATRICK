@@ -227,11 +227,6 @@ def _save(conn, item_id: int, stamp: str, status: str, text: str | None, attempt
             (item_id, stamp, status, text, attempts, error))
 
 
-def load_bodies(conn: sqlite3.Connection) -> dict[int, tuple[str, str | None]]:
-    """{item_id: (statut, texte)} de toutes les pages connues."""
-    return {int(i): (s, t) for i, s, t in conn.execute("SELECT item_id, status, text FROM news_body")}
-
-
 def load_body_texts(conn: sqlite3.Connection, ids) -> dict[int, str]:
     """{item_id: texte} des pages lues parmi `ids`."""
     ids = [int(i) for i in ids]

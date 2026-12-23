@@ -107,7 +107,7 @@ Tests : `tests/data/test_store_concurrent_writes.py`, `tests/system/test_store_i
 ## Conséquences
 
 - Gain attendu sur la base : `vol_model_cache` ~26 Go -> ~11 Go (compression), 15,7 M de lignes de prédiction en moins (~45 % des lignes de scan) ; l'espace
-  n'est rendu au disque que par `vacuum`. Les gains sont mesurés après exécution dans `docs/modelisation/triage-critique-2026-10-28.md`.
+  n'est rendu au disque que par `vacuum`. Les gains sont mesurés après exécution dans `docs/historique/triage-critique-2026-10-28.md`.
 - Une prédiction de scan archivée n'est plus relue par l'application (page d'un essai hors tête) : `restore_run` la remet.
 - Aucun résultat de modèle ne change.
 

@@ -115,16 +115,3 @@ def test_frac_diff_uses_only_the_past():
     altered.iloc[300:] += 25
     other = fd.frac_diff_ffd(altered, 0.4)
     assert np.allclose(base.loc[:s.index[299]], other.loc[:s.index[299]]) and not np.allclose(base.iloc[-1], other.iloc[-1])
-
-
-def test_min_stationary_d_for_a_random_walk_and_for_a_stationary_series():
-    rng = np.random.default_rng(7)
-    walk = pd.Series(100 * np.exp(np.cumsum(rng.normal(0.0002, 0.01, 1800))), index=pd.bdate_range("2015-01-01", periods=1800))
-    res = fd.min_stationary_d(walk)
-    assert res["d"] is not None and 0.0 < res["d"] <= 1.0
-    corrs = [t["corr"] for t in res["tried"] if t["corr"] is not None]
-    assert corrs == sorted(corrs, reverse=True) or len(corrs) < 3                                      # plus d est grand, moins la série ressemble au niveau
-    ar = pd.Series(100 + np.cumsum(rng.normal(0, 1, 1800)) * 0 + rng.normal(0, 1, 1800), index=walk.index)
-    assert fd.min_stationary_d(ar, log=False)["d"] == 0.0
-    short = fd.min_stationary_d(walk.iloc[:150])
-    assert short["d"] is None and all(t["pvalue"] is None for t in short["tried"] if t["n"] < 200)

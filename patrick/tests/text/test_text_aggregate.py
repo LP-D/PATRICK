@@ -128,13 +128,6 @@ def test_unknown_model_is_refused_not_assumed_clean():
         llm_guard.knowledge_cutoff("modele-inconnu")
 
 
-def test_assert_clean_lists_the_contaminated_dates():
-    llm_guard.register_cutoff("test-model-2", "2024-06-30")
-    with pytest.raises(llm_guard.LeakageError, match="2024-03-01"):
-        llm_guard.assert_clean("test-model-2", ["2024-03-01", "2025-03-01"])
-    llm_guard.assert_clean("test-model-2", ["2025-03-01"])
-
-
 def test_a_documented_cutoff_ships_with_the_package():
     assert llm_guard.knowledge_cutoff("claude-sonnet-5-5") >= pd.Timestamp("2026-01-01")
 

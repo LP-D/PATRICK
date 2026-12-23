@@ -32,6 +32,7 @@ from patrick.config import universe_extension as UX
 from patrick.config.target_label import is_alpha_label, is_value_label, split_run_label
 from patrick.config.targets import is_withdrawn_target, withdrawn_note
 from patrick.core.clock import utc_today
+from patrick.core.sequences import chunked
 from patrick.fund import signal_score, store
 from patrick.simulate import engine as sim_engine
 from patrick.tracking import db as trackdb
@@ -49,7 +50,6 @@ DM_TIERS = ("strict", "dm")            # niveaux qui exigent le test de Diebold-
 AUC_TIERS = ("auc",)                   # niveaux qui exigent une AUC de direction au-dessus du hasard (holdout) ; la preuve statistique ne sert qu'à classer
 EVIDENCE_TESTED, EVIDENCE_AUC = "tested", "auc"
 PRIOR_MIN_CELLS = 30                   # cellules d'un horizon sous lesquelles la loi a priori du score se lit sur tous les horizons du périmètre
-_CHUNK = 500
 
 LABELS = {
     "fred": "série FRED (non négociable)",
@@ -163,11 +163,6 @@ def _count(value, name: str, maximum: int) -> int:
     return value
 
 
-def _chunks(items: list, size: int = _CHUNK):
-    for i in range(0, len(items), size):
-        yield items[i:i + size]
-
-
 def _fred_symbols() -> frozenset[str]:
     return frozenset(sym for sym, _, src in D.DEFAULT_TARGET_CHOICES if src == "fred")
 
@@ -178,7 +173,7 @@ def _dm_results(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, dict]
     significativement MOINS BON passait le niveau `dm`. Un test du dernier pli de walk-forward (données qui ont servi à choisir le modèle,
     biaisées vers la significativité) n'est pas une preuve : `p_value` None et `reason` le dit."""
     out: dict[str, dict] = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         marks = ",".join("?" for _ in chunk)
         for run_id, dm_stat, p_value, sample in conn.execute(
                 f"SELECT run_id, dm_stat, p_value, sample FROM dm_result WHERE kind = 'class_specific' "
@@ -218,7 +213,7 @@ def select_models(conn: sqlite3.Connection, policy: Policy | None = None, today:
     champions = [c for c in champions if not is_value_label(c[0])]
     run_ids = sorted({c[2] for c in champions})
     metrics = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         metrics.update(trackdb.batch_best_metrics(conn, chunk))
     latest_live = live_rows.latest_ts(conn, [c[3] for c in champions])
     realised = live_record.records(conn, [c[3] for c in champions]) if policy.live_gate else {}

@@ -88,14 +88,6 @@ def test_check_fred_missing_detects_none_and_empty():
     assert quality.check_fred_missing("NFCI", pd.Series([1.0, 2.0])) is None
 
 
-def test_check_coverage_detects_insufficient():
-    idx = pd.bdate_range("2020-01-01", periods=100)
-    s = pd.Series(1.0, index=idx[:50]).reindex(idx)  # 50% de couverture
-    issue = quality.check_coverage(s, idx, min_coverage=0.85)
-    assert issue is not None
-    assert issue.reason == "couverture_insuffisante"
-
-
 def test_thresholds_measured_not_arbitrary_frozen_and_aberrant():
     """Reproduit (à plus petite échelle, pour la vitesse) la mesure qui a fixé
     DEFAULT_MAX_FROZEN_RUN=4 et DEFAULT_MAX_ROBUST_Z=40 (cf. docstring

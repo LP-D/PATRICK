@@ -55,33 +55,3 @@ def fracdiff_level(series: pd.Series, d: float = LEVEL_ORDER, threshold: float =
     known = s.dropna()
     base = np.log(s) if len(known) and bool((known > 0).all()) else s
     return frac_diff_ffd(base, d, threshold).reindex(series.index)
-
-
-def _adf_pvalue(x: np.ndarray) -> float:
-    from statsmodels.tsa.stattools import adfuller
-    return float(adfuller(x, maxlag=1, regression="c", autolag=None)[1])
-
-
-def min_stationary_d(series: pd.Series, grid=None, p_threshold: float = 0.05, threshold: float = 1e-4, log: bool = True,
-                     min_obs: int = 200) -> dict:
-    """Plus petit `d` de la grille pour lequel le test ADF (stationnarité) rejette la racine unitaire à `p_threshold`.
-
-    Renvoie, pour chaque d essayé, la p-value et la corrélation avec la série d'origine (la mémoire conservée), puis le d retenu (`None` si aucun
-    n'est stationnaire, y compris d = 1 sur une série dont même le rendement serait instable). `log=True` travaille sur le log du cours."""
-    grid = list(np.round(np.arange(0.0, 1.01, 0.1), 2)) if grid is None else [float(g) for g in grid]
-    base = np.log(series.dropna()) if log else series.dropna()
-    tried = []
-    chosen = None
-    for d in grid:
-        fd = frac_diff_ffd(base, d, threshold)
-        if len(fd) < min_obs:
-            tried.append({"d": d, "n": len(fd), "pvalue": None, "corr": None, "stationary": False})
-            continue
-        corr = float(np.corrcoef(base.loc[fd.index].to_numpy(), fd.to_numpy())[0, 1]) if fd.std() > 0 else None
-        p = _adf_pvalue(fd.to_numpy())
-        ok = p < p_threshold
-        tried.append({"d": d, "n": len(fd), "pvalue": p, "corr": corr, "stationary": ok, "width": len(ffd_weights(d, threshold))})
-        if ok and chosen is None:
-            chosen = d
-            break
-    return {"d": chosen, "tried": tried, "p_threshold": p_threshold, "log": log}

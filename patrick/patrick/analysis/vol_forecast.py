@@ -100,12 +100,3 @@ def evaluate(close: pd.Series, horizon: int = 20, models: tuple[str, ...] = MODE
         for m in models:
             out["models"][m]["skill_vs_har"] = (1.0 - out["models"][m]["qlike"] / base) if base > 0 else None
     return out
-
-
-def latest_forecast(close: pd.Series, horizon: int = 20, model: str = "har", seed: int = 42) -> float | None:
-    """σ annualisé prévu pour les `horizon` prochaines séances, modèle ajusté sur tout l'historique étiqueté (usage : dimensionnement)."""
-    data = frame(close, horizon)
-    train = data.dropna(subset=["target"])
-    if len(train) < MIN_TRAIN_ROWS or data.empty:
-        return None
-    return float(_fit_predict(model, train, data.iloc[[-1]], seed)[0] * np.sqrt(252.0))

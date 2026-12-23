@@ -131,16 +131,6 @@ def day_zero(ann_date, timing: str, sessions: pd.DatetimeIndex) -> pd.Timestamp 
     return days[pos] if pos < len(days) else None
 
 
-def project_sessions(sessions: pd.DatetimeIndex, until) -> pd.DatetimeIndex:
-    """Séances connues prolongées par des jours ouvrés jusqu'à `until` (calendrier à venir, fériés ignorés)."""
-    days = pd.DatetimeIndex(sessions).normalize()
-    until = pd.Timestamp(until).normalize()
-    if not len(days) or days[-1] >= until:
-        return days
-    extra = pd.bdate_range(days[-1] + pd.Timedelta(days=1), until)
-    return days.append(extra)
-
-
 def benchmark_candidates(symbol: str) -> tuple[str, ...]:
     return (*venue_for(symbol).benchmarks, FALLBACK_BENCHMARK)
 

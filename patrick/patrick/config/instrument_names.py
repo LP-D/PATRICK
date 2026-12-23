@@ -11,9 +11,6 @@ Un symbole absent est déduit de sa forme (`=F` future, `=X` devise, `-USD` cryp
 """
 from __future__ import annotations
 
-KIND_ORDER = ("stock", "etf", "index", "vol", "future", "fx", "crypto", "rate", "macro")
-NAME_ONLY_KINDS = frozenset({"stock", "etf"})          # le nom suffit : une société ou un fonds se reconnaît à son nom
-
 INSTRUMENTS: dict[str, tuple[str, str, str]] = {}
 
 

@@ -100,26 +100,26 @@ class Settings:
         if not isinstance(raw, dict):
             raise store.FundError("réglages du pilote invalides : objet attendu")
         base = cls()
-        gross = _number(raw.get("gross", base.gross), "gross")
+        gross = store.finite_number(raw.get("gross", base.gross), "gross")
         if not 0.0 < gross <= MAX_GROSS:
             raise store.FundError(f"gross invalide : entre 0 (exclu) et {MAX_GROSS:g} (inclus) attendu")
         allow_short = raw.get("allow_short", base.allow_short)
         if not isinstance(allow_short, bool):
             raise store.FundError("allow_short invalide : booléen attendu")
-        confidence = _number(raw.get("min_confidence", base.min_confidence), "min_confidence")
+        confidence = store.finite_number(raw.get("min_confidence", base.min_confidence), "min_confidence")
         if not 0.0 <= confidence < 1.0:
             raise store.FundError("min_confidence invalide : entre 0 (inclus) et 1 (exclu) attendu")
-        share = _number(raw.get("max_class_share", base.max_class_share), "max_class_share")
+        share = store.finite_number(raw.get("max_class_share", base.max_class_share), "max_class_share")
         if not 0.0 < share <= 1.0:
             raise store.FundError("max_class_share invalide : entre 0 (exclu) et 1 (inclus) attendu")
         drawdown = raw.get("max_drawdown", base.max_drawdown)
         if drawdown is not None:
-            drawdown = _number(drawdown, "max_drawdown")
+            drawdown = store.finite_number(drawdown, "max_drawdown")
             if not 0.0 < drawdown < 1.0:
                 raise store.FundError("max_drawdown invalide : entre 0 et 1 (exclus) attendu, ou vide")
         minimum = raw.get("min_position", base.min_position)
         if minimum is not None:
-            minimum = _number(minimum, "min_position")
+            minimum = store.finite_number(minimum, "min_position")
             if minimum <= 0:
                 raise store.FundError("min_position invalide : montant strictement positif attendu, ou vide")
         vol_model = raw.get("vol_model", base.vol_model)
@@ -140,16 +140,6 @@ class Settings:
                 "min_confidence": self.min_confidence, "max_class_share": self.max_class_share, "max_drawdown": self.max_drawdown,
                 "min_position": self.min_position, "combo": self.combo, "vol_model": self.vol_model, "weighting": self.weighting,
                 "cash_only": self.cash_only}
-
-
-def _number(value, name: str) -> float:
-    try:
-        out = float(value)
-    except (TypeError, ValueError) as exc:
-        raise store.FundError(f"{name} invalide : nombre attendu ({value!r})") from exc
-    if isinstance(value, bool) or not math.isfinite(out):
-        raise store.FundError(f"{name} invalide : nombre fini attendu")
-    return out
 
 
 def configure(conn: sqlite3.Connection, strategy_id: str, raw: dict | None) -> dict:

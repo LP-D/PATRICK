@@ -29,9 +29,9 @@ from patrick.analysis import (
     rl_sections,
 )
 from patrick.config import defaults as D
-from patrick.core.clock import local_now
+from patrick.core.clock import local_now, utc_now
 from patrick.tracking import db as trackdb
-from patrick.tracking import health, research_notes, weekly_report
+from patrick.tracking import health, live_pause, research_notes, weekly_report
 from patrick.tracking import journal as journal_mod
 from patrick.validation import feasibility
 from patrick.webapp import cached_views
@@ -390,6 +390,8 @@ def register(app: FastAPI, templates, context) -> None:
         """D27 (200 idées, 2026-12-08) : la file d'attente sur une frise (durées attendues) et le budget du réentraînement automatique."""
         import datetime as dt
 
+        from patrick.live import second_pass
+        from patrick.system import class_budget, night_report, user_activity
         from patrick.tracking import auto_retrain
         from patrick.webapp import run_manager
 
@@ -402,27 +404,40 @@ def register(app: FastAPI, templates, context) -> None:
                 auto = {r[0] for r in conn.execute(f"SELECT job_id FROM relaunch_log WHERE source = ? AND job_id IN ({marks})",
                                                     (auto_retrain.SOURCE, *ids))} if ids else set()
                 used = auto_retrain.used_this_week(conn)
+                spent = class_budget.used(conn)
             finally:
                 conn.close()
-            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}
-        plan, budget = await run_in_threadpool(work)
+            left = night_report.countdown(night_report.build(now=now), now)
+            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}, left, spent
         now = local_now()                                    # heures de la frise : celles de la machine
+        plan, budget, left, spent = await run_in_threadpool(work)
+        limits = class_budget.budgets()
+        classes = [{"key": name, "limit": limits.get(name), "used": spent.get(name, 0.0)} for name in class_budget.CLASSES]
         hours = max(1.0, plan["total_s"] / 3600)
         step = 1 if hours <= 8 else (2 if hours <= 16 else 4)
         ticks = [{"h": h, "label": (now + dt.timedelta(hours=h)).strftime("%H:%M")} for h in range(0, int(hours) + 1, step)]
-        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget,
+        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget, "left": left, "quiet": user_activity.quiet_minutes(), "night_passes": second_pass.passes(),
+                                                                          "classes": classes, "limited": bool(limits),
                                                                           "scale_h": hours, "ticks": ticks,
                                                                           "end": (now + dt.timedelta(seconds=plan["total_s"])).strftime("%d/%m %H:%M")})
 
     @app.get("/fragments/night-history")
     def night_history_fragment(request: Request):
         """VI10 (26/11) : frise des dernières nuits (durée de chaque étape), chargée après l'affichage de /sante."""
-        from patrick.system import night_history
+        from patrick.system import night_history, night_report
         nights = night_history.history()
         names = sorted({s["name"] for n in nights for s in n["steps"]})
         scale = max([n["total_h"] for n in nights] + [1.0])
+        conn = trackdb.connect()
+        try:
+            paused = live_pause.listing(conn, utc_now())
+        finally:
+            conn.close()
         return templates.TemplateResponse(request, "_night_history.html", {**context(request), "nights": nights,
-                                                                            "names": names, "scale": scale})
+                                                                            "names": names, "scale": scale,
+                                                                            "phases": night_history.phase_medians(nights),
+                                                                            "report": night_report.build(now=local_now()),
+                                                                            "paused": paused, "pause_after": live_pause.PAUSE_AFTER})
 
     @app.get("/sante", response_class=HTMLResponse)
     def health_page(request: Request):

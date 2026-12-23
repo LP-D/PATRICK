@@ -68,17 +68,6 @@ def alpha_labels(asset: pd.Series, bench_asof: pd.Series, horizon: int, window: 
     return alpha_forward_return(a, b.shift(-bench_lag), horizon, known_beta(a, b, bench_lag, window, min_obs))
 
 
-def alpha_persistence_signal(asset: pd.Series, bench_asof: pd.Series, horizon: int, window: int = DEFAULT_WINDOW,
-                             min_obs: int = DEFAULT_MIN_OBS, bench_lag: int = 0) -> pd.Series:
-    """Baseline « persistance de l'alpha » : 1 si l'alpha réalisé sur les
-    `horizon` jours qui précèdent *t* (avec le β connu en *t*, benchmark tel que
-    connu à la décision) est positif, 0 sinon, NaN si inconnu. N'utilise que le passé de *t*."""
-    a, b = _aligned(asset, bench_asof)
-    beta = known_beta(a, b, bench_lag, window, min_obs)
-    past = (a / a.shift(horizon) - 1) - beta * (b / b.shift(horizon) - 1)
-    return pd.Series(np.where(past.isna(), np.nan, (past > 0).astype(float)), index=past.index)
-
-
 def alpha_level_series(asset: pd.Series, bench_asof: pd.Series, window: int = DEFAULT_WINDOW,
                        min_obs: int = DEFAULT_MIN_OBS, bench_lag: int = 0) -> pd.Series:
     """« Niveau » de l'alpha : 100 composé des alphas quotidiens connus

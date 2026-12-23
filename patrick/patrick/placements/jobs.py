@@ -6,53 +6,22 @@ après un redémarrage. Une seule analyse à la fois par jeu de données : relan
 """
 from __future__ import annotations
 
-import logging
-import secrets
-import threading
-import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
+from patrick.core import background
+from patrick.core.background import snapshot
 from patrick.placements import envelopes, service, store
 
-log = logging.getLogger(__name__)
-KEEP = 20
+__all__ = ["Job", "apply_profile", "get", "snapshot", "start"]
 
 
 @dataclass
-class Job:
-    id: str
-    dataset_id: str
-    status: str = "running"          # running | done | error
-    fraction: float = 0.0
-    message: str = ""
-    error: str | None = None
-    started: float = 0.0
-    finished: float | None = None
+class Job(background.Job):
+    dataset_id: str = ""
 
 
-_jobs: dict[str, Job] = {}
-_lock = threading.Lock()
-
-
-def _run(job: Job, params: service.Params) -> None:
-    def progress(fraction: float, message: str) -> None:
-        job.fraction, job.message = float(fraction), message
-
-    try:
-        navs, meta = store.load_navs(job.dataset_id)
-        apply_profile(params, meta)
-        labels = {k: f["label"] for k, f in meta["funds"].items()}
-        result = service.analyse(navs, labels, meta.get("cash"), params, progress)
-        result["dataset"] = {"id": meta["id"], "name": meta["name"]}
-        store.save_result(job.dataset_id, result)
-        job.status, job.fraction, job.message = "done", 1.0, ""
-    except (service.AnalysisError, store.StoreError, envelopes.EnvelopeError) as exc:
-        job.status, job.error = "error", str(exc)
-    except Exception as exc:
-        log.exception("analyse de placements en échec")
-        job.status, job.error = "error", f"Erreur de calcul : {type(exc).__name__}: {exc}"
-    finally:
-        job.finished = time.time()
+_board = background.JobBoard("placements", Job, user_errors=(service.AnalysisError, store.StoreError, envelopes.EnvelopeError))
+get = _board.get
 
 
 def apply_profile(params: service.Params, meta: dict) -> service.Params:
@@ -79,23 +48,12 @@ def apply_profile(params: service.Params, meta: dict) -> service.Params:
 
 def start(dataset_id: str, params: service.Params) -> Job:
     """Lance l'analyse (ou renvoie celle qui tourne déjà pour ce jeu de données)."""
-    with _lock:
-        for job in _jobs.values():
-            if job.dataset_id == dataset_id and job.status == "running":
-                return job
-        job = Job(id=secrets.token_hex(6), dataset_id=dataset_id, started=time.time())
-        _jobs[job.id] = job
-        for old in sorted((j for j in _jobs.values() if j.status != "running"), key=lambda j: j.started)[:-KEEP]:
-            _jobs.pop(old.id, None)
-    threading.Thread(target=_run, args=(job, params), name=f"placements-{job.id}", daemon=True).start()
-    return job
+    def work(job: Job) -> None:
+        navs, meta = store.load_navs(dataset_id)
+        apply_profile(params, meta)
+        labels = {k: f["label"] for k, f in meta["funds"].items()}
+        result = service.analyse(navs, labels, meta.get("cash"), params, job.progress)
+        result["dataset"] = {"id": meta["id"], "name": meta["name"]}
+        store.save_result(dataset_id, result)
 
-
-def get(job_id: str) -> Job | None:
-    return _jobs.get(job_id)
-
-
-def snapshot(job: Job) -> dict:
-    d = asdict(job)
-    d["elapsed"] = round((job.finished or time.time()) - job.started, 1)
-    return d
+    return _board.start(work, dataset_id=dataset_id)

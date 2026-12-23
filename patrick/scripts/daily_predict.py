@@ -51,6 +51,9 @@ import sys
 from patrick.live import (
     predict as predict_module,  # noqa: F401  (re-exporté pour compatibilité)
 )
+from patrick.live import (
+    second_pass,
+)
 from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le package, partagée avec l'app web)
     PredictCandidate,
     PredictOutcome,
@@ -59,14 +62,12 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     find_predictable_candidates,
     order_stalest_first,
     predict_for_funds,
-    promote_shadows,
     refresh_metric_panel,
     refresh_pooled_signal,
     refresh_predictions_snapshot,
-    replace_legacy_champions,
     run_autopilots,
     run_daily_predictions,
-    run_shadow_predictions,
+    shadow_round,
     split_for_funds,
     summary_figures,
     tracked_pass,
@@ -131,6 +132,9 @@ def print_summary(summary: RunSummary) -> None:
     n_done = sum(o.up_to_date for o in summary.outcomes)
     if n_done:
         print(f"  {n_done} déjà calculé(s) depuis la dernière clôture de leur marché, pas refait(s) (--force-predictions pour tout refaire)")
+    n_paused = sum(o.paused for o in summary.outcomes)
+    if n_paused:
+        print(f"  {n_paused} en pause après plusieurs jours d'échec, réessayé(s) dans quelques jours (liste sur la page Santé)")
     for o in summary.successes:
         d = o.detail or {}
         print(f"  OK   {o.candidate.target:12s} h={o.candidate.horizon:<3} run_id={o.candidate.run_id} "
@@ -202,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Heure limite des prédictions qui suivent le cycle des fonds et des challengers en ombre (date ISO, ex. "
                              "2026-12-19T21:30:00+01:00 ; sans fuseau : heure locale). Atteinte, la passe s'arrête proprement ; les modèles les "
                              "plus en retard passent en premier, donc ce qui reste passe en tête la fois suivante. La tâche de nuit la pose.")
+    parser.add_argument("--helper", action="store_true",
+                        help="Seconde passe lancée par la première (`patrick/live/second_pass.py`) : avec --skip-funds, seulement des prédictions.")
     args = parser.parse_args(argv)
 
     _configure_logging(args.log_file)
@@ -234,26 +240,49 @@ def main(argv: list[str] | None = None) -> int:
         print("Aucun (ticker, horizon) exploitable trouvé -- rien à faire.")
         return 0
 
+    if args.helper:
+        return _help(args, candidates)
+
     # Le 29/11, PATRICK fermé (donc aucun worker pour tenir le PC éveillé), Windows s'est mis en veille à 21 h 26 au milieu de cette tâche :
     # ni cycle des fonds, ni dérive, ni vues ce soir-là, et la sauvegarde de 22 h 30 est partie le lendemain à 13 h 30.
     with keep_awake():
         code = _predict_and_report(args, candidates)
         if code != EXIT_DISK_FULL and not args.funds_only:
             # I35 : les challengers en ombre prédisent après les champions (jamais avant les fonds) ; une erreur n'est que journalisée.
-            shadows = run_shadow_predictions(args.db_path, **({"stop_at": args.stop_at} if args.stop_at else {}))
+            done = shadow_round(args.db_path, stop_at=args.stop_at, **({"once_per_close": False} if args.force_predictions else {}))
+            shadows = done["shadows"]
             if shadows["n"]:
-                logger.info("Challengers en ombre : %d signal(aux), %d échec(s), %d reporté(s)", shadows["ok"], shadows["failed"],
-                            shadows.get("deferred", 0))
-                # Décision du 2026-12-11 (ADR 0038) : une ombre nettement meilleure en réel prend le titre.
-                for p in promote_shadows(args.db_path):
-                    print(f"Ombre promue : {p['target']} h={p['horizon']} ({p['hit_shadow']:.0%} contre {p['hit_champion']:.0%} sur "
-                          f"{p['n_independent']} appels indépendants, McNemar p = {p['p_value']})")
+                logger.info("Challengers en ombre : %d signal(aux), %d échec(s), %d reporté(s), %d déjà à jour, %d en pause", shadows["ok"],
+                            shadows["failed"], shadows["deferred"], shadows["up_to_date"], shadows["paused"])
+            # Décision du 2026-12-11 (ADR 0038) : une ombre nettement meilleure en réel prend le titre.
+            for p in done["promoted"]:
+                print(f"Ombre promue : {p['target']} h={p['horizon']} ({p['hit_shadow']:.0%} contre {p['hit_champion']:.0%} sur "
+                      f"{p['n_independent']} appels indépendants, McNemar p = {p['p_value']})")
             # 18/12/2026 : l'ombre alignée d'un champion d'avant une correction d'alignement prend son titre (rattrapage des relances battues).
-            for p in replace_legacy_champions(args.db_path):
+            for p in done["replaced"]:
                 print(f"Champion d'avant correction remplacé par son ombre : {p['target']} h={p['horizon']} ({p['replaced']} -> {p['run_id']})")
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code
+
+
+def _help(args: argparse.Namespace, candidates: list[PredictCandidate]) -> int:
+    """La seconde passe : les mêmes modèles, dans le même ordre que la première, qui tient tout le reste (fonds, ombres, rapports)."""
+    stop_at = args.stop_at or dt.datetime.now(dt.UTC) + second_pass.FAR
+    with keep_awake():
+        rest = order_stalest_first(split_for_funds(candidates, args.db_path)[1], args.db_path)
+        summary = run_daily_predictions(rest, db_path=args.db_path, stop_at=stop_at, clock=second_pass.memory_clock(stop_at))
+    print_summary(summary)
+    return EXIT_DISK_FULL if summary.aborted else 0          # modèles en échec : déjà notés dans `live_failure` ; un autre code = un plantage
+
+
+def _beside(args: argparse.Namespace):
+    """Une seconde passe pendant les « autres prédictions », si elle est demandée ; jamais pour une passe forcée (tout serait fait deux fois)
+    ni pour un essai limité."""
+    if args.force_predictions or args.limit is not None or not args.skip_funds:
+        return contextlib.nullcontext()
+    same = [("--db-path", args.db_path), ("--base-dir", args.base_dir), ("--stop-at", args.stop_at and args.stop_at.isoformat())]
+    return second_pass.beside(os.path.abspath(__file__), ["--skip-funds", *(part for name, value in same if value for part in (name, value))], args.log_file)
 
 
 def _parse_stop_at(text: str) -> dt.datetime:
@@ -305,7 +334,7 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
                           + (f"ERREUR {report['error']}" if "error" in report else
                              f"{report['selected']} modèle(s), {report['placed']} ordre(s) placé(s), {report['pending']} en attente."))
             except Exception:
-                logger.exception("AUTOPILOT FAIL")           # n'arrête rien et ne change pas le code de sortie
+                logger.exception("ÉTAPE EN ÉCHEC step=cycle des fonds")           # n'arrête rien et ne change pas le code de sortie
             else:
                 _write_funds_stamp(args.funds_stamp)
         if args.funds_only:
@@ -316,7 +345,8 @@ def _predict_and_report(args: argparse.Namespace, candidates: list[PredictCandid
             if args.stop_at is not None:
                 # Plus de 4 000 modèles ne tiennent plus dans une nuit (18/12/2026) : heure limite, les plus en retard d'abord.
                 rest, bounded = order_stalest_first(rest, args.db_path), {"stop_at": args.stop_at}
-            later = run_daily_predictions(rest, db_path=args.db_path, **bounded, **redo)
+            with _beside(args):
+                later = run_daily_predictions(rest, db_path=args.db_path, **bounded, **redo)
             print_summary(later)
             summary.outcomes.extend(later.outcomes)
             if later.aborted:

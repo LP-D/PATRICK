@@ -28,7 +28,6 @@ PLACEMENTS_STRINGS: dict[str, dict[str, str]] = {
     "pl_import_btn": _s("Importer", "Import"),
     "pl_add_files": _s("Ajouter des fichiers", "Add files"),
     "pl_importing": _s("Import en cours…", "Importing…"),
-    "pl_import_done": _s("{n} fonds importés", "{n} funds imported"),
     "pl_import_failed": _s("{n} fichiers refusés", "{n} files rejected"),
     "pl_delete_dataset": _s("Supprimer ce jeu de données", "Delete this dataset"),
     "pl_delete_confirm": _s("Supprimer le jeu de données « {name} », ses fonds importés et son dernier résultat ? Cette action est définitive.",
@@ -47,7 +46,6 @@ PLACEMENTS_STRINGS: dict[str, dict[str, str]] = {
     "pl_cash_none": _s("Aucun : taux fixe", "None: fixed rate"),
     "pl_cash_badge": _s("monétaire", "money market"),
     "pl_rf_label": _s("Taux sans risque annuel", "Annual risk-free rate"),
-    "pl_amount_label": _s("Montant à placer (€)", "Amount to invest (€)"),
 
     # ---- paramètres
     "pl_horizon": _s("Horizon des scénarios (années)", "Scenario horizon (years)"),
@@ -82,7 +80,6 @@ PLACEMENTS_STRINGS: dict[str, dict[str, str]] = {
     "pl_window": _s("Période d'étude", "Study period"),
     "pl_window_value": _s("depuis {d} ({m} mois)", "since {d} ({m} months)"),
     "pl_no_match": _s("Aucune allocation ne respecte cette limite de volatilité : relevez-la.", "No allocation meets this volatility limit: raise it."),
-    "pl_picked": _s("Allocation retenue", "Selected allocation"),
     "pl_col_amount": _s("Montant", "Amount"),
     "pl_col_weight": _s("Poids", "Weight"),
     "pl_m_cagr": _s("Rendement annualisé", "Annualised return"),
@@ -133,7 +130,6 @@ PLACEMENTS_STRINGS: dict[str, dict[str, str]] = {
     "pl_fscn_h": _s("Scénarios de chaque fonds pris seul", "Scenarios for each fund on its own"),
     "pl_one_n": _s("1/N (équipondéré)", "1/N (equal weight)"),
     "pl_portfolio": _s("Allocation retenue", "Selected allocation"),
-    "pl_none": _s("aucun", "none"),
 }
 
 

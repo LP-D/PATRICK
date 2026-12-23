@@ -12,7 +12,7 @@ Effets (le correctif de fond est `data/alignment.py` ; ceci est le filet) :
 """
 from __future__ import annotations
 
-import math
+from patrick.core.numeric import finite_or_none
 
 SUSPECT_F1_DIR = 0.80
 SUSPECT_AUC = 0.85
@@ -20,16 +20,8 @@ SUSPECT_AUC = 0.85
 LABEL = "suspect"
 
 
-def _finite(value) -> float | None:
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return None
-    return v if math.isfinite(v) else None
-
-
 def f1_suspect(f1_dir) -> bool:
-    v = _finite(f1_dir)
+    v = finite_or_none(f1_dir)
     return v is not None and v >= SUSPECT_F1_DIR
 
 
@@ -100,7 +92,6 @@ def alignment_reason(target: str | None, config: dict | None) -> str | None:
     return f"{ALIGNMENT_LABEL} : barres de change du début de journée (règle 1)"
 
 
-ONE_DIRECTION_LABEL = "holdout à une seule direction"
 
 
 def one_direction(metrics: dict | None) -> bool:
@@ -110,7 +101,7 @@ def one_direction(metrics: dict | None) -> bool:
     `Brier_up` ne convient pas : il existait avant `AUC_dir`, un ancien run sans AUC serait pris à tort pour un holdout à une direction."""
     if not metrics:
         return False
-    return _finite(metrics.get("Acc_dir_p")) is not None and _finite(metrics.get("AUC_dir")) is None
+    return finite_or_none(metrics.get("Acc_dir_p")) is not None and finite_or_none(metrics.get("AUC_dir")) is None
 
 
 def suspect_reason(metrics: dict | None) -> str | None:
@@ -119,14 +110,14 @@ def suspect_reason(metrics: dict | None) -> str | None:
     un modèle qui annonce toujours le sens présent, au plus 0,50 sinon (ADR 0044). Seules les AUC y restent lues."""
     if not metrics:
         return None
-    f1 = None if one_direction(metrics) else _finite(metrics.get("F1_dir"))
+    f1 = None if one_direction(metrics) else finite_or_none(metrics.get("F1_dir"))
     if f1 is not None and f1 >= SUSPECT_F1_DIR:
         return f"F1_dir {f1:.2f} ≥ {SUSPECT_F1_DIR:.2f}"
-    auc = _finite(metrics.get("AUC_ovr_4cls"))
+    auc = finite_or_none(metrics.get("AUC_ovr_4cls"))
     if auc is not None and auc >= SUSPECT_AUC:
         return f"AUC {auc:.2f} ≥ {SUSPECT_AUC:.2f}"
     # L'AUC de direction est le critère de sélection depuis l'ADR 0013 : une fuite qui classe sans trancher la dépasse avant le F1.
-    auc_dir = _finite(metrics.get("AUC_dir"))
+    auc_dir = finite_or_none(metrics.get("AUC_dir"))
     if auc_dir is not None and auc_dir >= SUSPECT_AUC:
         return f"AUC_dir {auc_dir:.2f} ≥ {SUSPECT_AUC:.2f}"
     return None
@@ -147,4 +138,3 @@ def pre_leak_guard_notice(config: dict | None) -> str | None:
     if isinstance(version, int) and not isinstance(version, bool) and version >= 1:
         return None
     return PRE_LEAK_GUARD_NOTICE
-

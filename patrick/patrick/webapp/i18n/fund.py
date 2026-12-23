@@ -158,7 +158,6 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_col_pnl": _s("P&L", "P&L"),
     "fund_col_exposure": _s("Exposition", "Exposure"),
     "fund_col_leverage": _s("Levier", "Leverage"),
-    "fund_col_margin": _s("Marge", "Margin"),
     "fund_col_positions": _s("Positions", "Positions"),
     "fund_table_footer": _s("Valorisation au dernier cours de clôture Yahoo Finance, en euros ; positions ouvertes uniquement dans la colonne Positions.",
                             "Valued at the last Yahoo Finance close, in euros; the Positions column counts open positions only."),
@@ -282,7 +281,6 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_rule_new": _s("Nouvelle règle", "New rule"),
     "fund_rule_name": _s("Nom", "Name"),
     "fund_rule_model": _s("Modèle", "Model"),
-    "fund_rule_champion": _s("en titre", "champion"),
     "fund_rule_segment": _s("Segment de signaux", "Signal segment"),
     "fund_rule_segment_holdout": _s("holdout (hors échantillon)", "holdout (out of sample)"),
     "fund_rule_segment_live": _s("live (suivi réel)", "live (paper trading)"),
@@ -403,13 +401,9 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
 
     # /fonds : création rapide par classe d'actifs
     "fund_cls_title": _s("Stratégies par classe d'actifs", "Strategies by asset class"),
-    "fund_cls_hint": _s(
-        "Crée d'un clic une stratégie en pilote automatique par classe, bornée à ses actifs et à l'horizon choisi.",
-        "Creates one autopilot strategy per class in one click, limited to its assets and the chosen horizon."),
     "fund_cls_classes": _s("Classes", "Classes"),
     "fund_cls_horizons": _s("Horizons (jours)", "Horizons (days)"),
     "fund_cls_capital": _s("Capital par stratégie (€)", "Capital per strategy (€)"),
-    "fund_cls_wrapper": _s("Enveloppe", "Wrapper"),
     "fund_cls_run_now": _s("Lancer le premier cycle tout de suite", "Run the first cycle right away"),
     "fund_cls_preview": _s("Prévisualiser", "Preview"),
     "fund_cls_create": _s("Créer", "Create"),
@@ -603,7 +597,6 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_flat_fee": _s("{fee} / ordre", "{fee} / order"),
     "fund_flat_fee_hint": _s("Frais forfaitaires par ordre, tout compris : ni spread ni frais de change modélisés.",
                              "Flat fee per order, all-in: no spread or currency fee is modelled."),
-    "fund_real_title": _s("Fonds réels : PEA et CTO", "Real funds: PEA and CTO"),
     "fund_real_hint": _s(
         "Crée d'un clic le fonds PEA et le fonds CTO ({capital} chacun, {fee} par ordre) qui suivent tous les signaux, dans l'ordre : d'abord les modèles dont l'AUC de direction dépasse le hasard, ceux qui passent en plus les tests passant devant. Position minimale {min}.",
         "Creates the PEA fund and the CTO fund in one click ({capital} each, {fee} per order). They follow every signal, in this order: first the models whose direction AUC beats chance, with the ones that also pass the tests going first. Minimum position {min}."),
