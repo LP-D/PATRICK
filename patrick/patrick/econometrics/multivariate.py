@@ -12,9 +12,10 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
-MIN_OBS = 60
+MIN_OBS = MINIMUM["multivariate"]
 IRF_REPLICATIONS = 200
 IRF_SIGNIF = 0.10          # bandes à 90 %
 MAX_VARS = 12              # limite de statsmodels pour Johansen
@@ -26,8 +27,7 @@ def _frame(df: pd.DataFrame, minimum_vars: int = 2) -> pd.DataFrame:
         raise ValueError(f"Il faut au moins {minimum_vars} séries (reçu {d.shape[1]}).")
     if d.shape[1] > MAX_VARS:
         raise ValueError(f"Au plus {MAX_VARS} séries pour une analyse multivariée (reçu {d.shape[1]}).")
-    if len(d) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour une analyse multivariée (minimum {MIN_OBS}, reçu {len(d)}).")
+    require(len(d), MIN_OBS, "une analyse multivariée")
     return d
 
 

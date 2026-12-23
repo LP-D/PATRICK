@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import SeriesTooShort, require
 from patrick.webapp import econometrics_cache as EC
 from patrick.webapp import forms
 from patrick.webapp.routes import exploration as E
@@ -178,7 +179,7 @@ def prepare(symbol: str, start: str | None, end: str | None, transform: str, d: 
     if end:
         levels = levels[levels.index <= pd.Timestamp(end)]
     if len(levels) < MIN_LEVELS:
-        raise ValueError(f"Seulement {len(levels)} observations sur la période demandée : minimum {MIN_LEVELS}.")
+        raise SeriesTooShort("cette page", MIN_LEVELS, len(levels), "Choisis une période plus longue.")
     periodicity = E.periodicity(symbol, source)
     ohlc = None
     if source == "yfinance" and (want_ohlc or transform in T.NEEDS_OHLC):
@@ -291,7 +292,10 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
         which = p.choice("proxy", "r2", PROXIES[1:])
         proxy = proxy_variance(prep, which)
         window = p.int("window", 0, 0, 5000) or None
-        return F.evaluate_forecasts(ret, proxy, specs, min_train=p.int("min_train", F.MIN_TRAIN, 250, 5000), refit_every=p.int("refit_every", F.REFIT_EVERY, 10, 500),
+        min_train = p.int("min_train", F.MIN_TRAIN, 250, 5000)
+        require(len(ret), min_train + 11, f"une prévision hors échantillon après {min_train} observations d'apprentissage",
+                "Allonge la période ou réduis l'apprentissage initial.")
+        return F.evaluate_forecasts(ret, proxy, specs, min_train=min_train, refit_every=p.int("refit_every", F.REFIT_EVERY, 10, 500),
                                     window=window, benchmark=p.q.get("benchmark") or None, mcs_reps=p.int("reps", 500, 100, 2000), proxy_label=which)
     raise ValueError("étude inconnue")
 

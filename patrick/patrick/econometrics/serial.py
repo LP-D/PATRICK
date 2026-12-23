@@ -7,6 +7,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration import studies as S
 
 BDS_MAX_OBS = 2000        # le BDS compare toutes les paires de points : coût en n^2, on garde les observations les plus récentes
@@ -20,8 +21,7 @@ def bds_test(x: pd.Series, max_dim: int = 5, distance: float = 1.5, alpha: float
     from statsmodels.tsa.stattools import bds
 
     v = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna().to_numpy(dtype=float)
-    if len(v) < 100:
-        raise ValueError("Pas assez d'observations pour le test BDS (minimum 100).")
+    require(len(v), MINIMUM["bds"], "le test BDS")
     used = v[-BDS_MAX_OBS:]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
