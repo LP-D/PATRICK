@@ -268,6 +268,11 @@
         renderControls(state.active);
         renderQueue(state.queue);
         renderEta(data.queue_eta);
+        var userNote = $("machine-user");
+        if (userNote) {
+            userNote.hidden = !(data.waits_for_user && data.active_run);
+            userNote.textContent = userNote.hidden ? "" : fmtStr(userNote.dataset.text, { n: data.waits_for_user });
+        }
         renderFrise(state.active, state.queue);
         publish();
     }

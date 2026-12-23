@@ -9,6 +9,7 @@
     <h2 id="machine-title" class="dash-panel-title">{{ t('machine_title') }}<span id="machine-eta" class="machine-eta" title="{{ t('queue_eta_tip') }}" hidden></span></h2>
     <div class="dash-panel-body">
         <p id="machine-idle" class="machine-idle" data-keep>{{ t('machine_idle') }}</p>
+        <p id="machine-user" class="hint" data-text="{{ t('qa_waiting', n='{n}') }}" hidden></p>
         {# D27 : frise de la file -- reste du run en cours, puis chaque run en file, largeur = durée estimée (machine.js). #}
         <div id="queue-frise" class="queue-frise" role="img" aria-label="{{ t('queue_frise_aria') }}" hidden></div>
 

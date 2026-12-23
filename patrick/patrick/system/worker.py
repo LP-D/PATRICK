@@ -30,7 +30,7 @@ from patrick.features import pool_cache
 from patrick.pipeline import pause
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage import cache_eviction
-from patrick.system import awake_clock, interprocess_lock, priority
+from patrick.system import awake_clock, interprocess_lock, priority, user_activity
 from patrick.system.keep_awake import keep_awake
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
@@ -382,6 +382,7 @@ def _pause_gate(conn, job_id: str):
         try:
             while jobs_db.pause_requested(conn, job_id):
                 time.sleep(0.5)
+            user_activity.wait_until_quiet(conn, job_id)      # OP16 : quelqu'un se sert du PC (réglage, désactivé par défaut)
         except sqlite3.Error:
             pass
         last[0] = time.monotonic()

@@ -18,6 +18,7 @@ import sqlite3
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 
+THREAD_ENV_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 CONSTRAINTS_FILE = Path(__file__).resolve().parents[3] / ".github" / "constraints-py311.txt"
 
 
@@ -69,9 +70,28 @@ def constraints_digest() -> str | None:
         return None
 
 
+def threads() -> dict:
+    """Fils de calcul au lancement (OP17) : ils font bouger les derniers chiffres d'un produit de matrices. `blas` : ce processus ;
+    `scan_child_blas` : ses enfants du scan, réglés sur la même valeur (`parallel.run_ordered`) ; `scan_jobs`, `parametric_jobs` : processus
+    demandés (la mémoire libre peut en réduire le nombre, sans changer les résultats du scan) ; `env` : variables qui les imposent."""
+    from patrick.core import settings
+    from patrick.pipeline import parallel
+
+    def asked(variable: str, setting) -> int | None:
+        try:
+            return int(os.environ[variable]) if variable in os.environ else int(setting())
+        except (TypeError, ValueError):
+            return None
+
+    blas = parallel.blas_threads()
+    return {"blas": blas, "scan_child_blas": blas, "scan_jobs": asked(parallel.ENV_JOBS, settings.get_scan_jobs),
+            "parametric_jobs": asked("PATRICK_PARAMETRIC_JOBS", settings.get_parametric_jobs),
+            "env": {name: os.environ[name] for name in THREAD_ENV_VARS if name in os.environ}}
+
+
 def launch_manifest() -> str:
     """JSON écrit dans `run.manifest_json` à la création d'un run."""
-    return json.dumps({"platform": platform_fingerprint(), "environment_digest": environment_digest(),
+    return json.dumps({"platform": platform_fingerprint(), "environment_digest": environment_digest(), "threads": threads(),
                        "constraints_digest": constraints_digest()}, sort_keys=True)
 
 
@@ -98,5 +118,6 @@ def build_manifest(conn: sqlite3.Connection, run_id: str) -> dict:
         "platform": launch["platform"] if launch else None,
         "environment_digest": launch["environment_digest"] if launch else None,
         "constraints_digest": launch.get("constraints_digest") if launch else None,
+        "threads": launch.get("threads") if launch else None,          # absent des runs d'avant le 23/12/2026
         "recorded_at_launch": launch is not None,
     }

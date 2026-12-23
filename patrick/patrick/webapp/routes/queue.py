@@ -27,12 +27,14 @@ def register(app: FastAPI, templates, context) -> None:
         """Lightweight aggregated state (active run + queue) — periodic JS-side
         polling to track queue progress, distinct from the detailed polling of
         `/runs/{run_id}/status` (progress/logs of a specific run)."""
+        from patrick.system import user_activity
         run_manager.recover_interrupted_runs()               # un worker disparu (PC éteint) : job remis en file, worker relancé
         active = run_manager.active_run()
         queue = run_manager.queued_runs()
         return {
             "active_run": active,
             "queue": queue,
+            "waits_for_user": user_activity.quiet_minutes() if user_activity.active() else None,      # OP16 : entraînement suspendu
             "queue_eta": run_manager.queue_eta(active, queue),   # temps pour vider toute la file (hors veille et pause)
         }
 
@@ -112,6 +114,15 @@ def register(app: FastAPI, templates, context) -> None:
         from patrick.system import class_budget
         form = await request.form()
         class_budget.set_budgets({name: str(form.get(name) or "").strip().replace(",", ".") for name in class_budget.CLASSES})
+        return RedirectResponse("/sante#nuit", status_code=303)
+
+
+    @app.post("/api/queue/quiet")
+    async def set_quiet(request: Request):
+        """OP16 : minutes sans clavier ni souris avant que l'entraînement tourne (formulaire de /sante) ; vide = désactivé."""
+        from patrick.system import user_activity
+        form = await request.form()
+        user_activity.set_quiet_minutes(str(form.get("minutes") or "").strip())
         return RedirectResponse("/sante#nuit", status_code=303)
 
 

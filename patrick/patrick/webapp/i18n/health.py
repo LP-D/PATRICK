@@ -32,6 +32,9 @@ HEALTH_STRINGS: dict[str, dict[str, str]] = {
     "nq_budget": _s("Réentraînement automatique : {u} run(s) mis en file sur les 7 derniers jours, pour un budget de {b} par semaine.", "Automatic retraining: {u} run(s) queued over the last 7 days, out of a weekly budget of {b}."),
     "nq_budget_off": _s("Réentraînement automatique désactivé (réglage auto_retrain_per_week = 0).", "Automatic retraining disabled (auto_retrain_per_week setting = 0)."),
     # IM25 : heures de calcul par semaine et par classe d'actifs ; IM26 : un run de la file en attend un autre
+    "qa_label": _s("Suspendre l'entraînement tant que le PC a servi il y a moins de (minutes)", "Hold training while the PC was used less than (minutes) ago"),
+    "qa_help": _s("Vide = jamais. Les prédictions du jour ne sont pas concernées.", "Empty = never. Daily predictions are not affected."),
+    "qa_waiting": _s("Entraînement suspendu : le PC est utilisé. Reprise après {n} min de calme.", "Training on hold: the PC is in use. Resumes after {n} quiet min."),
     "qb_title": _s("Heures de calcul par semaine et par classe", "Weekly compute hours per class"),
     "qb_none": _s("aucune limite", "no limit"),
     "qb_help": _s("Classe épuisée : ses runs attendent lundi, les autres passent. Vide = sans limite.",

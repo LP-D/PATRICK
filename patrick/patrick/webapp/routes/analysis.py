@@ -360,7 +360,7 @@ def register(app: FastAPI, templates, context) -> None:
         """D27 (200 idées, 2026-12-08) : la file d'attente sur une frise (durées attendues) et le budget du réentraînement automatique."""
         import datetime as dt
 
-        from patrick.system import class_budget, night_report
+        from patrick.system import class_budget, night_report, user_activity
         from patrick.tracking import auto_retrain
         from patrick.webapp import run_manager
 
@@ -385,7 +385,7 @@ def register(app: FastAPI, templates, context) -> None:
         hours = max(1.0, plan["total_s"] / 3600)
         step = 1 if hours <= 8 else (2 if hours <= 16 else 4)
         ticks = [{"h": h, "label": (now + dt.timedelta(hours=h)).strftime("%H:%M")} for h in range(0, int(hours) + 1, step)]
-        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget, "left": left,
+        return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget, "left": left, "quiet": user_activity.quiet_minutes(),
                                                                           "classes": classes, "limited": bool(limits),
                                                                           "scale_h": hours, "ticks": ticks,
                                                                           "end": (now + dt.timedelta(seconds=plan["total_s"])).strftime("%d/%m %H:%M")})
