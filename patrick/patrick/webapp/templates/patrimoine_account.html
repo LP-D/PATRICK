@@ -120,7 +120,7 @@
   {% endfor %}
   {{ data_table([t('mv_col_asset'), t('mv_col_qty'), "PRU", t('pat_c_price'), t('pat_c_value'), t('pat_c_weight'), t('pat_c_pnl_short')], rows, t('pat_acc_none'),
                 num_cols=[1, 2, 3, 4, 5, 6],
-                footer=t('pat_acc_foot', i=(h.income | eur), f=(h.fees | eur)) ~ ((' ' ~ t('pat_bond_foot')) if h.rows | selectattr('is_bond') | list else '')) }}
+                footer=t('pat_acc_foot', i=(h.income | eur), f=(h.fees | eur)) ~ ((' ' ~ t('pat_bond_foot')) if h.rows | selectattr('is_bond') | list else ''), title=t('pat_positions')) }}
 </section>
 
 
@@ -185,7 +185,7 @@
   ]) %}
   {% endfor %}
   {{ data_table([t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_qty'), t('mv_col_price'), t('mv_col_amount'), t('mv_col_note'), ""], mv_rows, t('mv_empty'), num_cols=[3, 4, 5],
-                footer=t('pat_mv_foot', n=detail.movements | length)) }}
+                footer=t('pat_mv_foot', n=detail.movements | length), title=t('mv_h')) }}
 </section>
 <script src="{{ asset('wealth.js') }}" defer></script>
 {% endblock %}

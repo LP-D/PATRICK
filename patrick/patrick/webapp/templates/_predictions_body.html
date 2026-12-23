@@ -24,11 +24,11 @@
 <div class="group-block">
     <h2 class="group-title">{{ group_labels.get(g.group, g.group) }} <span class="hint">({{ t('pb_n_assets_paren', n=g.assets | length) }})</span></h2>
     <div class="table-scroll">
-    <table class="data-table pred-table">
+    <table class="data-table pred-table" aria-label="{{ group_labels.get(g.group, g.group) }}">
         <thead><tr>
-            <th>{{ t('mv_col_asset') }}</th>
-            {% if kind != 'alpha' %}<th class="pred-trail" title="{{ t('pred_col_trail_tip') }}">{{ t('pred_col_trail') }}</th>{% endif %}
-            {% for h in horizons %}<th>{{ h | hlabel }}</th>{% endfor %}
+            <th scope="col">{{ t('mv_col_asset') }}</th>
+            {% if kind != 'alpha' %}<th scope="col" class="pred-trail" title="{{ t('pred_col_trail_tip') }}">{{ t('pred_col_trail') }}</th>{% endif %}
+            {% for h in horizons %}<th scope="col">{{ h | hlabel }}</th>{% endfor %}
         </tr></thead>
         <tbody>
         {% for a in g.assets %}

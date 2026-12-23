@@ -11,7 +11,7 @@
 {% for e in agenda.upcoming %}
 {% set _ = rows.append([e.date, e.label | e, t('news_agenda_today') if e.in_days == 0 else t('news_agenda_in', n=e.in_days)]) %}
 {% endfor %}
-{{ data_table([t('news_agenda_col_day'), t('news_agenda_col_what'), t('news_agenda_col_when')], rows, collapse_after=8) }}
+{{ data_table([t('news_agenda_col_day'), t('news_agenda_col_what'), t('news_agenda_col_when')], rows, collapse_after=8, title=t('news_agenda_upcoming')) }}
 {% endif %}
 <h3>{{ t('news_agenda_decisions') }}</h3>
 {% if not agenda.decisions %}
@@ -19,5 +19,5 @@
 {% else %}
 {% set rows = [] %}
 {% for e in agenda.decisions %}{% set _ = rows.append([e.date, e.label | e]) %}{% endfor %}
-{{ data_table([t('news_agenda_col_day'), t('news_agenda_col_bank')], rows, collapse_after=8) }}
+{{ data_table([t('news_agenda_col_day'), t('news_agenda_col_bank')], rows, collapse_after=8, title=t('news_agenda_decisions')) }}
 {% endif %}

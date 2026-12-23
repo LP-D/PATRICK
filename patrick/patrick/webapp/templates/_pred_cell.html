@@ -90,8 +90,8 @@
 {% if t and t.n_four %}
 <span class="pop-track-title pop-track-sub">{{ _t('pred_matrix_title') }}</span>
 {{ glossary_terms(['four_moves', 'direction_vs_intensity'], _t) }}
-<table class="pop-track-table pop-track-4 pop-matrix">
-<thead><tr><th>{{ _t('pred_col_guess') }}</th>{% for col in t.columns %}<th class="n" title="{{ _t('pred_col_real_help', m=_t.tx(col.label)) }}">{{ col.arrow }}</th>{% endfor %}<th class="n">{{ _t('pred_col_success') }}</th></tr></thead>
+<table class="pop-track-table pop-track-4 pop-matrix" aria-label="{{ _t('pred_matrix_title') }}">
+<thead><tr><th scope="col">{{ _t('pred_col_guess') }}</th>{% for col in t.columns %}<th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t.tx(col.label)) }}">{{ col.arrow }}</th>{% endfor %}<th scope="col" class="n">{{ _t('pred_col_success') }}</th></tr></thead>
 {% for k in t.classes %}{% set ki = loop.index0 %}
 <tr><td>{{ k.arrow }} {{ _t.tx(k.label) }}</td>
 {% for v in k.cells %}<td class="n{% if loop.index0 == ki %} diag{% elif not v %} zero{% endif %}">{{ v }}</td>{% endfor %}
@@ -103,8 +103,8 @@
 {# Les deux directions seules : le même tableau, hausse contre baisse. #}
 {% if t %}
 <span class="pop-track-title pop-track-sub">{{ _t('pred_dir_title') }}</span>
-<table class="pop-track-table pop-matrix">
-<thead><tr><th>{{ _t('pred_col_guess') }}</th><th class="n" title="{{ _t('pred_col_real_help', m=_t('pred_up')) }}">▲</th><th class="n" title="{{ _t('pred_col_real_help', m=_t('pred_down')) }}">▼</th><th class="n">{{ _t('pred_col_success') }}</th></tr></thead>
+<table class="pop-track-table pop-matrix" aria-label="{{ _t('pred_dir_title') }}">
+<thead><tr><th scope="col">{{ _t('pred_col_guess') }}</th><th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t('pred_up')) }}">▲</th><th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t('pred_down')) }}">▼</th><th scope="col" class="n">{{ _t('pred_col_success') }}</th></tr></thead>
 {% for k in t.direction %}{% set ki = loop.index0 %}
 <tr><td>{{ _t.tx(k.label) }}</td>
 {% for v in k.cells %}<td class="n{% if loop.index0 == ki %} diag{% elif not v %} zero{% endif %}">{{ v }}</td>{% endfor %}

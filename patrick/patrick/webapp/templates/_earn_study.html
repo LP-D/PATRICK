@@ -15,8 +15,8 @@
 {% for b in res.blocks %}
     {% if b.type == 'table' %}
     <h4>{{ b.title }}</h4>
-    <div class="table-wrap"><table class="data-table earn-study-table">
-        <thead><tr>{% for c in b.columns %}<th{% if b.kinds[loop.index0] != 'str' %} class="num"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+    <div class="table-wrap"><table class="data-table earn-study-table" aria-label="{{ b.title }}">
+        <thead><tr>{% for c in b.columns %}<th scope="col"{% if b.kinds[loop.index0] != 'str' %} class="num"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for row in b.rows %}
         <tr{% if b.n_col is not none and row[b.n_col] is number and row[b.n_col] < 8 %} class="earn-small-n" title="{{ t('earn_small_n') }}"{% endif %}>

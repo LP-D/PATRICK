@@ -42,10 +42,10 @@
     <p class="td-plan"><b>{{ t('td_plan_title') }} :</b> {{ plan }}</p>
     {% endif %}
     <div class="table-scroll dq-scroll td-scroll">
-    <table class="data-table td-table">
+    <table class="data-table td-table" aria-label="{{ title }}">
         <thead><tr>
-            {% if retrain %}<th class="td-pick-col"></th>{% endif %}
-            <th>{{ t('td_col_target') }}</th><th>{{ t('td_col_horizons') }}</th><th>{{ t('td_col_run') }}</th><th>{{ t('td_col_when') }}</th><th>{{ t('td_col_detail') }}</th><th>{{ t('td_col_state') }}</th>
+            {% if retrain %}<th scope="col" class="td-pick-col"></th>{% endif %}
+            <th scope="col">{{ t('td_col_target') }}</th><th scope="col">{{ t('td_col_horizons') }}</th><th scope="col">{{ t('td_col_run') }}</th><th scope="col">{{ t('td_col_when') }}</th><th scope="col">{{ t('td_col_detail') }}</th><th scope="col">{{ t('td_col_state') }}</th>
         </tr></thead>
         <tbody>
         {% for i in g.lines %}

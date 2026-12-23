@@ -25,5 +25,5 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('news_col_time'), t('news_col_title'), t('news_col_source'), t('news_col_score'), t('news_col_tone'), t('news_col_novelty'),
-               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5], collapse_after=12) }}
+               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5], collapse_after=12, title=t('news_feed_title')) }}
 {% endif %}

@@ -28,8 +28,8 @@
     <p class="adv-why">{{ t('adv_' ~ s.key ~ '_why', **s.facts) }}</p>
     <p class="hint adv-try">{{ t('adv_' ~ s.key ~ '_try', **s.facts) }}</p>
     {% if s.changes %}
-    <table class="data-table adv-changes">
-        <thead><tr><th>{{ t('adv_changes') }}</th><th>{{ t('adv_before') }}</th><th>{{ t('adv_after') }}</th></tr></thead>
+    <table class="data-table adv-changes" aria-label="{{ t('adv_' ~ s.key ~ '_title') }}">
+        <thead><tr><th scope="col">{{ t('adv_changes') }}</th><th scope="col">{{ t('adv_before') }}</th><th scope="col">{{ t('adv_after') }}</th></tr></thead>
         <tbody>
         {% for c in s.changes %}
         <tr><td>{{ t('advf_' ~ c.field) }}</td><td class="pk-mono">{{ val(c.before, t) }}</td><td class="pk-mono"><b>{{ val(c.after, t) }}</b></td></tr>

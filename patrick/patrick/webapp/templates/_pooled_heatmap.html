@@ -3,8 +3,8 @@
 <p class="hint">{{ t('ph_none') }}</p>
 {% else %}
 <div class="table-scroll">
-<table class="data-table ph-grid">
-  <thead><tr><th>{{ t('ph_target') }}</th>{% for h in grid.horizons %}<th class="n">{{ h | hlabel }}</th>{% endfor %}</tr></thead>
+<table class="data-table ph-grid" aria-label="{{ t('ph_title') }}">
+  <thead><tr><th scope="col">{{ t('ph_target') }}</th>{% for h in grid.horizons %}<th scope="col" class="n">{{ h | hlabel }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for r in grid.rows %}
   <tr>

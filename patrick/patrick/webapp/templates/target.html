@@ -185,7 +185,7 @@
 {{ data_table([t('col_horizon'), t('col_scheme'), "PBO", t('tg_col_nb'), t('tg_col_rel2')], pbo_rows,
               t('tg_pbo_none'),
               num_cols=[0, 2, 3],
-              footer=t('tg_pbo_foot')) }}
+              footer=t('tg_pbo_foot'), title=t('tg_pbo_h')) }}
 </section>
 
 <section class="card">
@@ -214,7 +214,7 @@
 {% endfor %}
 {{ data_table([t('col_run'), t('col_horizon'), t('col_scheme'), t('col_status'), t('tg_col_started'), t('col_trials')] + panel_heads(m_labels, panel_keys_for(detail.kind)) + [t('hist_gap_mcc'), t('col_dm_p'), t('cb_col_true'), t('cb_col_pred'), t('ra_col_analysis'), t('tg_col_relaunch')],
               rows, num_cols=[1, 5, 6, 7, 8, 9, 10, 11, 12, 13],
-              footer=t('tg_runs_foot', n=detail.runs | length)) }}
+              footer=t('tg_runs_foot', n=detail.runs | length), title=t('kind_directional')) }}
 </section>
 
 <section class="card" id="shap-waterfall-widget" data-target="{{ target }}">
@@ -276,7 +276,7 @@
 {% endfor %}
 {{ data_table([t('col_run'), t('tg_alpha_bench'), t('col_horizon'), t('col_status'), t('tg_col_started')] + panel_heads(m_labels) + [t('tg_alpha_h_auc'), t('tg_alpha_h_brier')],
               arows, num_cols=[2, 5, 6, 7, 8, 9, 10], collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less'),
-              footer=t('tg_alpha_foot', n=alpha_runs | length)) }}
+              footer=t('tg_alpha_foot', n=alpha_runs | length), title=t('tg_alpha_h')) }}
 </section>
 {% endif %}
 

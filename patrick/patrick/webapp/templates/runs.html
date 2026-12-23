@@ -184,24 +184,24 @@
         <span class="hint" aria-live="polite">{{ t('rn_compare_hint') }}</span>
     </form>
     <div class="table-scroll history-table-wrap">
-    <table class="data-table history-table history-table-rl">
+    <table class="data-table history-table history-table-rl" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
-            <th class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
-            <th class="hc-name">{{ t('dq_col_run') }}</th>
-            <th class="hc-target">{{ t('dq_col_target') }}</th>
-            <th class="hc-algo" title="{{ t('rd_c_algo') }}">{{ t('rlh_col_algo') }}</th>
-            <th class="hc-engine" title="{{ t('rlh_col_engine_tip') }}">{{ t('rlh_col_engine') }}</th>
-            <th class="hc-verdict" title="{{ t('rlh_col_verdict_tip') }}">{{ t('rlh_col_verdict') }}</th>
-            <th class="num hc-sharpe" title="{{ t('rlh_col_oos_tip') }}">{{ t('rlp_k_sharpe') }}</th>
-            <th class="num hc-bh" title="{{ t('rlh_col_bh_tip') }}">{{ t('rlh_col_bh') }}</th>
-            <th class="num hc-gap">{{ t('hist_gap') }}</th>
-            <th class="num headline hc-excess" title="{{ t('rlh_col_excess_tip') }}">{{ t('rlh_col_excess') }}</th>
-            <th class="hc-spark" title="{{ t('rlh_col_curve_tip') }}">{{ t('rlh_col_curve') }}</th>
-            <th class="num hc-share" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
-            <th class="num hc-cost" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
-            <th class="num hc-dsr" title="{{ t('rlp_stat_dsr') }}">DSR</th>
-            <th class="hc-date">{{ t('hist_started') }}</th>
-            <th class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
+            <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
+            <th scope="col" class="hc-name">{{ t('dq_col_run') }}</th>
+            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
+            <th scope="col" class="hc-algo" title="{{ t('rd_c_algo') }}">{{ t('rlh_col_algo') }}</th>
+            <th scope="col" class="hc-engine" title="{{ t('rlh_col_engine_tip') }}">{{ t('rlh_col_engine') }}</th>
+            <th scope="col" class="hc-verdict" title="{{ t('rlh_col_verdict_tip') }}">{{ t('rlh_col_verdict') }}</th>
+            <th scope="col" class="num hc-sharpe" title="{{ t('rlh_col_oos_tip') }}">{{ t('rlp_k_sharpe') }}</th>
+            <th scope="col" class="num hc-bh" title="{{ t('rlh_col_bh_tip') }}">{{ t('rlh_col_bh') }}</th>
+            <th scope="col" class="num hc-gap">{{ t('hist_gap') }}</th>
+            <th scope="col" class="num headline hc-excess" title="{{ t('rlh_col_excess_tip') }}">{{ t('rlh_col_excess') }}</th>
+            <th scope="col" class="hc-spark" title="{{ t('rlh_col_curve_tip') }}">{{ t('rlh_col_curve') }}</th>
+            <th scope="col" class="num hc-share" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
+            <th scope="col" class="num hc-cost" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
+            <th scope="col" class="num hc-dsr" title="{{ t('rlp_stat_dsr') }}">DSR</th>
+            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
+            <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
         <tbody>
         {% for r in section.runs %}
@@ -245,24 +245,24 @@
     </div>
     {% else %}
     <div class="table-scroll history-table-wrap">
-    <table class="data-table history-table history-table-cls">
+    <table class="data-table history-table history-table-cls" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
-            <th class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
-            <th>{{ t('dq_col_run') }}</th>
-            <th class="hc-kind">{{ t('kind_col') }}</th>
-            <th class="hc-target">{{ t('dq_col_target') }}</th>
-            <th class="hc-horizon">{{ t('dq_col_horizon') }}</th>
-            <th class="hc-state">{{ t('dq_col_status') }}</th>
+            <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
+            <th scope="col">{{ t('dq_col_run') }}</th>
+            <th scope="col" class="hc-kind">{{ t('kind_col') }}</th>
+            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
+            <th scope="col" class="hc-horizon">{{ t('dq_col_horizon') }}</th>
+            <th scope="col" class="hc-state">{{ t('dq_col_status') }}</th>
             {# Onglet « Valeur exacte » : le panneau des régresseurs (IC, R² hors échantillon, bon signe, couverture ; ADR 0032). #}
             {% set hist_pk = VALUE_PANEL_KEYS if filter_kind == 'value' else PANEL_KEYS %}
             {{ panel_th(m_labels, 'headline', hist_pk) }}
-            <th class="hc-spark" title="{{ t('hist_col_spark_tip') }}">{{ t('hist_col_spark') }}</th>
-            <th class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
-            <th class="num hc-dm">DM p</th>
-            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
-            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
-            <th class="hc-date">{{ t('hist_started') }}</th>
-            <th class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
+            <th scope="col" class="hc-spark" title="{{ t('hist_col_spark_tip') }}">{{ t('hist_col_spark') }}</th>
+            <th scope="col" class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
+            <th scope="col" class="num hc-dm">DM p</th>
+            <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
+            <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
+            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
+            <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
         <tbody>
         {% for r in section.runs %}

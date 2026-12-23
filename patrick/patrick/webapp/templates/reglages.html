@@ -125,7 +125,7 @@
 {# ------------------------------------------------------------------ données et sauvegardes #}
 <section class="card" id="card-data">
   <div class="card-head"><h2>{{ icon('file') }} {{ t('app_data_title') }}</h2></div>
-  <table class="set-paths">
+  <table class="set-paths" aria-label="{{ t('app_data_title') }}">
     {% for key, label in (('data', 'app_data_dir'), ('logs', 'app_data_logs'), ('backups', 'app_data_backups'), ('install', 'app_data_install')) %}
     <tr>
       <th scope="row">{{ t(label) }}</th>

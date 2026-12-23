@@ -11,5 +11,5 @@
 {% set tone_cell %}{% if it.tone is not none %}<span class="exp-chip {{ cls }}">{{ '%+.2f' | format(it.tone) }}</span>{% else %}<span class="na">—</span>{% endif %}{% endset %}
 {% set _ = out.append([it.known_at_label, it.source | e, title_cell, tone_cell]) %}
 {% endfor %}
-{{ data_table([t('news_col_time'), t('news_col_source'), t('news_col_title'), t('news_col_tone')], out, num_cols=[3], collapse_after=8) }}
+{{ data_table([t('news_col_time'), t('news_col_source'), t('news_col_title'), t('news_col_tone')], out, num_cols=[3], collapse_after=8, title=t('news_central_title')) }}
 {% endif %}

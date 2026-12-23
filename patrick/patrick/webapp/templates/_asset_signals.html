@@ -7,11 +7,11 @@
 {{ empty_state(t('as_no_signal'), t('as_no_signal_hint'), '/ml?profile=quick&target=' ~ (symbol | urlencode), t('es_launch_quick')) }}
 {% else %}
 <div class="table-scroll">
-<table class="data-table as-signals as-signals-two">
+<table class="data-table as-signals as-signals-two" aria-label="{{ t('as_signals_h') }}">
     <thead><tr>
-        <th>{{ t('col_horizon') }}</th><th>{{ t('as_col_signal') }}</th><th>{{ t('as_col_champion') }}</th>
-        <th class="num">{{ t('as_col_live') }}</th><th class="num">{{ t('as_col_dm') }}</th>
-        {% if values %}<th class="num" title="{{ t('as_col_value_tip') }}">{{ t('as_col_value') }}</th>{% endif %}
+        <th scope="col">{{ t('col_horizon') }}</th><th scope="col">{{ t('as_col_signal') }}</th><th scope="col">{{ t('as_col_champion') }}</th>
+        <th scope="col" class="num">{{ t('as_col_live') }}</th><th scope="col" class="num">{{ t('as_col_dm') }}</th>
+        {% if values %}<th scope="col" class="num" title="{{ t('as_col_value_tip') }}">{{ t('as_col_value') }}</th>{% endif %}
     </tr></thead>
     <tbody>
     {% for h in horizons %}{% set c = cells.get(h) %}{% set ch = champions.get(h) %}

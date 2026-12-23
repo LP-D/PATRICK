@@ -44,8 +44,8 @@
   <h2>{{ t('mv_journal') }}</h2>
   {% if movements %}
   <div class="table-scroll">
-  <table class="data-table">
-    <thead><tr><th aria-label="{{ t('mv_drag') }}"></th><th>{{ t('mv_col_date') }}</th><th>{{ t('mv_col_account') }}</th><th>{{ t('kind_col') }}</th><th>{{ t('mv_col_asset') }}</th><th class="num">{{ t('mv_col_qty') }}</th><th class="num">{{ t('mv_col_price') }}</th><th class="num">{{ t('mv_col_amount') }}</th><th>{{ t('mv_col_note') }}</th></tr></thead>
+  <table class="data-table" aria-label="{{ t('mv_journal') }}">
+    <thead><tr><th scope="col" aria-label="{{ t('mv_drag') }}"></th><th scope="col">{{ t('mv_col_date') }}</th><th scope="col">{{ t('mv_col_account') }}</th><th scope="col">{{ t('kind_col') }}</th><th scope="col">{{ t('mv_col_asset') }}</th><th scope="col" class="num">{{ t('mv_col_qty') }}</th><th scope="col" class="num">{{ t('mv_col_price') }}</th><th scope="col" class="num">{{ t('mv_col_amount') }}</th><th scope="col">{{ t('mv_col_note') }}</th></tr></thead>
     <tbody>
     {% for m in movements %}
     {% set acc = by_id[m.account_id] %}

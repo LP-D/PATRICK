@@ -10,6 +10,14 @@ def _s(fr: str, en: str) -> dict[str, str]:
 
 UI_STRINGS: dict[str, dict[str, str]] = {
     # --- gabarits
+    # --- titres de tableau lus par les lecteurs d'écran (CO20)
+    "tbl_auto_selected": _s("Modèles retenus", "Selected models"),
+    "tbl_auto_excluded": _s("Modèles écartés", "Excluded models"),
+    "tbl_auto_retired": _s("Règles retirées", "Retired rules"),
+    "tbl_fund_strategies": _s("Fonds de la catégorie", "Funds in this category"),
+    "js_tbl_drift": _s("Dérive des variables", "Feature drift"),
+    "js_tbl_market": _s("État des marchés", "Market state"),
+    "js_tbl_import": _s("Lignes lues dans le fichier", "Rows read from the file"),
     "day_suffix": _s("j", "d"),
     # --- menu en blocs (barre du haut) et bouton retour en haut
     "nav_mega_trigger": _s("Parcourir", "Browse"),

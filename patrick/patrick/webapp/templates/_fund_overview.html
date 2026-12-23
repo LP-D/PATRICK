@@ -14,19 +14,19 @@
 
 {% macro strategy_table(group_strategies) %}
 <div class="table-scroll">
-  <table class="data-table fund-table">
+  <table class="data-table fund-table" aria-label="{{ t('tbl_fund_strategies') }}">
     <thead>
       <tr>
-        <th>{{ t('fund_col_strategy') }}</th>
-        <th>{{ t('fund_col_wrapper') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_nav') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_pnl') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_gross') }}</th>
-        <th>{{ t('fund_col_verdict') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_exposure') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_leverage') }}</th>
-        <th class="num pk-mono">{{ t('fund_col_positions') }}</th>
-        <th><span class="visually-hidden">{{ t('fund_col_actions') }}</span></th>
+        <th scope="col">{{ t('fund_col_strategy') }}</th>
+        <th scope="col">{{ t('fund_col_wrapper') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_nav') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_pnl') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_gross') }}</th>
+        <th scope="col">{{ t('fund_col_verdict') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_exposure') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_leverage') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_col_positions') }}</th>
+        <th scope="col"><span class="visually-hidden">{{ t('fund_col_actions') }}</span></th>
       </tr>
     </thead>
     <tbody>
@@ -75,17 +75,17 @@
   <div class="card-head"><h2 id="fund-summary-title">{{ t('fund_summary_title') }}</h2></div>
   <p class="hint">{{ t('fund_summary_hint') }}</p>
   <div class="table-scroll">
-    <table class="data-table fund-summary-table">
+    <table class="data-table fund-summary-table" aria-label="{{ t('fund_summary_title') }}">
       <thead>
         <tr>
-          <th>{{ t('fund_col_category') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_n') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_capital') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_nav') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_pnl') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_gross') }}</th>
-          <th class="num pk-mono">{{ t('fund_col_costs') }}</th>
-          <th>{{ t('fund_col_verdict') }}</th>
+          <th scope="col">{{ t('fund_col_category') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_n') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_capital') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_nav') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_pnl') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_gross') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_col_costs') }}</th>
+          <th scope="col">{{ t('fund_col_verdict') }}</th>
         </tr>
       </thead>
       <tbody>

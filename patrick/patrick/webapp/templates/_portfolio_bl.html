@@ -21,6 +21,6 @@
 {% endfor %}
 {{ data_table([t('mv_col_asset'), t('pf_bl_col_ref'), t('pf_bl_col_bl'), t('pf_bl_col_tilt'), t('pf_bl_col_p'), t('pf_bl_col_view'), t('pf_bl_col_conf')],
               bl_rows, num_cols=[1, 2, 3, 4, 5, 6],
-              footer=t('pf_bl_footer', n=bl.n_assets, v=bl.n_views, p=bl.n_probabilities, o=bl.n_obs, d=bl.as_of.strftime('%Y-%m-%d'))) }}
+              footer=t('pf_bl_footer', n=bl.n_assets, v=bl.n_views, p=bl.n_probabilities, o=bl.n_obs, d=bl.as_of.strftime('%Y-%m-%d')), title=t('pf_bl_title')) }}
 <p class="hint">{{ t('pf_bl_caveat') }}</p>
 {% endif %}

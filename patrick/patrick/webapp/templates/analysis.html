@@ -43,7 +43,7 @@
 {% set label = (t('kind_alpha') if r.key == 'alpha' else (t('kind_directional') if r.key in ('directional', 'raw') else (r.key ~ ' j' if title == t('an_by_horizon') else r.key))) %}
 {% set _ = body.append([label, r.n] + panel_cells(r.panel) + [r.champions]) %}
 {% endfor %}
-{{ data_table([keytitle, t('an_col_n_models')] + panel_heads(m_labels) + [t('an_col_champ')], body, num_cols=[1, 2, 3, 4, 5, 6], collapse_after=5, more_label=more, less_label=less) }}
+{{ data_table([keytitle, t('an_col_n_models')] + panel_heads(m_labels) + [t('an_col_champ')], body, num_cols=[1, 2, 3, 4, 5, 6], collapse_after=5, more_label=more, less_label=less, title=title) }}
 </div>
 {% endfor %}
 </div>
@@ -61,7 +61,7 @@
 {% endfor %}
 {{ data_table([t('an_col_feature'), t('an_col_family'), t('an_col_series'), t('an_col_n_models'), t('an_col_targets'), t('an_col_freq'), t('an_col_best')],
               top, num_cols=[3, 4, 5], collapse_after=5, more_label=more, less_label=less,
-              footer=t('an_freq_help')) }}
+              footer=t('an_freq_help'), title=t('an_most_used')) }}
 <h3>{{ t('an_least_used') }}</h3>
 {% set low = [] %}
 {% for f in a.least_used %}
@@ -71,7 +71,7 @@
 {% endfor %}
 {{ data_table([t('an_col_feature'), t('an_col_family'), t('an_col_series'), t('an_col_n_models'), t('an_col_targets'), t('an_col_freq'), t('an_col_best')],
               low, num_cols=[3, 4, 5], collapse_after=5, more_label=more, less_label=less,
-              footer=t('an_least_help', n=a.n_single)) }}
+              footer=t('an_least_help', n=a.n_single), title=t('an_least_used')) }}
 </section>
 
 <section class="card" id="series">
@@ -82,7 +82,7 @@
 {% set _ = srows.append(['<span title="' ~ s.series ~ '">' ~ (s.series | iname_h) ~ '</span>', s.n_models, s.n_features, s.n_targets, ((s.best_panel.AUC_dir | pmfmt('AUC_dir')) ~ ' · ' ~ (s.best_panel.Brier_up | pmfmt('Brier_up'))) if s.best_panel else '—']) %}
 {% endfor %}
 {{ data_table([t('dq_col_series'), t('an_col_n_models'), t('an_col_n_features'), t('an_col_targets'), t('an_col_best')], srows,
-              num_cols=[1, 2, 3, 4], collapse_after=5, more_label=more, less_label=less) }}
+              num_cols=[1, 2, 3, 4], collapse_after=5, more_label=more, less_label=less, title=t('an_series')) }}
 <h3>{{ t('an_unused') }} <span class="hint">({{ a.unused_series | length }})</span></h3>
 <p class="hint">{{ t('an_unused_hint') }}</p>
 <details class="fold-more"><summary>{{ t('an_unused_show') }}</summary>
@@ -112,6 +112,6 @@
     ('<span title="' ~ m.asset ~ '">' ~ (m.asset | iname_h) ~ '</span>'), m.horizon ~ ' j', m.algo, m.n_features] + panel_cells(m.panel) + [('★' if m.champion else '')]) %}
 {% endfor %}
 {{ data_table([t('dq_col_run'), t('kind_col'), t('dq_col_target'), t('dq_col_horizon'), t('an_col_algo'), t('an_col_n')] + panel_heads(m_labels) + [t('an_col_champ')], mrows,
-              num_cols=[5, 6, 7, 8, 9], collapse_after=5, more_label=more, less_label=less) }}
+              num_cols=[5, 6, 7, 8, 9], collapse_after=5, more_label=more, less_label=less, title=t('an_model_list')) }}
 </section>
 {% endblock %}

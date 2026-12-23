@@ -2,10 +2,10 @@
 <h2>{{ t('earn_confirm_title') }}</h2>
 <p class="hint">{{ t('earn_confirm_hint') }}</p>
 <form id="earn-confirm" data-batch="{{ batch.batch_id }}" autocomplete="off">
-<div class="table-wrap"><table class="data-table earn-confirm-table">
+<div class="table-wrap"><table class="data-table earn-confirm-table" aria-label="{{ t('earn_confirm_title') }}">
     <thead><tr>
-        <th>{{ t('earn_col_in') }}</th><th>{{ t('earn_col_day') }}</th><th>{{ t('earn_col_name') }}</th><th>{{ t('earn_col_symbol') }}</th>
-        <th>{{ t('earn_col_adr') }}</th><th>{{ t('earn_col_timing') }}</th><th>{{ t('earn_col_check') }}</th>
+        <th scope="col">{{ t('earn_col_in') }}</th><th scope="col">{{ t('earn_col_day') }}</th><th scope="col">{{ t('earn_col_name') }}</th><th scope="col">{{ t('earn_col_symbol') }}</th>
+        <th scope="col">{{ t('earn_col_adr') }}</th><th scope="col">{{ t('earn_col_timing') }}</th><th scope="col">{{ t('earn_col_check') }}</th>
     </tr></thead>
     <tbody>
     {% for it in items %}

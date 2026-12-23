@@ -61,7 +61,7 @@
 {# `collapse_after` : au-delà de N lignes, le reste est replié derrière une flèche (« ▾ 7 de plus »), jamais un grand
    tableau d'emblée. `more_label` / `less_label` portent la traduction : un macro importé ne voit pas `t()`. `{n}` est
    remplacé par le nombre de lignes repliées. `static/rows.js` gère le clic. #}
-{% macro data_table(headers, rows, empty_message=none, row_classes=none, num_cols=none, footer=none, collapse_after=none, more_label=none, less_label=none) %}
+{% macro data_table(headers, rows, empty_message=none, row_classes=none, num_cols=none, footer=none, collapse_after=none, more_label=none, less_label=none, title=none) %}
 {# `ui_t` : traduction dans la langue de la requête (global de l'application) ; absent d'un environnement Jinja nu, d'où les replis anglais. #}
 {% set more_label = more_label if more_label is not none else (ui_t('rows_more') if ui_t is defined else '{n} more') %}
 {% set less_label = less_label if less_label is not none else (ui_t('rows_less') if ui_t is defined else 'Collapse') %}
@@ -69,8 +69,8 @@
 {% set nc = num_cols or [] %}
 {% set limit = collapse_after if (collapse_after and rows | length > collapse_after + 1) else none %}
 <div class="table-scroll">
-<table class="data-table{% if limit %} has-collapsible-rows{% endif %}">
-<thead><tr>{% for h in headers %}<th{% if loop.index0 in nc %} class="num pk-mono"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
+<table class="data-table{% if limit %} has-collapsible-rows{% endif %}"{% if title %} aria-label="{{ title }}"{% endif %}>
+<thead><tr>{% for h in headers %}<th scope="col"{% if loop.index0 in nc %} class="num pk-mono"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for row in rows %}
 <tr class="{{ row_classes[loop.index0] if row_classes else '' }}"{% if limit and loop.index0 >= limit %} data-extra hidden{% endif %}>{% for cell in row %}{# une date (AAAA-MM-JJ[ HH:MM[:SS]]) ne se coupe jamais en deux lignes #}{% set is_date = cell is string and ((cell | length in (10, 16, 19) and cell[4:5] == '-' and cell[:4].isdigit() and cell[7:8] == '-') or cell.startswith('<time class="rel-time"')) %}<td{% if loop.index0 in nc %} class="num pk-mono{% if is_date %} nowrap{% endif %}"{% elif is_date %} class="nowrap"{% endif %}>{{ cell | safe }}</td>{% endfor %}</tr>
@@ -97,8 +97,8 @@
 <div class="fold-block">
 <h4 class="fold-block-title">{{ labels['split_' ~ block.split] or block.split }} <span class="hint">· {{ block.folds | length }} {{ labels.folds_word }}</span></h4>
 <div class="table-scroll">
-<table class="data-table fold-table{% if block.folds | length > collapse_after + 1 %} has-collapsible-rows{% endif %}">
-<thead><tr><th>{{ labels.fold }}</th>{% for m in names %}<th class="num pk-mono{% if loop.index0 < 4 %} headline{% endif %}" title="{{ labels.get('metric_' ~ m, m) }}">{{ m }}</th>{% endfor %}</tr></thead>
+<table class="data-table fold-table{% if block.folds | length > collapse_after + 1 %} has-collapsible-rows{% endif %}" aria-label="{{ labels['split_' ~ block.split] or block.split }}">
+<thead><tr><th scope="col">{{ labels.fold }}</th>{% for m in names %}<th scope="col" class="num pk-mono{% if loop.index0 < 4 %} headline{% endif %}" title="{{ labels.get('metric_' ~ m, m) }}">{{ m }}</th>{% endfor %}</tr></thead>
 <tbody>
 <tr class="fold-mean"><th scope="row">{{ labels.mean }}</th>{% for m in names %}<td class="num pk-mono{% if loop.index0 < 4 %} headline{% endif %}">{{ '%.4f' | format(block.mean[m]) if block.mean[m] is not none else '—' }}</td>{% endfor %}</tr>
 {% set limit = collapse_after if block.folds | length > collapse_after + 1 else none %}
@@ -132,7 +132,7 @@
 {% endmacro %}
 
 {# En-têtes et cellules du panneau dans un tableau écrit à la main (`<table>`), quand `data_table` ne convient pas. `p` : `{métrique: valeur}`. #}
-{% macro panel_th(labels, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<th class="num {{ cls }}{% if cls %} hc-m{{ loop.index }}{% endif %}" title="{{ labels.get('metric_' ~ key, key) }}">{{ labels.get('pm_' ~ key, key) }}</th>{% endfor %}{% endmacro %}
+{% macro panel_th(labels, cls='', keys=None) %}{% for key in (keys or PANEL_KEYS) %}<th scope="col" class="num {{ cls }}{% if cls %} hc-m{{ loop.index }}{% endif %}" title="{{ labels.get('metric_' ~ key, key) }}">{{ labels.get('pm_' ~ key, key) }}</th>{% endfor %}{% endmacro %}
 {# Écart du modèle à la persistance (« le prochain mouvement répète le dernier ») en MCC, mêmes folds de test : la référence de
    l'Historique et de la fiche cible depuis que le F1 n'y figure plus (ADR 0023). #}
 {% macro mcc_gap(p, bench) %}{% set mcc = p.get('MCC_4cls') if p else none %}{% if mcc is not none and bench is not none %}<span class="{{ 'pos' if mcc >= bench else 'neg' }}">{{ '%+.3f' | format(mcc - bench) }}</span>{% else %}—{% endif %}{% endmacro %}

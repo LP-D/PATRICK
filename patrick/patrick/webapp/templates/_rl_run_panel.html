@@ -18,9 +18,9 @@
     <span class="hint">{{ t('rlp_rd_leak_' ~ rd.leak) if rd.leak else t('rlp_rd_' ~ rd.verdict ~ '_tip') }}</span></p>
 {% endif %}
 {% if view.done %}
-<table class="data-table rp-table">
+<table class="data-table rp-table" aria-label="{{ t('rlp_results_title') }}">
     <thead><tr>
-        <th></th><th class="num">{{ t('rlp_k_sharpe') }}</th><th class="num">{{ t('rlp_k_total') }}</th><th class="num">{{ t('rlp_k_maxdd') }}</th>
+        <th scope="col"></th><th scope="col" class="num">{{ t('rlp_k_sharpe') }}</th><th scope="col" class="num">{{ t('rlp_k_total') }}</th><th scope="col" class="num">{{ t('rlp_k_maxdd') }}</th>
     </tr></thead>
     <tbody>
     {% for label_key, m in view.lines %}

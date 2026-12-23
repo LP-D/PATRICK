@@ -6,10 +6,10 @@
 <p class="page-subtitle">{{ t('hyp_subtitle') }}</p>
 <p class="hint">{{ t('hyp_counts') }} : {{ counts.confirmed }} {{ t('hyp_v_confirmed') }}, {{ counts.refuted }} {{ t('hyp_v_refuted') }}, {{ counts.pending }} {{ t('hyp_v_pending') }}</p>
 {% if rows %}
-<table class="data-table">
+<table class="data-table" aria-label="{{ t('hyp_title') }}">
     <thead><tr>
-        <th>{{ t('hyp_col_registered') }}</th><th>{{ t('hyp_col_run') }}</th><th>{{ t('hyp_col_hypothesis') }}</th>
-        <th>{{ t('hyp_col_criterion') }}</th><th>{{ t('hyp_col_value') }}</th><th>{{ t('hyp_col_verdict') }}</th>
+        <th scope="col">{{ t('hyp_col_registered') }}</th><th scope="col">{{ t('hyp_col_run') }}</th><th scope="col">{{ t('hyp_col_hypothesis') }}</th>
+        <th scope="col">{{ t('hyp_col_criterion') }}</th><th scope="col">{{ t('hyp_col_value') }}</th><th scope="col">{{ t('hyp_col_verdict') }}</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}
