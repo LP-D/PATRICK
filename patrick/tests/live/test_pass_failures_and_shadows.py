@@ -188,10 +188,26 @@ def test_the_open_app_predicts_and_promotes_the_shadows_like_the_night(monkeypat
     monkeypatch.setattr(refresh, "run_shadow_predictions", lambda db_path=None, **kw: (order.append(("ombres", "pace" in kw)), {"n": 1})[1])
     monkeypatch.setattr(refresh, "promote_shadows", lambda db_path=None: (order.append("promotion"), [])[1])
     monkeypatch.setattr(refresh, "replace_legacy_champions", lambda db_path=None: (order.append("anciens"), [])[1])
-    for name in ("refresh_pooled_signal", "refresh_metric_panel", "write_weekly_report", "refresh_predictions_snapshot"):
+    for name in ("refresh_pooled_signal", "refresh_metric_panel", "write_weekly_report"):
         monkeypatch.setattr(refresh, name, lambda db_path=None: None)
+    monkeypatch.setattr(refresh, "refresh_predictions_snapshot", lambda db_path=None: order.append(("tableau", refresh.refresh_status()["running"])))
+    shadows = [("ombres", True), "promotion", "anciens"]
     refresh._refresh_once(str(tmp_path / "p.db"))
-    assert order == ["champions", "fonds", ("ombres", True), "promotion", "anciens"]
+    assert order == ["champions", "fonds", ("tableau", True), *shadows], "le tableau des prédictions n'attend pas les ombres"
+
+    order.clear()
+    monkeypatch.setattr(refresh, "useless_pass", lambda candidates, db_path=None: {"why": "recent", "finished_at": NOW.isoformat()})
+    refresh._refresh_once(str(tmp_path / "p.db"))
+    assert order == shadows, "la nuit a fait les champions mais peut avoir reporté les ombres"
+    order.clear()
+    monkeypatch.setattr(refresh, "useless_pass", lambda candidates, db_path=None: {"why": "running", "pid": 1})
+    refresh._refresh_once(str(tmp_path / "p.db"))
+    assert order == []
+
+    monkeypatch.setattr(refresh, "useless_pass", lambda candidates, db_path=None: None)
+    monkeypatch.setattr(refresh, "promote_shadows", lambda db_path=None: [{"target": "AAA", "horizon": 1, "run_id": "s", "replaced": "c"}])
+    refresh._refresh_once(str(tmp_path / "p.db"))
+    assert order[-1] == ("tableau", False), "un nouveau champion : le tableau est refait"
 
 
 def test_two_processes_never_promote_at_the_same_time(world, monkeypatch, caplog):

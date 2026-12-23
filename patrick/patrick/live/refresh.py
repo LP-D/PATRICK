@@ -1134,6 +1134,8 @@ def _refresh_once(db_path: str | None = None) -> None:
     if other is not None:
         logger.info("passe live non refaite : une autre passe est %s ; %s=0 pour forcer.", describe_pass(other), ENV_MIN_GAP_H)
         _adopt_pass(other)
+        if other["why"] != "running":
+            _app_shadow_round(db_path)           # la nuit a pu finir les champions et reporter les ombres à son heure limite
         return
     with _state_lock:
         _state.update(running=True, done=0, failed=0, judged=0, judged_right=0, total=len(candidates),
@@ -1160,8 +1162,6 @@ def _refresh_once(db_path: str | None = None) -> None:
                 aborted = getattr(predict(rest), "aborted", None)
             with _state_lock:
                 figures.update({k: _state[k] for k in _FIGURES}, completed=not aborted)      # un disque plein ne compte pas comme une passe faite
-        if not aborted:
-            shadow_round(db_path, pace=priority.wait_for_idle)       # CO28 : les ombres n'attendent plus la nuit, qui les reporte à son heure limite
         refresh_pooled_signal(db_path)
         refresh_metric_panel(db_path)
         write_weekly_report(db_path)
@@ -1169,6 +1169,16 @@ def _refresh_once(db_path: str | None = None) -> None:
     finally:
         with _state_lock:
             _state.update(running=False, finished_at=datetime.now(UTC).isoformat())
+    if not aborted:
+        _app_shadow_round(db_path)
+
+
+def _app_shadow_round(db_path: str | None) -> None:
+    """CO28 : les ombres après tout le reste (une à deux heures de calcul, invisibles à l'écran) ; le tableau des prédictions n'est refait que si
+    un champion a changé."""
+    done = shadow_round(db_path, pace=priority.wait_for_idle)
+    if done["promoted"] or done["replaced"]:
+        refresh_predictions_snapshot(db_path)
 
 
 def _refresh_loop(db_path: str | None = None) -> None:
