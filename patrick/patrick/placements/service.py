@@ -298,10 +298,12 @@ def analyse(navs: pd.DataFrame, labels: dict[str, str], cash: str | None, params
     best = next((pf for pf in portfolios if pf["id"] == best_id), None)
     if best is not None:
         w_best = _weights_series(best, last_panel)
+        euro = list(params.euro_keys)
+        paths = projection.draw_paths(last_panel, w_best, euro, params.horizon_years, best["expected"], n=1500)      # OP36 : tirées une fois
         for kind in envelopes.ENVELOPES:
             env = params.envelope if kind == params.envelope.get("kind") else envelopes.normalise(kind)
-            pr = projection.project(last_panel, w_best, list(params.euro_keys), env, _contrib(params), params.horizon_years,
-                                    target_annual=best["expected"], n=1500, couple=params.couple)
+            pr = projection.project(last_panel, w_best, euro, env, _contrib(params), params.horizon_years, target_annual=best["expected"],
+                                    couple=params.couple, paths=paths, with_needed=False)
             envelope_compare.append({"kind": kind, "net": pr["net"], "taxes_median": pr["taxes_median"], "fees_median": pr["fees_median"],
                                      "abondement": pr["abondement"], "tax_saving_entry": pr["tax_saving_entry"], "prob_goal": pr["prob_goal"]})
 

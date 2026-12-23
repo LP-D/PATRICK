@@ -25,6 +25,7 @@ from patrick.placements import (
     service,
     stats,
     store,
+    tax_rules,
 )
 from patrick.tabular import detect, reader
 from patrick.webapp.i18n import core as i18n
@@ -198,7 +199,7 @@ def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Reque
     @app.get("/api/placements/catalog")
     def catalog():
         """Enveloppes et leurs paramètres par défaut, catégories, rôles et types de valeurs reconnus (pour les formulaires de la page)."""
-        return {"envelopes": envelopes.ENVELOPES, "bounds": envelopes.BOUNDS, "categories": list(envelopes.CATEGORIES), "roles": list(envelopes.ROLES),
+        return {"envelopes": envelopes.ENVELOPES, "rules": tax_rules.RULES, "bounds": envelopes.BOUNDS, "categories": list(envelopes.CATEGORIES), "roles": list(envelopes.ROLES),
                 "kinds": list(detect.KINDS), "objectives": list(optimize.OBJECTIVES), "default_objectives": list(optimize.DEFAULT_OBJECTIVES),
                 "max_horizon": service.MAX_HORIZON, "contrib_defaults": envelopes.CONTRIB_DEFAULTS}
 

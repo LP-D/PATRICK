@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import copy
 
+import numpy as np
+
 PASS_2026 = 48_060.0
 PS_2026 = 18.6
 PS_LIFE = 17.2
@@ -141,3 +143,15 @@ def exit_tax(gains: float, contributions_total: float, years: float, env: dict, 
     if env.get("deductible"):
         ir += contributions_total * env["tmi_out"] / 100
     return {"ps": ps, "ir": ir, "total": ps + ir}
+
+
+def exit_tax_paths(gains: np.ndarray, contributions_total: float, years: float, env: dict, already_taxed: np.ndarray, couple: bool = False) -> np.ndarray:
+    """Le total d'`exit_tax` pour toutes les trajectoires d'un coup (mêmes opérations dans le même ordre, donc mêmes nombres)."""
+    g = np.maximum(gains, 0.0)
+    ps = np.maximum(g - already_taxed, 0.0) * env["ps_exit"] / 100
+    after = years >= env["years_threshold"] and env["years_threshold"] > 0
+    allowance = env["allowance"] * (2 if couple else 1) if after else 0.0
+    ir = np.maximum(g - allowance, 0.0) * (env["ir_after"] if after else env["ir_before"]) / 100
+    if env.get("deductible"):
+        ir = ir + contributions_total * env["tmi_out"] / 100
+    return ps + ir

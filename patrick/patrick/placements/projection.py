@@ -14,6 +14,7 @@ calcule le taux de rendement interne (TRI, pondéré par les montants). `frontie
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -109,30 +110,67 @@ def _q(x: np.ndarray) -> dict:
     return {f"p{q:02d}": float(np.percentile(x, q)) for q in QUANTILES}
 
 
-def project(panel: pd.DataFrame, w: pd.Series, euro_keys: list[str], env: dict, contrib: dict, years: int, target_annual: float | None = None,
-            n: int = 3000, seed: int = 5, couple: bool = False) -> dict:
+def fee_check(env: dict, contrib: dict, years: int, euro_share: float, expected: float) -> dict:
+    """Frais de l'enveloppe par an face au rendement attendu (CO35) : frais de gestion sur la part hors fonds en euros, plus frais d'entrée
+    répartis sur la durée moyenne de placement des versements. Les frais des supports sont déjà dans leurs valeurs."""
+    months = years * FREQ
+    growth = 1 + contrib["growth"] / 100
+    paid, held = contrib["initial"], contrib["initial"] * months
+    for m in range(1, months + 1):
+        amount = (contrib["monthly"] + (contrib["yearly"] if m % FREQ == 0 else 0.0)) * growth ** ((m - 1) // FREQ)
+        paid += amount
+        held += amount * (months - m)
+    mean_years = held / paid / FREQ if paid > 0 and held > 0 else years
+    annual = env["mgmt_fee"] / 100 * (1 - euro_share) + env["entry_fee"] / 100 / mean_years
+    return {"annual_fee": annual, "expected": expected, "mean_years": mean_years, "exceeds": bool(annual > 0 and annual >= expected)}
+
+
+@dataclass(frozen=True)
+class Paths:
+    """Trajectoires mensuelles d'une allocation : elles ne dépendent ni de l'enveloppe ni des versements (OP36)."""
+
+    port: np.ndarray             # rendements mensuels observés du portefeuille
+    port_paths: np.ndarray       # (n, mois)
+    euro_paths: np.ndarray       # part qui vient du fonds en euros
+    euro_share: float
+    months: int
+
+
+def draw_paths(panel: pd.DataFrame, w: pd.Series, euro_keys: list[str], years: int, target_annual: float | None = None, n: int = 3000,
+               seed: int = 5) -> Paths:
     months = years * FREQ
     w = w.reindex(panel.columns).fillna(0.0)
     R = panel.to_numpy(dtype=float)
     port = R @ w.to_numpy()
     euro_mask = np.array([c in euro_keys for c in panel.columns])
     euro = R[:, euro_mask] @ w.to_numpy()[euro_mask] if euro_mask.any() else np.zeros(len(R))
-    euro_share = float(w[euro_mask].sum()) if euro_mask.any() else 0.0
     idx = block_indices(len(R), months, n, seed=seed)
-    shift = recentre_shift(port, target_annual)
-    port_paths = (1 + port[idx]) * math.exp(shift) - 1
-    euro_paths = euro[idx]
+    return Paths(port, (1 + port[idx]) * math.exp(recentre_shift(port, target_annual)) - 1, euro[idx],
+                 float(w[euro_mask].sum()) if euro_mask.any() else 0.0, months)
+
+
+def project(panel: pd.DataFrame, w: pd.Series, euro_keys: list[str], env: dict, contrib: dict, years: int, target_annual: float | None = None,
+            n: int = 3000, seed: int = 5, couple: bool = False, paths: Paths | None = None, with_needed: bool = True) -> dict:
+    """`paths` : trajectoires déjà tirées par `draw_paths` avec les mêmes panel, poids, durée, rendement visé, nombre et graine ; une
+    comparaison d'enveloppes ne les tire alors qu'une fois."""
+    paths = paths or draw_paths(panel, w, euro_keys, years, target_annual, n, seed)
+    port, port_paths, euro_paths, euro_share, months = paths.port, paths.port_paths, paths.euro_paths, paths.euro_share, paths.months
     sim = simulate(port_paths, euro_paths, euro_share, env, contrib, months, track_quantiles=True)
-    free = simulate(port_paths, euro_paths, euro_share, env, contrib, months, charge_fees=False)
+    free = simulate(port_paths, euro_paths, euro_share, env, contrib, months, charge_fees=False, track_quantiles=True)
     W = sim["W"]
     base = sim["invested"] + sim["abond"]
     gains = W - base
-    taxes = np.array([envelopes.exit_tax(g, sim["invested"], years, env, t, couple)["total"] for g, t in zip(gains, sim["taxed"], strict=True)])
+    taxes = envelopes.exit_tax_paths(gains, sim["invested"], years, env, sim["taxed"], couple)
     net = W - taxes
     goal = contrib.get("goal") or 0.0
-    needed = monthly_needed(port_paths, euro_paths, euro_share, env, contrib, months, years, goal, couple) if goal > 0 else None
+    needed = monthly_needed(port_paths, euro_paths, euro_share, env, contrib, months, years, goal, couple) if goal > 0 and with_needed else None
     # Éventail MENSUEL (un point par mois, plus précis que la fin de chaque année) ; `fan_step` le dit aux lecteurs.
     fan = {f"p{q:02d}": [float(contrib["initial"])] + [round(float(row[i]), 2) for row in sim["monthly_q"]] for i, q in enumerate(QUANTILES)}
+    # Coût cumulé des frais (AF39) : médiane sans frais moins médiane avec frais, à la fin de chaque mois (`None` sans frais).
+    mid = QUANTILES.index(50)
+    fee_cost = ([0.0, *(round(float(a[mid] - b[mid]), 2) for a, b in zip(free["monthly_q"], sim["monthly_q"], strict=True))]
+                if env["entry_fee"] or env["mgmt_fee"] else None)
+    expected = target_annual if target_annual is not None else math.exp(float(np.mean(np.log1p(port))) * FREQ) - 1
     saving = sim["invested"] * env["tmi_in"] / 100 if env.get("deductible") else 0.0
     return {
         "years": years, "invested": sim["invested"], "abondement": sim["abond"], "gross": _q(W), "net": _q(net),
@@ -142,14 +180,14 @@ def project(panel: pd.DataFrame, w: pd.Series, euro_keys: list[str], env: dict, 
         "net_irr_median": irr_constant(contrib, years, float(np.median(net))), "fan": fan, "fan_step": "month",
         "centering": "prudent" if target_annual is not None else "historique",
         "dist_net": distribution(net),
-        "monthly_needed": needed,
+        "monthly_needed": needed, "fee_cost": fee_cost, "fee_check": fee_check(env, contrib, years, euro_share, expected),
     }
 
 
 def _prob_goal(port_paths, euro_paths, euro_share, env, contrib, months, years, goal, couple) -> float:
     sim = simulate(port_paths, euro_paths, euro_share, env, contrib, months)
     gains = sim["W"] - sim["invested"] - sim["abond"]
-    taxes = np.array([envelopes.exit_tax(g, sim["invested"], years, env, t, couple)["total"] for g, t in zip(gains, sim["taxed"], strict=True)])
+    taxes = envelopes.exit_tax_paths(gains, sim["invested"], years, env, sim["taxed"], couple)
     return float(((sim["W"] - taxes) >= goal).mean())
 
 
