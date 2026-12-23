@@ -149,3 +149,15 @@ def test_launch_page_shows_the_file_in_both_languages(monkeypatch, store, tmp_pa
     for lang, word in (("fr", "Délai de publication"), ("en", "Publication delay")):
         page = TestClient(app).get(f"/launch?lang={lang}").text
         assert 'name="user_series" value="user_pmi"' in page and word in page
+
+
+def test_a_relaunch_by_the_server_keeps_the_ticked_file(monkeypatch, store):
+    """« Runs conseillés » : la vue est soumise sans navigateur, le fichier coché et son délai doivent suivre."""
+    from patrick.webapp import forms
+    monkeypatch.setenv("PATRICK_STORE_ROOT", store.root)
+    base = forms.default_config_dict()
+    base["universe"]["user_series"] = {"user_pmi": 5}
+    config, errors = forms.build_config_dict(forms.FormFromView(forms.to_view(base)), target_symbol="^GSPC", name="t")
+    assert not errors and config["universe"]["user_series"] == {"user_pmi": 5}
+    config, _ = forms.build_config_dict(forms.FormFromView(forms.to_view(forms.default_config_dict())), target_symbol="^GSPC", name="t")
+    assert "user_series" not in config["universe"]

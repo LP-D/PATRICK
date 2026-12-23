@@ -974,6 +974,11 @@ class FormFromView:
             elif key == "regime_threshold_values":
                 self._set("regime_threshold_lo", value[0])
                 self._set("regime_threshold_hi", value[1])
+            elif key == "user_files":                                    # IM18 : une case par fichier importé, et son délai
+                for f in value:
+                    self._set(f"user_lag_{f['key']}", f["lag"])
+                    if f["checked"]:
+                        self._values.setdefault("user_series", []).append(f["key"])
             elif isinstance(value, bool):
                 if value:
                     self._values[key] = ["on"]
