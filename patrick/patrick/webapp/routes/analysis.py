@@ -336,6 +336,23 @@ def register(app: FastAPI, templates, context) -> None:
         data = await run_in_threadpool(_cached, f"stat_health:{alpha}", work)
         return templates.TemplateResponse(request, "_stat_health.html", {**context(request), "sh": data})
 
+    @app.get("/fragments/stat-evidence", response_class=HTMLResponse)
+    async def stat_evidence_fragment(request: Request):
+        """QT20, QT21, QT23 (lot J) : lectures d'ensemble des preuves, sans effet sur aucune décision."""
+        from patrick.config import asset_classes
+        from patrick.tracking import evidence_overview
+        from patrick.webapp import forms
+
+        def work():
+            class_of = {s: asset_classes.class_of_group(g) or evidence_overview.OTHER_CLASS for g, items in forms.TARGET_GROUPS.items() for s, _ in items}
+            conn = trackdb.connect()
+            try:
+                return evidence_overview.overview(conn, class_of)
+            finally:
+                conn.close()
+        data = await run_in_threadpool(_cached, "stat_evidence", work)
+        return templates.TemplateResponse(request, "_stat_evidence.html", {**context(request), "ev": data})
+
     @app.get("/api/garde-fous/summary")
     async def guardrails_summary():
         def work():

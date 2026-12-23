@@ -191,18 +191,22 @@ def holdout_shift(rows: Iterable[tuple[str, float, float]], horizon: int, level:
     quelle : l'écart contient à la fois la chance du gagnant et le changement de marché, il ne les sépare pas."""
     from scipy import stats
 
-    per_day: dict[str, list[float]] = defaultdict(list)
-    n, live, held = 0, 0.0, 0.0
+    per_day: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    n = 0
     for day, hit, holdout in rows:
-        per_day[day].append(float(hit) - float(holdout))
-        n, live, held = n + 1, live + float(hit), held + float(holdout)
+        per_day[day].append((float(hit), float(holdout)))
+        n += 1
     days = len(per_day)
     n_eff = days / max(1, horizon)
-    out = {"horizon": horizon, "n": n, "days": days, "n_eff": round(n_eff, 1), "measurable": n_eff >= MIN_EFFECTIVE, "live": live / n if n else None,
-           "holdout": held / n if n else None, "shift": None, "lo": None, "hi": None}
+    out = {"horizon": horizon, "n": n, "days": days, "n_eff": round(n_eff, 1), "measurable": n_eff >= MIN_EFFECTIVE, "live": None, "holdout": None,
+           "shift": None, "lo": None, "hi": None}
+    if not days:
+        return out
+    lives, helds = ([sum(x[k] for x in v) / len(v) for v in per_day.values()] for k in (0, 1))      # un jour = une voix, comme l'écart
+    out.update(live=sum(lives) / days, holdout=sum(helds) / days)
     if not out["measurable"]:
         return out
-    daily = [sum(v) / len(v) for v in per_day.values()]
+    daily = [a - b for a, b in zip(lives, helds, strict=True)]
     mean = sum(daily) / days
     sd = math.sqrt(sum((x - mean) ** 2 for x in daily) / (days - 1))
     half = float(stats.t.ppf(0.5 + level / 2, max(1.0, n_eff - 1))) * max(sd, SD_FLOOR) / math.sqrt(n_eff)
