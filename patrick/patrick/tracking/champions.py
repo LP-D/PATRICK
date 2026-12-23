@@ -550,3 +550,16 @@ def list_archive(conn: sqlite3.Connection, target: str | None = None, horizon: i
     keys = ("archive_id", "target", "horizon", "run_id", "role", "decided_at", "algo", "n_features",
             "wf_metrics_json", "duel_json")
     return [dict(zip(keys, r, strict=False)) for r in conn.execute(sql, params).fetchall()]
+
+
+def training_data_end(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, str]:
+    """AM28 (lot J, 2026-12-23) : `{essai: dernier jour appris}` (AAAA-MM-JJ). Le modèle exporté est réajusté sur tout l'historique étiqueté, contrôle
+    final compris (`tracking/export.py`) : la dernière ligne du contrôle final est donc la dernière que le modèle a apprise. L'âge du run
+    ne le dit pas : à 30 jours d'horizon, un modèle entraîné hier s'arrête un mois et demi plus tôt. Absent sans contrôle final."""
+    out: dict[int, str] = {}
+    for trial_id in trial_ids:
+        row = conn.execute("SELECT ts FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? AND split = 'holdout' "
+                           "ORDER BY ts DESC LIMIT 1", (trial_id,)).fetchone()
+        if row and row[0]:
+            out[trial_id] = str(row[0])[:10]
+    return out

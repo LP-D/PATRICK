@@ -21,6 +21,8 @@ MODELS_REGISTRY_STRINGS: dict[str, dict[str, str]] = {
     "am_c_versions": _s("Versions", "Versions"),
     "am_c_live": _s("Live (jugés · réussite)", "Live (judged · hit rate)"),
     "am_c_age": _s("Âge", "Age"),
+    "am_c_data_age": _s("Âge des données", "Data age"),
+    "am_data_end": _s("Dernier jour appris : {d}", "Last day learned: {d}"),
     "am_c_file": _s("Fichier", "File"),
     "am_file_ok": _s("présent", "present"), "am_file_missing": _s("absent", "missing"),
     "am_rows": _s("{n} modèles affichés sur {total}.", "{n} models shown out of {total}."),

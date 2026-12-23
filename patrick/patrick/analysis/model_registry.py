@@ -11,7 +11,7 @@ import json
 import math
 import os
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from patrick.analysis import stats_core as sc
 from patrick.tracking import champions, live_rows
@@ -75,7 +75,7 @@ def overview(conn: sqlite3.Connection) -> dict:
         chosen[key] = {**(pick or vs[0]), "implicit": pick is None, "reason": c["reason"] if pick and c else "implicit_latest",
                        "promoted_at": c["promoted_at"] if pick and c else None}
     tids = [v["trial_id"] for v in chosen.values()]
-    met, live = _metrics(conn, tids), _live(conn, tids)
+    met, live, learned = _metrics(conn, tids), _live(conn, tids), champions.training_data_end(conn, tids)
     targets = sorted({k[0] for k in chosen})
     horizons = sorted({k[1] for k in chosen})
     badges = history.drift_badges(conn, targets, horizons) if chosen else {}
@@ -89,7 +89,9 @@ def overview(conn: sqlite3.Connection) -> dict:
                 age = (today - datetime.fromisoformat((v.get("finished_at") or v["started_at"]).replace(" ", "T")).replace(tzinfo=UTC)).days
             except ValueError:
                 age = None
-        items.append({"target": key[0], "horizon": key[1], "run_id": v["run_id"], "algo": v["algo"], "sampler": v["sampler"], "n_features": v["n_features"],
+        data_end = learned.get(v["trial_id"])
+        items.append({"data_end": data_end, "data_age_days": (today.date() - date.fromisoformat(data_end)).days if data_end else None,
+                      "target": key[0], "horizon": key[1], "run_id": v["run_id"], "algo": v["algo"], "sampler": v["sampler"], "n_features": v["n_features"],
                       "implicit": v["implicit"], "reason": v["reason"], "promoted_at": v["promoted_at"], "n_versions": len(versions[key]),
                       **_panels(m),
                       "live_n": lv["n"], "live_judged": lv["judged"], "live_hit": (lv["hits"] / lv["judged"]) if lv["judged"] else None,

@@ -30,6 +30,7 @@
             { key: "live_judged", label: "am_c_live", num: true, cell: function (r) { return r.live_judged ? r.live_judged + " · " + pct(r.live_hit, 0) : "—"; }, sort: function (r) { return r.live_judged; } },
             { key: "drift", label: "nav_drift", cell: function (r) { return driftChip(r.drift); }, sort: function (r) { return r.drift || ""; } },
             { key: "age_days", label: "am_c_age", num: true, cell: function (r) { return r.age_days === null || r.age_days === undefined ? "—" : T("ad_days", { n: r.age_days }); }, sort: function (r) { return r.age_days; } },
+            { key: "data_age_days", label: "am_c_data_age", num: true, cell: function (r) { return isNum(r.data_age_days) ? h("span", { title: T("am_data_end", { d: r.data_end }), text: T("ad_days", { n: r.data_age_days }) }) : "—"; }, sort: function (r) { return isNum(r.data_age_days) ? r.data_age_days : null; } },
             { key: "artifact_exists", label: "am_c_file", cell: function (r) { return PK.chip(r.artifact_exists ? T("am_file_ok") : T("am_file_missing"), r.artifact_exists ? "ok" : "warn"); }, sort: function (r) { return r.artifact_exists ? 1 : 0; } },
         ];
         var drawKpis = function (d) {

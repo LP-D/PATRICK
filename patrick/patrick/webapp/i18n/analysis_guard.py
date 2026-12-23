@@ -57,6 +57,8 @@ GUARD_STRINGS: dict[str, dict[str, str]] = {
     "sh_kpi_bh_rel": _s("dont ~{e} fausses attendues (α · π0 · découvertes)", "of which ~{e} false expected (α · π0 · discoveries)"),
     "sh_kpi_pi0": _s("Part sans signal (π0)", "Share without signal (π0)"),
     "sh_kpi_pi0_rel": _s("soit ~{n} cibles avec un signal (Storey)", "i.e. ~{n} targets with a signal (Storey)"),
+    "sh_kpi_testable": _s("Découvertes parmi les cibles testées", "Discoveries among tested targets"),
+    "sh_kpi_testable_rel": _s("{p} cibles, sans compter les {u} sans test ; pour information", "{p} targets, leaving out the {u} without a test; for information"),
     "sh_kpi_pi0_none": _s("trop peu de p-values pour l'estimer", "too few p-values to estimate it"),
     "sh_hist_aria": _s("Histogramme des p-values de {n} cibles ; {e} par tranche attendues sous H0", "Histogram of the p-values of {n} targets; {e} per bin expected under H0"),
     "sh_hist_caption": _s("Distribution des p-values (tranches de 0,05). Sous l'hypothèse qu'aucune cible n'a de signal, elle serait plate, à {e} par tranche (ligne) ; un excès à gauche signale de vraies découvertes, ou un biais.", "Distribution of p-values (bins of 0.05). If no target had a signal it would be flat, at {e} per bin (line); an excess on the left signals real discoveries, or a bias."),

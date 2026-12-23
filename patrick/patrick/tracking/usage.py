@@ -255,7 +255,7 @@ def analyse(conn: sqlite3.Connection) -> dict:
         "features": features, "least_used": least_used, "n_single": len(single), "series": series_rows, "unused_series": unused, "n_own_features": len(own_features),
         "families": [(f, families.get(f, 0)) for f in FAMILY_ORDER if families.get(f)],
         "n_features_distinct": len(features), "suspects": suspects,
-        "models": sorted(sane, key=lambda m: (metric_panel.rank_key(m["panel"]), m["run_id"])),
+        "models": sorted(sane, key=lambda m: (m["horizon"], metric_panel.rank_key(m["panel"]), m["run_id"])),
     }
 
 

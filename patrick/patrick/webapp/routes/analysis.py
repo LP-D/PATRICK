@@ -28,10 +28,12 @@ from patrick.analysis import (
     registry,
     rl_sections,
 )
+from patrick.config import defaults as D
 from patrick.core.clock import local_now
 from patrick.tracking import db as trackdb
 from patrick.tracking import health, research_notes, weekly_report
 from patrick.tracking import journal as journal_mod
+from patrick.validation import feasibility
 from patrick.webapp import cached_views
 from patrick.webapp.i18n import core as i18n
 
@@ -135,6 +137,17 @@ def _describe_run(conn, run_id: str) -> dict | None:
 
 def register(app: FastAPI, templates, context) -> None:
     """`context(request)` = constructeur de contexte i18n de l'application."""
+
+    @app.get("/api/horizon-power")
+    def horizon_power(holdout_months: Annotated[int, Query(ge=1, le=60)] = D.DEFAULT_HOLDOUT_MONTHS):
+        """QT22 (lot J, 2026-12-23) : ce que le contrôle final pourra distinguer du hasard, horizon par horizon, AVANT de lancer. `auc` : la plus
+        petite AUC vue 4 fois sur 5, None quand le contrôle final n'a pas assez de blocs indépendants (« non mesurable »)."""
+        out = {}
+        for h in D.SELECTABLE_HORIZONS:
+            rows = feasibility.expected_holdout_rows(holdout_months, h)
+            auc = feasibility.detectable_auc(rows, h)
+            out[str(h)] = {"rows": rows, "blocks": round(feasibility.independent_blocks(rows, h), 1), "auc": None if auc is None else round(auc, 3)}
+        return {"horizons": out, "holdout_months": holdout_months, "min_blocks": feasibility.MIN_BLOCKS_PER_HORIZON}
 
     @app.get("/runs/{run_id}/analyse")
     def analyse_page(request: Request, run_id: str):

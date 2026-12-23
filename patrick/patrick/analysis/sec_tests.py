@@ -12,7 +12,7 @@ import pandas as pd
 
 from patrick.analysis.context import Ctx
 from patrick.tracking import usage
-from patrick.validation import model_set
+from patrick.validation import metric_panel, model_set
 from patrick.validation.diebold_mariano import MIN_BLOCKS_PER_HORIZON
 from patrick.validation.forecast_tests import encompassing_test, murphy_diagram
 
@@ -64,7 +64,16 @@ def _pair(ctx: Ctx) -> dict:
     for row, p in zip(rows, holm([r["p_value"] for r in rows]), strict=True):
         row["p_holm"] = p
     return {"available": True, "champion_run": champ[0], "is_champion": is_champion, "encompassing": rows, "murphy": murphy,
-            "murphy_run": murphy_run, "min_blocks": MIN_BLOCKS_PER_HORIZON, "horizon": h}
+            "murphy_run": murphy_run, "auc": _joint_auc(ctx, champ[0], [r["run_id"] for r in rows], h), "min_blocks": MIN_BLOCKS_PER_HORIZON, "horizon": h}
+
+
+def _joint_auc(ctx: Ctx, champion: str, rivals: list[str], h: int) -> list[dict]:
+    """AM25 : AUC du champion et de ses rivaux sur leurs dates communes, intervalles simultanés ; vide sous le minimum de blocs."""
+    frame = model_set.candidate_p_up(ctx.conn, ctx.fr.run["target"], ctx.fr.horizon, [champion, *rivals])
+    if frame.empty or len(frame) / h < MIN_BLOCKS_PER_HORIZON:
+        return []
+    res = metric_panel.simultaneous_auc_intervals(frame["_up"], {c: frame[c] for c in frame.columns if c != "_up"}, h)
+    return [{"run_id": k, **v} for k, v in res.items()]
 
 
 def _value_model(path: str | None):

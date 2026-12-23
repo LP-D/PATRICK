@@ -49,7 +49,29 @@ def model_stats_by_asset(conn: sqlite3.Connection, runs: list[dict] | None = Non
         rank = metric_panel.value_rank_key if is_value else metric_panel.rank_key
         if metric_panel.has_any(panel) and (side["best"] is None or rank(panel) < rank(side["best"])):
             side["best"], side["best_run"] = panel, run["run_id"]
+        if metric_panel.has_any(panel) and run.get("horizon") is not None:         # AM26 : le meilleur de CHAQUE horizon, seul comparable d'un actif à l'autre
+            per_h, h = side.setdefault("by_horizon", {}), int(run["horizon"])
+            if h not in per_h or rank(panel) < rank(per_h[h]["panel"]):
+                per_h[h] = {"panel": panel, "run_id": run["run_id"]}
     return stats
+
+
+def common_horizon(sides: list[dict]) -> int | None:
+    """AM26 (lot J, 2026-12-23) : l'horizon auquel comparer des actifs entre eux, celui que le plus d'entre eux ont entraîné (à égalité, le plus
+    court). Le meilleur score « tous horizons confondus » comparait une prévision à un jour avec une prévision à un an."""
+    counts: dict[int, int] = {}
+    for side in sides:
+        for h in side.get("by_horizon") or {}:
+            counts[h] = counts.get(h, 0) + 1
+    return min(counts, key=lambda h: (-counts[h], h)) if counts else None
+
+
+def _at_horizon(side: dict, horizon: int | None) -> tuple[dict | None, str | None]:
+    """`(panneau, run)` du côté à cet horizon ; un résumé d'avant le lot J (sans `by_horizon`) garde l'ancien meilleur."""
+    if horizon is None or "by_horizon" not in side:
+        return side.get("best"), side.get("best_run")
+    found = side["by_horizon"].get(horizon) or {}
+    return found.get("panel"), found.get("run_id")
 
 
 def class_page(conn: sqlite3.Connection, class_key: str, all_groups: dict[str, list[tuple[str, str]]],
@@ -61,8 +83,11 @@ def class_page(conn: sqlite3.Connection, class_key: str, all_groups: dict[str, l
     wanted = {g: all_groups[g] for g in cls.groups if g in all_groups}
     history = {r["symbol"]: r for r in data_health.history_table(wanted, min_years, store, today)}
     stats = model_stats_by_asset(conn) if stats is None else stats
+    symbols = [symbol for items in wanted.values() for symbol, _label in items]
+    ref = {kind: common_horizon([(stats.get(s) or {}).get(kind, {}) for s in symbols]) for kind in ("directional", "alpha")}
     groups = []
-    kpi = {"n_targets": 0, "n_trained": 0, "n_alpha": 0, "n_champions": 0, "n_short": 0, "n_suspect": 0}
+    kpi = {"ref_horizon": ref["directional"], "ref_horizon_alpha": ref["alpha"],
+           "n_targets": 0, "n_trained": 0, "n_alpha": 0, "n_champions": 0, "n_short": 0, "n_suspect": 0}
     for group, items in wanted.items():
         rows = []
         for symbol, label in items:
@@ -70,11 +95,12 @@ def class_page(conn: sqlite3.Connection, class_key: str, all_groups: dict[str, l
             s = stats.get(symbol)
             directional = (s or {}).get("directional", {})
             alpha = (s or {}).get("alpha", {})
+            panel, best_run = _at_horizon(directional, ref["directional"])
             row = {"symbol": symbol, "label": label, "group": group, "first": h["first"], "years": h["years"],
                    "history": h["status"], "history_source": h["source"],
                    "n_dir": directional.get("n_done", 0), "n_dir_running": directional.get("n", 0) - directional.get("n_done", 0),
-                   "panel": directional.get("best"), "best_run": directional.get("best_run"),
-                   "n_alpha": alpha.get("n_done", 0), "alpha_panel": alpha.get("best"),
+                   "panel": panel, "best_run": best_run,
+                   "n_alpha": alpha.get("n_done", 0), "alpha_panel": _at_horizon(alpha, ref["alpha"])[0],
                    "champions": (s or {}).get("champions", []), "suspects": (s or {}).get("suspects", 0),
                    "last": max(filter(None, [directional.get("last"), alpha.get("last")]), default=None)}
             rows.append(row)

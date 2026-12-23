@@ -14,6 +14,7 @@
         var grid = h("div", { class: "metric-grid ra-kpis" });
         function accTile(label, s) {
             if (!s || s.acc === null) return null;
+            if (s.measurable === false) return PK.kpi(label, T("ra_unmeasurable"), T("ra_unmeasurable_sub", { b: num(s.blocks, 1), m: d.min_blocks }), "disabled");
             var maj = majority(s.base_up), edge = maj === null ? null : s.acc - maj;
             return PK.kpi(label, pct(s.acc), T("ra_k_acc_sub", { lo: pct(s.acc_lo, 1), hi: pct(s.acc_hi, 1), maj: pct(maj, 1), n: int(s.n) }),
                 s.acc_lo !== null && maj !== null && s.acc_lo > maj ? "ok" : stateFor(edge));
@@ -44,7 +45,7 @@
             [T("ra_id_nfeat"), tr.n_features], [T("ra_id_selector"), tr.selector], [T("ra_id_regime"), tr.regime + (tr.category ? " · " + tr.category : "")],
             [T("ra_id_trial"), "#" + tr.trial_id], [T("ra_id_scheme"), d.scheme === "cpcv" ? "CPCV" : "walk-forward"],
             [T("ra_id_period"), (sp.test ? sp.test.start + " → " : "") + (sp.holdout ? sp.holdout.end : (sp.test ? sp.test.end : "—"))],
-            [T("ra_id_snapshot"), run.snapshot_id], [T("ra_id_config"), run.config_hash], [T("ra_id_git"), run.git_sha ? String(run.git_sha).slice(0, 10) : "—"],
+            [T("ra_id_data_end"), d.data_end], [T("ra_id_snapshot"), run.snapshot_id], [T("ra_id_config"), run.config_hash], [T("ra_id_git"), run.git_sha ? String(run.git_sha).slice(0, 10) : "—"],
             [T("ra_id_seed"), run.seed], [T("ra_id_trials"), T("ra_id_trials_v", { run: run.n_trials, cum: int(d.cumulative_trials) })],
             [T("ra_id_holdout_reads"), d.holdout_reads && d.holdout_reads.total ? T("ra_id_reads_v", { n: d.holdout_reads.total, sel: d.holdout_reads.selecting }) : T("ra_id_none")],
         ];
@@ -418,6 +419,8 @@
             m.appendChild(titled(T("ra_xt_enc"), h("div", {}, [PK.table([T("ra_xt_rival"), T("ra_sc_t_n"), T("ra_xt_brier_champion"), T("ra_xt_brier_rival"), T("ra_xt_weight"), "p", T("ra_xt_p_holm")],
                 p.encompassing.map(function (r) { return [r.run_id, int(r.n), num(r.brier_champion, 4), num(r.brier_rival, 4), pct(r.weight, 0), isNum(r.p_value) ? PK.pval(r.p_value) : T("ra_xt_unmeasurable"), PK.pval(r.p_holm)]; }), { num: [1, 2, 3, 4, 5, 6] }),
                 known ? null : PK.info(T("ra_xt_blocks", { n: p.min_blocks, h: p.horizon }))]), T("ra_xt_enc_hint")));
+            if (p.auc.length) m.appendChild(titled(T("ra_xt_sim"), PK.table([T("ra_xt_model"), "AUC", T("ra_xt_sim_ci"), T("ra_sc_t_n")],
+                p.auc.map(function (a) { return [a.run_id + (a.run_id === p.champion_run ? " ★" : ""), num(a.value, 3), "[" + num(a.lo, 3) + " ; " + num(a.hi, 3) + "]", int(a.n)]; }), { num: [1, 2, 3] }), T("ra_xt_sim_hint", { n: p.auc.length })));
             if (p.murphy && p.murphy.verdict) m.appendChild(titled(T("ra_xt_mu_h", { run: p.murphy_run }), murphyChart(p.murphy), T("ra_xt_mu_hint")));
         } else m.appendChild(titled(T("ra_xt_enc"), why(p), T("ra_xt_enc_hint")));
         if (c.reason !== "not_value") {

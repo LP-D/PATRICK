@@ -43,6 +43,7 @@ from dataclasses import dataclass
 
 from patrick.config.defaults import DEFAULT_MIN_TRAIN_FRAC, DEFAULT_N_WF_FOLDS
 from patrick.data.store import DataStore
+from patrick.validation.diebold_mariano import MIN_BLOCKS_PER_HORIZON
 
 
 def min_test_fold_size(n_obs: int, n_wf_folds: int = DEFAULT_N_WF_FOLDS,
@@ -137,3 +138,45 @@ def check_feasibility(symbol: str, horizon: int, store: DataStore | None = None,
         symbol=symbol, horizon=horizon, feasible=feasible, n_obs=n_obs,
         n_obs_required=required, source="store", reason=reason,
     )
+
+
+SESSIONS_PER_MONTH = 21
+POWER = 0.80
+ALPHA = 0.05
+
+
+def independent_blocks(n_rows: int, horizon: int) -> float:
+    """Nombre d'observations indépendantes d'un échantillon : à l'horizon h, deux lignes voisines partagent h - 1 séances (ADR 0003)."""
+    return n_rows / max(int(horizon), 1)
+
+
+def is_measurable(n_rows: int, horizon: int) -> bool:
+    """CO29 (lot J, 2026-12-23) : assez de blocs indépendants pour qu'un chiffre de cet échantillon veuille dire quelque chose. Même minimum
+    que le Diebold-Mariano (`MIN_BLOCKS_PER_HORIZON`) ; en dessous, l'affichage dit « non mesurable » au lieu d'un chiffre isolé."""
+    return independent_blocks(n_rows, horizon) >= MIN_BLOCKS_PER_HORIZON
+
+
+def detectable_auc(n_rows: int, horizon: int, share_up: float = 0.5, power: float = POWER, alpha: float = ALPHA) -> float | None:
+    """QT22 (lot J) : la plus petite AUC de direction qu'un contrôle final de `n_rows` lignes distinguerait du hasard, dans `power` des cas, au
+    seuil unilatéral `alpha`. None sous le minimum de blocs.
+
+    C'est l'écart au HASARD (0,5), pas à un champion en titre. Erreur-type de Hanley et McNeil sur l'effectif `n_rows / horizon` : juste à
+    un jour (simulé 0,036 contre 0,036), prudente au-delà (0,067 contre 0,081 à 5 jours, 0,112 contre 0,152 à 17 jours)."""
+    if not is_measurable(n_rows, horizon) or not 0 < share_up < 1:
+        return None
+    from scipy.stats import norm
+
+    from patrick.validation.winner_bias import auc_standard_error
+
+    n = independent_blocks(n_rows, horizon)
+    z_a, z_b = float(norm.ppf(1 - alpha)), float(norm.ppf(power))
+    null_se = auc_standard_error(0.5, n * share_up, n * (1 - share_up)) or 0.0
+    auc = 0.5
+    for _ in range(50):                              # l'erreur-type dépend de l'AUC : point fixe, en quelques tours
+        auc = min(1.0, 0.5 + z_a * null_se + z_b * (auc_standard_error(auc, n * share_up, n * (1 - share_up)) or 0.0))
+    return auc
+
+
+def expected_holdout_rows(holdout_months: int, horizon: int) -> int:
+    """Lignes jugées attendues dans un contrôle final de `holdout_months` mois : les `horizon` dernières n'ont pas encore de réponse."""
+    return max(0, int(holdout_months) * SESSIONS_PER_MONTH - int(horizon))
