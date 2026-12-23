@@ -135,3 +135,23 @@ def metrics(y_true, y_pred, y_proba: np.ndarray | None = None, digits: int | Non
     else:
         m["F1_DOWN_FORT"] = np.nan
     return m
+
+
+def crps_sample(y, point, residuals) -> np.ndarray:
+    """CRPS (Continuous Ranked Probability Score) d'une prévision de valeur exacte, ligne à ligne (QT15, lot J du 2026-12-23).
+
+    La prévision d'un modèle de valeur est un point ET la loi de ses erreurs hors échantillon (`ValueModel.residuals_`) : la loi prévue est
+    `point + résidu`. Le CRPS note cette loi entière, dans l'unité du rendement, et se réduit à l'erreur absolue quand il n'y a pas
+    d'incertitude annoncée. Calcul exact sur l'échantillon de résidus : E|X - y| - ½ E|X - X'|. Plus bas = mieux. NaN sans résidu."""
+    y, point = np.asarray(y, dtype=float).ravel(), np.asarray(point, dtype=float).ravel()
+    r = np.sort(np.asarray(residuals, dtype=float).ravel())
+    r = r[np.isfinite(r)]
+    m = len(r)
+    if m == 0:
+        return np.full(len(y), np.nan)
+    spread = float(2 * (r * (2 * np.arange(1, m + 1) - m - 1)).sum() / m ** 2)      # E|X - X'|
+    cum = np.concatenate([[0.0], np.cumsum(r)])
+    z = y - point
+    k = np.searchsorted(r, z, side="right")
+    distance = (z * (2 * k - m) + cum[m] - 2 * cum[k]) / m                           # E|résidu - z|
+    return distance - 0.5 * spread

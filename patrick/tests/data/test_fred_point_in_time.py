@@ -112,34 +112,6 @@ def test_unknown_series_frequency_is_inferred_and_lagged_conservatively():
     assert (out.index > s.index + pd.offsets.MonthEnd(0)).all()
 
 
-def test_alfred_first_release_is_indexed_on_its_realtime_start(monkeypatch):
-    """ALFRED `output_type=4` (initial release only): each observation's
-    first published value, with `realtime_start` = its release date."""
-    payload = {"observations": [
-        {"date": "2020-01-01", "realtime_start": "2020-02-13", "value": "258.8"},
-        {"date": "2020-02-01", "realtime_start": "2020-03-11", "value": "259.1"},
-        {"date": "2020-03-01", "realtime_start": "2020-04-10", "value": "."},
-    ]}
-    seen = {}
-
-    class _Resp:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return payload
-
-    def fake_get(url, params=None, timeout=None):
-        seen.update(params)
-        return _Resp()
-
-    monkeypatch.setattr(fred_source.requests, "get", fake_get)
-    s = fred_source.download_first_release("CPIAUCSL", "2020-01-01", api_key="k")
-    assert seen["output_type"] == 4
-    assert list(s.index) == [pd.Timestamp("2020-02-13"), pd.Timestamp("2020-03-11")]
-    assert list(s.values) == [258.8, 259.1]
-
-
 def test_reference_date_mode_reproduces_the_pre_f01_leak_for_the_audit_only(tmp_path, fake_sources, monkeypatch):
     monkeypatch.setenv("PATRICK_CACHE_ROOT", str(tmp_path / "cache"))
     fake_sources["CPI"] = _monthly(name="CPI")

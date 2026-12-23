@@ -14,6 +14,7 @@
 </div>
 {% endblock %}
 
+{% from "_evidence_verdict.html" import verdict %}
 {% block crumb_trail %}{{ crumb(detail.run.target | iname, '/targets/' ~ (detail.run.target | urlencode)) }}{{ crumb(detail.run.run_id | truncate(12, true)) }}{% endblock %}
 {% block content %}
 {% set run = detail.run %}{% set tab = 'detail' %}{% set run_tabs_id = run.run_id %}{% include "_run_tabs.html" %}
@@ -41,13 +42,14 @@
 <div class="evidence-banner" data-evidence>
 <span class="evidence-label">{{ t('ev_title') }}</span>
 {% set rel = detail.pbo.reliability if detail.pbo else none %}
-{% if rel and rel.ok %}{{ status_badge(t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high)), 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral')) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
-{% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{{ status_badge(t('ev_dm', p='%.3f' | format(detail.dm_result.p_value)), 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral')) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
+{% if rel and rel.ok %}{% set pbo_state = 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral') %}{{ verdict(t('evv_pbo_' ~ pbo_state), pbo_state, t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high))) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
+{% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{% set dm_state = 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral') %}{{ verdict(t('evv_dm_' ~ dm_state), dm_state, t('ev_dm', p='%.3f' | format(detail.dm_result.p_value))) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
 {% set hr = detail.holdout_reads %}
 {% if hr and hr.total %}{{ status_badge(t('ev_reads', n=hr.total), 'warning' if hr.total > 10 else 'neutral') }}{% endif %}
 <span class="evidence-lazy">{{ lazy_block('/fragments/run-evidence/' ~ (run.run_id | urlencode), 1, t('sb_loading'), t('lazy_retry')) }}</span>
 <a class="hint" href="#resume">{{ t('ev_details') }}</a>
 </div>
+<script src="{{ asset('predictions_pop.js') }}" defer></script>
 {% if detail.suspect %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('suspect_banner_body', reason=detail.suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
 {{ glossary_terms(['suspect_result', 'data_leak'], t) }}

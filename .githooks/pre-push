@@ -5,7 +5,7 @@
 # sauf sur les branches jetables (wip/, tmp/, golden-regen/, mutation-check/).
 # Passage exprès : PATRICK_ALLOW_UNSAFE_PUSH=1 git push ...
 # Activation, une fois par copie du dépôt : git config core.hooksPath .githooks
-# (l'installeur de l'application le fait). Voir CONTRIBUTING.md et tests/test_pre_push_hook.py.
+# (l'installeur de l'application le fait). Voir docs/CONTRIBUTING.md et tests/test_pre_push_hook.py.
 
 ZERO=0000000000000000000000000000000000000000
 DISPOSABLE="wip/ tmp/ golden-regen/ mutation-check/"

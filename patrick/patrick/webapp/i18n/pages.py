@@ -393,6 +393,8 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "rlh_p_seeds": _s("Graines", "Seeds"),
     "rlh_p_trials": _s("Essais cumulés", "Cumulative trials"),
     "rlh_p_period": _s("Période hors échantillon", "Out-of-sample period"),
+    "rlh_p_partial": _s("Chiffres partiels : run arrêté après {k} plis sur {n}. Ni test ni verdict.",
+                        "Partial figures: run stopped after {k} of {n} folds. No test, no verdict."),
     "rlh_p_pending": _s("Les résultats apparaissent à la fin du run.", "Results appear when the run ends."),
     # --- Historique allégé : pagination, runs vides masqués, runs interrompus lisibles
     "hist_partial_tag": _s("partiel", "partial"),
@@ -828,6 +830,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "cls_f_alpha": _s("Avec alpha", "With alpha"),
     "cls_f_short": _s("Historique court", "Short history"),
     "cls_col_history": _s("Historique", "History"),
+    "cls_ref_horizon": _s("Mesures comparées à horizon égal : {h}. Un tiret : aucun modèle à cet horizon.", "Metrics compared at the same horizon: {h}. A dash: no model at this horizon."),
     "cls_col_champion": _s("Champion", "Champion"),
     "cls_col_last": _s("Dernier run", "Last run"),
     "cls_years": _s("ans", "years"),

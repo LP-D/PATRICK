@@ -69,8 +69,7 @@ SQL_FIELDS: tuple[tuple[str, str], ...] = (
 FIELD_KEYS: tuple[str, ...] = tuple(key for key, _path in SQL_FIELDS)
 
 # Verdicts, du plus grave au plus favorable ; libellés `rlp_rd_<verdict>` (et `ra_rl_rd_<verdict>` sur les pages d'analyse).
-VERDICTS: tuple[str, ...] = ("leak", "untradable", "held_bh", "beats", "better", "worse")
-# État visuel de chaque verdict (classes `status-<état>` de `status_badge`, `chip` de rl.js) : les couleurs de sens restent rares.
+# État visuel de chacun (classes `status-<état>` de `status_badge`, `chip` de rl.js) : les couleurs de sens restent rares.
 VERDICT_STATE: dict[str, str] = {"leak": "error", "untradable": "pending", "held_bh": "neutral", "beats": "ok", "better": "neutral",
                                  "worse": "neutral"}
 
@@ -226,7 +225,10 @@ def of_result(result: dict | None, target: str | None = None) -> dict:
     done = bool(result.get("strategy"))
     stored = (result.get("stats") or {}).get("delay")
     delay = stored if isinstance(stored, dict) else (delay_from_csv(fields.get("oos_csv")) if done else None)
-    return derive(fields, target, done=done, delay=delay)
+    out = derive(fields, target, done=done, delay=delay)
+    if result.get("partial"):                       # run interrompu : une période plus courte, sans test ; aucun verdict
+        out.update(verdict=None, verdict_state=VERDICT_STATE.get("", "neutral"))
+    return out
 
 
 def is_credible_win(reading: dict) -> bool:

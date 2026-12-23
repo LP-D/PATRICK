@@ -20,7 +20,7 @@ import pandas as pd
 
 from patrick.features import event_features as ef
 from patrick.research import event_study as es
-from patrick.text import novelty, readiness, store
+from patrick.text import clusters, novelty, readiness, store
 
 MIN_ATTENTION_HISTORY = 30
 
@@ -115,6 +115,19 @@ def features_for_symbol(conn, symbol: str, trading_days, scorer: str, version: s
             merged = merged.merge(nov, on="item_id", how="left")
     cols = ["known_at", "score"] + (["novelty"] if "novelty" in merged.columns else [])
     return sentiment_features(merged[cols], days, horizons=horizons, **kwargs)
+
+
+def grouped_features_for_symbol(conn, symbol: str, trading_days, scorer: str, version: str, horizons=(1, 5, 20),
+                                max_lag_hours: float | None = MAX_LAG_HOURS, prefix: str = "news_grp", **kwargs) -> pd.DataFrame:
+    """Comme `features_for_symbol`, avec UNE voix par événement (AM38) : des dépêches presque identiques (`text/clusters.py`), seule la
+    première connue rattachée à `symbol` compte, avec sa note. Agrégat à part (préfixe `news_grp`) : aucun run ne l'utilise et les
+    colonnes `news_*` des runs enregistrés ne changent pas."""
+    items = clusters.with_events(store.load_items(conn, max_lag_hours=max_lag_hours))
+    links = store.load_links(conn)
+    items = items[items["item_id"].isin(set(links.loc[links["symbol"] == symbol, "item_id"]))]
+    first = items.sort_values(["known_at", "published_at", "item_id"]).drop_duplicates("event_id")
+    merged = first.merge(store.load_scores(conn, scorer, version)[["item_id", "score"]], on="item_id", how="left")
+    return sentiment_features(merged[["known_at", "score"]], trading_days, horizons=horizons, prefix=prefix, **kwargs)
 
 
 def training_features_for_symbol(conn, symbol: str, trading_days, scorer: str, version: str, **kwargs) -> pd.DataFrame:

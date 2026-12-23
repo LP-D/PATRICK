@@ -2,7 +2,7 @@
 
 Date : 2026-12-13. Statut : acceptée. Demande de Léon (12/12) : un rendu professionnel et soigné, style Apple, avec les **formats** de deux
 références (GridX : mosaïque de tuiles ; Trade Republic web : onglets d'espace, pilules, volet « Instrument »), sans en reprendre les
-couleurs. L'audit des 49 pages est dans `design-system/patrick/v5/AUDIT.md`. Remplace l'identité v4 « Terminal » (ADR 0019).
+couleurs. L'audit des 49 pages est dans `docs/design/audit-v5-2026-12-12.md`. Remplace l'identité v4 « Terminal » (ADR 0019).
 
 ## Ce qui change
 

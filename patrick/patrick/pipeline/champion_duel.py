@@ -54,7 +54,6 @@ from patrick.validation import metric_panel, suspicion
 
 logger = logging.getLogger(__name__)
 
-RULE = metric_panel.RULES[metric_panel.CRITERION_AUC_BRIER]
 
 
 def _metric(evaluation: dict | None, name: str) -> float | None:

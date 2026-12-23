@@ -82,36 +82,3 @@ def test_page_hinkley_false_alarm_rate_is_controlled_over_a_year_of_calls():
         detected += res["drift_detected"] and res["detected_at"] >= 100
         early += res["drift_detected"] and res["detected_at"] < 100
     assert detected / 200 >= 0.5 and early / 200 <= 0.02
-
-
-def test_badge_is_provisional_before_target_is_realized_in_enough_volume():
-    """Data drift alone (horizon not yet elapsed on enough predictions to
-    trust a concept-drift read) -> 'provisional', never 'confirmed' --
-    the state the badge must show while a data-drift signal already exists
-    but the target outcome is still unknown/too sparse."""
-    rng = np.random.default_rng(4)
-    reference = rng.normal(0, 1, 500)
-    recent = rng.normal(0, 1, 500)
-    badge = drift.compute_drift_badge("GSPC", 5, reference, recent, realized_hits=[])
-    assert badge.state == "provisional"
-    assert badge.concept_drift_detected is None
-    assert badge.psi is not None  # data drift itself IS available
-
-
-def test_badge_is_confirmed_once_target_is_realized_with_enough_hits():
-    rng = np.random.default_rng(5)
-    reference = rng.normal(0, 1, 500)
-    recent = rng.normal(0, 1, 500)
-    hits = list(rng.binomial(1, 0.6, 60))
-    badge = drift.compute_drift_badge("GSPC", 5, reference, recent, realized_hits=hits)
-    assert badge.state == "confirmed"
-    assert badge.concept_drift_detected is not None
-
-
-def test_badge_is_insufficient_data_with_too_few_recent_observations():
-    rng = np.random.default_rng(6)
-    reference = rng.normal(0, 1, 500)
-    recent = rng.normal(0, 1, 3)  # far below any usable sample size for PSI
-    badge = drift.compute_drift_badge("GSPC", 5, reference, recent, realized_hits=[])
-    assert badge.state == "insufficient_data"
-    assert badge.psi is None

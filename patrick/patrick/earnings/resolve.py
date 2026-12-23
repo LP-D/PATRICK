@@ -15,12 +15,11 @@ Garde-fous contre l'erreur silencieuse : le nom renvoyé par Yahoo pour le symbo
 from __future__ import annotations
 
 import re
-import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
 from patrick.earnings import exchanges, store
-from patrick.earnings.parse import ParsedItem
+from patrick.earnings.parse import ParsedItem, fold
 
 _LEGAL = {"inc", "incorporated", "corp", "corporation", "co", "company", "plc", "sa", "se", "ag", "nv", "spa", "ltd", "limited",
           "llc", "lp", "the", "de", "et", "and", "asa", "ab", "oyj", "as", "a/s", "adr", "ads"}
@@ -61,13 +60,9 @@ SEED_ALIASES: dict[str, tuple[str, str | None, str]] = {
 }
 
 
-def _fold(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
-
-
 def normalize_alias(name: str) -> str:
     """Clé d'alias : minuscules, sans accents ni ponctuation, sans formes juridiques (« Inc. », « plc », « SE »...)."""
-    text = re.sub(r"[’'`´./]", "", _fold(name))                # « S.p.A. » -> « spa », « A/S » -> « as », « L'Oréal » -> « loreal »
+    text = re.sub(r"[’'`´./]", "", fold(name))                # « S.p.A. » -> « spa », « A/S » -> « as », « L'Oréal » -> « loreal »
     text = re.sub(r"[^a-z0-9&+\- ]+", " ", text)
     tokens = [t for t in text.split() if t not in _LEGAL]
     return " ".join(tokens).strip()

@@ -13,6 +13,7 @@
     <button type="button" class="icon-btn rp-remove" data-rp-remove="{{ row.run_id }}" aria-label="{{ t('rp_remove') }}" title="{{ t('rp_remove') }}">{{ icon('close', 14) }}</button>
 </header>
 {% if error %}<p class="banner banner-error rp-banner">{{ error }}</p>{% endif %}
+{% if view.partial %}<p class="banner banner-warning rp-banner" role="status">{{ t('rlh_p_partial', k=view.partial.done, n=view.partial.total) }}</p>{% endif %}
 {% if view.done and rd.verdict %}
 <p class="rp-banner rl-verdict">{{ status_badge(t('rlp_rd_' ~ rd.verdict), rd.verdict_state) }}
     <span class="hint">{{ t('rlp_rd_leak_' ~ rd.leak) if rd.leak else t('rlp_rd_' ~ rd.verdict ~ '_tip') }}</span></p>
@@ -43,7 +44,7 @@
     <div><dt>{{ t('rlp_k_gross') }}</dt><dd class="pk-mono">{{ '%+.1f %%' | format(view.gross_ann * 100) if view.gross_ann is not none else '—' }}</dd></div>
     <div><dt>{{ t('rlp_k_long') }}</dt><dd class="pk-mono">{{ '%+.1f %%' | format(view.long_ann * 100) if view.long_ann is not none else '—' }}</dd></div>
     <div><dt>{{ t('rlp_k_short') }}</dt><dd class="pk-mono">{{ '%+.1f %%' | format(view.short_ann * 100) if view.short_ann is not none else '—' }}</dd></div>
-    <div><dt>{{ t('rlh_p_folds') }}</dt><dd class="pk-mono">{{ view.n_folds if view.n_folds is not none else '—' }}{% if view.n_gated is not none %} <span class="hint">· {{ t('rlh_p_gated', n=view.n_gated) }}</span>{% endif %}</dd></div>
+    <div><dt>{{ t('rlh_p_folds') }}</dt><dd class="pk-mono">{% if view.partial %}{{ view.partial.done }} / {% endif %}{{ view.n_folds if view.n_folds is not none else '—' }}{% if view.n_gated is not none %} <span class="hint">· {{ t('rlh_p_gated', n=view.n_gated) }}</span>{% endif %}</dd></div>
     <div><dt>{{ t('rlh_p_seeds') }}</dt><dd class="pk-mono">{{ view.n_seeds if view.n_seeds is not none else '—' }}</dd></div>
     <div><dt>{{ t('rlp_stat_dsr') }}</dt><dd class="pk-mono">{{ '%.1f %%' | format(view.dsr * 100) if view.dsr is not none else '—' }}</dd></div>
     <div><dt>{{ t('rlh_p_trials') }}</dt><dd class="pk-mono">{{ view.n_trials if view.n_trials is not none else '—' }}</dd></div>

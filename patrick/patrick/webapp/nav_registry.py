@@ -1,6 +1,6 @@
 """feature/nav-categories-registry -- SEULE source de la navigation laterale
 (`templates/base_v2.html`). Remplace les 12 liens `<a href="/...">` codes en
-dur qui y vivaient. Documente dans design-system/patrick/MASTER.md, section
+dur qui y vivaient. Documente dans docs/design/MASTER.md, section
 "Navigation Registry".
 
 Regle : toute page HTML servie par `webapp/app.py` est declaree ici --

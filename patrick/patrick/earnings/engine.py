@@ -141,13 +141,6 @@ class SymbolPrices:
         return self._design_cache[model]
 
 
-def _winsor_series(x: np.ndarray, q: float) -> np.ndarray:
-    if q <= 0 or not np.isfinite(x).any():
-        return x
-    lo, hi = np.nanquantile(x, [q, 1 - q])
-    return np.clip(x, lo, hi)
-
-
 def compute_event(sp: SymbolPrices, *, symbol: str, ann_date, timing: str, uncertain: bool, cfg: EarningsConfig,
                   other_days: list[pd.Timestamp] | None = None, timing_source: str = "", eps: dict | None = None
                   ) -> tuple[dict | None, str]:
@@ -339,7 +332,3 @@ def reaction_stats(payload: dict, cfg: EarningsConfig) -> dict:
     return {"window": (a, b), "car": car, "raw": raw, "abs": abs(car) if np.isfinite(car) else np.nan,
             "z": car / math.sqrt(var) if np.isfinite(var) and var > 0 else np.nan,
             "z_abs_sigma": abs(car) / sigma if sigma > 0 and np.isfinite(car) else np.nan}
-
-
-def winsorized(values, q: float) -> np.ndarray:
-    return _winsor_series(np.asarray(values, dtype=float), q)

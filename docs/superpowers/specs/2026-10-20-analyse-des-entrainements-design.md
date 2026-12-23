@@ -56,7 +56,7 @@ Run RL : plis, équité agent contre acheter-garder/momentum/à plat, drawdowns,
 
 Livrée par lots, chacun testé et fusionné : B1 garde-fous (budget d'exploration, registre du holdout) · B2 lancement sans coder · B3 données ·
 B4 explorer et comprendre · B5 prédiction, suivi, modèles · B6 portefeuille et risque · B7 cibles et modèles étendus · B8 confort
-et plateforme. L'état exact (fait / déjà présent / reporté et pourquoi) est tenu dans `docs/ops/feuille-de-route-etat.md`.
+et plateforme. L'état exact (fait / déjà présent / reporté et pourquoi) est donné par les pages elles-mêmes (`docs/PRODUCT.md`).
 
 ## 5. Limites assumées
 

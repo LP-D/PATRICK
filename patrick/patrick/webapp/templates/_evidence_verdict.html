@@ -1,0 +1,2 @@
+{# AF33 (lot J) : un verdict en clair ; le chiffre qui le fonde est dans la bulle (survol, clavier ou toucher : `predictions_pop.js`). #}
+{% macro verdict(text, state, figure) %}<span class="pop-trigger" tabindex="0"><span class="exp-meta"><span class="exp-chip{{ {'ok': ' exp-chip-ok', 'warning': ' exp-chip-warn'}.get(state, '') }}">{{ text }}</span></span><span class="pop-content">{{ figure }}</span></span>{% endmacro %}

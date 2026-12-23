@@ -1059,6 +1059,36 @@
         }
     }
 
+    // QT22 (lot J, 2026-12-23) : pour les horizons choisis, la plus petite AUC que le contrôle final distinguera du hasard. Informatif.
+    const powerLine = document.getElementById("horizon-power");
+    async function refreshHorizonPower() {
+        if (!powerLine || !horizonsSelect || !form) return;
+        const months = form.querySelector('[name="holdout_months"]');
+        const chosen = Array.from(horizonsSelect.selectedOptions).map((o) => o.value);
+        if (!chosen.length) { powerLine.hidden = true; return; }
+        try {
+            const res = await fetch(`/api/horizon-power${months && months.value ? "?holdout_months=" + encodeURIComponent(months.value) : ""}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const fmt = new Intl.NumberFormat(document.documentElement.lang || "fr", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const parts = chosen.map((h) => {
+                const row = data.horizons[h];
+                if (!row) return null;
+                return (row.auc === null ? powerLine.dataset.none : powerLine.dataset.ok).replace("{h}", h).replace("{auc}", row.auc === null ? "" : fmt.format(row.auc));
+            }).filter(Boolean);
+            powerLine.textContent = `${powerLine.dataset.lead} ${parts.join(" · ")}`;
+            powerLine.hidden = !parts.length;
+        } catch (e) {
+            // informatif : une panne réseau laisse la ligne telle quelle.
+        }
+    }
+    if (powerLine && horizonsSelect && form) {
+        horizonsSelect.addEventListener("change", refreshHorizonPower);
+        const months = form.querySelector('[name="holdout_months"]');
+        if (months) months.addEventListener("change", refreshHorizonPower);
+        refreshHorizonPower();
+    }
+
     const targetSymbolsSelect = document.getElementById("target_symbols");
     if (targetSymbolsSelect) {
         targetSymbolsSelect.addEventListener("change", refreshRunNamePreview);

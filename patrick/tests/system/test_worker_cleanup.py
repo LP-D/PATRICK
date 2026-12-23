@@ -1,8 +1,7 @@
 """La suite ne laisse pas de workers loky derrière elle (audit externe du 2026-10-19, point 20).
 
 Après un `Parallel(n_jobs>1)`, joblib garde un pool de processus ouvert pour le réutiliser ; sur un poste (ou un
-runner) où la suite est interrompue ou enchaînée, ces processus survivent et fatiguent les tests suivants (voir
-`KNOWN_ISSUES.md`). `conftest.shutdown_loky_workers` les ferme en fin de session.
+runner) où la suite est interrompue ou enchaînée, ces processus survivent et fatiguent les tests suivants. `conftest.shutdown_loky_workers` les ferme en fin de session.
 """
 from __future__ import annotations
 

@@ -20,7 +20,6 @@ sps = lazy_module("scipy.stats")
 
 UP_FROM = 2
 N_CLASSES = 4
-CLASS_KEYS = ("down_strong", "down_weak", "up_weak", "up_strong")
 
 
 # --------------------------------------------------------------------------------------------------------------------- JSON

@@ -147,8 +147,6 @@ def test_day_zero(ann_date, timing, expected):
 
 def test_day_zero_beyond_the_calendar_is_none():
     assert exchanges.day_zero("2026-11-20", "BMO", SESSIONS) is None
-    projected = exchanges.project_sessions(SESSIONS, "2026-11-20")
-    assert exchanges.day_zero("2026-11-20", "BMO", projected) == pd.Timestamp("2026-11-20")
 
 
 # --------------------------------------------------------------------------------------------------------------- config

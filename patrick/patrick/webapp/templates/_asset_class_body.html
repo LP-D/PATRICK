@@ -23,6 +23,7 @@
     </div>
     <span class="hint" id="cls-count" aria-live="polite"></span>
 </div>
+{% if kpi.ref_horizon %}<p class="hint" data-keep>{{ t('cls_ref_horizon', h=t('h_horizon_unit', h=kpi.ref_horizon)) }}</p>{% endif %}
 
 {% for g in groups %}
 <details class="card cls-group" data-group>

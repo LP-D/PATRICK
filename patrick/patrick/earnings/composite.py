@@ -122,13 +122,3 @@ def fit(ctx) -> dict:
     oos = 1 - sse_m / sse_b if n_oos and sse_b > 0 else np.nan
     return {"status": "ok", "n": int(ok_.sum()), "oos_r2": oos, "components": info, "weights": weights, "mu": mu.to_dict(), "sd": sd.to_dict(),
             "intercept": float(m.intercept_), "n_analyst_pit": n_pit, "usable": usable}
-
-
-def decompose(fit_result: dict, values: dict[str, float | None]) -> dict:
-    """Score d'un événement à partir de valeurs brutes, décomposé : contribution = poids x valeur standardisée (0 si manquante)."""
-    contrib = {}
-    for key in fit_result.get("usable", []):
-        v = values.get(key)
-        z = 0.0 if v is None or not np.isfinite(v) else (v - fit_result["mu"][key]) / fit_result["sd"][key]
-        contrib[key] = fit_result["weights"][key] * z
-    return {"score": float(sum(contrib.values())), "contributions": contrib}

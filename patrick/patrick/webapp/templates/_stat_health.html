@@ -13,6 +13,7 @@
 {{ metric(t('sh_kpi_m'), f.m, t('sh_kpi_m_rel', p=f.n_with_p, u=f.n_untestable, b=f.n_selection_biased), "neutral") }}
 {{ metric(t('sh_kpi_raw'), f.n_raw, t('sh_kpi_raw_rel', a=sh.alpha, e=(f.expected_raw_h0 | num(1))), "ok" if f.n_raw > 1.5 * f.expected_raw_h0 and f.n_raw > 0 else "neutral") }}
 {{ metric(t('sh_kpi_bh'), f.n_bh, t('sh_kpi_bh_rel', a=sh.alpha, e=(f.expected_false_bh | num(1))), "ok" if f.n_bh else "neutral") }}
+{% if f.n_untestable and f.n_with_p %}{{ metric(t('sh_kpi_testable'), f.n_bh_testable, t('sh_kpi_testable_rel', p=f.n_with_p, u=f.n_untestable), "neutral") }}{% endif %}
 {{ metric(t('sh_kpi_pi0'), (f.pi0 | num(2)), t('sh_kpi_pi0_rel', n=(f.n_signal_est | num(0))) if f.pi0 is not none else t('sh_kpi_pi0_none'), "neutral") }}
 </div>
 {% set h = f.histogram %}{% set top = [h.counts | max, h.expected] | max %}

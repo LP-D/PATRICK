@@ -17,11 +17,13 @@ from pydantic import ValidationError
 from patrick.config import defaults as D
 from patrick.config import rl_profiles
 from patrick.rl import agents
+from patrick.rl import partial as rl_partial
 from patrick.rl import reading as rl_reading
 from patrick.rl.config import RLRunConfig
 from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, is_deleted_rl_job
 from patrick.tracking import db as trackdb
 from patrick.webapp import forms, forms_rl, run_manager
+from patrick.webapp.rl_compare import dig
 from patrick.webapp.sparks import thin
 
 LIST_LIMIT = 30
@@ -232,35 +234,37 @@ def get_rl_run(run_id: str) -> dict | None:
         config = json.loads(job["config_json"])
     except (TypeError, ValueError):
         config = {}
-    return {"row": _summary(job), "view": _panel_view(result), "error": job.get("error"), "result": result, "config": config}
+    view = _panel_view(result)
+    if job["status"] == "error":                 # run arrêté : ses plis terminés, annoncés comme partiels (CO36)
+        partial = rl_partial.load(config, run_id)
+        if partial:
+            view = {**_panel_view(partial), "partial": {"done": partial.get("folds_done"), "total": partial.get("n_folds")}}
+    return {"row": _summary(job), "view": view, "error": job.get("error"), "result": result, "config": config}
 
 
 def _panel_view(result: dict) -> dict:
     """Les chiffres du panneau de l'Historique, tous présents (`None` quand le run n'est pas terminé ou que la mesure manque) pour que le
     gabarit n'ait aucune clé absente à gérer. Lignes : la stratégie, l'agent sans repli (moteur 2, s'il a été replié), acheter-garder, la
     tendance 200 j (le momentum pour un run du moteur 1, qui n'avait pas cette référence), rester à plat."""
-    def sub(d, *path):
-        for key in path:
-            d = d.get(key) if isinstance(d, dict) else None
-        return d
-
-    stats, dates = result.get("stats") or {}, sub(result, "curves", "dates") or []
+    stats, dates = result.get("stats") or {}, dig(result, "curves", "dates") or []
     baselines, strategy = result.get("baselines") or {}, result.get("strategy") or {}
     lines = [("rlh_p_strategy", strategy)]
     raw = result.get("agent_ungated")
-    if isinstance(raw, dict) and raw and sub(strategy, "agent_share") not in (None, 1, 1.0):
+    if isinstance(raw, dict) and raw and dig(strategy, "agent_share") not in (None, 1, 1.0):
         lines.append(("rlp_leg_agent_raw", raw))
     lines.append(("rlh_p_buyhold", baselines.get("buy_hold") or {}))
     lines.append(("rlp_leg_trend", baselines["trend"]) if baselines.get("trend") else ("rlh_p_momentum", baselines.get("momentum") or {}))
+    if baselines.get("vol_target"):
+        lines.append(("rlp_leg_vol", baselines["vol_target"]))
     lines.append(("rlh_p_flat", baselines.get("flat") or {}))
     folds = [f for f in result.get("folds") or [] if isinstance(f, dict)]
     return {
-        "done": bool(strategy),
+        "done": bool(strategy), "partial": None,
         "lines": lines,
         "reading": rl_reading.of_result(result),
-        "dsr": sub(stats, "dsr", "dsr"), "psr": stats.get("psr"), "n_trials": stats.get("n_trials"),
-        "gap": sub(stats, "vs_buy_hold", "diff"), "gap_low": sub(stats, "vs_buy_hold", "ci_low"), "gap_high": sub(stats, "vs_buy_hold", "ci_high"),
-        "gap_trend": sub(stats, "vs_trend", "diff"),
+        "dsr": dig(stats, "dsr", "dsr"), "psr": stats.get("psr"), "n_trials": stats.get("n_trials"),
+        "gap": dig(stats, "vs_buy_hold", "diff"), "gap_low": dig(stats, "vs_buy_hold", "ci_low"), "gap_high": dig(stats, "vs_buy_hold", "ci_high"),
+        "gap_trend": dig(stats, "vs_trend", "diff"),
         "gross_ann": strategy.get("gross_return_ann"), "long_ann": strategy.get("long_contrib_ann"), "short_ann": strategy.get("short_contrib_ann"),
         "n_gated": sum(1 for f in folds if f.get("gated")) if any("gated" in f for f in folds) else None,
         "n_folds": result.get("n_folds"), "n_seeds": len(result.get("seeds") or []) or None, "elapsed_s": result.get("elapsed_s"),

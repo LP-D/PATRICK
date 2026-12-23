@@ -168,6 +168,20 @@ def select_columns(train: pd.DataFrame, fwd_ret: np.ndarray, k: int, method: str
     return [cols[i] for i in chosen]
 
 
+def block_scenarios(n_rows: int, block: int, paths: int, seed: int) -> np.ndarray:
+    """Indices de lignes d'une histoire recomposée (QT45) : des blocs de longueur aléatoire (`block` barres en moyenne), tirés avec remise dans
+    [0, `n_rows`), mis bout à bout jusqu'à `paths` fois la longueur d'origine. À l'intérieur d'un bloc l'ordre du temps est gardé, et chaque
+    ligne garde ses variables ET son rendement : le lien à apprendre est réel, seule la succession des époques est nouvelle."""
+    rng = np.random.default_rng(seed)
+    total = n_rows * paths
+    fresh = rng.random(total) < 1.0 / block
+    fresh[0] = True
+    starts = rng.integers(0, n_rows, total)
+    at = np.flatnonzero(fresh)
+    which = np.cumsum(fresh) - 1
+    return (starts[at][which] + np.arange(total) - at[which]) % n_rows
+
+
 def scale_fold(train: pd.DataFrame, others: pd.DataFrame, columns: list[str], clip: float = 5.0) -> tuple[np.ndarray, np.ndarray]:
     """Mise à l'échelle robuste (médiane / interquartile) ajustée sur l'entraînement ; valeurs manquantes -> 0 (neutre) ; bornes ±clip."""
     scaler = RobustScaler()

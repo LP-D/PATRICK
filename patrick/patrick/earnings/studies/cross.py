@@ -207,24 +207,24 @@ def market_state(ctx: Ctx) -> pd.DataFrame:
         except Exception as exc:  # noqa: BLE001 -- un HMM qui ne converge pas ne doit pas faire échouer l'étude
             log.info("HMM indisponible pour %s : %s", bench, exc)
             continue
-    for k, row in full.iterrows():
-        ser = labels.get(benches.get(row["symbol"], ""))
+    labels = {bench: ser[ser.astype(str).isin(["calme", "normal", "stress"])] for bench, ser in labels.items()}
+    for k, symbol, day0 in zip(full.index, full["symbol"], full["day0"], strict=True):
+        ser = labels.get(benches.get(symbol, ""))
         if ser is not None:
-            val = ser.loc[:row["day0"] - pd.Timedelta(days=1)]
-            val = val[val.astype(str).isin(["calme", "normal", "stress"])]
-            if len(val):
-                out.at[k, "regime"] = val.iloc[-1]
+            n_before = ser.index.searchsorted(day0 - pd.Timedelta(days=1), side="right")
+            if n_before:
+                out.at[k, "regime"] = ser.iloc[n_before - 1]
     vix = ctx.prices.raw("^VIX")
     if vix is not None and len(vix) > 300:
         v = vix["Close"]
         q33 = v.expanding(min_periods=250).quantile(0.33).shift(1)
         q67 = v.expanding(min_periods=250).quantile(0.67).shift(1)
-        for k, row in full.iterrows():
-            prev = v[v.index < row["day0"]]
-            if len(prev) and np.isfinite(q33.loc[prev.index[-1]]):
-                lvl = float(prev.iloc[-1])
+        for k, day0 in zip(full.index, full["day0"], strict=True):
+            last = v.index.searchsorted(day0) - 1                       # dernière clôture strictement avant l'annonce
+            if last >= 0 and np.isfinite(q33.iloc[last]):
+                lvl = float(v.iloc[last])
                 out.at[k, "vix_level"] = lvl
-                out.at[k, "vix_t"] = "bas" if lvl <= q33.loc[prev.index[-1]] else "haut" if lvl >= q67.loc[prev.index[-1]] else "moyen"
+                out.at[k, "vix_t"] = "bas" if lvl <= q33.iloc[last] else "haut" if lvl >= q67.iloc[last] else "moyen"
     ctx.memo["market_state"] = out.set_index("i")
     return ctx.memo["market_state"]
 

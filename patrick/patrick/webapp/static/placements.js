@@ -308,7 +308,38 @@
         return String(text || "").split(/\r?\n/).filter(function (line) { return /^\s*\d{4}\s*[;:,=\t ]\s*[-+]?\d+(?:[.,]\d+)?\s*%?\s*$/.test(line); }).length;
     }
 
-    var api = { CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
+    // ---- euros d'aujourd'hui (AM36) : `infl` en % par an, `m` en mois
+    function deflator(infl, m) { return Math.pow(1 + (infl || 0) / 100, m / 12); }
+    function deflateSeries(values, infl) { return values.map(function (v, i) { return v / deflator(infl, i); }); }
+    // Total versé, chaque versement ramené à sa propre date (mêmes dates que placements/projection.py : initial au départ, mensuel, annuel en fin d'année).
+    function realInvested(c, years, infl) {
+        var growth = 1 + (c.growth || 0) / 100, total = c.initial || 0;
+        for (var m = 1; m <= years * 12; m++) {
+            var k = Math.pow(growth, Math.floor((m - 1) / 12));
+            total += ((c.monthly || 0) + (m % 12 === 0 ? (c.yearly || 0) : 0)) * k / deflator(infl, m);
+        }
+        return total;
+    }
+    function realRate(rate, infl) { return rate === null || rate === undefined ? null : (1 + rate) / (1 + (infl || 0) / 100) - 1; }
+
+    // RA31 : une requête à la fois ; pendant qu'elle court, seule la DERNIÈRE demande est gardée. Un calcul complet demandé n'est jamais remplacé
+    // par un approché, et une réponse ancienne n'écrase jamais une plus récente (les demandes se suivent, elles ne se croisent pas).
+    function liveRunner(send) {
+        var busy = false, next = null;
+        return function run(exact) {
+            if (busy) { next = !!(next || exact); return; }
+            busy = true;
+            function after() { busy = false; if (next !== null) { var e = next; next = null; run(e); } }
+            send(!!exact).then(after, after);
+        };
+    }
+
+    // Un résultat d'outil n'est valable que pour l'analyse qui l'a produit (même identifiant d'allocation, autre profil après une relance).
+    function toolOwner(id, result) { return id + "|" + ((result && result.generated_at) || ""); }
+    // Curseur de la rente : jusqu'à 1 % du capital par mois, arrondi à la centaine.
+    function rentMax(values) { return Math.max(100, Math.ceil(values.capital / 10000) * 100); }
+
+    var api = { toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
                 maxVolOf: maxVolOf, scatterSvg: scatterSvg, esc: esc, countRateLines: countRateLines, returnsFromGrowth: returnsFromGrowth,
                 quantile: quantile, moments: moments, normPdf: normPdf, normInv: normInv, histogram: histogram, monthlyTable: monthlyTable,
                 rolling: rolling, distSvg: distSvg, qqSvg: qqSvg, barsSvg: barsSvg };
@@ -366,11 +397,17 @@
                 result: doc.getElementById("pl-result"), resultBody: doc.getElementById("pl-result-body"),
                 profile: doc.getElementById("pl-profile"), profileBody: doc.getElementById("pl-profile-body") };
     var state = { datasets: [], id: null, ds: null, result: null, creating: false, timer: null, busy: false, notice: null, report: null, catalog: null,
-                  sel: { window: null, crit: "wf_sharpe", maxVol: null, pid: null, centering: "prudent", unit: "ann", statWindow: null } };
-    try { state.id = (JSON.parse(root.localStorage.getItem(STORE_KEY) || "{}") || {}).id || null; } catch (e) { state.id = null; }
-    function remember() { try { root.localStorage.setItem(STORE_KEY, JSON.stringify({ id: state.id })); } catch (e) { /* stockage indisponible */ } }
+                  sel: { window: null, crit: "wf_sharpe", maxVol: null, pid: null, centering: "prudent", unit: "ann", statWindow: null, real: false, infl: 2 } };
+    try {
+        var kept = JSON.parse(root.localStorage.getItem(STORE_KEY) || "{}") || {};
+        state.id = kept.id || null;
+        state.sel.real = kept.real === true;
+        if (isFinite(kept.infl) && kept.infl !== null) state.sel.infl = kept.infl;
+    } catch (e) { state.id = null; }
+    function remember() { try { root.localStorage.setItem(STORE_KEY, JSON.stringify({ id: state.id, real: state.sel.real, infl: state.sel.infl })); } catch (e) { /* stockage indisponible */ } }
 
-    var OBJ_KEYS = ["mv_prudent", "mv_balanced", "mv_dynamic", "max_sharpe", "min_vol", "max_diversification", "risk_parity", "max_sortino", "max_return", "equal"];
+    var OBJ_KEYS = ["mv_prudent", "mv_balanced", "mv_dynamic", "max_sharpe", "min_vol", "max_diversification", "risk_parity", "max_sortino", "max_return", "robust_sharpe", "min_cdar", "equal"];
+    var OBJ_OFF = ["equal", "robust_sharpe", "min_cdar"];                       // proposés, non cochés
     var ENV_FIELDS = [["entry_fee", "%"], ["mgmt_fee", "%"], ["abond_rate", "%"], ["abond_cap", "€"], ["abond_csg", "%"], ["euro_ps", "%"], ["ps_exit", "%"],
                       ["ir_before", "%"], ["ir_after", "%"], ["years_threshold", "ans"], ["allowance", "€"], ["tmi_in", "%"], ["tmi_out", "%"], ["lock_years", "ans"]];
     var METHOD_KEYS = ["bootstrap blocs 6 mois", "bootstrap i.i.d.", "bootstrap stationnaire", "GARCH résidus", "Monte Carlo μ incertain"];
@@ -508,6 +545,28 @@
             h("label", { class: "pl-label" }, [t("pl_rates_lines"), area]), h("div", { class: "pl-row" }, [button, count])]);
     }
 
+    // AM35 : d'où vient chaque valeur fiscale de l'enveloppe ; une valeur modifiée ne garde pas l'étiquette de la règle.
+    function rulesTable(kind, overrides) {
+        var rules = (state.catalog.rules || {})[kind] || [];
+        if (!rules.length) return null;
+        var units = ENV_FIELDS.reduce(function (acc, f) { acc[f[0]] = f[1]; return acc; }, { deposit_cap: "€" });
+        function show(field, v) {
+            if (field === "deductible") return v ? t("pl_yes") : t("pl_no");
+            return units[field] === "€" ? fmt(v, v % 1 ? 2 : 0) + " €" : units[field] === "ans" ? t("pl_fan_year", { n: v }) : fmt(v, 1) + " %";
+        }
+        return h("div", {}, [h("h4", { text: t("pl_rules_h") }), h("div", { class: "table-scroll" }, [h("table", { class: "data-table pl-table" }, [
+            h("thead", {}, [h("tr", {}, ["pl_rules_rule", "pl_rules_value", "pl_rules_since", "pl_rules_source"].map(function (k) { return h("th", { scope: "col", text: t(k) }); }))]),
+            h("tbody", {}, rules.map(function (r) {
+                var mine = overrides[r.field], changed = mine !== undefined && mine !== null && mine !== r.value;
+                return h("tr", {}, [
+                    h("td", {}, [r.field === "deposit_cap" ? t("pl_rule_deposit_cap") : t("pl_envf_" + r.field), r.note ? h("div", { class: "hint", "data-keep": "", text: t(r.note) }) : null]),
+                    h("td", {}, [show(r.field, changed ? mine : r.value), changed ? h("div", { class: "hint", "data-keep": "", text: t("pl_rules_changed", { v: show(r.field, r.value) }) }) : null]),
+                    h("td", { text: r.since || "—" }),
+                    h("td", {}, [h("a", { href: r.url, target: "_blank", rel: "noopener noreferrer", text: r.url.split("/")[2].replace("www.", "") }),
+                        h("div", { class: "hint" + (r.checked ? "" : " pl-weak"), "data-keep": "", text: r.checked ? t("pl_rules_checked", { d: r.checked }) : t("pl_rules_unchecked") })])]);
+            }))])]), hint(t("pl_rules_note"))]);
+    }
+
     // ---- 1 bis. votre épargne : enveloppe, versements, avoirs, contraintes
     function profilePanel() {
         var ds = state.creating ? null : state.ds;
@@ -565,7 +624,7 @@
         box.appendChild(h("div", { class: "pl-grid pl-grid-2" }, [
             h("div", {}, [h("h3", { text: t("pl_env_h") }), h("div", { class: "pl-row" }, [h("label", { class: "pl-label" }, [t("pl_env_kind"), kindSel]), couple]),
                 hint(t("pl_env_desc_" + env.kind)),
-                h("details", { class: "adv" }, [h("summary", { class: "adv-summary", text: t("pl_env_details") }), hint(t("pl_env_fields_hint")), h("div", { class: "pl-row" }, envFields.concat([deductible]))])]),
+                h("details", { class: "adv" }, [h("summary", { class: "adv-summary", text: t("pl_env_details") }), hint(t("pl_env_fields_hint")), h("div", { class: "pl-row" }, envFields.concat([deductible])), rulesTable(env.kind, env.overrides || {})])]),
             h("div", {}, [h("h3", { text: t("pl_contrib_h") }), h("div", { class: "pl-row" }, [cField("initial", "€", "100"), cField("monthly", "€", "10"), cField("yearly", "€", "100"),
                 cField("growth", "%/an", "0.5"), cField("goal", "€", "1000")]), hint(t("pl_contrib_hint"))])]));
         box.appendChild(h("div", { class: "pl-grid pl-grid-2" }, [
@@ -645,7 +704,7 @@
         });
         box.appendChild(h("div", { class: "pl-grid" }, [
             h("label", { class: "pl-label" }, [t("pl_horizon"), horizon]),
-            checkboxes(t("pl_objectives"), OBJ_KEYS.map(function (o) { return { value: o, label: objectiveName(o) }; }), "objective", function (v) { return v !== "equal"; }),
+            checkboxes(t("pl_objectives"), OBJ_KEYS.map(function (o) { return { value: o, label: objectiveName(o) }; }), "objective", function (v) { return OBJ_OFF.indexOf(v) < 0; }),
             checkboxes(t("pl_caps"), CAPS.map(function (c) { return { value: c, label: capName(c) }; }), "cap", function (v) { return v === 1 || v === 0.4; })]));
         box.appendChild(advanced);
         box.appendChild(h("div", { class: "pl-row" }, [button, bar, status]));
@@ -726,9 +785,9 @@
         function vals(k) { return [0].concat(fan[k].map(function (v) { return v * 100; })); }
         root.setTimeout(function () {
             paintChart(host, { type: "line", xKind: "index", xs: xs, xLabel: monthly ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false, zoomable: false,
-                series: [{ name: "P5", color: "--neg", width: 1.6, values: vals("p05") }, { name: "P25", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p25") },
-                         { name: "P50", color: "--brand", width: 2.6, values: vals("p50") }, { name: "P75", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p75") },
-                         { name: "P95", color: "--pos", width: 1.6, values: vals("p95") }],
+                series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.6, values: vals("p05") }, { name: "P25", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p25") },
+                         { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: vals("p50") }, { name: "P75", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p75") },
+                         { name: t("pl_traj_p95"), color: "--pos", width: 1.6, values: vals("p95") }],
                 yFmt: function (v, d) { return fmt(v, d) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
         }, 0);
         return host;
@@ -874,7 +933,14 @@
         var pr = pf.projection && (pf.projection[state.sel.centering] || pf.projection.prudent);
         var d = pr && pr.dist_net;
         if (!d || !d.edges || d.edges.length < 2) return null;
-        var c = r.contributions || {};
+        var c = Object.assign({}, r.contributions), sel = state.sel;
+        if (sel.real) {                                                          // mêmes trajectoires, montants ramenés au pouvoir d'achat d'aujourd'hui
+            var k = deflator(sel.infl, r.params.horizon_years * 12), q0 = d.q;
+            pr = Object.assign({}, pr, { invested: realInvested(c, r.params.horizon_years, sel.infl) });
+            d = Object.assign({}, d, { edges: d.edges.map(function (v) { return v / k; }), mean: d.mean / k, std: d.std / k,
+                                       q: Object.keys(q0).reduce(function (acc, x) { acc[x] = q0[x] / k; return acc; }, {}) });
+            if (c.goal) c.goal = c.goal / k;
+        }
         var QS = [["p05", 0.05], ["p25", 0.25], ["p50", 0.5], ["p75", 0.75], ["p95", 0.95]];
         var marks = [{ v: pr.invested, label: t("pl_sav_invested") + " " + eur(pr.invested), kind: "invested" }];
         if (c.goal) marks.push({ v: c.goal, label: t("pl_goal_line") + " " + eur(c.goal), kind: "goal" });
@@ -895,7 +961,7 @@
             pf.projection ? savingsBlock(pf, r) : null,
             pf.projection ? finalDistBlock(pf, r) : null,
             scenarioBlock(pf, r.params.amount, years),
-            h("h4", { text: t("pl_fan_h") }), fanChart(pf, years),
+            h("h4", { text: t("pl_fan_h") }), fanChart(pf, years), hint(t("pl_traj_note")),
             returnsBlock(pf, r),
             pf.replay ? replayBlock(pf, r) : null,
             pf.risk ? riskBlock(pf, r) : null]);
@@ -910,15 +976,28 @@
         var seg = h("span", { class: "pl-seg", role: "group", "aria-label": t("pl_centering") }, [["prudent", t("pl_center_prudent")], ["historique", t("pl_center_hist")]].map(function (o) {
             return h("button", { type: "button", class: "pl-seg-btn", "aria-pressed": sel.centering === o[0] ? "true" : "false", text: o[1], onclick: function () { sel.centering = o[0]; renderResult(); } });
         }));
+        var years = r.params.horizon_years, real = sel.real, infl = sel.infl, end = real ? deflator(infl, years * 12) : 1;
+        var unitSeg = h("span", { class: "pl-seg", role: "group", "aria-label": t("pl_euro_unit") }, [[false, t("pl_euro_nominal")], [true, t("pl_euro_real")]].map(function (o) {
+            return h("button", { type: "button", class: "pl-seg-btn", "aria-pressed": real === o[0] ? "true" : "false", text: o[1], onclick: function () { sel.real = o[0]; remember(); renderResult(); } });
+        }));
+        var inflInput = h("label", { class: "pl-label" }, [t("pl_inflation"), h("input", { type: "number", class: "pl-input pl-tiny", min: "-5", max: "20", step: "0.1", value: String(infl),
+            onchange: function (e) { var v = parseFloat(e.target.value); if (isFinite(v)) { sel.infl = Math.max(-5, Math.min(20, v)); sel.real = true; remember(); } renderResult(); } })]);
+        var fan = pr.fan;
+        if (real && pr.fan_step === "month") fan = Object.keys(pr.fan).reduce(function (acc, q) { acc[q] = deflateSeries(pr.fan[q], infl); return acc; }, {});
+        var fees = pr.fee_check, cost = pr.fee_cost;
+        if (cost && real) cost = deflateSeries(cost, infl);
         var qs = ["p05", "p25", "p50", "p75", "p95"];
         var table = h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [""].concat(qs.map(function (q) { return "P" + parseInt(q.slice(1), 10); })).map(function (x, i) { return h("th", { class: i ? "n" : "", text: x }); }))]),
             h("tbody", {}, [["pl_sav_gross", pr.gross], ["pl_sav_net", pr.net]].map(function (row) {
-                return h("tr", {}, [h("td", { text: t(row[0]) })].concat(qs.map(function (q) { return h("td", { class: "n", text: eur(row[1][q]) }); })));
+                return h("tr", {}, [h("td", { text: t(row[0]) })].concat(qs.map(function (q) { return h("td", { class: "n", text: eur(row[1][q] / end) }); })));
             }))]);
         var facts = h("dl", { class: "pl-metrics" }, [
-            ["pl_sav_invested", eur(pr.invested)], ["pl_sav_abond", eur(pr.abondement)], ["pl_sav_fees", eur(pr.fees_median)], ["pl_sav_fee_drag", eur(pr.fee_drag_median)],
-            ["pl_sav_euro_ps", eur(pr.euro_ps_median)], ["pl_sav_taxes", eur(pr.taxes_median)], ["pl_sav_irr", pct(pr.net_irr_median, 2)],
-            ["pl_sav_loss", pct(pr.prob_loss, 0)], pr.prob_goal === null || pr.prob_goal === undefined ? null : ["pl_sav_goal", t("pl_sav_goal_v", { p: pct(pr.prob_goal, 0), g: eur(c.goal) })],
+            // En euros d'aujourd'hui, les montants étalés dans le temps sans échéancier connu (abondement, frais payés, prélèvements annuels) sont omis.
+            ["pl_sav_invested", eur(real ? realInvested(c, years, infl) : pr.invested)], real ? null : ["pl_sav_abond", eur(pr.abondement)],
+            real ? null : ["pl_sav_fees", eur(pr.fees_median)], ["pl_sav_fee_drag", eur(pr.fee_drag_median / end)],
+            real ? null : ["pl_sav_euro_ps", eur(pr.euro_ps_median)], ["pl_sav_taxes", eur(pr.taxes_median / end)],
+            real ? ["pl_sav_irr_real", pct(realRate(pr.net_irr_median, infl), 2)] : ["pl_sav_irr", pct(pr.net_irr_median, 2)],
+            [real ? "pl_sav_loss_nominal" : "pl_sav_loss", pct(pr.prob_loss, 0)], pr.prob_goal === null || pr.prob_goal === undefined ? null : ["pl_sav_goal", t("pl_sav_goal_v", { p: pct(pr.prob_goal, 0), g: eur(c.goal) })],
             // FO21 (25/11) : versement mensuel qui atteint l'objectif une fois sur deux, et quatre fois sur cinq
             pr.monthly_needed ? ["pl_sav_needed", t("pl_sav_needed_v", { a: pr.monthly_needed.p50 === null ? "—" : eur(pr.monthly_needed.p50),
                                                                        b: pr.monthly_needed.p80 === null ? "—" : eur(pr.monthly_needed.p80) })] : null,
@@ -928,15 +1007,25 @@
         root.setTimeout(function () {
             if (!root.PatrickPlot) return;
             root.PatrickPlot.create(host, { type: "line", xKind: "index", xs: xs, xLabel: pr.fan_step === "month" ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false, zoomable: false,
-                series: [{ name: "P5", color: "--neg", width: 1.5, values: pr.fan.p05 }, { name: "P25", color: "--text-3", width: 1.1, dash: "4 3", values: pr.fan.p25 },
-                         { name: "P50", color: "--brand", width: 2.6, values: pr.fan.p50 }, { name: "P75", color: "--text-3", width: 1.1, dash: "4 3", values: pr.fan.p75 },
-                         { name: "P95", color: "--pos", width: 1.5, values: pr.fan.p95 }],
-                hlines: c.goal ? [{ y: c.goal, label: t("pl_goal_line"), color: "--warn" }] : [],
+                series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.5, values: fan.p05 }, { name: "P25", color: "--text-3", width: 1.1, dash: "4 3", values: fan.p25 },
+                         { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: fan.p50 }, { name: "P75", color: "--text-3", width: 1.1, dash: "4 3", values: fan.p75 },
+                         { name: t("pl_traj_p95"), color: "--pos", width: 1.5, values: fan.p95 }]
+                    .concat(c.goal && real ? [{ name: t("pl_goal_line"), color: "--warn", width: 1.2, dash: "2 3", values: xs.map(function (i) { return c.goal / deflator(infl, i); }) }] : []),
+                hlines: c.goal && !real ? [{ y: c.goal, label: t("pl_goal_line"), color: "--warn" }] : [],
                 yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } });
         }, 0);
+        var costHost = cost ? h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_fee_cost_h") }) : null;
+        if (cost) root.setTimeout(function () {
+            paintChart(costHost, { type: "line", xKind: "index", xs: xs, xLabel: monthLabel, height: 170, legend: false, markers: false, finance: false, zoomable: false,
+                series: [{ name: t("pl_fee_cost_s"), color: "--neg", width: 2, values: cost }], yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } });
+        }, 0);
+        var feeText = fees && fees.annual_fee > 0 ? t(fees.exceeds ? "pl_fee_warn" : "pl_fee_line", { f: pct(fees.annual_fee, 2), r: pct(fees.expected, 2) }) : null;
         return h("div", { class: "pl-savings" }, [h("div", { class: "pl-row pl-row-between" }, [h("h4", { text: t("pl_sav_h", { y: r.params.horizon_years, e: t("pl_env_" + ((r.envelope && r.envelope.kind) || "none")) }) }), seg]),
             hint(t("pl_sav_line", { i: eur(c.initial), m: eur(c.monthly), a: eur(c.yearly), g: fmt(c.growth || 0, 1) })),
-            h("div", { class: "pl-grid pl-grid-2" }, [h("div", { class: "table-scroll" }, [table]), facts]), host, hint(t("pl_sav_note"))]);
+            h("div", { class: "pl-row" }, [unitSeg, inflInput]), real ? hint(t("pl_real_note", { i: fmt(infl, 1) })) : null,
+            feeText ? (fees.exceeds ? h("p", { class: "banner banner-warning", text: feeText }) : hint(feeText)) : null,
+            h("div", { class: "pl-grid pl-grid-2" }, [h("div", { class: "table-scroll" }, [table]), facts]), host, hint(t("pl_traj_note") + " " + t("pl_sav_note")),
+            cost ? h("h4", { text: t("pl_fee_cost_h") }) : null, costHost, cost ? hint(t("pl_fee_cost_note")) : null]);
     }
 
     function replayBlock(pf, r) {
@@ -1115,6 +1204,178 @@
                 h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [t("pl_col_fund"), "E", "P5", "P50", "P95", t("pl_col_loss")].map(function (c, i) { return h("th", { class: i ? "n" : "", text: c }); }))]), h("tbody", {}, fs.filter(Boolean))])])]) : null]);
     }
 
+    // ---- 3 e. outils : régler l'épargne (RA31), phase de retrait (IM35), versement unique ou étalé (IM34)
+    // Chaque outil garde ses réglages et son dernier résultat dans `state.tools` : un nouveau rendu de la page ne les perd pas.
+    state.tools = {};
+    function toolState(name, defaults) {
+        var owner = toolOwner(state.id, state.result);
+        if (state.tools.owner !== owner) state.tools = { owner: owner };                        // autre jeu de données ou nouvelle analyse : réglages neufs
+        var s = state.tools[name] = state.tools[name] || { open: false, values: {}, out: null, sig: null, error: null };
+        Object.keys(defaults).forEach(function (k) { if (s.values[k] === undefined) s.values[k] = defaults[k]; });
+        return s;
+    }
+
+    // `fields` : [clé, libellé, {range, min, max, step, show}] ; `live` : un tirage réduit pendant le glissement, le calcul complet au relâchement.
+    function toolCard(name, chosen, spec) {
+        var s = toolState(name, spec.defaults), sig = toolOwner(state.id, state.result) + "|" + chosen.id + "|" + (spec.centred ? state.sel.centering : "");
+        var status = h("p", { class: "hint", "data-keep": "", role: "status" }), out = h("div", {});
+        function paint() {
+            clear(out);
+            status.textContent = s.error ? s.error : s.out && s.out.approx !== undefined ? t(s.out.approx ? "pl_tool_approx" : "pl_tool_exact") : "";
+            if (s.out && !s.error) { out.appendChild(spec.draw(s.out)); }
+        }
+        var run = liveRunner(function (exact) {
+            var body = Object.assign({ portfolio: chosen.id, centering: state.sel.centering, approx: !exact }, s.values);
+            if (!spec.live) { delete body.approx; }
+            return call("POST", "/api/placements/datasets/" + encodeURIComponent(state.id) + "/tools/" + name, body)
+                .then(function (o) { s.out = o; s.error = null; s.sig = sig; }, function (e) { s.error = e.message; s.sig = null; }).then(paint);
+        });
+        var limits = [];                                          // curseurs dont le maximum dépend d'un autre réglage
+        function ask(exact) { if (exact || spec.live) { if (exact && !s.out) status.textContent = t("pl_tool_wait"); run(exact); } }
+        var inputs = spec.fields.map(function (f) {
+            var key = f[0], o = f[2], show = o.show || function (v) { return fmt(v, 0); };
+            var label = h("output", { class: "pl-out", text: show(s.values[key]) });
+            function read(e) { var v = parseFloat(e.target.value); if (!isFinite(v)) return false; s.values[key] = Math.max(o.min, Math.min(o.maxOf ? o.maxOf(s.values) : o.max, v)); label.textContent = show(s.values[key]); limits.forEach(function (f) { f(); }); return true; }
+            var input = h("input", { type: o.range ? "range" : "number", class: o.range ? "pl-range" : "pl-input", min: String(o.min), max: String(o.maxOf ? o.maxOf(s.values) : o.max), step: String(o.step), value: String(s.values[key]), "aria-label": t(f[1]),
+                style: o.range ? "min-width:0;flex:1 1 120px" : null,
+                oninput: function (e) { if (o.range && read(e)) ask(false); }, onchange: function (e) { if (read(e)) ask(true); else e.target.value = s.values[key]; } });
+            if (o.maxOf) limits.push(function () {
+                var max = o.maxOf(s.values);
+                input.max = String(max);
+                if (s.values[key] > max) { s.values[key] = max; label.textContent = show(max); }
+                input.value = String(s.values[key]);
+            });
+            return h("label", { class: "pl-label", style: "min-width:0;max-width:100%" }, [t(f[1]), o.range ? h("span", { class: "pl-range-row" }, [input, label]) : input]);
+        });
+        var box = h("details", { class: "adv", ontoggle: function () { s.open = box.open; if (box.open && s.sig !== sig) ask(true); } }, [
+            h("summary", { class: "adv-summary", text: t(spec.title) }), h("div", { class: "pl-row" }, inputs), status, out, hint(t(spec.note))]);
+        if (s.sig === sig) paint();
+        box.open = s.open;                                        // déclenche `toggle` : recalcul si l'allocation affichée a changé
+        return box;
+    }
+
+    function facts(rows) {
+        return h("dl", { class: "pl-metrics" }, rows.filter(Boolean).reduce(function (acc, x) { return acc.concat([h("dt", { text: t(x[0], x[2]) }), h("dd", { text: x[1] })]); }, []));
+    }
+    function simpleTable(head, rows) {
+        return h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [
+            h("thead", {}, [h("tr", {}, head.map(function (c, i) { return h("th", { class: i ? "n" : "", scope: "col", text: c }); }))]),
+            h("tbody", {}, rows.map(function (r) { return h("tr", {}, r.map(function (c, i) { return h("td", { class: i ? "n" : "", text: c }); })); }))])]);
+    }
+    function trajectoryChart(fan, title, extra) {
+        var host = h("div", { class: "pl-chart", role: "img", "aria-label": title });
+        root.setTimeout(function () {
+            paintChart(host, Object.assign({ type: "line", xKind: "index", xs: fan.p50.map(function (_v, i) { return i; }), xLabel: monthLabel, height: 220, legend: true, markers: false, finance: false, zoomable: false,
+                series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.5, values: fan.p05 }, { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: fan.p50 }, { name: t("pl_traj_p95"), color: "--pos", width: 1.5, values: fan.p95 }],
+                yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } }, extra || {}));
+        }, 0);
+        return host;
+    }
+    function duration(m) { return m === null || m === undefined ? null : m < 24 ? t("pl_fan_month", { n: m }) : t("pl_fan_year", { n: fmt(m / 12, m % 12 ? 1 : 0) }); }
+
+    function drawSaving(o) {
+        return h("div", {}, [simpleTable(["", t("pl_traj_p05"), t("pl_traj_p50"), t("pl_traj_p95")], [[t("pl_sav_net"), eur(o.net.p05), eur(o.net.p50), eur(o.net.p95)]]),
+            facts([["pl_sav_invested", eur(o.invested)], ["pl_sav_irr", pct(o.net_irr_median, 2)], ["pl_sav_loss", pct(o.prob_loss, 0)],
+                   o.prob_goal === null || o.prob_goal === undefined ? null : ["pl_sav_goal", t("pl_sav_goal_v", { p: pct(o.prob_goal, 0), g: eur(o.goal) })]]),
+            trajectoryChart(o.fan, t("pl_sav_fan"), { hlines: o.goal ? [{ y: o.goal, label: t("pl_goal_line"), color: "--warn" }] : [] })]);
+    }
+
+    function drawWithdrawal(o) {
+        function lasting(q) { return duration(o.lasts[q]) || t("pl_wd_term", { n: o.years }); }
+        var ruin = h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_wd_ruin_h") });
+        root.setTimeout(function () {
+            paintChart(ruin, { type: "line", xKind: "index", xs: o.ruin_by_year.map(function (_v, i) { return i; }), xLabel: function (i) { return t("pl_fan_year", { n: i + 1 }); }, height: 160, legend: false, markers: false, finance: false, zoomable: false,
+                series: [{ name: t("pl_wd_ruin_h"), color: "--neg", width: 2, values: o.ruin_by_year.map(function (v) { return v * 100; }) }], yFmt: function (v) { return fmt(v, 0) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
+        }, 0);
+        return h("div", {}, [
+            facts([["pl_wd_ruin", pct(o.ruin, 0), { n: o.years }], ["pl_wd_last95", lasting("p05")], ["pl_wd_last50", lasting("p50")],
+                   ["pl_wd_rent95", eur(o.rent.p05), { n: o.years }], ["pl_wd_rent50", eur(o.rent.p50), { n: o.years }], ["pl_wd_final", eur(o.final.p50)]]),
+            trajectoryChart(o.fan, t("pl_wd_fan")), h("h4", { text: t("pl_wd_ruin_h") }), ruin,
+            h("h4", { text: t("pl_wd_seq_h") }),
+            simpleTable([t("pl_wd_seq_group", { n: o.sequence_years }), t("pl_wd_seq_ret"), t("pl_wd_seq_ruin"), t("pl_wd_seq_rent"), t("pl_wd_final")], o.sequence.map(function (g) {
+                return [t("pl_wd_seq_" + g.group), pct(g.first_years_return), pct(g.ruin, 0), eur(g.rent), eur(g.final)];
+            })), hint(t("pl_wd_seq_note"))]);
+    }
+
+    function drawLump(o) {
+        var host = h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_ls_gap_h") });
+        root.setTimeout(function () {
+            paintChart(host, { type: "line", xKind: "time", xs: o.dates.map(function (d) { return Date.parse(d); }), height: 200, legend: false, markers: false, finance: false,
+                series: [{ name: t("pl_ls_gap"), color: "--brand", width: 2, values: o.gaps }], hlines: [{ y: 0, label: "", color: "--text-3" }], yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } });
+        }, 0);
+        return h("div", {}, [
+            h("p", { text: t("pl_ls_line", { p: pct(o.share_lump_ahead, 0), w: o.windows, i: o.independent }) }),
+            simpleTable(["", t("pl_traj_p05"), t("pl_traj_p50"), t("pl_traj_p95"), t("pl_ls_loss")], [
+                [t("pl_ls_lump"), eur(o.lump.p05), eur(o.lump.p50), eur(o.lump.p95), pct(o.loss_lump, 0)],
+                [t("pl_ls_spread"), eur(o.spread.p05), eur(o.spread.p50), eur(o.spread.p95), pct(o.loss_spread, 0)],
+                [t("pl_ls_gap"), eur(o.gap.p05), eur(o.gap.p50), eur(o.gap.p95), ""]]),
+            h("h4", { text: t("pl_ls_gap_h") }), host,
+            hint(t("pl_ls_ext", { a: o.best_for_lump.start, x: eur(Math.abs(o.best_for_lump.gap)), b: o.best_for_spread.start, y: eur(Math.abs(o.best_for_spread.gap)) }))]);
+    }
+
+    // QT42 : à un rang de la frontière, un point par tirage et par support ; le trait plein est la moyenne, le losange la frontière classique.
+    function cloudSvg(o, rank, labels, width) {
+        var kept = o.keys.map(function (_k, i) { return i; }).filter(function (i) { return Math.max.apply(null, o.cloud.map(function (d) { return d[rank][i]; }).concat([o.classic_weights[rank][i]])) > 0.005; });
+        var left = Math.min(210, width * 0.36), row = 30, top = 24, H = top + kept.length * row + 6, span = width - left - 16;
+        var x = function (v) { return (left + v * span).toFixed(1); };
+        var s = '<svg viewBox="0 0 ' + width + " " + H + '" width="100%" style="max-width:' + width + 'px" role="img" aria-label="' + esc(labels.title) + '">';
+        [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+            s += '<line x1="' + x(v) + '" x2="' + x(v) + '" y1="' + top + '" y2="' + (H - 6) + '" stroke="var(--line)"/><text x="' + x(v) + '" y="14" text-anchor="middle" font-size="11" fill="var(--text-3)">' + Math.round(v * 100) + " %</text>";
+        });
+        kept.forEach(function (i, j) {
+            var y = top + j * row + row / 2, name = labels.of(o.keys[i]), max = Math.floor(left / 7.2);
+            s += '<text x="0" y="' + (y + 4) + '" font-size="12" fill="var(--text-2)"><title>' + esc(name) + "</title>" + esc(name.length > max ? name.slice(0, max - 1) + "…" : name) + "</text>";
+            o.cloud.forEach(function (d, n) { s += '<circle cx="' + x(d[rank][i]) + '" cy="' + (y + ((n * 7) % 13 - 6)).toFixed(1) + '" r="2.4" fill="var(--brand)" fill-opacity="0.3"/>'; });
+            var m = x(o.weights[rank][i]), c = +x(o.classic_weights[rank][i]);
+            s += '<line x1="' + m + '" x2="' + m + '" y1="' + (y - 11) + '" y2="' + (y + 11) + '" stroke="var(--text)" stroke-width="2.5"/>';
+            s += '<path d="M' + (c - 5) + " " + y + "L" + c + " " + (y - 5) + "L" + (c + 5) + " " + y + "L" + c + " " + (y + 5) + 'Z" fill="none" stroke="var(--warn)" stroke-width="2"/>';
+        });
+        return s + "</svg>";
+    }
+
+    function drawFrontier(o) {
+        var r = state.result, s = toolState("frontier", {}), top = o.ranks - 1;
+        if (s.rank === undefined) s.rank = Math.floor(top / 2);
+        var body = h("div", {}), label = h("output", { class: "pl-out" });
+        function paint() {
+            var k = s.rank, low = function (i) { return o.cloud.map(function (d) { return d[k][i]; }).sort(function (a, b) { return a - b; }); };
+            label.textContent = t("pl_rf_rank_v", { v: pct(o.resampled[k].vol) });
+            clear(body);
+            body.appendChild(svgBox(cloudSvg(o, k, { title: t("pl_rf_cloud_h"), of: function (key) { return labelOf(r, key); } }, Math.max(280, Math.min(760, (els.resultBody.clientWidth || 760) - 48))), "pl-dist-box", t("pl_rf_cloud_h")));
+            body.appendChild(simpleTable([t("pl_col_fund"), t("pl_rf_classic"), t("pl_rf_mean"), t("pl_rf_range")], o.keys.map(function (key, i) {
+                var v = low(i), n = v.length;
+                return { key: key, c: o.classic_weights[k][i], m: o.weights[k][i], a: v[Math.floor(0.05 * (n - 1))], b: v[Math.ceil(0.95 * (n - 1))] };
+            }).filter(function (x) { return x.b > 0.005 || x.c > 0.005; }).sort(function (a, b) { return b.m - a.m; }).map(function (x) { return [labelOf(r, x.key), pct(x.c, 0), pct(x.m, 0), pct(x.a, 0) + " – " + pct(x.b, 0)]; })));
+        }
+        var range = h("input", { type: "range", class: "pl-range", min: "0", max: String(top), step: "1", value: String(s.rank), "aria-label": t("pl_rf_rank"), oninput: function (e) { s.rank = parseInt(e.target.value, 10); paint(); } });
+        paint();
+        return h("div", {}, [h("label", { class: "pl-label" }, [t("pl_rf_rank"), h("span", { class: "pl-range-row" }, [range, label])]), body, hint(t("pl_rf_legend", { n: o.draws }))]);
+    }
+
+    function toolsSection(r, chosen) {
+        if (!chosen || !chosen.projection) return null;
+        var c = r.contributions || {}, pr = chosen.projection[state.sel.centering] || chosen.projection.prudent;
+        var capital = Math.max(1000, Math.round(((pr && pr.net && pr.net.p50) || c.initial || 100000) / 1000) * 1000);
+        var months = function (v) { return t("pl_fan_month", { n: v }); }, years = function (v) { return t("pl_fan_year", { n: v }); };
+        return h("div", { class: "card pl-card", id: "pl-tools" }, [h("h3", { text: t("pl_tools_h") }), hint(t("pl_tools_hint", { p: objectiveName(chosen.objective) + " · " + capName(chosen.cap) })),
+            toolCard("saving", chosen, { title: "pl_tool_saving", note: "pl_tool_saving_note", live: true, centred: true, draw: drawSaving,
+                defaults: { initial: c.initial || 0, monthly: c.monthly || 0, years: r.params.horizon_years },
+                fields: [["initial", "pl_contrib_initial", { min: 0, max: 1e9, step: 100 }],
+                         ["monthly", "pl_contrib_monthly", { range: true, min: 0, max: Math.max(1000, Math.ceil((c.monthly || 0) * 3 / 100) * 100), step: 10, show: eur }],
+                         ["years", "pl_tool_years", { range: true, min: 1, max: 40, step: 1, show: years }]] }),
+            toolCard("withdrawal", chosen, { title: "pl_tool_wd", note: "pl_tool_wd_note", live: true, centred: true, draw: drawWithdrawal,
+                defaults: { capital: capital, monthly: Math.max(10, Math.round(capital * 0.04 / 120) * 10), inflation: state.sel.infl, years: 25 },
+                fields: [["capital", "pl_wd_capital", { min: 1, max: 1e9, step: 1000 }],
+                         ["monthly", "pl_wd_monthly", { range: true, min: 0, maxOf: rentMax, step: 10, show: eur }],
+                         ["inflation", "pl_inflation", { range: true, min: 0, max: 10, step: 0.1, show: function (v) { return fmt(v, 1) + " %"; } }],
+                         ["years", "pl_wd_years", { range: true, min: 5, max: 40, step: 1, show: years }]] }),
+            toolCard("lump", chosen, { title: "pl_tool_ls", note: "pl_tool_ls_note", live: false, centred: false, draw: drawLump,
+                defaults: { amount: c.initial || 10000, spread_months: 12, hold_months: 60 },
+                fields: [["amount", "pl_ls_amount", { min: 1, max: 1e9, step: 100 }], ["spread_months", "pl_ls_months", { range: true, min: 2, max: 36, step: 1, show: months }],
+                         ["hold_months", "pl_ls_hold", { range: true, min: 36, max: 120, step: 12, show: function (v) { return years(v / 12); } }]] }),
+            toolCard("frontier", chosen, { title: "pl_tool_rf", note: "pl_tool_rf_note", live: false, centred: false, draw: drawFrontier, defaults: {}, fields: [] })]);
+    }
+
     function renderResult() {
         var r = state.result;
         els.result.hidden = !r || state.creating;
@@ -1132,7 +1393,7 @@
         // D'abord toutes les ventilations proposées (comparées, triées selon le critère), puis le détail de celle qu'on regarde.
         box.appendChild(proposalsSection(r));
         box.appendChild(bestSection(r));
-        [frontierSection(r, chosen), currentSection(r, chosen), envelopeSection(r)].forEach(function (sec) { if (sec) box.appendChild(sec); });
+        [toolsSection(r, chosen), frontierSection(r, chosen), currentSection(r, chosen), envelopeSection(r)].forEach(function (sec) { if (sec) box.appendChild(sec); });
         var growth = growthSection(r, chosen);
         if (growth) box.appendChild(h("div", { class: "card pl-card" }, [growth]));
         box.appendChild(allocationsTable(r));

@@ -219,7 +219,7 @@
     }
 
     var LEGS = [["strategy", "rlp_leg_strategy"], ["agent_ungated", "rlp_leg_agent_raw"], ["buy_hold", "rlp_leg_buy_hold"],
-                ["trend", "rlp_leg_trend"], ["momentum", "rlp_leg_momentum"], ["flat", "rlp_leg_flat"]];
+                ["trend", "rlp_leg_trend"], ["vol_target", "rlp_leg_vol"], ["momentum", "rlp_leg_momentum"], ["flat", "rlp_leg_flat"]];
     var KPIS = [
         ["total_return", "rlp_k_total", function (v) { return pct(v, 1); }], ["cagr", "rlp_k_cagr", function (v) { return pct(v, 1); }],
         ["vol", "rlp_k_vol", function (v) { return pct(v, 1); }], ["sharpe", "rlp_k_sharpe", function (v) { return num(v, 2); }],
@@ -230,12 +230,12 @@
         ["gross_return_ann", "rlp_k_gross", function (v) { return pct(v, 1); }], ["cost_ann", "rlp_k_cost_ann", function (v) { return pct(v, 1); }],
         ["long_contrib_ann", "rlp_k_long", function (v) { return pct(v, 1); }], ["short_contrib_ann", "rlp_k_short", function (v) { return pct(v, 1); }],
     ];
-    // Ligne de résultat : la stratégie, l'agent sans repli (seulement si le repli a joué) ou une référence. Le momentum 20 j (trop facile
-    // à battre : Sharpe médian négatif) ne sert plus que pour un run du moteur 1, qui n'a pas la tendance 200 j.
+    // Ligne de résultat : la stratégie, l'agent sans repli (seulement si le repli a joué) ou une référence. Le momentum 20 j (facile à
+    // battre : Sharpe médian négatif) se lit avec les références imposées (volatilité cible, hasard) ou, à défaut, seul au moteur 1.
     function legMetrics(r, key) {
         if (key === "strategy") return r.strategy;
         if (key === "agent_ungated") return (r.folds || []).some(function (f) { return f.gated; }) ? r.agent_ungated : null;
-        if (key === "momentum" && (r.baselines || {}).trend) return null;
+        if (key === "momentum" && (r.baselines || {}).trend && !r.baselines.vol_target) return null;
         return (r.baselines || {})[key] || null;
     }
 
@@ -300,10 +300,14 @@
         var st = r.stats;
         var gaps = [gapRow(tr("rlp_stat_vs_bh"), st.vs_buy_hold)];
         if (st.vs_trend) gaps.push(gapRow(tr("rlp_stat_vs_trend"), st.vs_trend));
-        if (!st.vs_trend && st.vs_momentum) gaps.push(gapRow(tr("rlp_stat_vs_mom"), st.vs_momentum));
+        if (st.vs_vol_target) gaps.push(gapRow(tr("rlp_stat_vs_vol"), st.vs_vol_target));
+        if ((!st.vs_trend || st.vs_vol_target) && st.vs_momentum) gaps.push(gapRow(tr("rlp_stat_vs_mom"), st.vs_momentum));
         box.appendChild(table(["", "Δ Sharpe", "", ""], gaps));
         var extra = [];
         if (typeof st.excess_log_growth === "number") extra.push([tr("rlp_stat_excess"), numCell(pct(st.excess_log_growth, 1), st.excess_log_growth), ""]);
+        var rnd = st.vs_random;
+        if (rnd) extra.push([tr("rlp_stat_vs_random"), { cell: pct(1 - rnd.p_one_sided, 0), cls: "num pk-mono" },
+            fmtStr(tr("rlp_random_detail"), { n: rnd.n, m: num(rnd.median, 2), hi: num(rnd.q95, 2) })]);
         var dl = st.delay || (r.reading || {}).delay;       // moteur 1 : test rejoué sur le fichier hors échantillon
         if (dl) extra.push([tr("rlp_stat_delay"), { cell: num(dl.lagged_sharpe, 2), cls: "num pk-mono" },
             fmtStr(tr("rlp_delay"), { g: num(dl.gross_sharpe, 2), l: num(dl.lagged_sharpe, 2) })]);
@@ -365,6 +369,7 @@
         function link(key, text) { return h("a", { class: "btn-secondary", href: "/runs/" + encodeURIComponent(runId) + "/download/" + encodeURIComponent(key), text: text }); }
         if (art.result_json) links.push(link("result_json", tr("rlp_dl_json")));
         if (art.oos_csv) links.push(link("oos_csv", tr("rlp_dl_csv")));
+        if (art.journal_csv) links.push(link("journal_csv", tr("rlp_dl_journal")));
         Object.keys(art).filter(function (k) { return k.indexOf("model_seed") === 0; }).forEach(function (k) {
             links.push(link(k, fmtStr(tr("rlp_dl_model"), { n: k.replace("model_seed", "") })));
         });

@@ -39,6 +39,7 @@ class Frame:
     daily: pd.Series | None = None           # rendement d'une barre, indexé comme `levels`
     is_alpha: bool = False
     notes: list[str] = field(default_factory=list)
+    fingerprint: str | None = None           # empreinte du contenu, remplie par `registry._frame_key`
 
     @property
     def is_cpcv(self) -> bool:

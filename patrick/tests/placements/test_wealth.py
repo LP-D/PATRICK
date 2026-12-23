@@ -138,7 +138,7 @@ def test_twr_is_neutral_to_flows_while_xirr_is_not():
     summary = performance.performance_summary(mvs, performance.dict_price_provider({"X": px}), end=end)
     assert summary["twr"] == pytest.approx(px[end] / px[d0] - 1.0, rel=1e-9)
     assert summary["value"] == pytest.approx((1000 / px[d0] + 9000 / px[d1]) * px[end])
-    assert summary["xirr"] < summary["twr_annualized"]
+    assert summary["xirr_period"] < summary["twr"]            # moins d'un an : comparés sur la période, sans annualiser
 
 
 def test_xirr_of_a_simple_one_year_investment():

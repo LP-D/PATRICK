@@ -15,7 +15,8 @@ from patrick.analysis import frames
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx, iso
 from patrick.analysis.sec_predict import _scores
-from patrick.validation import calibration_drift, suspicion, winner_bias
+from patrick.tracking import champions
+from patrick.validation import calibration_drift, feasibility, suspicion, winner_bias
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,9 @@ def overview(ctx: Ctx) -> dict:
         g = ctx.one_path(g)
         if len(g):
             heads[name] = _scores(g)
+    if "holdout" in heads:
+        n_rows = int(heads["holdout"].get("n") or 0)
+        heads["holdout"].update({"blocks": feasibility.independent_blocks(n_rows, fr.horizon), "measurable": feasibility.is_measurable(n_rows, fr.horizon)})
     live = d[(d["split_name"] == "live") & d["ut"].notna()]
     if len(live):
         heads["live"] = _scores(live)
@@ -71,7 +75,8 @@ def overview(ctx: Ctx) -> dict:
         notes.append(f"{code}:{winner['auc']:.3f}|{winner['adjusted']:.3f}|{winner['n_readers']}")
     if calib and calib["degraded"]:
         notes.append(f"calibration_drift:{calib['holdout_brier']:.4f}|{calib['live_brier']:.4f}|{calib['n_live']}")
-    return {"winner_bias": winner, "calibration_drift": calib, "run": {**{k: run[k] for k in ("run_id", "target", "horizon", "status", "started_at", "finished_at", "snapshot_id",
+    return {"data_end": champions.training_data_end(conn, [trial["trial_id"]]).get(trial["trial_id"]), "min_blocks": feasibility.MIN_BLOCKS_PER_HORIZON,
+            "winner_bias": winner, "calibration_drift": calib, "run": {**{k: run[k] for k in ("run_id", "target", "horizon", "status", "started_at", "finished_at", "snapshot_id",
                                            "config_hash", "git_sha", "seed", "n_trials")}, "name": _run_name(cfg, run)},
             "trial": {"trial_id": trial["trial_id"], "algo": trial["algo"], "sampler": trial["sampler"], "n_features": trial["n_features"],
                       "selector": trial["selector"], "regime": trial["regime"], "category": trial.get("category"), "params": params,

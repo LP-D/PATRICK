@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from patrick.core.sequences import chunked
 from patrick.validation import metric_panel
 
 # Valeur exacte (ADR 0032) : son panneau (IC, R² hors échantillon, bon signe, couverture) se lit et classe à la place de celui de la direction.
@@ -52,14 +53,9 @@ def _mean(values) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def _chunks(items: list, size: int = _CHUNK):
-    for i in range(0, len(items), size):
-        yield items[i:i + size]
-
-
 def _load_trials(conn: sqlite3.Connection, run_ids: list[str]) -> list[dict]:
     trials: list[dict] = []
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids, _CHUNK):
         marks = ",".join("?" * len(chunk))
         rows = conn.execute(
             "SELECT t.trial_id, t.run_id, r.horizon, r.target, t.algo, t.sampler, t.n_features, t.regime "
@@ -73,7 +69,7 @@ def _load_trials(conn: sqlite3.Connection, run_ids: list[str]) -> list[dict]:
         t["folds"] = {}
         t["screen"] = {}
     ids = list(by_id)
-    for chunk in _chunks(ids):
+    for chunk in chunked(ids, _CHUNK):
         marks = ",".join("?" * len(chunk))
         for trial_id, split, fold, metric, value in conn.execute(
                 f"SELECT trial_id, split, fold_index, metric, value FROM fold_metric WHERE trial_id IN ({marks}) "

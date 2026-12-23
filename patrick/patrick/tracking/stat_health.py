@@ -49,7 +49,11 @@ def _family(conn: sqlite3.Connection, alpha: float, family: str) -> dict:
           "k": r.get("n_runs_with_p_value"), "k_effective": r.get("k_effective")}
          for t, r in testable.items() if r.get("significant")),
         key=lambda d: d["q_value"])
+    n_bh_testable = n_bh                                          # CO30 : la même correction sans les cibles qui n'ont aucun test
+    if int(fdr["n_untestable"]) and n:
+        n_bh_testable = int(trackstats.fdr_across_targets(conn, alpha=alpha, family=family, testable_only=True)["n_bh_significant"])
     return {
+        "n_bh_testable": n_bh_testable,
         "family": family, "alpha": alpha, "method": fdr.get("method", "bh"),
         "m": int(fdr["n_tested"]), "n_with_p": n, "n_untestable": int(fdr["n_untestable"]),
         "n_selection_biased": int(fdr.get("n_selection_biased", 0)), "n_by_test": fdr.get("n_by_test", {}),

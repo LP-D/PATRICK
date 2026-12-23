@@ -219,3 +219,34 @@ def test_the_command_line_runs_a_study_and_the_ledger_from_the_same_cache(env, t
     ledger = runner.invoke(cli_app, ["earnings", "ledger"])
     assert ledger.exit_code == 0 and "Benjamini-Hochberg" in ledger.output
     assert runner.invoke(cli_app, ["earnings", "study", "inconnue"]).exit_code == 1
+
+
+def test_my_calendar_lists_held_titles_and_fetches_their_dates(env):
+    """IM40 : le bloc « Mes titres » ne montre que les titres détenus ; le bouton va chercher leurs dates."""
+    import pandas as pd
+
+    from patrick.wealth import ledger
+
+    provider, _ = env
+    client = TestClient(app)
+    assert "/fragments/earn-mine" in client.get("/resultats").text
+    assert "Aucun titre détenu" in client.get("/fragments/earn-mine").text
+    conn = db.connect()
+    account = ledger.create_account(conn, "CTO", "CTO")
+    ledger.add_movement(conn, account, {"ts": "2026-01-05", "kind": "buy", "symbol": "S00", "quantity": 1, "price": 10})
+    assert "S00" in client.get("/fragments/earn-mine").text and "sans date" in client.get("/fragments/earn-mine").text
+    soon = (pd.Timestamp.now(tz="America/New_York").normalize() + pd.Timedelta(days=20, hours=16, minutes=30))
+    provider.calendar = lambda s: pd.DataFrame({"ts": [soon], "eps_estimate": [1.0], "eps_actual": [None], "surprise_pct": [None]})
+    assert client.post("/api/earnings/personal").json()["started"] is True
+    assert wait(client, "personal")["result"] == {"symbols": 1, "dated": 1, "failed": []}
+    html = client.get("/fragments/earn-mine").text
+    assert soon.strftime("%Y-%m-%d") in html and "/resultats/titre/S00" in html
+
+
+def test_the_title_sheet_shows_surprise_and_reaction_together(env):
+    provider, _symbols = env
+    from patrick.earnings import pipeline
+    from patrick.earnings.config import DEFAULT
+    pipeline.ingest_many(db.connect, provider, ["S00"], DEFAULT)
+    html = TestClient(app).get("/fragments/earn-title?symbol=S00").text
+    assert "Surprise et réaction du cours" in html and 'data-part="surprise"' in html and "Même sens pour" in html

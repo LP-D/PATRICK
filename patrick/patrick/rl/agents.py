@@ -48,12 +48,13 @@ def build_model(env, settings: RLSettings, seed: int):
     common = {"learning_rate": float(settings.learning_rate), "gamma": float(settings.gamma), "seed": int(seed),
               "device": _device(settings), "verbose": 0, "policy_kwargs": {"net_arch": net, "activation_fn": act}}
     algo = settings.algo
+    n_envs = int(getattr(env, "num_envs", 1))                 # même nombre de barres par mise à jour, quel que soit `n_envs`
     if algo == "PPO":
-        n_steps = int(settings.n_steps)
-        return PPO("MlpPolicy", env, n_steps=n_steps, batch_size=min(int(settings.batch_size), n_steps), n_epochs=int(settings.n_epochs),
+        n_steps = int(settings.n_steps) // n_envs
+        return PPO("MlpPolicy", env, n_steps=n_steps, batch_size=min(int(settings.batch_size), n_steps * n_envs), n_epochs=int(settings.n_epochs),
                    ent_coef=float(settings.ent_coef), clip_range=float(settings.clip_range), gae_lambda=float(settings.gae_lambda), **common)
     if algo == "A2C":
-        return A2C("MlpPolicy", env, n_steps=int(settings.n_steps), ent_coef=float(settings.ent_coef),
+        return A2C("MlpPolicy", env, n_steps=max(1, int(settings.n_steps) // n_envs), ent_coef=float(settings.ent_coef),
                    gae_lambda=float(settings.gae_lambda), **common)
     if algo == "DQN":
         return DQN("MlpPolicy", env, buffer_size=int(settings.buffer_size), learning_starts=int(settings.learning_starts),
@@ -85,7 +86,11 @@ def train_agent(core: TradingCore, settings: RLSettings, seed: int, start: int, 
 
     from patrick.rl.env import TradingEnv
 
-    env = TradingEnv(core, settings, start=start, end=end, seed=seed)
+    if settings.n_envs > 1:
+        from patrick.rl.vec_env import BatchTradingEnv
+        env = BatchTradingEnv(core, settings, start, end, int(settings.n_envs), seed)
+    else:
+        env = TradingEnv(core, settings, start=start, end=end, seed=seed)
     model = build_model(env, settings, seed)
     total = int(settings.total_timesteps)
     every = max(total // VAL_CHECKS, 1)

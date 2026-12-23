@@ -191,3 +191,64 @@ def test_symbol_groups_keep_fred_out_and_held_symbols_first():
     fred = {sym for sym, _, src in D.DEFAULT_TARGET_CHOICES if src == "fred"}
     assert "CPIAUCSL" in fred and not symbols & fred
     assert wealth_routes.symbol_groups([])[0][0] != wealth_routes.HELD_GROUP
+
+
+# ---------------------------------------------------------------- lot L (23/12)
+
+def _post(client, acc, **mv):
+    return client.post(f"/api/wealth/accounts/{acc}/movements", json=mv)
+
+
+def test_a_duplicate_is_announced_but_never_blocked(client):
+    acc = _account(client)
+    mv = {"kind": "buy", "ts": "2024-02-01", "symbol": "MC.PA", "quantity": 2, "price": 700}
+    check = f"/api/wealth/accounts/{acc}/movements/check"
+    assert client.post(check, json=mv).json() == {"duplicates": []}
+    assert _post(client, acc, **mv).status_code == 200
+    found = client.post(check, json={**mv, "ts": "2024-02-03"}).json()["duplicates"]
+    assert [(d["ts"], d["days"]) for d in found] == [("2024-02-01", 2)]
+    assert client.post(check, json={"kind": "buy", "ts": "2024-02-01"}).status_code == 400      # saisie invalide : même message qu'à l'ajout
+    assert _post(client, acc, **mv).status_code == 200
+    html = client.get(f"/patrimoine/comptes/{acc}").text
+    assert html.count("doublon possible") == 1
+    assert '"MC.PA|buy"' in html and "wj_dup_confirm" in html
+    assert "possible duplicate" in client.get(f"/patrimoine/comptes/{acc}", headers={"cookie": "patrick_lang=en"}).text
+
+
+def test_a_young_account_shows_no_annual_rate_and_a_missing_rate_its_reason(client):
+    acc = _account(client, name="Compte neuf")
+    html = client.get(f"/patrimoine/comptes/{acc}").text
+    assert "aucun versement ni retrait daté" in html
+
+
+def test_under_one_year_the_page_shows_the_return_of_the_period_not_an_annual_rate(client, monkeypatch):
+    monkeypatch.setattr(performance, "utc_today", lambda: DAYS[60])
+    acc = _account(client)
+    assert _post(client, acc, kind="deposit", ts="2024-01-02", amount=1000).status_code == 200
+    assert _post(client, acc, kind="buy", ts="2024-01-02", symbol="MC.PA", quantity=1, price=700).status_code == 200
+    html = client.get(f"/patrimoine/comptes/{acc}").text
+    assert "Sur la période, pas par an" in html and '<div class="metric-label">TRI (XIRR)<' not in html
+
+
+def test_import_preview_reconciles_the_statement_with_the_account(client):
+    acc = _account(client)
+    _post(client, acc, kind="deposit", ts="2024-01-10", amount=500)
+    _post(client, acc, kind="fee", ts="2024-01-12", amount=3)
+    csv = "date;type;montant\n10/01/2024;versement;500\n15/01/2024;versement;80\n"
+    body = client.post(f"/api/wealth/accounts/{acc}/import", json={"csv": csv, "commit": False}).json()
+    rec = body["reconciliation"][0]
+    assert rec["matched"] == 1 and [m["amount"] for m in rec["missing"]] == [80]
+    assert [m["kind"] for m in rec["extra"]] == ["fee"]                          # le 12/01, dans la période du relevé
+
+
+def test_insight_blocks_are_on_both_pages_in_both_languages(client, monkeypatch):
+    acc = _account(client, name="Compte inventé", kind="CTO")
+    _post(client, acc, kind="deposit", ts="2024-01-02", amount=9000)
+    _post(client, acc, kind="buy", ts="2024-01-03", symbol="FR0000000001", quantity=5000, price=0.9, rate=0.03, maturity="2045-05-25")
+    for url in ("/patrimoine", f"/patrimoine/comptes/{acc}"):
+        html = client.get(url).text
+        assert "Plus-values par année" in html and "Échéancier des 12 prochains mois" in html and "Duration modifiée" in html
+        assert "150,00" in html                                                  # le coupon annuel : 5 000 × 3 %
+        english = client.get(url, headers={"cookie": "patrick_lang=en"}).text
+        assert "Gains by year" in english and "Modified duration" in english and "pat_" not in re.sub(r"<script.*?</script>", "", english, flags=re.DOTALL)
+    assert "Deux façons de mesurer le rendement" in html

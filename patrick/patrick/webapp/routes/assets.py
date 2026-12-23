@@ -171,7 +171,8 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         le Sharpe déflaté de la stratégie long/short des prédictions (section « equity » de l'analyse, coûts compris, compteur cumulé
         d'essais) et la place du run dans l'ensemble de confiance de modèles (MCS) de sa cible et de son horizon."""
         from patrick.analysis import registry as analysis_registry
-        from patrick.validation import model_set
+        from patrick.tracking import champions, history
+        from patrick.validation import feasibility, model_set
         conn = trackdb.connect()
         try:
             run = trackdb.get_run(conn, run_id)
@@ -184,10 +185,14 @@ def register(app: FastAPI, templates, i18n_context) -> None:
             except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError):   # run sans niveaux de prix ni prédiction : pas de DSR
                 dsr = None
             mcs = model_set.evaluate(conn, run["target"], int(run["horizon"]), reps=500)
+            best = champions.best_trial(conn, run_id)
+            holdout = history.evaluation_sizes(conn, best["trial_id"], int(run["horizon"])).get("holdout") if best else None
         finally:
             conn.close()
+        blocks = feasibility.independent_blocks(holdout["n"], int(run["horizon"])) if holdout else None
         in_set = None if not mcs.get("mcs") else run_id in mcs["mcs"]["included"]
-        return templates.TemplateResponse(request, "_run_evidence.html", {**i18n_context(request), "dsr": dsr, "mcs": mcs, "in_set": in_set})
+        return templates.TemplateResponse(request, "_run_evidence.html", {**i18n_context(request), "dsr": dsr, "mcs": mcs, "in_set": in_set, "blocks": blocks,
+                                                                          "min_blocks": feasibility.MIN_BLOCKS_PER_HORIZON})
 
     @app.get("/fragments/price-signals/{symbol}")
     def price_signals_fragment(request: Request, symbol: str, horizon: int | None = None):

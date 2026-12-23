@@ -105,6 +105,52 @@ def yield_to_maturity(rate: float, maturity, day, price: float) -> float:
         raise BondError(f"prix {price:.4f} hors de portée d'un rendement réaliste") from exc
 
 
+def risk_measures(rate: float, maturity, day, ytm: float) -> dict:
+    """Sensitivity of a bond to its yield: Macaulay duration (years),
+    modified duration (-dP/dy / P) and convexity (d2P/dy2 / P), on the dirty
+    price with the cash flows of `dirty_price`."""
+    d, mat = pd.Timestamp(day), pd.Timestamp(maturity)
+    if d >= mat:
+        raise BondError("obligation échue")
+    prev, nxt = coupon_period(mat, d)
+    first, n = (nxt - d).days / (nxt - prev).days, mat.year - nxt.year
+    flows = [(first + i, rate + (1.0 if i == n else 0.0)) for i in range(n + 1)]
+    pv = [(t, cf / (1.0 + ytm) ** t) for t, cf in flows]
+    price = sum(v for _, v in pv)
+    macaulay = sum(t * v for t, v in pv) / price
+    return {"macaulay": macaulay, "modified": macaulay / (1.0 + ytm),
+            "convexity": sum(t * (t + 1.0) * v for t, v in pv) / (1.0 + ytm) ** 2 / price}
+
+
+RATE_SHOCK = 0.01                 # one point
+
+
+def rate_exposure(rows: list[dict], total: float, day) -> dict | None:
+    """Interest-rate exposure of a set of positions (rows of
+    `performance.holdings_table`): duration and convexity of the bonds held
+    directly, weighted by value; the same over the whole wealth (everything
+    else counted at zero); second-order change in value for +/- one point.
+    None without any bond. `unknown_value`: bonds without a known coupon or
+    yield, left out. Term deposits have a contractual value: they do not
+    move with rates. Bond funds are not covered (no maturity in the
+    ledger)."""
+    held = [r for r in rows if r.get("is_bond")]
+    if not held:
+        return None
+    known = [(r["value"], risk_measures(r["rate"], r["maturity"], day, r["ytm"])) for r in held if r.get("ytm") is not None and r["rate"] is not None]
+    value = sum(v for v, _ in known)
+    out = {"bond_value": value, "unknown_value": sum(r["value"] for r in held) - value,
+           "term_deposit_value": sum(r["value"] for r in rows if r.get("is_term_deposit")), "n": len(known),
+           "share": value / total if total else 0.0, "duration": None, "convexity": None, "wealth_duration": None, "up": None, "down": None}
+    if value > 0:
+        d = sum(v * m["modified"] for v, m in known) / value
+        c = sum(v * m["convexity"] for v, m in known) / value
+        curve = 0.5 * c * RATE_SHOCK ** 2
+        out.update(duration=d, convexity=c, wealth_duration=d * out["share"],
+                   up=value * (-d * RATE_SHOCK + curve), down=value * (d * RATE_SHOCK + curve))
+    return out
+
+
 def model_clean_price(rate: float | None, maturity, trade_day, trade_price: float, day) -> tuple[float, float | None]:
     """(clean price on `day`, yield) at the constant yield of the last trade.
     Without a coupon there is no yield: the trade price is kept."""

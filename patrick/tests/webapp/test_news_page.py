@@ -2,7 +2,10 @@
 d'événement textuelle à la demande — sans réseau ni écriture dans le vrai cache."""
 from __future__ import annotations
 
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -228,3 +231,91 @@ def test_a_non_http_link_is_never_rendered_as_a_link(tmp_path, monkeypatch):
     conn.close()
     text = TestClient(app).get("/fragments/news-feed").text
     assert "javascript:" not in text and "Gold rallies" in text
+
+
+def test_the_frame_says_how_many_stories_are_set_aside(seeded):
+    """CO37 : une dépêche datée du futur est comptée à part, dite sur la page, absente du fil."""
+    assert "mise" not in TestClient(app).get("/news").text.split("metric-grid")[1][:900]
+    conn = db.connect(seeded)
+    store.add_items(conn, [store.NewsItem("rss:press", "news", "f", (NOW + pd.Timedelta(days=2)).isoformat(), "Annonce de demain",
+                                          first_seen_at=NOW.isoformat())])
+    conn.close()
+    assert "1 mise à part (date future ou sans fuseau)" in TestClient(app).get("/news").text
+    assert "Annonce de demain" not in TestClient(app).get("/fragments/news-feed").text
+
+
+def _add_many(path, n):
+    conn = db.connect(path)
+    store.add_items(conn, [store.NewsItem("rss:press", "news", f"m{i}", (NOW - pd.Timedelta(hours=50, minutes=i)).isoformat(),
+                                          f"word{i}x other{i}y thing{i}z", first_seen_at=(NOW - pd.Timedelta(hours=50, minutes=i)).isoformat())
+                           for i in range(n)])
+    conn.close()
+
+
+def test_the_feed_comes_by_pages_of_thirty(seeded):
+    import re
+    _add_many(seeded, 40)
+    client = TestClient(app)
+    first = client.get("/fragments/news-feed").text
+    assert first.count("<tr class") == 30
+    nxt = re.search(r'data-news-more="([^"]+)"', first).group(1).replace("&amp;", "&")
+    second = client.get(nxt).text
+    assert second.count("<tr class") == 13 and "data-news-more=" not in second
+    assert client.get("/fragments/news-feed?before=n'importe quoi").status_code == 400
+
+
+def test_an_event_shows_its_sources_and_escapes_hostile_titles(seeded):
+    conn = db.connect(seeded)
+    stamp = (NOW - pd.Timedelta(hours=2)).isoformat()
+    store.add_items(conn, [store.NewsItem("rss:<b>x", "news", "h", stamp, "Oil prices plunge after sanctions are lifted <script>alert(1)</script>",
+                                          url="javascript:alert(1)", first_seen_at=stamp)])
+    conn.close()
+    text = TestClient(app).get("/fragments/news-feed").text
+    assert "2 dépêches, 2 sources" in text and "<script>alert" not in text and "javascript:" not in text and "<b>x" not in text
+
+
+def test_the_sources_block_gives_delay_and_repeats(seeded):
+    text = TestClient(app).get("/fragments/news-sources").text
+    assert "rss:press" in text and "3,0 h" in text and "Retard médian" in text
+    assert "/fragments/news-sources" in TestClient(app).get("/news").text
+
+
+def test_two_statements_are_compared_on_demand(seeded):
+    """IM39 : la liste des documents arrive avec le bloc, la comparaison seulement quand on la demande ; tout est échappé."""
+    client = TestClient(app)
+    assert "Aucun couple" in client.get("/fragments/news-compare").text
+    conn = db.connect(seeded)
+    ids = []
+    for day, text in (("2026-07-08", "The Committee keeps the policy rate at 3.00 percent today. Growth is solid."),
+                      ("2026-08-19", "The Committee raises the policy rate to 3.25 percent today. Growth is solid. <b>New risk</b> appeared in energy markets.")):
+        store.add_items(conn, [store.NewsItem("rss:fed_monetary", "central_bank", day, f"{day}T18:00:00Z",
+                                              f"Minutes of the Federal Open Market Committee, {day}", first_seen_at=f"{day}T19:00:00Z")])
+        ids.append(conn.execute("SELECT MAX(item_id) FROM news_item").fetchone()[0])
+        conn.execute("INSERT INTO news_body (item_id, fetched_at, status, text) VALUES (?, ?, 'ok', ?)", (ids[-1], day, text))
+    conn.commit()
+    conn.close()
+    menu = client.get("/fragments/news-compare").text
+    assert f'value="{ids[1]}"' in menu and "Growth is solid" not in menu
+    out = client.get(f"/fragments/news-compare?doc={ids[1]}").text
+    assert "<ins>" in out and "<del>" in out and "&lt;b&gt;New risk" in out and "<b>New" not in out
+    assert "1 phrase identique" in out
+    assert client.get(f"/fragments/news-compare?doc={ids[0]}").status_code == 404
+
+
+def test_the_topic_map_is_only_computed_on_request(seeded, monkeypatch):
+    client = TestClient(app)
+    assert 'data-news-load="/fragments/news-topics"' in client.get("/news").text
+    assert "Trop peu d&#39;événements" in client.get("/fragments/news-topics").text
+    fake = {"topics": [{"words": ["oil", "<b>"], "n": 3}, {"words": ["bank"], "n": 1}], "n_events": 5,
+            "weeks": [{"monday": "2026-10-05", "partial": True, "n": 5, "counts": [3, 1], "none": 1}],
+            "assets": [{"symbol": "CL=F", "n": 3, "counts": [3, 0], "none": 0}]}
+    monkeypatch.setattr(news_routes.topic_map, "build", lambda conn: fake)
+    text = client.get("/fragments/news-topics").text
+    assert "oil, &lt;b&gt;" in text and "2026-10-05" in text and "60 %" in text and "100 %" in text and "/news?symbol=CL%3DF" in text
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_fragments_asked_on_click_keep_the_language_of_the_address():
+    script = Path(__file__).resolve().parents[1] / "js" / "news.test.js"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"

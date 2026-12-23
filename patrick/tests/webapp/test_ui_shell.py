@@ -116,7 +116,8 @@ def test_templates_keep_only_data_driven_inline_styles():
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
     # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
     # VI9 (20/12) : run_detail.html -- --j (poids d'une famille de variables dans un pli, rapporté au plus grand poids de la carte)
-    assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
+    # _news_topics.html : --heat (part des dépêches d'une semaine consacrées à un thème, IM38 du 23/12)
+    assert {k: v for k, v in inline.items() if v} == {"_news_topics.html": 1, "_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
                                                       "_fund_panel.html": 2, "run_detail.html": 5, "_fund_correlation.html": 3,
                                                       "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1,

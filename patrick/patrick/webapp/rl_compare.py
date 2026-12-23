@@ -27,7 +27,7 @@ def _g(v): return f"{v:g}"
 def _text(v): return str(v)
 
 
-def _dig(d, *path):
+def dig(d, *path):
     for key in path:
         d = d.get(key) if isinstance(d, dict) else None
     return d
@@ -45,20 +45,20 @@ def _minutes(v):
 def _rows(t: Callable[[str], str]):
     """(groupe, clé de libellé, extracteur, formateur, meilleure valeur : « max », « min » ou None)."""
     def bool_(path):
-        return lambda m: None if _dig(m["cfg"], *path) is None else t("adv_yes" if _dig(m["cfg"], *path) else "adv_no")
+        return lambda m: None if dig(m["cfg"], *path) is None else t("adv_yes" if dig(m["cfg"], *path) else "adv_no")
 
     def option(prefix, path):
-        return lambda m: None if _dig(m["cfg"], *path) is None else t(f"{prefix}_{_dig(m['cfg'], *path)}")
+        return lambda m: None if dig(m["cfg"], *path) is None else t(f"{prefix}_{dig(m['cfg'], *path)}")
 
     def cfg(path):
-        return lambda m: _dig(m["cfg"], *path)
+        return lambda m: dig(m["cfg"], *path)
 
     def effective(key):
         """Réglage du moteur 2 : absent d'une configuration du moteur 1, il vaut sa valeur d'alors (`RL_LEGACY_SETTINGS`)."""
         from patrick.config.defaults import RL_LEGACY_SETTINGS
 
         def get(m):
-            rl = _dig(m["cfg"], "rl")
+            rl = dig(m["cfg"], "rl")
             if not isinstance(rl, dict):
                 return None
             value = rl.get(key, RL_LEGACY_SETTINGS.get(key))
@@ -88,23 +88,23 @@ def _rows(t: Callable[[str], str]):
         ("rlh_g_reading", "rlh_col_cost", lambda m: m["reading"].get("cost_ann"), _p1, "min"),
         ("rlh_g_reading", "rlh_p_folds_gated", gated, _int, None),
         ("rlh_g_reading", "rlp_stat_delay", delay, _text, None),
-        ("rlh_g_result", "rlp_k_sharpe", lambda m: _dig(m["strategy"], "sharpe"), _f2, "max"),
-        ("rlh_g_result", "rlh_c_sharpe_bh", lambda m: _dig(m["baselines"], "buy_hold", "sharpe"), _f2, None),
-        ("rlh_g_result", "hist_gap", lambda m: _dig(m["stats"], "vs_buy_hold", "diff"), _sf2, "max"),
+        ("rlh_g_result", "rlp_k_sharpe", lambda m: dig(m["strategy"], "sharpe"), _f2, "max"),
+        ("rlh_g_result", "rlh_c_sharpe_bh", lambda m: dig(m["baselines"], "buy_hold", "sharpe"), _f2, None),
+        ("rlh_g_result", "hist_gap", lambda m: dig(m["stats"], "vs_buy_hold", "diff"), _sf2, "max"),
         ("rlh_g_result", "rlh_c_gap_ci", lambda m: _ci(m), _text, None),
-        ("rlh_g_result", "rlh_c_sharpe_trend", lambda m: _dig(m["baselines"], "trend", "sharpe"), _f2, None),
-        ("rlh_g_result", "rlp_stat_vs_trend", lambda m: _dig(m["stats"], "vs_trend", "diff"), _sf2, "max"),
-        ("rlh_g_result", "rlp_k_total", lambda m: _dig(m["strategy"], "total_return"), _sp1, "max"),
-        ("rlh_g_result", "rlp_k_cagr", lambda m: _dig(m["strategy"], "cagr"), _sp1, "max"),
-        ("rlh_g_result", "rlp_k_maxdd", lambda m: _dig(m["strategy"], "max_drawdown"), _p1, "max"),
-        ("rlh_g_result", "rlh_c_turnover", lambda m: _dig(m["strategy"], "turnover"), _f2, None),
-        ("rlh_g_result", "rlh_c_trades", lambda m: _dig(m["strategy"], "n_trades"), _int, None),
-        ("rlh_g_result", "rlp_k_gross", lambda m: _dig(m["strategy"], "gross_return_ann"), _sp1, "max"),
-        ("rlh_g_result", "rlp_k_long", lambda m: _dig(m["strategy"], "long_contrib_ann"), _sp1, None),
-        ("rlh_g_result", "rlp_k_short", lambda m: _dig(m["strategy"], "short_contrib_ann"), _sp1, None),
-        ("rlh_g_stats", "rlp_stat_psr", lambda m: _dig(m["stats"], "psr"), _p1, "max"),
-        ("rlh_g_stats", "rlp_stat_dsr", lambda m: _dig(m["stats"], "dsr", "dsr"), _p1, "max"),
-        ("rlh_g_stats", "rlh_p_trials", lambda m: _dig(m["stats"], "n_trials"), _int, None),
+        ("rlh_g_result", "rlh_c_sharpe_trend", lambda m: dig(m["baselines"], "trend", "sharpe"), _f2, None),
+        ("rlh_g_result", "rlp_stat_vs_trend", lambda m: dig(m["stats"], "vs_trend", "diff"), _sf2, "max"),
+        ("rlh_g_result", "rlp_k_total", lambda m: dig(m["strategy"], "total_return"), _sp1, "max"),
+        ("rlh_g_result", "rlp_k_cagr", lambda m: dig(m["strategy"], "cagr"), _sp1, "max"),
+        ("rlh_g_result", "rlp_k_maxdd", lambda m: dig(m["strategy"], "max_drawdown"), _p1, "max"),
+        ("rlh_g_result", "rlh_c_turnover", lambda m: dig(m["strategy"], "turnover"), _f2, None),
+        ("rlh_g_result", "rlh_c_trades", lambda m: dig(m["strategy"], "n_trades"), _int, None),
+        ("rlh_g_result", "rlp_k_gross", lambda m: dig(m["strategy"], "gross_return_ann"), _sp1, "max"),
+        ("rlh_g_result", "rlp_k_long", lambda m: dig(m["strategy"], "long_contrib_ann"), _sp1, None),
+        ("rlh_g_result", "rlp_k_short", lambda m: dig(m["strategy"], "short_contrib_ann"), _sp1, None),
+        ("rlh_g_stats", "rlp_stat_psr", lambda m: dig(m["stats"], "psr"), _p1, "max"),
+        ("rlh_g_stats", "rlp_stat_dsr", lambda m: dig(m["stats"], "dsr", "dsr"), _p1, "max"),
+        ("rlh_g_stats", "rlh_p_trials", lambda m: dig(m["stats"], "n_trials"), _int, None),
         ("rlh_g_run", "rlp_f_algo", lambda m: m["row"].get("algo"), _text, None),
         ("rlh_g_run", "dq_col_target", lambda m: m["row"].get("target"), _text, None),
         ("rlh_g_run", "rlh_p_period", lambda m: _period(m), _text, None),
@@ -144,17 +144,17 @@ def _show(value, fmt) -> str:
 
 
 def _ci(m):
-    low, high = _num(_dig(m["stats"], "vs_buy_hold", "ci_low")), _num(_dig(m["stats"], "vs_buy_hold", "ci_high"))
+    low, high = _num(dig(m["stats"], "vs_buy_hold", "ci_low")), _num(dig(m["stats"], "vs_buy_hold", "ci_high"))
     return None if low is None or high is None else f"[{low:+.2f} ; {high:+.2f}]"
 
 
 def _period(m):
-    dates = _dig(m["result"], "curves", "dates") or []
+    dates = dig(m["result"], "curves", "dates") or []
     return f"{dates[0]} → {dates[-1]}" if dates else None
 
 
 def _policy(m):
-    layers, units = _dig(m["cfg"], "rl", "policy_layers"), _dig(m["cfg"], "rl", "policy_units")
+    layers, units = dig(m["cfg"], "rl", "policy_layers"), dig(m["cfg"], "rl", "policy_units")
     return None if layers is None or units is None else f"{layers} × {units}"
 
 
@@ -163,7 +163,7 @@ def _chart(models: list[dict]) -> dict | None:
     vide avant son début et après sa fin."""
     curves = []
     for index, m in enumerate(models):
-        dates, values = _dig(m["result"], "curves", "dates"), _dig(m["result"], "curves", "strategy")
+        dates, values = dig(m["result"], "curves", "dates"), dig(m["result"], "curves", "strategy")
         if isinstance(dates, list) and isinstance(values, list) and dates and len(dates) == len(values):
             curves.append((index, m, dates, values))
     if not curves:

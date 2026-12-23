@@ -15,6 +15,7 @@ from patrick.config import defaults as D
 from patrick.config.target_label import run_label, split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_now
+from patrick.core.numeric import median_or_none
 from patrick.data.store import DataStore
 from patrick.tracking import class_overview, data_health, relaunch_stats
 from patrick.tracking import db as trackdb
@@ -23,19 +24,11 @@ from patrick.validation import metric_panel, suspicion
 RECENT_DAYS = 14
 
 
-def _median(values) -> float | None:
-    vals = sorted(v for v in values if v is not None)
-    if not vals:
-        return None
-    mid = len(vals) // 2
-    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
-
-
 def panel_median(runs, attr: str = "panel", keys: tuple[str, ...] = metric_panel.PANEL_KEYS) -> dict[str, float | None]:
     """Médiane de chaque mesure du panneau (ADR 0023) sur les plis de test des runs donnés, chaque mesure sur les runs qui l'ont.
     `attr` / `keys` : `value_panel` / `VALUE_PANEL_KEYS` pour le panneau de la valeur exacte (ADR 0032)."""
     runs = list(runs)
-    return {key: _median((r.get(attr) or {}).get(key) for r in runs) for key in keys}
+    return {key: median_or_none((r.get(attr) or {}).get(key) for r in runs) for key in keys}
 
 
 def recent_failures(failures: list[dict]) -> list[dict]:

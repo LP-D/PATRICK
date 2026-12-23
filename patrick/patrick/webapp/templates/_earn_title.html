@@ -31,6 +31,15 @@
 </section>
 {% endif %}
 
+{% set chart = earn_surprise(sheet.history, {'title': t('earn_t_surp_title'), 'surprise': t('earn_t_surp_eps'), 'reaction': t('earn_t_surp_car')}) %}
+{% if chart %}
+{% set same, known = earn_agreement(sheet.history) %}
+<section class="card"><h2>{{ t('earn_t_surp_title') }}</h2>
+{{ chart }}
+<p class="hint">{{ t('earn_t_surp_same', n=same, m=known) }}{% if known < cfg.min_events %} {{ t('earn_t_surp_few') }}{% endif %} {{ t('earn_t_surp_cut') }}</p>
+</section>
+{% endif %}
+
 {% if sheet.history %}
 <section class="card"><h2>{{ t('earn_t_hist') }}</h2>
 <div class="table-wrap"><table class="data-table" aria-label="{{ t('earn_t_hist') }}">

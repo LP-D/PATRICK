@@ -1,0 +1,48 @@
+{# Lot L : plus-values par année et par enveloppe (IM31), échéancier sur 12 mois (IM32), sensibilité aux taux (QT40).
+   `insights` vient de wealth/service.py ; `one_account` masque la colonne du compte. #}
+{% macro signed(v) %}<span class="{{ 'pos' if v >= 0 else 'neg' }}">{{ v | eur }}</span>{% endmacro %}
+{% if insights.gains %}
+<section class="card">
+  <h2>{{ t('pat_gain_h') }}</h2>
+  {% set rows = [] %}
+  {% for r in insights.gains %}
+  {% set year_cell %}{{ r.year }}{% if r.partial %} <span class="tag">{{ t('pat_gain_partial') }}</span>{% endif %}{% endset %}
+  {% set realized %}{{ signed(r.realized) }}{% endset %}{% set income %}{{ signed(r.income) }}{% endset %}{% set latent %}{{ signed(r.latent) }}{% endset %}
+  {% set _ = rows.append([year_cell, t('acct_kind_' ~ r.kind), realized, income, latent]) %}
+  {% endfor %}
+  {{ data_table([t('pat_gain_year'), t('pat_f_kind'), t('pat_gain_realized'), t('pat_gain_income'), t('pat_gain_latent')], rows, num_cols=[2, 3, 4], collapse_after=8,
+                footer=t('pat_gain_foot')) }}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>{{ t('pat_sched_h') }}</h2>
+  {% set rows = [] %}
+  {% for e in insights.schedule %}
+  {% set kind_cell %}{{ t('pat_sched_' ~ e.kind) }}{% if not e.certain %} <span class="tag">{{ t('pat_sched_estimated') }}</span>{% endif %}{% endset %}
+  {% set symbol_cell %}<span title="{{ e.symbol or '' }}">{{ e.symbol | iname }}</span>{% endset %}
+  {% set row = [e.date, kind_cell, symbol_cell, e.amount | eur] %}
+  {% if not one_account %}{% set account_cell %}{{ e.account }}{% endset %}{% set _ = row.insert(3, account_cell) %}{% endif %}
+  {% set _ = rows.append(row) %}
+  {% endfor %}
+  {% set heads = [t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_amount')] %}
+  {% if not one_account %}{% set _ = heads.insert(3, t('mv_col_account')) %}{% endif %}
+  {{ data_table(heads, rows, t('pat_sched_none'), num_cols=[heads | length - 1], collapse_after=10,
+                footer=t('pat_sched_foot', c=(insights.schedule_certain | eur), e=(insights.schedule_estimated | eur))) }}
+</section>
+
+{% if insights.rates %}
+{% set r = insights.rates %}
+<section class="card">
+  <h2>{{ t('pat_rate_h') }}</h2>
+  {% if r.duration is not none %}
+  <div class="metric-grid">
+    {{ metric(t('pat_rate_dur'), t('pat_rate_years', n=num1(r.duration)), t('pat_rate_dur_rel', w=num1(r.wealth_duration))) }}
+    {{ metric(t('pat_rate_cvx'), num1(r.convexity), t('pat_rate_cvx_rel')) }}
+    {{ metric(t('pat_rate_up'), r.up | eur, t('pat_rate_shock_rel')) }}
+    {{ metric(t('pat_rate_down'), r.down | eur, t('pat_rate_shock_rel')) }}
+  </div>
+  {% endif %}
+  <p class="hint" data-keep>{{ t('pat_rate_cover', v=(r.bond_value | eur), s=(r.share | pct)) }}{% if r.unknown_value > 0 %} {{ t('pat_rate_unknown', v=(r.unknown_value | eur)) }}{% endif %}{% if r.term_deposit_value > 0 %} {{ t('pat_rate_dat', v=(r.term_deposit_value | eur)) }}{% endif %}</p>
+</section>
+{% endif %}

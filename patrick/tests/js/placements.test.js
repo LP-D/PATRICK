@@ -112,3 +112,33 @@ assert.ok(P.qqSvg([0.01, -0.02, 0.03, 0.0, 0.015, -0.01]).includes("pl-qq-ref"))
 assert.equal(P.qqSvg([0.01]), "");
 assert.ok(P.barsSvg([{ label: "2024", a: 0.05, b: 0.03 }, { label: "2025", a: -0.02, b: 0.01 }], 400, 200, 0.015).includes("pl-bars-mean"));
 console.log("placements.test.js : nouveaux cas OK");
+
+// ---- euros d'aujourd'hui (AM36)
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), a + " ≠ " + b);
+assert.deepEqual(P.deflateSeries([100, 100, 100], 0), [100, 100, 100]);
+near(P.deflateSeries(Array(13).fill(102), 2)[12], 100);                                       // un an à 2 % : 102 € valent 100 € d'aujourd'hui
+near(P.realInvested({ initial: 1000, monthly: 0, yearly: 0, growth: 0 }, 10, 3), 1000);        // versé aujourd'hui : inchangé
+near(P.realInvested({ initial: 500, monthly: 100, yearly: 50, growth: 0 }, 2, 0), 500 + 2400 + 100);
+near(P.realInvested({ initial: 0, monthly: 0, yearly: 110, growth: 10 }, 2, 10), 100 + 100);   // progression = inflation : même pouvoir d'achat
+near(P.realRate(0.0506, 3), 0.02);
+assert.equal(P.realRate(null, 2), null);
+console.log("placements.test.js : euros d'aujourd'hui OK");
+
+// ---- RA31 : une requête à la fois, la dernière demande seulement, et le calcul complet n'est jamais remplacé par un approché
+{
+    const asked = [], done = [];
+    const run = P.liveRunner((exact) => { asked.push(exact); return { then: (ok) => done.push(ok) }; });
+    run(false); run(false); run(false);
+    assert.deepEqual(asked, [false]);                                   // les suivantes attendent, regroupées
+    done.shift()();
+    assert.deepEqual(asked, [false, false]);
+    run(true); run(false);                                              // relâchement puis nouveau glissement avant la réponse
+    done.shift()();
+    assert.deepEqual(asked, [false, false, true]);
+    done.shift()();
+    assert.equal(asked.length, 3);
+    console.log("placements.test.js : réglage en direct OK");
+}
+assert.notEqual(P.toolOwner("ds", { generated_at: "2026-01-01" }), P.toolOwner("ds", { generated_at: "2026-01-02" }));      // relance : réglages neufs
+assert.equal(P.rentMax({ capital: 25000 }), 300);
+assert.equal(P.rentMax({ capital: 500000 }), 5000);                                                                             // suit le capital saisi

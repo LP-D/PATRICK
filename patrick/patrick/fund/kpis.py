@@ -159,7 +159,6 @@ def series_points(daily: pd.DataFrame, columns=("nav", "cash", "gross")) -> list
     if daily.empty:
         return []
     frame = daily.assign(gross=gross_nav(daily)) if "gross" in columns else daily
-    out = []
-    for day, row in frame.iterrows():
-        out.append({"t": day.date().isoformat(), **{c: round(float(row[c]), 4) for c in columns if c in frame}})
-    return out
+    kept = [c for c in columns if c in frame]
+    values = [[round(v, 4) for v in frame[c].astype(float).tolist()] for c in kept]
+    return [{"t": day.date().isoformat(), **dict(zip(kept, row, strict=True))} for day, *row in zip(frame.index, *values, strict=True)]

@@ -27,6 +27,32 @@
                 h("span", { class: "ra-hbar-val pk-mono", text: o.fmt(it.value) })]);
         }));
     }
+    // AF40 : séances consécutives à la même position, réunies en un seul bloc [début, fin exclue, position] ; à plat = pas de bloc.
+    function positionSpans(pos) {
+        var out = [], from = 0;
+        for (var i = 1; i <= pos.length; i++) {
+            if (i < pos.length && Math.abs(pos[i] - pos[from]) < 1e-9) continue;
+            if (isNum(pos[from]) && Math.abs(pos[from]) > 1e-9) out.push([from, i, pos[from]]);
+            from = i;
+        }
+        return out;
+    }
+    RA.helpers.positionSpans = positionSpans;
+    // Le cours sur sa position : vert à l'achat, rouge à la vente, d'autant plus soutenu que la position est forte ; rien à plat.
+    function priceWithPosition(d, ms, x, marks) {
+        var price = d.curves.buy_hold, top = Math.max.apply(null, d.position.map(function (v) { return Math.abs(v || 0); }).concat([1e-9]));
+        var P = PK.plot({ w: 780, h: 200, x: { type: "time", domain: x }, y: { domain: PK.extent([price], 0.06), fmt: function (v) { return num(v, 2); }, zero: false }, title: T("ra_rl_band") });
+        positionSpans(d.position).forEach(function (s) {
+            PK.xband(P, ms[s[0]], ms[Math.min(s[1], ms.length - 1)], { color: s[2] > 0 ? "var(--pos)" : "var(--neg)", opacity: 0.08 + 0.22 * Math.abs(s[2]) / top });
+        });
+        marks(P);
+        PK.line(P, ms, price, { color: "var(--text)", width: 1.4 });
+        PK.hover(P, function (xv) { var i = nearestIdx(ms, xv); return i < 0 ? null : [d.dates[i], T("ra_rl_band_price") + " : " + num(price[i], 3), T("ra_rl_pos") + " : " + num(d.position[i], 2)]; },
+            function (xv) { return ms[nearestIdx(ms, xv)]; });
+        var short = d.position.some(function (v) { return v < -1e-9; });
+        return h("div", {}, [P.node, PK.legend([{ color: "var(--text)", label: T("ra_rl_band_price") }, { color: "var(--pos)", label: T("ra_rl_band_long") }]
+            .concat(short ? [{ color: "var(--neg)", label: T("ra_rl_band_short") }] : []))]);
+    }
     function perfRow(label, s) {
         if (!s) return null;
         return [label, PK.spct(s.total_return, 1), PK.spct(s.cagr, 1), pct(s.vol, 1), num(s.sharpe, 2), num(s.sortino, 2), pct(s.max_drawdown, 1), int(s.max_drawdown_days),
@@ -52,7 +78,8 @@
         if (d.run && d.run.error) m.appendChild(h("p", { class: "banner banner-error", role: "alert", text: d.run.error }));
         var base = d.baselines || {}, raw = isNum(rd.agent_share) && rd.agent_share < 1 ? d.agent_ungated : null;
         var rows = [perfRow(T("ra_rl_agent"), s), perfRow(T("ra_rl_agent_raw"), raw), perfRow(T("ra_rl_bh"), bh),
-            base.trend ? perfRow(T("ra_rl_trend"), base.trend) : perfRow(T("ra_rl_mom"), base.momentum), perfRow(T("ra_rl_flat"), base.flat)].filter(Boolean);
+            perfRow(T("ra_rl_trend"), base.trend), perfRow(T("ra_rl_vol"), base.vol_target),
+            !base.trend || base.vol_target ? perfRow(T("ra_rl_mom"), base.momentum) : null, perfRow(T("ra_rl_flat"), base.flat)].filter(Boolean);
         m.appendChild(titled(T("ra_rl_perf"), PK.table(PERF_HEAD.map(function (k) { return k.indexOf("ra_") === 0 ? T(k) : k; }), rows, { num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), T("ra_rl_perf_hint")));
         if (isNum(s.gross_return_ann)) {
             m.appendChild(titled(T("ra_rl_dec"), h("div", { class: "ra-chips" }, [PK.chip(T("ra_rl_dec_gross", { v: PK.spct(s.gross_return_ann, 1) })), PK.chip(T("ra_rl_dec_cost", { v: pct(s.cost_ann, 1) })),
@@ -148,11 +175,17 @@
                 rsKeys.forEach(function (k) { PK.line(rs, ms, d.rolling_sharpe[k], { color: SERIES.filter(function (s) { return s[0] === k; })[0][2], width: 1.3 }); });
                 host.appendChild(titled(T("ra_eq_rs"), rs.node, T("ra_eq_rs_hint")));
             }
+            if (d.curves.buy_hold) host.appendChild(titled(T("ra_rl_band"), priceWithPosition(d, ms, [lo - pad, hi + pad], marks), T("ra_rl_band_hint")));
             var minPos = Math.min.apply(null, d.position.concat([0])), maxPos = Math.max.apply(null, d.position.concat([1]));
             var ps = PK.plot({ w: 780, h: 150, x: { type: "time", domain: [lo - pad, hi + pad] }, y: { domain: [Math.min(minPos, 0) - 0.15, maxPos + 0.15], ticks: minPos < 0 ? [-1, 0, 1] : [0, 0.5, 1], fmt: function (v) { return num(v, minPos < 0 ? 0 : 1); } }, title: T("ra_rl_pos") });
             marks(ps);
             PK.line(ps, ms, d.position, { color: "var(--brand)", width: 1.2, step: true, area: true, areaOpacity: 0.15 });
             host.appendChild(titled(T("ra_rl_pos"), ps.node, T("ra_rl_pos_hint")));
+            if ((d.moves || []).length) {
+                host.appendChild(titled(T("ra_rl_moves"), PK.table(["ra_rl_m_date", "ra_rl_m_pos", "ra_rl_m_bars", "ra_rl_m_cost", "ra_rl_m_net", "ra_rl_m_asset"].map(function (k) { return T(k); }),
+                    d.moves.map(function (v) { return [v.date, num(v.from, 2) + " → " + num(v.to, 2), int(v.bars), pct(v.cost, 2), PK.spct(v.net, 1), PK.spct(v.asset, 1)]; }), { num: [1, 2, 3, 4, 5] }),
+                    T("ra_rl_moves_hint", { k: d.moves.length, n: int(d.n_moves) })));
+            }
             var rows = SERIES.filter(function (s) { return d.stats[s[0]]; }).map(function (s) { return perfRow(T(s[1]), d.stats[s[0]]); });
             host.appendChild(titled(T("ra_eq_stats"), PK.table(PERF_HEAD.map(function (k) { return k.indexOf("ra_") === 0 ? T(k) : k; }), rows, { num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), T("ra_rl_stats_hint")));
             var ex = d.exposure;
@@ -190,7 +223,7 @@
     // ---------------------------------------------------------------- statistiques
     RA.render.stats = function (m, d) {
         var st = d.stats || {}, rows = [];
-        [["vs_buy_hold", "ra_rl_bh"], ["vs_trend", "ra_rl_trend"], ["vs_momentum", "ra_rl_mom"]].forEach(function (p) {
+        [["vs_buy_hold", "ra_rl_bh"], ["vs_trend", "ra_rl_trend"], ["vs_vol_target", "ra_rl_vol"], ["vs_momentum", "ra_rl_mom"]].forEach(function (p) {
             var s = st[p[0]];
             if (s) rows.push([T("ra_rl_s_vs", { b: T(p[1]) }), PK.signed(s.diff, 2), isNum(s.ci_low) ? "[" + PK.signed(s.ci_low, 2) + " ; " + PK.signed(s.ci_high, 2) + "]" : "—", PK.pval(s.p_one_sided), int(s.n), s.block]);
         });
@@ -200,6 +233,8 @@
         grid.appendChild(PK.kpi(T("ra_rl_k_dsr"), isNum(dsr.dsr) ? pct(dsr.dsr, 1) : "—", T("ra_rl_s_dsr_sub", { n: dsr.n_trials === undefined ? "—" : dsr.n_trials, b: isNum(dsr.benchmark_sr) ? num(dsr.benchmark_sr, 4) : "0" }), isNum(dsr.p_value) && dsr.p_value < 0.1 ? "ok" : "warning"));
         grid.appendChild(PK.kpi(T("ra_rl_s_sr"), isNum(dsr.sr_annualized) ? num(dsr.sr_annualized, 2) : "—", T("ra_rl_s_sr_sub", { n: int(dsr.n_obs) }), "neutral"));
         grid.appendChild(PK.kpi(T("ra_rl_s_moments"), isNum(dsr.kurtosis) ? num(dsr.kurtosis, 1) : "—", T("ra_rl_s_moments_sub", { s: num(dsr.skew, 2) }), "neutral"));
+        var rnd = st.vs_random;
+        if (rnd) grid.appendChild(PK.kpi(T("ra_rl_random"), pct(1 - rnd.p_one_sided, 0), T("ra_rl_random_sub", { n: rnd.n, m: num(rnd.median, 2), hi: num(rnd.q95, 2) }), rnd.p_one_sided < 0.05 ? "ok" : "warning"));
         var dl = st.delay || (d.reading || {}).delay;      // moteur 1 : test rejoué sur le fichier hors échantillon
         if (dl) grid.appendChild(PK.kpi(T("ra_rl_s_delay"), isNum(dl.lagged_sharpe) ? num(dl.lagged_sharpe, 2) : "—", T("ra_rl_s_delay_sub", { g: num(dl.gross_sharpe, 2) }), dl.suspect ? "error" : "neutral"));
         m.appendChild(grid);
@@ -217,4 +252,13 @@
         m.appendChild(row2(titled(T("ra_rl_fe_usage"), bars(d.usage.slice(0, 25).map(function (u) { return { label: u.feature, value: u.folds / (d.n_folds || 1) }; }), { fmt: function (v) { return pct(v, 0); }, max: 1 }), T("ra_rl_fe_usage_hint")),
             titled(T("ra_fe_fam"), bars(d.families.map(function (f) { return { label: T("ra_fam_" + f.family), value: f.share }; }), { fmt: function (v) { return pct(v, 0); } }), T("ra_fe_fam_hint"))));
     };
+
+    // Run arrêté (CO36) : chaque section dit que ses chiffres ne portent que sur les plis terminés.
+    Object.keys(RA.render).forEach(function (name) {
+        var draw = RA.render[name];
+        RA.render[name] = function (m, d) {
+            if (d.partial) m.appendChild(h("p", { class: "banner banner-warning", role: "status", text: T("ra_rl_partial", d.partial) }));
+            draw(m, d);
+        };
+    });
 })();
