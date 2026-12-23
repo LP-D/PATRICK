@@ -110,10 +110,10 @@ def _stamp(value: str | None) -> tuple[str | None, bool]:
             ts = pd.Timestamp(value)
         except (ValueError, TypeError):
             return None, False
-    if pd.isna(ts):
+    if not isinstance(ts, pd.Timestamp) or pd.isna(ts):
         return None, False
     if ts.tzinfo is None:
-        if ":" not in value and ts == ts.normalize():
+        if ":" not in value and (ts.hour, ts.minute, ts.second) == (0, 0, 0):
             return ts.strftime("%Y-%m-%d"), False
         return ts.strftime("%Y-%m-%dT%H:%M:%SZ"), not value.endswith("-0000")
     return ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"), False

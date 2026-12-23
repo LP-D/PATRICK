@@ -190,14 +190,15 @@ def surprise_reaction_svg(history: list[dict], labels: dict, width: int = 640) -
     step = max(1, math.ceil(len(rows) / 8))
     for k, h in enumerate(rows):
         x = left + col * (k + 0.5)
-        s, r = h.get("surprise_pct"), h.get("car")
-        s_text = f"{s:+.1f} %" if _num(s) else "—"
-        r_text = f"{r * 100:+.2f} %" if _num(r) else "—"
+        s = float(h["surprise_pct"]) if _num(h.get("surprise_pct")) else None
+        r = float(h["car"]) if _num(h.get("car")) else None
+        s_text = f"{s:+.1f} %" if s is not None else "—"
+        r_text = f"{r * 100:+.2f} %" if r is not None else "—"
         parts.append(f'<g><title>{escape(h["ann_date"])} · {escape(labels["surprise"])} {s_text} · {escape(labels["reaction"])} {r_text}</title>'
                      f'<rect x="{left + col * k:.1f}" y="0" width="{col:.1f}" height="{height - 20}" fill="transparent"/>')
-        if _num(s):
+        if s is not None:
             parts.append(bar(x, 0, s, s_max, "surprise"))
-        if _num(r):
+        if r is not None:
             parts.append(bar(x, panel + gap, r, r_max, "reaction"))
         if (len(rows) - 1 - k) % step == 0:
             parts.append(f'<text x="{x:.1f}" y="{height - 6}" text-anchor="middle" class="earn-tick">{escape(h["ann_date"][:7])}</text>')

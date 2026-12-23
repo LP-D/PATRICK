@@ -244,7 +244,7 @@ def test_my_calendar_lists_held_titles_and_fetches_their_dates(env):
 
 
 def test_the_title_sheet_shows_surprise_and_reaction_together(env):
-    provider, symbols = env
+    provider, _symbols = env
     from patrick.earnings import pipeline
     from patrick.earnings.config import DEFAULT
     pipeline.ingest_many(db.connect, provider, ["S00"], DEFAULT)
