@@ -17,6 +17,14 @@
         var s = I18N[key] || fallback || key;
         return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
     }
+    function readJson(id) {
+        try { return JSON.parse(document.getElementById(id).textContent) || {}; } catch (e) { return {}; }
+    }
+    var WT = readJson("wealth-i18n");                    // textes propres à ces pages (i18n/wealth.py)
+    function wt(key, params) {
+        var s = WT[key] || key;
+        return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
+    }
     var flash = document.getElementById("wealth-flash");
     function say(text, kind) {
         if (!flash) return;
@@ -74,6 +82,45 @@
         sync(false);
     });
 
+    /* ---- saisie d'un mouvement : doublon signalé avant l'enregistrement (AM33), dernières valeurs du titre proposées (AM32) ---- */
+    function numberText(v) { return Number(v).toLocaleString(document.documentElement.lang || "fr", { maximumFractionDigits: 6 }); }
+    function describe(m) {
+        if (m.quantity && m.price) return numberText(m.quantity) + " × " + numberText(m.price);
+        return numberText(Math.abs(m.amount || 0));
+    }
+    async function confirmDuplicate(form, body) {
+        var found;
+        // Le contrôle informe, il ne bloque jamais : s'il échoue, l'enregistrement suit son cours et le serveur valide la saisie.
+        try { found = (await call(form.getAttribute("data-check"), "POST", body)).duplicates || []; } catch (e) { return true; }
+        if (!found.length) return true;
+        return window.patrickDialog.confirm(wt("wj_dup_confirm", { d: found[0].ts, what: describe(found[0]) }), wt("wj_dup_save"), false);
+    }
+    document.querySelectorAll("form[data-check]").forEach(function (form) {
+        var line = form.querySelector("[data-last-trade]"), trades = readJson("wealth-last-trades");
+        if (!line) return;
+        function propose() {
+            var symbol = (new FormData(form).get("symbol") || "").trim().toUpperCase();
+            var last = trades[symbol + "|" + form.elements.kind.value];
+            line.textContent = "";
+            line.hidden = !last;
+            if (!last) return;
+            line.appendChild(document.createTextNode(wt("wj_last_trade", { d: last.ts, what: describe(last) }) + " "));
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-secondary";
+            btn.textContent = wt("wj_last_use");
+            btn.addEventListener("click", function () {
+                ["quantity", "price", "amount", "fees", "rate", "maturity"].forEach(function (name) {
+                    var field = form.elements[name], value = last[name];
+                    if (field && !field.value && value) field.value = String(value);      // jamais une valeur déjà saisie
+                });
+            });
+            line.appendChild(btn);
+        }
+        form.addEventListener("change", propose);
+        propose();
+    });
+
     /* ---- JSON forms ---- */
     document.querySelectorAll("form[data-api]").forEach(function (form) {
         form.addEventListener("submit", async function (ev) {
@@ -85,6 +132,10 @@
             });
             var submit = form.querySelector("[type=submit]");
             if (submit) submit.disabled = true;
+            if (form.hasAttribute("data-check") && !(await confirmDuplicate(form, body))) {
+                if (submit) submit.disabled = false;
+                return;
+            }
             try {
                 after(form, await call(form.getAttribute("data-api"), form.getAttribute("data-method"), body));
             } catch (e) {

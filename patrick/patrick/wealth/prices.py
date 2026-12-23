@@ -25,7 +25,9 @@ bought in EUR). The quote currency comes from the venue suffix
 (`quote_currency`): a bare ticker is a US listing; an index (`^`), a rate
 (`=X`) or an unknown venue are left as they are. Without the rate the
 series is dropped (the position falls back on its EUR trade price) rather
-than shown in the wrong currency. A bare ISIN (a bond Yahoo does not
+than shown in the wrong currency. A missing rate of the day is replaced by
+the last known one, and the series says so (`attrs["fx"]`: pair, date of the
+rate, of the quote, days between them; negative = a later rate). A bare ISIN (a bond Yahoo does not
 quote) is never asked to Yahoo.
 """
 from __future__ import annotations
@@ -132,8 +134,15 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
                 series = None
             else:
                 aligned = rate.reindex(rate.index.union(series.index)).ffill().bfill().reindex(series.index)
+                quote_date = series.index[-1]
+                known = rate.index[rate.index <= quote_date]
+                rate_date = known[-1] if len(known) else rate.index[0]      # no rate yet that day: the first later one is used
                 series = (series / aligned).dropna()
-                series = series if len(series) else None
+                if len(series):
+                    series.attrs["fx"] = {"pair": f"{currency}{ccy}=X", "rate_date": rate_date.date().isoformat(),
+                                          "quote_date": quote_date.date().isoformat(), "age_days": (quote_date - rate_date).days}
+                else:
+                    series = None
         memo[symbol] = series
         return series
 

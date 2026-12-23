@@ -3,6 +3,8 @@ portefeuille, univers, fraîcheur) : anciennement en français dans les gabarits
 2026-10-09. Fusionnées dans `i18n.STRINGS`."""
 from __future__ import annotations
 
+from patrick.webapp.i18n.wealth import WEALTH_STRINGS
+
 
 def _s(fr: str, en: str) -> dict[str, str]:
     return {"fr": fr, "en": en}
@@ -805,3 +807,5 @@ LEGACY_STRINGS: dict[str, dict[str, str]] = {
     'advf_track_stability': _s('Suivi de la stabilité de sélection', 'Selection stability tracking'),
     'alf_mode_rebased': _s('FRED seul (niveau rebasé)', 'FRED only (rebased level)'),
 }
+
+LEGACY_STRINGS.update(WEALTH_STRINGS)

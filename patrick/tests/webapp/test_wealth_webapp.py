@@ -191,3 +191,31 @@ def test_symbol_groups_keep_fred_out_and_held_symbols_first():
     fred = {sym for sym, _, src in D.DEFAULT_TARGET_CHOICES if src == "fred"}
     assert "CPIAUCSL" in fred and not symbols & fred
     assert wealth_routes.symbol_groups([])[0][0] != wealth_routes.HELD_GROUP
+
+
+# ---------------------------------------------------------------- lot L (23/12)
+
+def _post(client, acc, **mv):
+    return client.post(f"/api/wealth/accounts/{acc}/movements", json=mv)
+
+
+def test_a_duplicate_is_announced_but_never_blocked(client):
+    acc = _account(client)
+    mv = {"kind": "buy", "ts": "2024-02-01", "symbol": "MC.PA", "quantity": 2, "price": 700}
+    check = f"/api/wealth/accounts/{acc}/movements/check"
+    assert client.post(check, json=mv).json() == {"duplicates": []}
+    assert _post(client, acc, **mv).status_code == 200
+    found = client.post(check, json={**mv, "ts": "2024-02-03"}).json()["duplicates"]
+    assert [(d["ts"], d["days"]) for d in found] == [("2024-02-01", 2)]
+    assert client.post(check, json={"kind": "buy", "ts": "2024-02-01"}).status_code == 400      # saisie invalide : même message qu'à l'ajout
+    assert _post(client, acc, **mv).status_code == 200
+    html = client.get(f"/patrimoine/comptes/{acc}").text
+    assert html.count("doublon possible") == 1
+    assert '"MC.PA|buy"' in html and "wj_dup_confirm" in html
+    assert "possible duplicate" in client.get(f"/patrimoine/comptes/{acc}", headers={"cookie": "patrick_lang=en"}).text
+
+
+def test_a_young_account_shows_no_annual_rate_and_a_missing_rate_its_reason(client):
+    acc = _account(client, name="Compte neuf")
+    html = client.get(f"/patrimoine/comptes/{acc}").text
+    assert "aucun versement ni retrait daté" in html

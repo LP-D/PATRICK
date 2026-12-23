@@ -36,10 +36,11 @@ from jinja2 import pass_context
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.tracking import db as trackdb
-from patrick.wealth import importer, ledger, service, symbols
+from patrick.wealth import entry, importer, ledger, service, symbols
 from patrick.wealth import prices as wealth_prices
 from patrick.webapp import numfmt
 from patrick.webapp.i18n import server as i18n_server
+from patrick.webapp.i18n.wealth import WEALTH_JS_KEYS, WEALTH_STRINGS
 
 
 def price_provider():
@@ -133,6 +134,9 @@ def register(app: FastAPI, templates, context) -> None:
     templates.env.filters["mvkind"] = pass_context(
         lambda context, kind: i18n_server.translate(ledger.MOVEMENT_LABELS_FR.get(kind, kind), context.get("lang") or "fr"))
 
+    templates.env.globals["wealth_js_strings"] = pass_context(
+        lambda context: {k: WEALTH_STRINGS[k]["en" if _english(context) else "fr"] for k in WEALTH_JS_KEYS})
+
     @app.get("/patrimoine")
     def patrimoine_page(request: Request):
         conn = trackdb.connect()
@@ -168,6 +172,7 @@ def register(app: FastAPI, templates, context) -> None:
         return templates.TemplateResponse(request, "patrimoine_account.html", {
             "detail": detail, "accounts": accounts, "chart": service.chart_payload(detail),
             "movement_kinds": ledger.MOVEMENT_KINDS, "strategies": strategies, "vs": vs, "vs_fund": vs_fund,
+            "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),
             "symbol_groups": symbol_groups(_held_symbols(detail["movements"])), **context(request)})
 
     @app.get("/mouvements")
@@ -215,6 +220,13 @@ def register(app: FastAPI, templates, context) -> None:
     async def api_add_movement(request: Request, account_id: str):
         b = _json_body(await request.body())
         return {"movement_id": _ledger_call(ledger.add_movement, account_id, b)}
+
+    @app.post("/api/wealth/accounts/{account_id}/movements/check")
+    async def api_check_movement(request: Request, account_id: str):
+        """Mouvements déjà enregistrés identiques à celui qu'on saisit (AM33). Rien n'est écrit ; la page demande une confirmation."""
+        b = _json_body(await request.body())
+        return {"duplicates": _ledger_call(
+            lambda conn: entry.find_duplicates(ledger.list_movements(conn, account_id), ledger.normalize_movement(b)))}
 
     @app.delete("/api/wealth/movements/{movement_id}")
     def api_delete_movement(movement_id: int):
