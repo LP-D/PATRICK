@@ -12,10 +12,11 @@ from starlette.concurrency import run_in_threadpool
 from patrick.analysis import data_explorer as dx
 from patrick.analysis import data_history as dh
 from patrick.core.clock import utc_today
-from patrick.data import exchange_holidays, quarantine, revisions
+from patrick.data import exchange_holidays, fred_catalog, quarantine, revisions
 from patrick.data.store import DataStore
 from patrick.tracking import db as trackdb
 from patrick.tracking import watchlists as wl
+from patrick.webapp.i18n.core import get_lang
 
 _NOT_FOUND = {"unknown_key", "unknown_snapshot", "unknown_column"}
 MAX_BODY_BYTES = 12_000_000                      # 8 Mo de fichier une fois encodé en base64 (+ un tiers)
@@ -115,6 +116,10 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/api/donnees/sessions")
     async def data_sessions():
         return JSONResponse(await run_in_threadpool(lambda: exchange_holidays.upcoming(utc_today())))
+
+    @app.get("/api/donnees/fred-catalog")
+    async def data_fred_catalog(request: Request):
+        return JSONResponse({"checked_on": fred_catalog.CHECKED_ON, "rows": fred_catalog.catalog(get_lang(request))})
 
     @app.get("/api/donnees/calendar")
     async def data_calendar():

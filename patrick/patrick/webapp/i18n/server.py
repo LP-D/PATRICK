@@ -141,6 +141,8 @@ _RULES: list[tuple[str, str]] = [
     (r"blocs walk-forward", "walk-forward blocks"), (r"chemins CPCV", "CPCV paths"),
     # --- webapp/forms.py, forms_rl.py : erreurs de validation des formulaires (`l` = libellé du champ, traduit à part)
     (r"« (?P<l>.+?) » : valeur numérique invalide\.", "“{l}”: invalid numeric value."),
+    (r"« Délai de publication de (?P<k>user_\w+) » : nombre de jours ouvrés obligatoire, entre 1 et 400\.",
+     "“Publication delay of {k}”: a number of business days is required, between 1 and 400."),
     (r"« (?P<l>.+?) » : valeur numérique décimale invalide\.", "“{l}”: invalid decimal value."),
     (r"« (?P<l>.+?) » : valeur entière invalide\.", "“{l}”: invalid integer value."),
     (r"« (?P<l>.+?) » : choix invalide\.", "“{l}”: invalid choice."),

@@ -15,6 +15,7 @@ from patrick.data import (
     publication_lag,
     quarantine,
     requested_series,
+    user_series,
 )
 from patrick.data import quality as quality_module
 from patrick.data.session_calendar import session_lag_days, session_rule_tag
@@ -397,7 +398,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
            + session_rule_tag(objective.target_symbol, objective.target_source, objective.session_rule)
            + quality_window_tag(dq) + ingest_version_tag(dq))
     latest = store.latest_entry(cache_key)
-    wanted = requested_series.digest(universe)
+    wanted = requested_series.digest(universe, store)
     other_universe = requested_series.differs(latest, wanted)
     if not force and latest is not None and latest.get("pit_version") == pit and other_universe:
         same = requested_series.matching_entry(store.list_snapshots(cache_key), pit, wanted)
@@ -565,6 +566,9 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                 fred_df, universe.fred_series, df.index,
                 already_point_in_time=already_pit or universe.fred_point_in_time == "reference_date")
             df = pd.concat([df, fred_df], axis=1)
+
+    if universe.user_series:
+        df = pd.concat([df, user_series.columns(store, universe.user_series, df.index)], axis=1)
 
     try:
         quarantine.report(store, suspects)

@@ -5,7 +5,7 @@
     var PK = window.PK, root = document.getElementById("dx-root");
     if (!PK || !root) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
-    var PANELS = ["lake", "pit", "gaps", "rev", "quar", "cal", "watch", "import"];
+    var PANELS = ["lake", "pit", "gaps", "rev", "quar", "cal", "fred", "watch", "import"];
     var st = { tab: "lake", lake: null, key: "", snapshot: "", asOf: "", compare: "", column: "", frame: null, onlyStale: false, filter: "", loaded: {}, wid: null, preview: null, file: null };
     var seq = { frame: 0, series: 0, watch: 0 };
 
@@ -41,7 +41,7 @@
     function show(tab) {
         st.tab = tab;
         PANELS.forEach(function (p) { document.getElementById("dx-p-" + p).hidden = p !== tab; });
-        if (!st.loaded[tab]) { st.loaded[tab] = true; ({ lake: loadLake, pit: initPit, gaps: initGaps, rev: initRev, quar: loadQuar, cal: loadCal, watch: initWatch, import: initImport })[tab](); }
+        if (!st.loaded[tab]) { st.loaded[tab] = true; ({ lake: loadLake, pit: initPit, gaps: initGaps, rev: initRev, quar: loadQuar, cal: loadCal, fred: loadFred, watch: initWatch, import: initImport })[tab](); }
         else if (tab === "rev") initRev();
         done();
     }
@@ -337,6 +337,40 @@
                 d.rows.map(function (r) { return [{ cell: r.series, cls: "pk-mono" }, r.label, T("dx_per_" + r.periodicity), r.last_obs || "—", r.next_expected || "—", isNum(r.days_until) ? int(r.days_until) : "—", isNum(r.late_bdays) ? int(r.late_bdays) : "—", { cell: PK.chip(T("dx_st_" + r.state), kinds[r.state]) }]; }), { num: [5, 6] }));
             done();
         }).catch(function (e) { fail("dx-cal", e); });
+    }
+
+    // ------------------------------------------------------------------------------------------------ catalogue FRED (hors ligne)
+    function plain(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+    function loadFred() {
+        box("dx-fred").appendChild(skeleton());
+        PK.fetchJSON("/api/donnees/fred-catalog").then(function (d) {
+            var q = "", domain = "all", scope = "all", c = box("dx-fred-controls"), domains = [];
+            d.rows.forEach(function (r) { if (domains.indexOf(r.domain) < 0) domains.push(r.domain); });
+            domains.sort(function (a, b) { return T("dx_dom_" + a).localeCompare(T("dx_dom_" + b)); });
+            var inp = textInput("", T("dx_f_fred_search"), "220px");
+            inp.setAttribute("aria-label", T("dx_f_fred_search"));
+            inp.addEventListener("input", function () { q = plain(inp.value.trim()); draw(); });
+            c.appendChild(inp);
+            c.appendChild(PK.select(["all"].concat(domains).map(function (v) { return { value: v, label: T("dx_dom_" + v) }; }), domain, function (v) { domain = v; draw(); }, T("dx_c_domain")));
+            c.appendChild(PK.select(["all", "trained", "other"].map(function (v) { return { value: v, label: T("dx_f_" + v) }; }), scope, function (v) { scope = v; draw(); }, T("dx_c_use")));
+            function draw() {
+                var words = q.split(/\s+/);
+                var rows = d.rows.filter(function (r) {
+                    var text = plain(r.id + " " + r.name + " " + T("dx_dom_" + r.domain));
+                    return (domain === "all" || r.domain === domain) && (scope === "all" || r.trained === (scope === "trained")) && words.every(function (w) { return text.indexOf(w) >= 0; });
+                });
+                var host = box("dx-fred");
+                host.appendChild(PK.info(T("dx_f_head", { n: int(rows.length), t: int(d.rows.length), d: d.checked_on })));
+                if (!rows.length) { host.appendChild(PK.empty(T("dx_f_none"))); done(); return; }
+                host.appendChild(PK.table([T("dx_c_series"), T("dx_c_label"), T("dx_c_domain"), T("dx_c_per"), T("dx_c_since"), T("dx_c_delay"), T("dx_c_use")], rows.map(function (r) {
+                    return [{ cell: h("a", { href: "https://fred.stlouisfed.org/series/" + encodeURIComponent(r.id), target: "_blank", rel: "noopener noreferrer", text: r.id }), cls: "pk-mono" }, r.name, T("dx_dom_" + r.domain),
+                        T("dx_per_" + r.periodicity), r.first.slice(0, 4) + (r.stopped ? " – " + r.stopped.slice(0, 4) : ""), r.delay === null ? "—" : T("dx_delay_" + r.delay_unit, { n: r.delay }),
+                        { cell: r.stopped ? PK.chip(T("dx_f_stopped"), "warn") : PK.chip(T(r.trained ? "dx_f_trained" : "dx_f_other"), r.trained ? "ok" : "neutral") }];
+                })));
+                done();
+            }
+            draw();
+        }).catch(function (e) { fail("dx-fred", e); });
     }
 
     // ------------------------------------------------------------------------------------------------ listes de suivi

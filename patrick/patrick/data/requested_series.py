@@ -24,13 +24,18 @@ MAX_DIGESTS = 8                         # univers gardés par instantané, les p
 _FILE = "_requested_series.json"
 
 
-def requested(universe: UniverseConfig) -> dict:
-    """Les séries demandées, indépendamment de leur ordre et des doublons."""
-    return {"yf": sorted(set(universe.yf_tickers)), "fred": dict(sorted(universe.fred_series.items()))}
+def requested(universe: UniverseConfig, store=None) -> dict:
+    """Les séries demandées, indépendamment de leur ordre et des doublons. Un fichier importé (IM18) compte avec son délai et sa version :
+    réimporté, il ne ressert pas l'ancien tableau. Sans fichier, l'empreinte est celle d'avant."""
+    out = {"yf": sorted(set(universe.yf_tickers)), "fred": dict(sorted(universe.fred_series.items()))}
+    if universe.user_series:
+        out["user"] = {key: [lag, ((store.latest_entry(key) if store is not None else None) or {}).get("snapshot_id")]
+                       for key, lag in sorted(universe.user_series.items())}
+    return out
 
 
-def digest(universe: UniverseConfig) -> str:
-    return hashlib.sha256(json.dumps(requested(universe), sort_keys=True).encode()).hexdigest()[:12]
+def digest(universe: UniverseConfig, store=None) -> str:
+    return hashlib.sha256(json.dumps(requested(universe, store), sort_keys=True).encode()).hexdigest()[:12]
 
 
 def differs(meta: dict | None, wanted: str) -> bool:
@@ -63,10 +68,10 @@ def remember(store, universe: UniverseConfig) -> str:
     """Note la liste complète de l'univers (une fois par empreinte) et renvoie l'empreinte."""
     from patrick.data.store import _read_json, update_json
 
-    mark = digest(universe)
+    mark = digest(universe, store)
     if mark not in _read_json(_path(store)):
         with update_json(_path(store)) as lists:
-            lists[mark] = requested(universe)
+            lists[mark] = requested(universe, store)
     return mark
 
 
