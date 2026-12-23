@@ -105,6 +105,32 @@ def test_live_crps_waits_for_fifteen_blocks_then_compares_with_history(tmp_path,
     conn.close()
 
 
+def test_volatility_shift_and_e_value_on_a_seeded_run(seeded):
+    conn, info = seeded
+    out = build(conn, info["run_id"])
+    vol = out["volatility"]
+    assert vol["available"] and [s["sample"] for s in vol["samples"]] == ["holdout", "test"]
+    assert all(len(s["levels"]) == 3 for s in vol["samples"])
+    assert out["shift"]["available"] and out["shift"]["p_value"] < 0.05          # compétence de 0,6 : le décalage la détruit
+    assert out["e_value"] == {"available": False, "reason": "no_judged"}
+    conn.execute("UPDATE prediction SET y_true = 1 WHERE split = 'live'")
+    registry.clear_cache()
+    e = build(conn, info["run_id"])["e_value"]
+    assert e["available"] and e["n"] == 3 and e["current"] > 1
+    conn.execute("UPDATE prediction SET live_backfill = 1 WHERE split = 'live'")          # barres reconstituées : jamais comptées
+    registry.clear_cache()
+    assert build(conn, info["run_id"])["e_value"]["available"] is False
+
+
+def test_the_shift_placebo_is_not_shown_with_too_few_blocks(tmp_path, monkeypatch):
+    registry.clear_cache()
+    conn, info = seed_run(tmp_path, monkeypatch, horizon=10)
+    out = build(conn, info["run_id"])["shift"]
+    assert out["available"] is False and out["reason"] == "blocks" and out["blocks"] < 30
+    registry.clear_cache()
+    conn.close()
+
+
 class _FakeValueModel:
     is_value_model = True
     quantile_models_ = None

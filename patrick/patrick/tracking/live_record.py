@@ -96,3 +96,30 @@ def forward_test(conn: sqlite3.Connection, target: str, horizon: int) -> dict:
                 "holdout_acc_dir": float(hold[0]) if hold and hold[0] is not None else None,
                 "enough": n >= MIN_JUDGED})
     return out
+
+
+E_BETS = (0.1, 0.25, 0.5, 0.75)      # mises essayées en parallèle, moyennées : aucun réglage à choisir après coup
+E_ALARM = 20.0                       # 1 / 5 % : sous H0, l'e-valeur ne dépasse JAMAIS 20, à aucune date, dans au moins 95 % des cas
+
+
+def e_process(p_model, p_reference, up, horizon: int = 1) -> list[float]:
+    """QT19 (lot J, 2026-12-23) : e-valeur courante après chaque jugement. On peut la regarder tous les jours sans fausser le verdict.
+
+    Un test classique refait chaque jour finit presque toujours par passer sous 5 % par hasard. Ici un parieur fictif mise à chaque jugement
+    sur « le modèle a un meilleur Brier que la référence », à cote juste : son capital ne monte durablement que si c'est vrai (inégalité de
+    Ville : sous H0, la chance qu'il dépasse un jour 20 est d'au plus 5 %, quelle que soit la date où l'on s'arrête).
+
+    H0 : à chaque date, sachant le passé, la référence vaut au moins le modèle. À l'horizon h, une mise attend h lignes : les signaux forment
+    h files entrelacées, chacune avec son capital, et l'e-valeur est leur moyenne. Rend la liste alignée sur les jugements."""
+    h = max(1, int(horizon))
+    capital = [[1.0] * len(E_BETS) for _ in range(h)]
+    streams = [1.0] * h
+    out: list[float] = []
+    for i, (p, r, y) in enumerate(zip(p_model, p_reference, up, strict=True)):
+        gain = (float(r) - float(y)) ** 2 - (float(p) - float(y)) ** 2        # dans [-1, 1] : une mise < 1 ne ruine jamais
+        k = i % h
+        if math.isfinite(gain):
+            capital[k] = [c * (1.0 + bet * gain) for c, bet in zip(capital[k], E_BETS, strict=True)]
+            streams[k] = sum(capital[k]) / len(E_BETS)
+        out.append(sum(streams) / h)
+    return out

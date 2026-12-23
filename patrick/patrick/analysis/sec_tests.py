@@ -15,6 +15,7 @@ from patrick.tracking import usage
 from patrick.validation import metric_panel, model_set
 from patrick.validation.diebold_mariano import MIN_BLOCKS_PER_HORIZON
 from patrick.validation.forecast_tests import encompassing_test, murphy_diagram
+from patrick.validation.giacomini_white import volatility_predictability
 
 logger = logging.getLogger(__name__)
 MAX_RIVALS = 5
@@ -134,5 +135,63 @@ def _crps(ctx: Ctx) -> dict:
             "skill": 1 - own / ref if ref else None}
 
 
+VOL_WINDOW = 20
+MIN_SHIFT_BLOCKS = 30       # placebo décalé : 5,6 à 6,4 % de rejets sous H0 au-dessus, 7 à 9 % en dessous (simulé) -- trop, donc pas affiché
+
+
+def _volatility(ctx: Ctx) -> dict:
+    """QT24 : gain de Brier du modèle sur le taux de hausse passé, par niveau de volatilité (tiers calculés sur le passé seulement)."""
+    fr, h = ctx.fr, max(1, ctx.fr.horizon)
+    if fr.daily is None or fr.fwd is None:
+        return {"available": False, "reason": "no_returns"}
+    vol = fr.daily.rolling(VOL_WINDOW).std()
+    d = ctx.evaluated(("test", "holdout"))
+    d = d[d["p_up"].notna()]
+    samples = []
+    for name in ("holdout", "test"):
+        g = d[d["split_name"] == name]
+        if g.empty:
+            continue
+        before = int(fr.fwd.index.searchsorted(g["ts"].min()))
+        past_vol, past_up = vol.iloc[:before].dropna(), fr.fwd.iloc[:max(0, before - h)].dropna()     # issues déjà connues ce jour-là
+        if len(past_vol) < 250 or len(past_up) < 250:
+            continue
+        cuts, base = np.quantile(past_vol, [1 / 3, 2 / 3]), float((past_up > 0).mean())
+        up, p = g["ut"].to_numpy(dtype=float), g["p_up"].to_numpy(dtype=float)
+        res = volatility_predictability((p - up) ** 2, (base - up) ** 2, g["ts"].map(vol).to_numpy(dtype=float), cuts, h)
+        samples.append({"sample": name, "reference": base, **res})
+    return {"available": True, "samples": samples} if samples else {"available": False, "reason": "not_enough"}
+
+
+def _shift(ctx: Ctx) -> dict:
+    """QT25 : placebo par décalage temporel. Le modèle est figé : décaler TOUTES ses variables de k jours revient à décaler ses prédictions de k
+    jours, donc rien n'est recalculé ; les variables gardent leur rythme, seul leur lien avec la réalité est coupé."""
+    from patrick.validation.pooled_signal import shift_test
+    h = max(1, ctx.fr.horizon)
+    d = ctx.evaluated(("holdout",))
+    d = d[d["p_up"].notna()]
+    if len(d) / h < MIN_SHIFT_BLOCKS:
+        return {"available": False, "reason": "blocks", "blocks": len(d) / h, "need": MIN_SHIFT_BLOCKS}
+    res = shift_test(d["ut"].to_numpy(dtype=float), d["p_up"].to_numpy(dtype=float), h)
+    return {"available": bool(np.isfinite(res["p_value"])), "reason": "not_enough", **res}
+
+
+def _e_value(ctx: Ctx) -> dict:
+    """QT19 : l'e-valeur du modèle sur ses signaux réels jugés, contre le taux de hausse de son test et de son contrôle final (connu avant)."""
+    from patrick.tracking.live_record import E_ALARM, e_process
+    fr = ctx.fr
+    known = ctx.evaluated(("test", "holdout"))
+    rows = ctx.conn.execute(
+        "SELECT ts, y_true, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? AND split = 'live' "
+        "AND y_true IS NOT NULL AND p_up IS NOT NULL AND COALESCE(live_backfill, 0) = 0 ORDER BY ts", (fr.trial["trial_id"],)).fetchall()
+    if known.empty or not rows:
+        return {"available": False, "reason": "no_judged"}
+    base = float(known["ut"].mean())
+    path = e_process([r[2] for r in rows], [base] * len(rows), [float(r[1] >= 0.5) for r in rows], fr.horizon)
+    return {"available": True, "t": [str(r[0])[:10] for r in rows], "e": path, "current": path[-1], "max": max(path), "alarm": E_ALARM,
+            "reference": base, "n": len(rows)}
+
+
 def extra_tests(ctx: Ctx) -> dict:
-    return {"available": True, "horizon": max(1, ctx.fr.horizon), "pair": _pair(ctx), "crps": _crps(ctx)}
+    return {"available": True, "horizon": max(1, ctx.fr.horizon), "pair": _pair(ctx), "crps": _crps(ctx),
+            "volatility": _volatility(ctx), "shift": _shift(ctx), "e_value": _e_value(ctx)}

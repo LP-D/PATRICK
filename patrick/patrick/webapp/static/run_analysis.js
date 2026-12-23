@@ -423,6 +423,25 @@
                 p.auc.map(function (a) { return [a.run_id + (a.run_id === p.champion_run ? " ★" : ""), num(a.value, 3), "[" + num(a.lo, 3) + " ; " + num(a.hi, 3) + "]", int(a.n)]; }), { num: [1, 2, 3] }), T("ra_xt_sim_hint", { n: p.auc.length })));
             if (p.murphy && p.murphy.verdict) m.appendChild(titled(T("ra_xt_mu_h", { run: p.murphy_run }), murphyChart(p.murphy), T("ra_xt_mu_hint")));
         } else m.appendChild(titled(T("ra_xt_enc"), why(p), T("ra_xt_enc_hint")));
+        var v = d.volatility, sh = d.shift, e = d.e_value;
+        m.appendChild(titled(T("ra_xt_vol"), v.available ? PK.table([T("ra_xt_sample"), T("ra_xt_vol_0"), T("ra_xt_vol_1"), T("ra_xt_vol_2"), "p", T("ra_sc_t_n")],
+            v.samples.map(function (s) { return [splitLabel(s.sample)].concat(s.levels.map(function (l) { return l.gain === null ? "—" : { cell: (l.gain > 0 ? "+" : "") + num(l.gain, 4) + " (" + int(l.n) + ")", cls: l.gain > 0 ? "pos" : "neg" }; }), [isNum(s.p_value) ? PK.pval(s.p_value) : T("ra_xt_unmeasurable"), int(s.n_obs)]); }), { num: [1, 2, 3, 4, 5] }) : why(v), T("ra_xt_vol_hint")));
+        m.appendChild(titled(T("ra_xt_shift"), sh.available ? h("div", { class: "metric-grid ra-kpis" }, [
+            PK.kpi("AUC", num(sh.auc, 3), T("ra_xt_shift_sub", { sd: num(sh.null_sd, 3) }), "neutral"), PK.kpi(T("ra_xt_shift_p"), PK.pval(sh.p_value), T("ra_xt_crps_n", { n: int(sh.n) }), sh.p_value < 0.05 ? "ok" : "neutral")])
+            : (sh.reason === "blocks" ? PK.info(T("ra_xt_shift_blocks", { b: num(sh.blocks, 0), n: sh.need })) : why(sh)), T("ra_xt_shift_hint")));
+        var eBody = why(e);
+        if (e.available) {
+            eBody = h("div", {}, [PK.info(T(e.max >= e.alarm ? "ra_xt_e_yes" : "ra_xt_e_no", { v: num(e.current, 2), m: num(e.max, 2), a: int(e.alarm), n: int(e.n) }))]);
+            if (e.n > 2) {
+                var ms = e.t.map(PK.dateMs), logs = e.e.map(function (x) { return Math.log(Math.max(x, 1e-3)) / Math.LN10; });
+                var P = PK.plot({ w: 780, h: 220, x: { type: "time", domain: [ms[0], ms[ms.length - 1]] }, y: { domain: [Math.min(-0.5, Math.min.apply(null, logs)), Math.max(1.5, Math.max.apply(null, logs))], fmt: function (q) { return num(Math.pow(10, q), q < 0 ? 2 : 0); } }, title: T("ra_xt_e") });
+                PK.hline(P, Math.log(e.alarm) / Math.LN10, { color: "var(--pos)", dash: "5 4", label: T("ra_xt_e_line", { a: int(e.alarm) }) });
+                PK.line(P, ms, logs, { color: "var(--brand)", width: 1.8 });
+                PK.hover(P, function (xv) { var i = nearestIdx(ms, xv); return i < 0 ? null : [e.t[i], num(e.e[i], 2)]; }, function (xv) { return ms[nearestIdx(ms, xv)]; });
+                eBody.appendChild(P.node);
+            }
+        }
+        m.appendChild(titled(T("ra_xt_e"), eBody, T("ra_xt_e_hint")));
         if (c.reason !== "not_value") {
             var body = !c.available ? why(c) : (!c.measurable ? PK.info(T("ra_xt_crps_wait", { n: int(c.n), need: int(c.min_blocks * d.horizon) })) : h("div", { class: "metric-grid ra-kpis" }, [
                 PK.kpi("CRPS", PK.spct(c.crps, 2).replace("+", ""), T("ra_xt_crps_n", { n: int(c.n) }), "neutral"),

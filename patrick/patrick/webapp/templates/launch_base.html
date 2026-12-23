@@ -143,7 +143,7 @@
                 <p class="hint">{{ t('horizons_multiselect_hint') }}</p>
             </label>
             {# QT22 (lot J) : ce que le contrôle final pourra distinguer du hasard, `app.js::refreshHorizonPower`. #}
-            <p id="horizon-power" class="hint" data-keep hidden aria-live="polite" data-ok="{{ t('lg_power_ok') }}" data-none="{{ t('lg_power_none') }}" data-lead="{{ t('lg_power_lead') }}"></p>
+            <p id="horizon-power" class="hint" data-keep hidden aria-live="polite" data-ok="{{ t('lg_power_ok', h='{h}', auc='{auc}') }}" data-none="{{ t('lg_power_none', h='{h}') }}" data-lead="{{ t('lg_power_lead') }}"></p>
             {# Budget d'essais (ADR 0010) : `trial_budget.js` interroge `/api/trial-budget` quand la cible ou les horizons changent. #}
             <div id="trial-budget" class="trial-budget" hidden aria-live="polite"
                  data-title="{{ t('tb_title') }}" data-line="{{ t('tb_line', target='{target}', h='{h}', existing='{existing}', after='{after}', added='{added}', before='{before}', thr='{thr}', delta='{delta}') }}" data-hint="{{ t('tb_hint') }}" data-error="{{ t('tb_error') }}">

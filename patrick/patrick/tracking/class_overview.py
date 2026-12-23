@@ -123,3 +123,29 @@ def all_classes_summary(conn: sqlite3.Connection, all_groups: dict[str, list[tup
         page = class_page(conn, cls.key, all_groups, min_years, store, stats=stats)
         out.append({"key": cls.key, "url": cls.url, **page["kpi"]})
     return out
+
+
+def shrink_auc(items: list[dict]) -> dict:
+    """QT20 (lot J, 2026-12-23) : AUC rétrécies vers la moyenne de leur groupe (même classe, même horizon).
+
+    L'AUC d'un actif sur un contrôle final court mélange son talent et sa chance ; la meilleure d'une liste de 300 est surtout chanceuse. Bayes
+    empirique (loi normale) : `retrecie = w · AUC + (1 - w) · moyenne`, `w = tau² / (tau² + erreur-type²)`, `tau` étant la dispersion qui reste
+    entre actifs une fois l'erreur d'échantillonnage retirée (DerSimonian et Laird). `items` : `[{key, auc, se}]`. Rend `{mean, tau, items}`,
+    chaque élément avec `shrunk` et `weight`. Les actifs partagent les mêmes dates : la moyenne du groupe garde la chance COMMUNE de la période."""
+    ok = [i for i in items if i.get("auc") is not None and i.get("se")]
+    if len(ok) < 3:
+        return {"mean": None, "tau": None, "items": [{**i, "shrunk": None, "weight": None} for i in items]}
+    w = [1 / i["se"] ** 2 for i in ok]
+    fixed = sum(a * i["auc"] for a, i in zip(w, ok, strict=True)) / sum(w)
+    q = sum(a * (i["auc"] - fixed) ** 2 for a, i in zip(w, ok, strict=True))
+    tau2 = max(0.0, (q - (len(ok) - 1)) / (sum(w) - sum(a * a for a in w) / sum(w)))
+    w2 = [1 / (i["se"] ** 2 + tau2) for i in ok]
+    mean = sum(a * i["auc"] for a, i in zip(w2, ok, strict=True)) / sum(w2)
+    out = []
+    for i in items:
+        if i.get("auc") is None or not i.get("se"):
+            out.append({**i, "shrunk": None, "weight": None})
+            continue
+        weight = tau2 / (tau2 + i["se"] ** 2)
+        out.append({**i, "shrunk": mean + weight * (i["auc"] - mean), "weight": weight})
+    return {"mean": mean, "tau": tau2 ** 0.5, "items": out}
