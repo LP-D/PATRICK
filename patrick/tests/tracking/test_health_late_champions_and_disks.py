@@ -210,3 +210,10 @@ def test_the_fragment_is_translated(monkeypatch):
     text = _page(monkeypatch, ITEMS, "en")
     assert "2 correct checks" in text and "12 champions out of 40 late" in text and "Data disk" in text and "missing" in text
     assert not re.search(r"\bhl_\w+", text)
+
+
+def test_the_unplugged_disk_message_is_translated_too(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATRICK_DATA_ROOT", str(tmp_path / "debranche"))
+    message = health.paths.data_root_problem()
+    text = _page(monkeypatch, [health._check("champion_models", "unknown", None, message)], "en")
+    assert "est introuvable" not in text and "debranche" in text

@@ -11,7 +11,7 @@
           <td>{{ t('hl_' ~ c.key) }}<div class="hint">{{ t('hl_' ~ c.key ~ '_why') }}</div></td>
           <td><span class="status-badge status-{{ 'pending' if c.status == 'unknown' else c.status }}">{{ t('hl_status_' ~ c.status) }}</span></td>
           <td>
-            {% if c.status == 'unknown' and c.detail is string %}<span class="hint">{{ c.detail }}</span>
+            {% if c.status == 'unknown' and c.detail is string %}<span class="hint">{{ c.detail | tx }}</span>
             {% elif c.key == 'tasks' %}
               {% if c.detail %}{% for task in c.detail %}<div class="pk-mono{{ ' hint' if task.followed is defined and not task.followed else '' }}">{{ task.name }} · {{ t('hl_task_last', when=task.last_run, code=task.last_result) }} · {{ t('hl_task_next', when=task.next_run) }}{% if task.followed is defined and not task.followed %} · {{ t('hl_task_unfollowed') }}{% endif %}</div>{% endfor %}
               {% else %}{{ t('hl_tasks_none') }}{% endif %}
