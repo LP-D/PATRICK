@@ -34,6 +34,7 @@ from patrick.webapp.i18n.strategies import STRATEGIES_STRINGS
 from patrick.webapp.i18n.text import TEXT_JS_KEYS, TEXT_STRINGS
 from patrick.webapp.i18n.todo import TODO_JS_KEYS, TODO_STRINGS
 from patrick.webapp.i18n.ui import UI_JS_KEYS, UI_STRINGS
+from patrick.webapp.i18n.wealth_trade import WEALTH_TRADE_STRINGS
 from patrick.webapp.i18n.workbench import WORKBENCH_JS_KEYS, WORKBENCH_STRINGS
 
 LANG_COOKIE = "patrick_lang"
@@ -862,6 +863,8 @@ STRINGS.update(HEALTH_STRINGS)
 STRINGS.update(WORKBENCH_STRINGS)
 # Page Placements (webapp/i18n/placements.py).
 STRINGS.update(PLACEMENTS_STRINGS)
+# Acheter / vendre depuis une position du patrimoine (webapp/i18n/wealth_trade.py).
+STRINGS.update(WEALTH_TRADE_STRINGS)
 # Page Stratégies (webapp/i18n/strategies.py).
 STRINGS.update(STRATEGIES_STRINGS)
 
