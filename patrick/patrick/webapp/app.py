@@ -1902,6 +1902,8 @@ def data_quality_page(request: Request, min_history_years: int = D.DEFAULT_MIN_H
                                                     f"{bounds['min_allowed']} et {bounds['max_allowed']}.")
     t = i18n.translator(i18n.get_lang(request))
     view = cached_views.DATA_QUALITY
+    if view.load(min_history_years) is None:
+        paths.store_dir()            # disque des données débranché : le dire (503) au lieu d'attendre un premier calcul qui échouera
     snap = view.get(min_history_years, wait_first=cached_views.FIRST_BUILD_WAIT_S)
     if snap is None:
         return _preparing_page(request, (view, min_history_years, None))

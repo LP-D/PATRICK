@@ -263,3 +263,11 @@ def test_a_new_failure_or_exclusion_moves_the_data_quality_marker_but_a_live_sig
         assert cached_views.quality_marker(conn) not in seen, sql
         seen.add(cached_views.quality_marker(conn))
     conn.close()
+
+
+def test_the_data_quality_page_says_the_data_disk_is_away_instead_of_waiting(seeded, monkeypatch, tmp_path):
+    """Sans instantané, le calcul échoue en tâche de fond : la page attendrait 20 s puis se rechargerait sans fin."""
+    monkeypatch.delenv("PATRICK_STORE_ROOT", raising=False)
+    monkeypatch.setenv("PATRICK_DATA_ROOT", str(tmp_path / "debranche"))
+    response = TestClient(webapp.app).get("/data-quality")
+    assert response.status_code == 503 and "debranche" in response.text
