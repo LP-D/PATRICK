@@ -226,10 +226,52 @@ def item_feed(conn: sqlite3.Connection, symbol: str | None = None, limit: int = 
         items = items[items["item_id"].map(lambda i: symbol in by_item.get(i, []))]
     if items.empty:                  # base sans actualités : pas de colonnes à trier
         return []
-    items = items.sort_values(["known_at", "item_id"], ascending=False).head(limit)
+    return _details(conn, items.sort_values(["known_at", "item_id"], ascending=False).head(limit))
+
+
+FEED_PAGE = 30
+
+
+def event_feed(conn: sqlite3.Connection, symbol: str | None = None, before: str | None = None, limit: int = FEED_PAGE) -> dict:
+    """Une page du fil, une entrée par événement (`text/clusters.py`), du plus récent au plus ancien (AF41, RA32).
+
+    Un événement est daté par sa PREMIÈRE dépêche : `before` (curseur « heure|identifiant ») désigne donc un endroit fixe du fil, qui ne
+    bouge pas quand des nouvelles arrivent entre deux pages. Le regroupement lit titres et heures de tout le magasin ; notes, résumés et
+    liens ne sont lus que pour les dépêches de la page. Renvoie `{"groups": [...], "next": curseur ou None}` ; chaque groupe est la
+    première dépêche (mêmes champs que `item_feed`) plus `n_items`, `n_sources` et `others` (les suivantes)."""
+    keys = clusters.with_events(store.usable_keys(conn, MAX_LAG_HOURS))
+    if symbol is not None:
+        linked = {r[0] for r in conn.execute("SELECT item_id FROM news_link WHERE symbol = ?", (symbol,))}
+        keys = keys[keys["event_id"].isin(set(keys.loc[keys["item_id"].isin(linked), "event_id"]))]
+    heads = keys[keys["item_id"] == keys["event_id"]].sort_values(["known_at", "item_id"], ascending=False)
+    if before is not None:
+        stamp, ident = before.split("|")
+        heads = heads[(heads["known_at"] < stamp) | ((heads["known_at"] == stamp) & (heads["item_id"] < int(ident)))]
+    page = heads.head(limit)
+    if page.empty:
+        return {"groups": [], "next": None}
+    members = keys[keys["event_id"].isin(page["item_id"])]
+    detail = {d["item_id"]: d for d in _details(conn, store.load_items(conn, item_ids=members["item_id"]))}
+    groups = []
+    for head in page["item_id"]:
+        items = [detail[i] for i in members.loc[members["event_id"] == head, "item_id"]]
+        first = detail[head]
+        groups.append({**first, "n_items": len(items), "n_sources": len({i["source"] for i in items}),
+                       "others": [i for i in items if i is not first],
+                       "symbols": sorted({s for i in items for s in i["symbols"]}),
+                       "events": sorted({e for i in items for e in i["events"]})})
+    last = page.iloc[-1]
+    return {"groups": groups, "next": f"{last['known_at']}|{last['item_id']}" if len(heads) > limit else None}
+
+
+def _details(conn: sqlite3.Connection, items: pd.DataFrame) -> list[dict]:
+    """Les dépêches de `items`, dans l'ordre reçu, avec notes, étiquettes d'événement et actifs rattachés."""
+    ids = items["item_id"].tolist()
+    links = store.load_links(conn, ids)
+    by_item = links.groupby("item_id")["symbol"].apply(list).to_dict() if not links.empty else {}
 
     def by_id(scorer, version):
-        df = store.load_scores(conn, scorer, version)
+        df = store.load_scores(conn, scorer, version, ids)
         return df.set_index("item_id") if not df.empty else df
 
     lex, tone, nov, ev = (by_id(LEXICON, lexicon_version()), by_id(TONE, TONE_VERSION), by_id(NOVELTY, NOVELTY_VERSION),
@@ -246,7 +288,8 @@ def item_feed(conn: sqlite3.Connection, symbol: str | None = None, limit: int = 
         i = int(r["item_id"])
         tags = val(ev, i, "detail_json")
         out.append({
-            "item_id": i, "title": r["title"], "source": r["source"], "kind": r["source_kind"], "url": r["url"],
+            "item_id": i, "title": r["title"], "source": r["source"], "kind": r["source_kind"],
+            "url": r["url"] if isinstance(r["url"], str) else None,
             "known_at": r["known_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             "published_at": r["published_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             "lag_hours": float(r["lag_hours"]),

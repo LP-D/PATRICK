@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import threading
+from urllib.parse import urlencode
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
@@ -17,10 +18,11 @@ from patrick.tracking import db as trackdb
 
 WINDOWS = (1, 7, 30)
 DEFAULT_WINDOW = 7
-FEED_LIMIT = 60
+CENTRAL_LIMIT = 60
 MIN_EVENTS = 10
 WARN_EVENTS = 30
 BENCHMARK = "^GSPC"
+_CURSOR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\|\d{1,12}$")
 _SYMBOL = re.compile(r"^[A-Za-z0-9.^=\-_]{1,20}$")
 
 _lock = threading.Lock()
@@ -104,23 +106,30 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         return templates.TemplateResponse(request, "_news_assets.html", {"rows": rows, "window": window, **i18n_context(request)})
 
     @app.get("/fragments/news-feed")
-    def news_feed_fragment(request: Request, symbol: str | None = None):
+    def news_feed_fragment(request: Request, symbol: str | None = None, before: str | None = None):
         symbol = _check_symbol(symbol)
+        if before is not None and not _CURSOR.match(before):
+            raise HTTPException(status_code=400, detail="curseur invalide")
         conn = trackdb.connect()
         try:
-            items = service.item_feed(conn, symbol=symbol, limit=FEED_LIMIT)
+            page = service.event_feed(conn, symbol=symbol, before=before)
         finally:
             conn.close()
-        for it in items:
-            it["known_at_label"] = _fmt_ts(it["known_at"])
-            it["published_label"] = _fmt_ts(it["published_at"])
-        return templates.TemplateResponse(request, "_news_feed.html", {"items": items, "symbol": symbol, **i18n_context(request)})
+        for group in page["groups"]:
+            for it in (group, *group["others"]):
+                it["known_at_label"] = _fmt_ts(it["known_at"])
+                it["published_label"] = _fmt_ts(it["published_at"])
+        more = None
+        if page["next"]:
+            more = "/fragments/news-feed?" + urlencode({"before": page["next"], **({"symbol": symbol} if symbol else {})})
+        return templates.TemplateResponse(request, "_news_feed.html", {"items": page["groups"], "more": more, "page_size": service.FEED_PAGE,
+                                                                       "symbol": symbol, **i18n_context(request)})
 
     @app.get("/fragments/news-central")
     def news_central_fragment(request: Request):
         conn = trackdb.connect()
         try:
-            items = service.item_feed(conn, limit=FEED_LIMIT, kinds=["central_bank"])
+            items = service.item_feed(conn, limit=CENTRAL_LIMIT, kinds=["central_bank"])
         finally:
             conn.close()
         for it in items:

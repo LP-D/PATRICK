@@ -106,6 +106,10 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_feed_filter": _s("Actif : {s}", "Asset: {s}"),
     "news_feed_all": _s("Tout afficher", "Show all"),
     "news_feed_empty": _s("Aucune nouvelle.", "No story."),
+    "news_group": _s("{n} dépêche(s), {s} source(s)", "{n} stor(ies), {s} source(s)"),
+    "news_feed_more": _s("Afficher {n} événements de plus", "Show {n} more events"),
+    "news_feed_more_done": _s("{n} événement(s) ajouté(s).", "{n} event(s) added."),
+    "news_feed_more_failed": _s("Suite non chargée : réessaie.", "Could not load more: try again."),
     "news_published": _s("publiée {d}", "published {d}"),
     "news_col_time": _s("Connue à", "Known at"),
     "news_col_title": _s("Titre", "Headline"),
@@ -175,4 +179,5 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
 
 TEXT_STRINGS.update(LABEL_STRINGS)
 
-TEXT_JS_KEYS: list[str] = ["news_refreshing", "news_refresh_done", "news_refresh_errors", "news_refresh_failed", "news_refresh"]
+TEXT_JS_KEYS: list[str] = ["news_refreshing", "news_refresh_done", "news_refresh_errors", "news_refresh_failed", "news_refresh",
+                          "news_feed_more_done", "news_feed_more_failed"]

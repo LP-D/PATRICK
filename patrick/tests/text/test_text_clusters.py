@@ -34,7 +34,7 @@ def test_recurring_columns_with_other_names_are_not_merged():
 
 def test_items_known_later_never_change_the_group_of_earlier_ones():
     rng = np.random.default_rng(3)
-    words = "oil gas rate bank profit apple surge plunge strike cut hike sanctions lifted forecast demand".split()
+    words = ["oil", "gas", "rate", "bank", "profit", "apple", "surge", "plunge", "strike", "cut", "hike", "sanctions", "lifted", "forecast", "demand"]
     titles = [" ".join(rng.choice(words, 5)) for _ in range(200)]
     times = _h(*np.sort(rng.integers(0, 24 * 14, 200)))
     whole = clusters.assign(titles, times)

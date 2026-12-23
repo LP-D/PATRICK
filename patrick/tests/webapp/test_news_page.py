@@ -239,3 +239,33 @@ def test_the_frame_says_how_many_stories_are_set_aside(seeded):
     conn.close()
     assert "1 mise à part (date future ou sans fuseau)" in TestClient(app).get("/news").text
     assert "Annonce de demain" not in TestClient(app).get("/fragments/news-feed").text
+
+
+def _add_many(path, n):
+    conn = db.connect(path)
+    store.add_items(conn, [store.NewsItem("rss:press", "news", f"m{i}", (NOW - pd.Timedelta(hours=50, minutes=i)).isoformat(),
+                                          f"word{i}x other{i}y thing{i}z", first_seen_at=(NOW - pd.Timedelta(hours=50, minutes=i)).isoformat())
+                           for i in range(n)])
+    conn.close()
+
+
+def test_the_feed_comes_by_pages_of_thirty(seeded):
+    import re
+    _add_many(seeded, 40)
+    client = TestClient(app)
+    first = client.get("/fragments/news-feed").text
+    assert first.count("<tr class") == 30
+    nxt = re.search(r'data-news-more="([^"]+)"', first).group(1).replace("&amp;", "&")
+    second = client.get(nxt).text
+    assert second.count("<tr class") == 13 and "data-news-more=" not in second
+    assert client.get("/fragments/news-feed?before=n'importe quoi").status_code == 400
+
+
+def test_an_event_shows_its_sources_and_escapes_hostile_titles(seeded):
+    conn = db.connect(seeded)
+    stamp = (NOW - pd.Timedelta(hours=2)).isoformat()
+    store.add_items(conn, [store.NewsItem("rss:<b>x", "news", "h", stamp, "Oil prices plunge after sanctions are lifted <script>alert(1)</script>",
+                                          url="javascript:alert(1)", first_seen_at=stamp)])
+    conn.close()
+    text = TestClient(app).get("/fragments/news-feed").text
+    assert "2 dépêches, 2 sources" in text and "<script>alert" not in text and "javascript:" not in text and "<b>x" not in text

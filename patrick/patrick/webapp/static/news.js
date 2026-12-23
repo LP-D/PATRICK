@@ -34,7 +34,34 @@
         }, 1500);
     }
 
+    /* Suite du fil : le serveur rend la page suivante du même tableau ; ses lignes rejoignent le tableau affiché. */
+    function loadMore(btn) {
+        var card = btn.closest(".lazy-block") || btn.closest("section");
+        var body = card.querySelector("tbody");
+        var say = card.querySelector("[data-news-more-status]");
+        btn.disabled = true;
+        fetch(btn.dataset.newsMore, { credentials: "same-origin" }).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.text();
+        }).then(function (html) {
+            var next = new DOMParser().parseFromString(html, "text/html");
+            var rows = Array.prototype.slice.call(next.querySelectorAll("tbody tr"));
+            rows.forEach(function (row) { body.appendChild(document.adoptNode(row)); });
+            var more = next.querySelector("[data-news-more]");
+            if (more) { btn.dataset.newsMore = more.dataset.newsMore; btn.disabled = false; } else { btn.remove(); }
+            say.textContent = fmt(I.news_feed_more_done, { n: rows.length });
+            // table_tools.js : le tri choisi ne vaut plus pour les lignes ajoutées, et le filtre recompte
+            Array.prototype.forEach.call(card.querySelectorAll("th[aria-sort]"), function (th) { th.removeAttribute("aria-sort"); });
+            var filter = card.querySelector(".table-tools input");
+            if (filter) filter.dispatchEvent(new Event("input"));
+            if (rows.length) { rows[0].tabIndex = -1; rows[0].focus({ preventScroll: true }); }
+            document.dispatchEvent(new CustomEvent("patrick:content", { detail: body }));
+        }).catch(function () { btn.disabled = false; say.textContent = I.news_feed_more_failed || ""; say.classList.remove("visually-hidden"); });
+    }
+
     document.addEventListener("click", function (event) {
+        var more = event.target.closest && event.target.closest("[data-news-more]");
+        if (more && !more.disabled) { loadMore(more); return; }
         var refresh = event.target.closest && event.target.closest("#news-refresh");
         if (refresh && !refresh.disabled) {
             refresh.disabled = true;

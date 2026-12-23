@@ -122,7 +122,20 @@ def set_aside_ids(conn: sqlite3.Connection) -> set[int]:
     return {r[0] for r in conn.execute(f"SELECT item_id FROM news_item WHERE {SET_ASIDE_SQL}")}
 
 
-def load_items(conn: sqlite3.Connection, start=None, end=None, kinds=None, max_lag_hours: float | None = None) -> pd.DataFrame:
+def _in_ids(item_ids) -> str:
+    return f"item_id IN ({','.join(str(int(i)) for i in item_ids)})"
+
+
+def usable_keys(conn: sqlite3.Connection, max_lag_hours: float) -> pd.DataFrame:
+    """Le strict nécessaire pour regrouper et paginer les news utilisables (identifiant, titre, heures) : ni résumé ni note."""
+    rows = conn.execute(
+        "SELECT item_id, title, MAX(published_at, first_seen_at) AS known_at, published_at FROM news_item "
+        f"WHERE NOT {SET_ASIDE_SQL} AND {LAG_SQL} <= ? ORDER BY known_at, item_id", (float(max_lag_hours),)).fetchall()
+    return pd.DataFrame(rows, columns=["item_id", "title", "known_at", "published_at"])
+
+
+def load_items(conn: sqlite3.Connection, start=None, end=None, kinds=None, max_lag_hours: float | None = None,
+               item_ids=None) -> pd.DataFrame:
     """News utilisables entre `start` (inclus) et `end` (exclu), filtrées sur `known_at` (et non sur la date annoncée).
     `lag_hours` = écart entre la première observation et la publication annoncée ; `max_lag_hours` écarte les news
     « périmées » (un flux relu des mois plus tard n'est pas de l'actualité : elle ne doit pas peser dans le sentiment du jour) et les news mises à part (`SET_ASIDE_SQL`)."""
@@ -136,6 +149,8 @@ def load_items(conn: sqlite3.Connection, start=None, end=None, kinds=None, max_l
     if kinds:
         where.append(f"source_kind IN ({','.join('?' for _ in kinds)})")
         args.extend(kinds)
+    if item_ids is not None:
+        where.append(_in_ids(item_ids))
     if max_lag_hours is not None:
         where.append(f"NOT {SET_ASIDE_SQL}")
         where.append(f"{LAG_SQL} <= ?")
@@ -171,9 +186,9 @@ def unscored_item_ids(conn: sqlite3.Connection, scorer: str, version: str, limit
     return [r[0] for r in conn.execute(sql, (scorer, str(version)))]
 
 
-def load_scores(conn: sqlite3.Connection, scorer: str, version: str) -> pd.DataFrame:
-    rows = conn.execute("SELECT item_id, score, detail_json FROM news_score WHERE scorer = ? AND version = ?",
-                        (scorer, str(version))).fetchall()
+def load_scores(conn: sqlite3.Connection, scorer: str, version: str, item_ids=None) -> pd.DataFrame:
+    rows = conn.execute("SELECT item_id, score, detail_json FROM news_score WHERE scorer = ? AND version = ?"
+                        + (f" AND {_in_ids(item_ids)}" if item_ids is not None else ""), (scorer, str(version))).fetchall()
     return pd.DataFrame(rows, columns=["item_id", "score", "detail_json"])
 
 
@@ -184,6 +199,7 @@ def save_links(conn: sqlite3.Connection, links) -> None:
                          [(int(i), s, m) for i, s, m in links])
 
 
-def load_links(conn: sqlite3.Connection) -> pd.DataFrame:
-    rows = conn.execute("SELECT item_id, symbol, method FROM news_link ORDER BY item_id, symbol").fetchall()
+def load_links(conn: sqlite3.Connection, item_ids=None) -> pd.DataFrame:
+    rows = conn.execute("SELECT item_id, symbol, method FROM news_link "
+                        + (f"WHERE {_in_ids(item_ids)} " if item_ids is not None else "") + "ORDER BY item_id, symbol").fetchall()
     return pd.DataFrame(rows, columns=["item_id", "symbol", "method"])
