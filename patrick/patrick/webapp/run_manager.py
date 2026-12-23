@@ -24,6 +24,7 @@ from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.config.targets import refuse_non_target
 from patrick.desktop import update as app_update
+from patrick.system import class_budget
 from patrick.tracking import db as trackdb
 from patrick.tracking import eta
 from patrick.tracking import jobs as jobs_db
@@ -399,11 +400,16 @@ def queued_runs() -> list[dict]:
         ctx = _eta_context(conn) if ids else None
         views = []
         running = jobs_db.active_job(conn) if ids else None
+        waits, blocked = (jobs_db.dependencies(conn), class_budget.exhausted(conn)) if ids else ({}, frozenset())
         wait = (_job_view(running, None, conn, ctx).get("estimated_remaining_s") or 0) if running else 0
         for pos, job_id in enumerate(ids, start=1):
             job = jobs_db.get_job(conn, job_id)
             if job is not None:
-                views.append({**_job_view(job, pos, conn, ctx), "queue_wait_s": wait})      # attente avant son départ (RA28)
+                asset_class = class_budget.job_class(job["config_json"]) if blocked else None
+                views.append({**_job_view(job, pos, conn, ctx), "queue_wait_s": wait,      # attente avant son départ (RA28)
+                              "after": [{"id": p["id"], "name": _job_identity(p["config_json"])[0] or p["id"], "state": p["state"]}
+                                        for p in waits.get(job_id, [])],
+                              "over_budget": asset_class if asset_class in blocked else None})
                 wait += views[-1]["estimated_duration_s"] or 0
         return views
     finally:
@@ -478,6 +484,19 @@ def reorder_queued_runs(order: list[str]) -> list[dict]:
     conn = _connect()
     try:
         jobs_db.reorder_queued_jobs(conn, order)
+    finally:
+        conn.close()
+    return queued_runs()
+
+
+def run_after(job_id: str, parent_id: str | None) -> list[dict]:
+    """IM26 : `job_id` attend la réussite de `parent_id`, ou plus personne (None) ; renvoie la file. `jobs.DependencyError` si refusé."""
+    conn = _connect()
+    try:
+        if parent_id is None:
+            jobs_db.clear_dependencies(conn, job_id)
+        else:
+            jobs_db.set_dependency(conn, job_id, parent_id)
     finally:
         conn.close()
     return queued_runs()

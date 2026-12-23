@@ -360,7 +360,7 @@ def register(app: FastAPI, templates, context) -> None:
         """D27 (200 idées, 2026-12-08) : la file d'attente sur une frise (durées attendues) et le budget du réentraînement automatique."""
         import datetime as dt
 
-        from patrick.system import night_report
+        from patrick.system import class_budget, night_report
         from patrick.tracking import auto_retrain
         from patrick.webapp import run_manager
 
@@ -373,16 +373,20 @@ def register(app: FastAPI, templates, context) -> None:
                 auto = {r[0] for r in conn.execute(f"SELECT job_id FROM relaunch_log WHERE source = ? AND job_id IN ({marks})",
                                                     (auto_retrain.SOURCE, *ids))} if ids else set()
                 used = auto_retrain.used_this_week(conn)
+                spent = class_budget.used(conn)
             finally:
                 conn.close()
             left = night_report.countdown(night_report.build(now=now), now)
-            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}, left
+            return run_manager.night_queue(active, queue, auto), {"budget": auto_retrain.weekly_budget(), "used": used}, left, spent
         now = local_now()                                    # heures de la frise : celles de la machine
-        plan, budget, left = await run_in_threadpool(work)
+        plan, budget, left, spent = await run_in_threadpool(work)
+        limits = class_budget.budgets()
+        classes = [{"key": name, "limit": limits.get(name), "used": spent.get(name, 0.0)} for name in class_budget.CLASSES]
         hours = max(1.0, plan["total_s"] / 3600)
         step = 1 if hours <= 8 else (2 if hours <= 16 else 4)
         ticks = [{"h": h, "label": (now + dt.timedelta(hours=h)).strftime("%H:%M")} for h in range(0, int(hours) + 1, step)]
         return templates.TemplateResponse(request, "_night_queue.html", {**context(request), "plan": plan, "budget": budget, "left": left,
+                                                                          "classes": classes, "limited": bool(limits),
                                                                           "scale_h": hours, "ticks": ticks,
                                                                           "end": (now + dt.timedelta(seconds=plan["total_s"])).strftime("%d/%m %H:%M")})
 

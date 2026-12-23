@@ -26,3 +26,24 @@
 <p class="hint">{{ t('nq_total', n=plan['items'] | length, h=((plan.total_s / 3600) | num(1)), end=end) }}</p>
 {% endif %}
 <p class="hint">{% if budget.budget %}{{ t('nq_budget', u=budget.used, b=budget.budget) }}{% else %}{{ t('nq_budget_off') }}{% endif %}</p>
+{# IM25 : heures de calcul par semaine et par classe d'actifs (`system/class_budget.py`) ; vide = sans limite #}
+<details class="nq-classes"{% if limited %} open{% endif %}>
+  <summary>{{ t('qb_title') }}{% if not limited %} : {{ t('qb_none') }}{% endif %}</summary>
+  <p class="hint">{{ t('qb_help') }}</p>
+  <form method="post" action="/api/queue/budgets">
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>{{ t('qb_class') }}</th><th class="n">{{ t('qb_used') }}</th><th class="n">{{ t('qb_limit') }}</th></tr></thead>
+        <tbody>
+          {% for c in classes %}
+          <tr><td>{{ t('mkt_' ~ c.key) }}</td>
+            <td class="n pk-mono{{ ' neg' if c.limit is not none and c.used >= c.limit else '' }}">{{ c.used | num(1) }}</td>
+            <td class="n"><input type="number" name="{{ c.key }}" min="0" max="168" step="0.5" inputmode="decimal" style="width: 6em"
+                                 value="{{ '%g' | format(c.limit) if c.limit is not none else '' }}" aria-label="{{ t('qb_limit') }} · {{ t('mkt_' ~ c.key) }}"></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit" class="queue-action">{{ t('qb_save') }}</button>
+  </form>
+</details>

@@ -184,8 +184,32 @@
             name.append(" ", dur);
         }
 
+        // IM25 et IM26 : ce qui retient ce run (un autre run, ou les heures de sa classe). Libellés posés par `_machine_card.html`.
+        var after = job.after || [];
+        var held = after.map(function (p) { return fmtStr(card.dataset[p.state], { name: p.name }); });
+        if (job.over_budget) held.push(card.dataset.budget);
+        if (held.length) {
+            var note = document.createElement("span");
+            note.className = "queue-eta";
+            note.style.display = "block";
+            note.style.whiteSpace = "normal";
+            note.textContent = held.join(" · ");
+            name.append(note);
+        }
+
         var actions = document.createElement("span");
         actions.className = "queue-item-actions";
+        var before = index > 0 ? state.queue[index - 1] : state.active;
+        var tie = document.createElement("button");
+        tie.type = "button";
+        tie.className = "queue-action queue-icon";
+        tie.dataset.jobAction = after.length ? "free" : "tie";
+        tie.textContent = "⛓";
+        tie.setAttribute("aria-pressed", after.length ? "true" : "false");
+        tie.disabled = !after.length && !before;
+        tie.title = after.length ? card.dataset.free : card.dataset.tie + (before ? " (" + (before.name || before.id) + ")" : "");
+        tie.setAttribute("aria-label", tie.title + " · " + label);
+        actions.appendChild(tie);
         [
             ["top", "⤒", "queue_move_top", "Move to top", index === 0],
             ["up", "↑", "queue_move_up", "Move up", index === 0],
@@ -219,7 +243,8 @@
         queueSummary.textContent = fmtStr(tr("queue_summary", "{n} run(s) queued · next: {next}"),
             { n: queue.length, next: queue[0].name || queue[0].id });
 
-        var signature = queue.map(function (q) { return q.id + ":" + q.name + ":" + (q.estimated_duration_s || "") + ":" + Math.round((q.queue_wait_s || 0) / 300); }).join("|");
+        var signature = queue.map(function (q) { return q.id + ":" + q.name + ":" + (q.estimated_duration_s || "") + ":" + Math.round((q.queue_wait_s || 0) / 300)
+            + ":" + (q.over_budget || "") + ":" + (q.after || []).map(function (p) { return p.id + p.state; }).join(","); }).join("|") + "|" + (state.active ? state.active.id : "");
         if (signature === queueSignature || queueDragging) return;
         queueSignature = signature;
         var scrollTop = queueList.scrollTop;
@@ -299,6 +324,19 @@
         reorderQueue(ids);
     }
 
+    // « Seulement si le précédent réussit » : le run juste au-dessus dans la file, ou le run en cours pour le premier.
+    function tieQueueItem(jobId, tie) {
+        var from = state.queue.map(function (q) { return q.id; }).indexOf(jobId);
+        var before = from > 0 ? state.queue[from - 1] : state.active;
+        if (from < 0 || (tie && !before)) return;
+        queuePendingFocus = { jobId: jobId, action: tie ? "free" : "tie" };
+        queueRequest("/api/queue/" + jobId + "/after", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ parent: tie ? before.id : null }),
+        });
+    }
+
     // Erreur de contrôle (pause / reprise / arrêt) : bannière du cadre « Avancement », effacée à l'action suivante.
     function showControlError(message) {
         if (!controlError) return;
@@ -347,6 +385,7 @@
         if (!button || button.disabled) return;
         var jobId = button.closest("li").dataset.jobId;
         if (button.dataset.jobAction === "remove") queueRequest("/api/queue/" + jobId, { method: "DELETE" });
+        else if (button.dataset.jobAction === "tie" || button.dataset.jobAction === "free") tieQueueItem(jobId, button.dataset.jobAction === "tie");
         else moveQueueItem(jobId, button.dataset.jobAction);
     });
 

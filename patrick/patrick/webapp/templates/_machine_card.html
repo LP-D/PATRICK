@@ -2,7 +2,8 @@
    cours, lui, s'affiche (avec pause / arrêt) dans le cadre « Avancement » de chaque page. Tout est rempli par `machine.js` depuis
    `/api/run-state` ; rien ne dépend du contexte de la page. Les identifiants (`queue-*`) sont ceux que les pages et leurs tests
    connaissaient déjà. #}
-<section class="dash-panel dash-machine" id="machine-card" aria-labelledby="machine-title">
+<section class="dash-panel dash-machine" id="machine-card" aria-labelledby="machine-title" data-budget="{{ t('qb_held') }}" data-tie="{{ t('qd_tie') }}"
+         data-free="{{ t('qd_free') }}" data-waiting="{{ t('qd_waiting', name='{name}') }}" data-failed="{{ t('qd_failed', name='{name}') }}" data-removed="{{ t('qd_removed') }}">
     {# À côté du titre : le temps pour vider toute la file (reste du run en cours + durée attendue de chaque run en file, `queue_eta` de
        `/api/run-state`), rempli par machine.js ; masqué quand il n'y a rien à estimer. #}
     <h2 id="machine-title" class="dash-panel-title">{{ t('machine_title') }}<span id="machine-eta" class="machine-eta" title="{{ t('queue_eta_tip') }}" hidden></span></h2>

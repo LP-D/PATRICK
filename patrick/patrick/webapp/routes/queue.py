@@ -6,9 +6,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from patrick.tracking import db as trackdb
+from patrick.tracking import jobs as jobs_db
 from patrick.webapp import run_manager
 
 
@@ -87,6 +89,30 @@ def register(app: FastAPI, templates, context) -> None:
         except (ValueError, KeyError, TypeError):
             return JSONResponse({"error": "order doit être une liste d'identifiants."}, status_code=400)
         return {"queue": run_manager.reorder_queued_runs(order)}
+
+
+    @app.post("/api/queue/{job_id}/after")
+    async def run_after(job_id: str, request: Request):
+        """IM26 : `{"parent": id}` = ce run ne part que si l'autre réussit ; `{"parent": null}` = il n'attend plus rien. Renvoie la file."""
+        try:
+            parent = (await request.json())["parent"]
+            if parent is not None and not isinstance(parent, str):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "parent doit être un identifiant de run ou null."}, status_code=400)
+        try:
+            return {"queue": await run_in_threadpool(run_manager.run_after, job_id, parent)}
+        except jobs_db.DependencyError as refused:
+            raise HTTPException(status_code=409, detail=context(request)["t"](f"qd_refused_{refused.reason}")) from refused
+
+
+    @app.post("/api/queue/budgets")
+    async def set_class_budgets(request: Request):
+        """IM25 : heures de calcul par semaine et par classe d'actifs (formulaire de /sante) ; un champ vide retire la limite."""
+        from patrick.system import class_budget
+        form = await request.form()
+        class_budget.set_budgets({name: str(form.get(name) or "").strip().replace(",", ".") for name in class_budget.CLASSES})
+        return RedirectResponse("/sante#nuit", status_code=303)
 
 
     @app.post("/api/queue/hold")
