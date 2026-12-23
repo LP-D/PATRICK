@@ -42,7 +42,7 @@ from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
-from patrick.data.freshness import StaleTargetError
+from patrick.data.freshness import ShortHistoryError, StaleTargetError
 from patrick.storage import cache_eviction
 from patrick.system import priority
 from patrick.tracking import db as trackdb
@@ -72,6 +72,7 @@ class PredictOutcome:
     started_at: str = ""
     finished_at: str = ""
     skipped: bool = False            # le modèle a disparu pendant la passe (champion remplacé, run supprimé) : ni réussite, ni échec
+                                     # (de même pour une cible à l'historique tronqué, `ShortHistoryError`)
     stale_target: bool = False       # sauté parce que sa cible n'a plus de cotation récente (`StaleTargetError`) : idem
 
 
@@ -432,14 +433,16 @@ def _predict_candidates(candidates: list[PredictCandidate], predict_live_fn, db_
                                      started_at=started_at, finished_at=finished_at)
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
-        except StaleTargetError as exc:
-            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) : pas un défaut du modèle, et le relancer n'y changerait rien.
+        except (StaleTargetError, ShortHistoryError) as exc:
+            # Cible arrêtée chez le fournisseur (MTF=F depuis le 2025-12-26) ou dont il ne sert plus qu'un bout d'historique (CT=F depuis le
+            # 2026-12-10) : pas un défaut du modèle, et le relancer n'y changerait rien.
             # Une ligne au journal, aucune note `live_failure` (elle proposerait une relance sur /sante), la passe continue.
             logger.warning("SKIP  target=%s horizon=%s run_id=%s : %s", candidate.target, candidate.horizon, candidate.run_id, exc)
             if tracker is not None:
                 relaunch_stats.clear_live_failure(tracker, candidate.run_id)
             outcome = PredictOutcome(candidate=candidate, ok=False, error=str(exc), started_at=started_at,
-                                     finished_at=datetime.now(UTC).isoformat(), skipped=True, stale_target=True)
+                                     finished_at=datetime.now(UTC).isoformat(), skipped=True,
+                                     stale_target=isinstance(exc, StaleTargetError))
         except Exception as exc:
             finished_at = datetime.now(UTC).isoformat()
             if _vanished(exc):
