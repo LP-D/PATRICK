@@ -11,7 +11,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-import numpy as np
 import pandas as pd
 
 from patrick.earnings import engine, exchanges, schedule, store
@@ -19,7 +18,6 @@ from patrick.earnings.config import EarningsConfig
 
 log = logging.getLogger(__name__)
 INFO_MAX_AGE_DAYS = 30
-CALENDAR_MAX_AGE_HOURS = 20
 MIN_PRICE_ROWS = 300
 MIN_PEERS = 3
 
@@ -198,13 +196,3 @@ def ingest_many(conn_factory, provider, symbols: list[str], cfg: EarningsConfig,
     finally:
         conn.close()
     return reports
-
-
-def stale_symbols(conn, symbols: list[str], cfg: EarningsConfig) -> list[str]:
-    """Titres sans mesures pour la configuration courante (à ingérer)."""
-    have = {r["symbol"] for r in store.load_results(conn, cfg.measure_hash(), symbols)}
-    return [s for s in symbols if s not in have]
-
-
-def nan_safe(x):
-    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else x

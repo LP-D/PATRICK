@@ -1,0 +1,44 @@
+{# Fragment de /sante-statistique (lot J, QT20, QT21, QT23) : trois lectures d'ensemble, pour information. `ev` = evidence_overview.overview #}
+{% from "_components.html" import metric %}
+{% macro class_name(key) %}{% if key == 'other' %}{{ t('eh_other') }}{% else %}{{ t('nav_' ~ key) }}{% endif %}{% endmacro %}
+<section class="card" aria-labelledby="ev-shrink">
+<h2 id="ev-shrink" class="flush-top">{{ t('ev_shrink_title') }}</h2>
+<p class="hint">{{ t('ev_shrink_hint') }}</p>
+{% if ev.shrinkage %}
+<div class="table-scroll"><table class="data-table">
+<thead><tr><th>{{ t('eh_col_class') }}</th>{% for h in ev.horizons %}<th class="num">{{ h | hlabel }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for cls in ev.classes %}
+<tr><td>{{ class_name(cls) }}</td>
+{% for h in ev.horizons %}{% set c = ev.cells.get((cls, h)) %}
+<td class="num pk-mono">{% if c %}<span class="pop-trigger" tabindex="0">{{ c.best_auc | num(3) }} → <strong>{{ c.best_shrunk | num(3) }}</strong><span class="pop-content"><strong class="pop-title">{{ c.best | iname }}</strong>{{ t('ev_shrink_pop', n=c.n, m=(c.mean | num(3)), s=(c.tau | num(3))) }}</span></span>{% else %}<span class="na">—</span>{% endif %}</td>
+{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p class="hint">{{ t('ev_none') }}</p>{% endif %}
+</section>
+<section class="card" aria-labelledby="ev-shift">
+<h2 id="ev-shift" class="flush-top">{{ t('ev_shift_title') }}</h2>
+<p class="hint">{{ t('ev_shift_hint') }}</p>
+{% if ev.shift %}
+<div class="table-scroll"><table class="data-table">
+<thead><tr><th>{{ t('ev_col_h') }}</th><th class="num">{{ t('ev_col_holdout') }}</th><th class="num">{{ t('ev_col_live') }}</th><th class="num">{{ t('ev_col_shift') }}</th><th class="num">{{ t('ev_col_ci') }}</th><th class="num">{{ t('ev_col_signals') }}</th></tr></thead>
+<tbody>
+{% for s in ev.shift %}
+<tr><td>{{ s.horizon | hlabel }}</td><td class="num pk-mono">{{ s.holdout | num(1, unit='%', scale=100) }}</td><td class="num pk-mono">{{ s.live | num(1, unit='%', scale=100) }}</td>
+{% if s.measurable %}<td class="num pk-mono">{{ '+' if s.shift > 0 else '' }}{{ s.shift | num(1, scale=100) }}</td><td class="num pk-mono">{{ s.lo | num(1, scale=100) }} ; {{ s.hi | num(1, scale=100) }}</td>
+{% else %}<td class="num" colspan="2"><span class="hint">{{ t('ev_shift_no', d=(s.n_eff | num(1)), m=(ev.min_effective | int)) }}</span></td>{% endif %}
+<td class="num pk-mono">{{ s.n | num(0) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p class="hint">{{ t('ev_none') }}</p>{% endif %}
+</section>
+<section class="card" aria-labelledby="ev-duels">
+<h2 id="ev-duels" class="flush-top">{{ t('ev_duels_title') }}</h2>
+<p class="hint">{{ t('ev_duels_hint', a=((ev.duels.alpha * 100) | int)) }}</p>
+<div class="metric-grid">
+{{ metric(t('ev_duels_tested'), (ev.duels.n_tested | num(0)), t('ev_duels_untested', n=(ev.duels.n_untested | num(0))), "neutral") }}
+{{ metric(t('ev_duels_won'), ev.duels.n_won, t('ev_duels_won_rel', n=ev.duels.n_won_and_discovered), "neutral") }}
+{{ metric(t('ev_duels_disc'), ev.duels.n_discoveries, t('ev_duels_disc_rel', n=ev.duels.n_below_5pct, e=((ev.duels.n_tested * 0.05) | num(0))), "neutral") }}
+</div>
+</section>

@@ -21,6 +21,7 @@ from pathlib import Path
 from patrick.core import paths, settings
 from patrick.desktop import prefs, runtime
 from patrick.sync import core as sync
+from patrick.sync import tree as sync_tree
 
 COMPONENTS = ("store", "models", "feature_cache", "cache", "backups", "archive", "reports")
 JOURNAL_NAME = "data_move_journal.json"           # anciennes valeurs de ce que `switch` réécrit (dans le dossier maison)
@@ -306,7 +307,7 @@ def _verify_copy(src_root: Path, dst_root: Path, names: list[str]) -> None:
                 continue
             if copy.stat().st_size != file.stat().st_size:
                 raise MoveError(f"Copie incomplète : {rel} est de taille différente dans {dst_root}.")
-            if name in _HASHED and sync._sha256(file) != sync._sha256(copy):
+            if name in _HASHED and sync_tree.sha256_file(file) != sync_tree.sha256_file(copy):
                 raise MoveError(f"Copie corrompue (sha256 différent) : {rel}.")
 
 

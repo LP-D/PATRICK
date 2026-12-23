@@ -331,3 +331,42 @@ def bootstrap_intervals(y_true, y_pred, p_up, horizon: int = 1, n_boot: int = BO
 
     record("F1_dir", float(f1_macro(up, pred_up)), f1_macro(U, P, axis=1))
     return out
+
+
+def simultaneous_auc_intervals(y_up, scores: dict[str, object], horizon: int = 1, level: float = BOOTSTRAP_LEVEL, n_draws: int = 20_000,
+                               seed: int = 0) -> dict[str, dict]:
+    """AM25 (lot J, 2026-12-23) : intervalles de l'AUC de plusieurs modèles, valables TOUS ENSEMBLE à `level`.
+
+    Un intervalle à 95 % par modèle se trompe quelque part bien plus d'une fois sur vingt dès qu'on en compare plusieurs. Ici la largeur vient
+    du plus grand écart réduit de la famille (max-|t|), avec la covariance de DeLong des AUC sur les mêmes dates, multipliée par l'horizon
+    (étiquettes qui se recouvrent, comme `forecast_tests.delong_test`) et une loi de Student à `n / horizon - 1` degrés de liberté : des
+    modèles voisins, donc corrélés, coûtent moins cher qu'une correction de Bonferroni. Couvertures simulées dans
+    `tests/validation/test_lot_j_measurable.py`. Un bootstrap par blocs de `max(horizon, 5)` a été essayé d'abord : 91, 84 et 69 % de
+    couverture réelle à 1, 5 et 17 jours au lieu de 95 %, donc écarté.
+
+    `scores` : `{nom: P(hausse)}` alignées sur `y_up`. Rend `{nom: {value, lo, hi, n, factor}}`, vide si une seule direction ou trop peu de blocs."""
+    import numpy as np
+
+    from patrick.validation.forecast_tests import MIN_BLOCKS, _delong_components
+
+    names = list(scores)
+    y = np.asarray(y_up, dtype=float).ravel()
+    p = np.vstack([np.asarray(scores[k], dtype=float).ravel() for k in names]) if names else np.empty((0, len(y)))
+    ok = np.isfinite(y) & np.isfinite(p).all(axis=0)
+    y, p = (y[ok] >= 0.5).astype(int), p[:, ok]
+    n, h = len(y), max(int(horizon), 1)
+    if not names or n / h < MIN_BLOCKS or min(y.sum(), n - y.sum()) < 2:
+        return {}
+    auc, v10, v01 = _delong_components(y, p)
+    cov = (np.atleast_2d(np.cov(v10)) / v10.shape[1] + np.atleast_2d(np.cov(v01)) / v01.shape[1]) * h
+    sd = np.sqrt(np.diag(cov))
+    varying = sd > 0
+    if not varying.any():
+        return {}
+    corr = cov[np.ix_(varying, varying)] / np.outer(sd[varying], sd[varying])
+    rng, df = np.random.default_rng(seed), n / h - 1
+    values, vectors = np.linalg.eigh(corr)
+    z = rng.standard_normal((n_draws, len(values))) @ (vectors * np.sqrt(np.clip(values, 0, None))).T
+    factor = float(np.quantile(np.abs(z).max(axis=1) / np.sqrt(rng.chisquare(df, n_draws) / df), level))
+    return {k: {"value": round(float(auc[i]), 4), "lo": round(max(0.0, float(auc[i] - factor * sd[i])), 4),
+                "hi": round(min(1.0, float(auc[i] + factor * sd[i])), 4), "n": n, "factor": round(factor, 3)} for i, k in enumerate(names)}

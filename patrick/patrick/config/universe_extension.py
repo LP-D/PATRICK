@@ -603,7 +603,6 @@ _ADDED_2026_12_04: dict[str, list[tuple[str, str, str]]] = {
 for _group, _items in _ADDED_2026_12_04.items():
     EXTENDED_TARGET_GROUPS.setdefault(_group, []).extend(_items)
 
-ADDED_ON_2026_12_04 = tuple(sym for items in _ADDED_2026_12_04.values() for sym, _, _ in items)
 
 EXCLUDED_AT_VERIFICATION = ('^EVZ',)
 

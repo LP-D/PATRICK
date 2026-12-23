@@ -44,7 +44,6 @@ def slug_target(symbol: str) -> str:
     return _SLUG_RE.sub("_", symbol).strip("_")
 
 
-UNIVERSE_SCOPES = ("default", "extended")
 
 
 def universe_excluding(target_symbol: str, scope: str = "extended") -> tuple[list[str], dict[str, str]]:

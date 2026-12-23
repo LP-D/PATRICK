@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 # A44 (200 idées, 2026-12-11) : erreurs qu'un ajustement numérique (arch, statsmodels, hmmlearn, scipy) lève sur une série dégénérée
 # (trop courte, constante, mal conditionnée). Une variable ou un modèle qui échoue ainsi devient manquant ; une autre erreur (TypeError,
@@ -19,3 +20,21 @@ def is_nan(value) -> bool:
         return math.isnan(value)
     except TypeError:
         return False
+
+
+def finite_or_none(value) -> float | None:
+    """`float(value)`, ou None si la valeur n'est pas un nombre fini (texte, None, NaN, infini)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def median_or_none(values: Iterable[float | None]) -> float | None:
+    """Médiane des valeurs présentes (les None sont ignorés), None s'il n'y en a aucune."""
+    vals = sorted(v for v in values if v is not None)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2

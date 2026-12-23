@@ -21,7 +21,7 @@ def shap_order(X_tr: np.ndarray, y_tr: np.ndarray, prefilter: int, shap_sample: 
                recent: bool = False) -> np.ndarray:
     """Classement COMPLET des variables du pool (indices, de la plus importante à la moins importante). Le modèle pilote et les valeurs
     SHAP ne dépendent pas de N : la sélection des N meilleures est exactement le début de ce classement (`rank_top` est un ordre total),
-    donc une grille de N tailles se calcule avec UN seul pilote au lieu de N (NEXT_STEPS : la sélection SHAP pesait 28 % du temps en
+    donc une grille de N tailles se calcule avec UN seul pilote au lieu de N (docs/suivi-vitesse-2026-12-22.md : la sélection SHAP pesait 28 % du temps en
     walk-forward, 48 % en CPCV)."""
     keep = prefilter_pool(X_tr, y_tr, prefilter, seed)
     Xk = X_tr[:, keep]

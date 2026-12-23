@@ -160,12 +160,6 @@ def get_batch(conn, batch_id: int) -> dict | None:
     return dict(zip(("batch_id", "created_at", "anchor_monday", "raw_text", "status"), row, strict=False)) if row else None
 
 
-def latest_batch(conn) -> dict | None:
-    ensure_schema(conn)
-    row = conn.execute("SELECT batch_id FROM earn_batch ORDER BY batch_id DESC LIMIT 1").fetchone()
-    return get_batch(conn, row[0]) if row else None
-
-
 def list_batches(conn, limit: int = 12) -> list[dict]:
     ensure_schema(conn)
     rows = conn.execute("SELECT b.batch_id, b.created_at, b.anchor_monday, b.status, COUNT(i.item_id) "
@@ -191,12 +185,6 @@ def update_item(conn, item_id: int, **fields) -> None:
 def set_batch_status(conn, batch_id: int, status: str) -> None:
     with conn:
         conn.execute("UPDATE earn_batch SET status = ? WHERE batch_id = ?", (status, batch_id))
-
-
-def delete_batch(conn, batch_id: int) -> None:
-    ensure_schema(conn)
-    with conn:
-        conn.execute("DELETE FROM earn_batch WHERE batch_id = ?", (batch_id,))
 
 
 # -------------------------------------------------------------------------------------------------------------- calendar
@@ -337,19 +325,6 @@ def put_study(conn, study_id: str, scope_key: str, params_hash: str, data_versio
                      (study_id, scope_key, params_hash))
         conn.execute("INSERT INTO earn_study_cache (study_id, scope_key, params_hash, data_version, payload_json) VALUES (?, ?, ?, ?, ?)",
                      (study_id, scope_key, params_hash, data_version, dumps(payload)))
-
-
-def list_cached_studies(conn, scope_key: str, data_version: str) -> list[dict]:
-    ensure_schema(conn)
-    rows = conn.execute("SELECT study_id, params_hash, payload_json FROM earn_study_cache WHERE scope_key = ? AND data_version = ?",
-                        (scope_key, data_version)).fetchall()
-    return [{"study_id": s, "params_hash": h, "payload": json.loads(p)} for s, h, p in rows]
-
-
-def clear_studies(conn) -> None:
-    ensure_schema(conn)
-    with conn:
-        conn.execute("DELETE FROM earn_study_cache")
 
 
 def adr_map(conn) -> dict[str, str]:

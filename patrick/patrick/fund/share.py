@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from patrick.core import paths
+from patrick.storage import attached_db
 from patrick.tracking import db as trackdb
 
 # Parents avant enfants. Les enfants d'une stratégie sont recopiés avec elle.
@@ -38,23 +39,6 @@ class FundShareError(RuntimeError):
     """Échange impossible (schéma trop ancien ou trop récent...), expliqué à l'utilisateur."""
 
 
-def _uri(path: str | Path, mode: str) -> str:
-    return Path(path).resolve().as_uri() + f"?mode={mode}"
-
-
-def _columns(conn: sqlite3.Connection, schema: str, table: str) -> list[str]:
-    return [r[1] for r in conn.execute(f'PRAGMA {schema}.table_info("{table}")')]
-
-
-def _shared_columns(conn: sqlite3.Connection, table: str, *, skip: tuple[str, ...] = ()) -> list[str]:
-    src = set(_columns(conn, "src", table))
-    return [c for c in _columns(conn, "main", table) if c in src and c not in skip]
-
-
-def _csv(cols: list[str], prefix: str = "") -> str:
-    return ", ".join(f'{prefix}"{c}"' for c in cols)
-
-
 def export_funds(db_path: str, dest: str | Path) -> dict:
     """Écrit dans `dest` (fichier neuf) une base migrée qui ne contient que les fonds de `db_path` (lecture seule
     sur `db_path`). Renvoie `{"strategies", "orders"}`."""
@@ -62,28 +46,16 @@ def export_funds(db_path: str, dest: str | Path) -> dict:
     if dest.exists():
         raise FundShareError(f"{dest} existe déjà")
     trackdb.connect(str(dest)).close()                     # schéma à jour, vide
-    conn = sqlite3.connect(_uri(dest, "rwc"), uri=True, isolation_level=None)
-    try:
-        conn.execute("PRAGMA foreign_keys = OFF")
-        conn.execute("PRAGMA journal_mode = DELETE")
-        conn.execute("ATTACH DATABASE ? AS src", (_uri(db_path, "ro"),))
-        conn.execute("BEGIN")
-        for table in TABLES:
-            cols = _csv(_shared_columns(conn, table))
-            conn.execute(f'INSERT INTO main."{table}" ({cols}) SELECT {cols} FROM src."{table}"')
-        conn.execute("COMMIT")
+    with attached_db.exported(db_path, dest, TABLES) as conn:
         out = {"strategies": conn.execute("SELECT COUNT(*) FROM main.fund_strategy").fetchone()[0],
                "orders": conn.execute("SELECT COUNT(*) FROM main.fund_order").fetchone()[0]}
-        conn.execute("DETACH DATABASE src")
-    finally:
-        conn.close()
     return out
 
 
 def fingerprint(db_path: str) -> str:
     """Empreinte des stratégies et de leurs suppressions (pas des cotations : elles voyagent avec une
     publication mais n'en déclenchent pas). Lecture seule."""
-    conn = sqlite3.connect(_uri(db_path, "ro"), uri=True)
+    conn = sqlite3.connect(attached_db.uri(db_path, "ro"), uri=True)
     try:
         parts = [conn.execute("SELECT strategy_id, COALESCE(updated_at, '') FROM fund_strategy "
                               "ORDER BY strategy_id").fetchall(),
@@ -101,8 +73,8 @@ def _strategy_dump(conn: sqlite3.Connection, strategy_id: str, schema: str = "ma
     """Une stratégie de `schema` (`main` : ce PC, `src` : le fichier de l'autre) avec ses règles et ses ordres, pour la sauvegarde JSON."""
     out: dict = {}
     for table in ("fund_strategy", "fund_rule", "fund_order"):
-        cols = _columns(conn, schema, table)
-        rows = conn.execute(f'SELECT {_csv(cols)} FROM {schema}."{table}" WHERE strategy_id = ?', (strategy_id,)).fetchall()
+        cols = attached_db.columns(conn, schema, table)
+        rows = conn.execute(f'SELECT {attached_db.csv(cols)} FROM {schema}."{table}" WHERE strategy_id = ?', (strategy_id,)).fetchall()
         out[table] = [dict(zip(cols, r, strict=False)) for r in rows]
     return out
 
@@ -133,10 +105,10 @@ def _drop_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
 def _import_strategy(conn: sqlite3.Connection, strategy_id: str) -> int:
     """Recopie de `src` une stratégie, ses règles et ses ordres (dans leur ordre d'origine); renvoie le nombre d'ordres."""
     for table in ("fund_strategy", "fund_rule"):
-        cols = _csv(_shared_columns(conn, table))
+        cols = attached_db.csv(attached_db.shared_columns(conn, table))
         conn.execute(f'INSERT INTO main."{table}" ({cols}) SELECT {cols} FROM src."{table}" WHERE strategy_id = ?',
                      (strategy_id,))
-    cols = _csv(_shared_columns(conn, "fund_order", skip=("order_id",)))
+    cols = attached_db.csv(attached_db.shared_columns(conn, "fund_order", skip=("order_id",)))
     before = conn.total_changes
     conn.execute(f'INSERT INTO main.fund_order ({cols}) SELECT {cols} FROM src.fund_order WHERE strategy_id = ? '
                  "ORDER BY order_id", (strategy_id,))
@@ -149,12 +121,12 @@ def _merge_prices(conn: sqlite3.Connection) -> int:
                  "LEFT JOIN main.fund_price_meta m ON m.symbol = s.symbol "
                  "WHERE m.symbol IS NULL OR COALESCE(s.refreshed_at, '') > COALESCE(m.refreshed_at, '')")
     try:
-        cols = _shared_columns(conn, "fund_price")
+        cols = attached_db.shared_columns(conn, "fund_price")
         sets = ", ".join(f'"{c}" = excluded."{c}"' for c in cols if c not in ("symbol", "day"))
-        conn.execute(f'INSERT INTO main.fund_price ({_csv(cols)}) SELECT {_csv(cols)} FROM src.fund_price '
+        conn.execute(f'INSERT INTO main.fund_price ({attached_db.csv(cols)}) SELECT {attached_db.csv(cols)} FROM src.fund_price '
                      f"WHERE symbol IN (SELECT symbol FROM temp.newer_symbols) "
                      f"ON CONFLICT(symbol, day) DO UPDATE SET {sets}")
-        conn.execute(f'INSERT OR IGNORE INTO main.fund_price ({_csv(cols)}) SELECT {_csv(cols)} FROM src.fund_price')
+        conn.execute(f'INSERT OR IGNORE INTO main.fund_price ({attached_db.csv(cols)}) SELECT {attached_db.csv(cols)} FROM src.fund_price')
         conn.execute("INSERT INTO main.fund_price_meta (symbol, currency, refreshed_at) "
                      "SELECT symbol, currency, refreshed_at FROM src.fund_price_meta "
                      "WHERE symbol IN (SELECT symbol FROM temp.newer_symbols) "
@@ -171,12 +143,11 @@ def merge_funds(db_path: str, incoming: str | Path, *, backup_dir: str | Path | 
     `keep_piloted`), `deleted` (identifiants de stratégie), `orders` (ordres ajoutés), `prices_newer` (titres rafraîchis par
     l'autre PC) et `backups` (fichiers JSON des versions écartées)."""
     backup_dir = backup_dir or paths.backups_dir()
-    conn = sqlite3.connect(_uri(db_path, "rw"), uri=True, isolation_level=None, timeout=60)
+    conn = sqlite3.connect(attached_db.uri(db_path, "rw"), uri=True, isolation_level=None, timeout=60)
     try:
         conn.execute("PRAGMA foreign_keys = OFF")          # enfants gérés à la main, parents avant enfants
-        conn.execute("ATTACH DATABASE ? AS src", (_uri(incoming, "ro"),))
-        mine = conn.execute("SELECT COALESCE(MAX(version), 0) FROM main.schema_version").fetchone()[0]
-        theirs = conn.execute("SELECT COALESCE(MAX(version), 0) FROM src.schema_version").fetchone()[0]
+        conn.execute("ATTACH DATABASE ? AS src", (attached_db.uri(incoming, "ro"),))
+        mine, theirs = attached_db.schema_versions(conn)
         if theirs > mine:
             raise FundShareError(f"Les fonds du partage sont en version de schéma {theirs}, ce PC ne connaît que "
                                  f"{mine} : mets PATRICK à jour sur ce PC.")

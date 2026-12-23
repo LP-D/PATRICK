@@ -1,49 +1,81 @@
-# Documentation — index
+# Documentation
 
-Ce dossier centralise la documentation du projet PATRICK. Les documents à jour d'abord, l'historique en dernier.
+Tous les documents du projet partent d'ici.
 
-## Pour démarrer
+## Référence, à jour
 
-- [README.md](../README.md) — vue d'ensemble, application de bureau, installation sur un PC.
-- [patrick/README.md](../patrick/README.md) — installation du package et référence de la ligne de commande.
-- [app/LISEZMOI.txt](../app/LISEZMOI.txt) — mode d'emploi de l'application de bureau (icône, réglages, mises à jour).
+| Document | Contenu |
+|---|---|
+| [README](../README.md) | présentation, installation |
+| [PRODUCT.md](PRODUCT.md) | à quoi sert l'outil, ses pages, ses règles |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | organisation du code, flux, base, conventions |
+| [METHODOLOGY.md](METHODOLOGY.md) | validation, garde-fous contre les fuites et le surapprentissage |
+| [COMMANDES.md](COMMANDES.md) | la commande `patrick` |
+| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | limites connues et points ouverts |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | méthode de travail, tests, garde-fous git |
+| [adr/](adr/README.md) | décisions : pourquoi, pas seulement quoi |
+| [design/MASTER.md](design/MASTER.md) | système visuel (v5 « Tuiles »), et l'[audit](design/audit-v5-2026-12-12.md) qui l'a précédé |
 
-## Référence (état à jour)
+## Exploitation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — état structurel du pipeline et du produit (à lire en priorité).
-- [METHODOLOGY.md](METHODOLOGY.md) — méthodologie de recherche (anti-fuite, anti-surapprentissage).
-- [patrick/PRODUCT.md](../patrick/PRODUCT.md) — notes produit.
-- [design-system/patrick/MASTER.md](../design-system/patrick/MASTER.md) — système de design de l'interface (« Cockpit Pro »).
-- [docs/adr/](adr/README.md) — décisions d'architecture et de méthode (pourquoi, pas seulement quoi).
-- [KNOWN_ISSUES.md](../KNOWN_ISSUES.md) — limitations, code mort traité, plomberie volontaire.
-- [CONTRIBUTING.md](../CONTRIBUTING.md) et [ways-of-working.md](ways-of-working.md) — contribuer, méthode de travail.
-- [NEXT_STEPS.md](NEXT_STEPS.md) — suite de l'optimisation des runs (sprints de performance).
-- [suivi-vitesse-2026-12-22.md](suivi-vitesse-2026-12-22.md) — suivi des optimisations de vitesse : ce qui est fait, mesuré, écarté, à faire.
-- [suivi-propositions-2026-11-24.md](suivi-propositions-2026-11-24.md) — suivi des 120 propositions du 24/11 (fonctionnalités, améliorations, corrections, affichage), lot par lot.
+| Document | Contenu |
+|---|---|
+| [app/LISEZMOI.txt](../app/LISEZMOI.txt) | mode d'emploi de l'application |
+| [application-bureau.md](ops/application-bureau.md) | lanceur, mise à jour, réglages, installation d'un PC |
+| [partage-entre-pc.md](ops/partage-entre-pc.md) | échange entre PC, règles de fusion, dépannage |
+| [passage-de-nuit.md](ops/passage-de-nuit.md) | la tâche de nuit, étape par étape |
+| [racine-de-donnees-sur-un-autre-disque.md](ops/racine-de-donnees-sur-un-autre-disque.md) | mettre les données sur un autre disque |
+| [veille-windows-runs-de-reference.md](ops/veille-windows-runs-de-reference.md) | empêcher la veille pendant un run |
+| [politique-derive.md](ops/politique-derive.md) | quand un modèle est dit en dérive |
+| [collecte-news.md](ops/collecte-news.md) | collecte des nouvelles |
+| [evenements-resultats.md](ops/evenements-resultats.md) | page `/resultats` et commande `patrick earnings` |
 
-## Exploitation (`docs/ops/`)
+## Travaux en cours
 
-- [application-bureau.md](ops/application-bureau.md) — lanceur, assistant du dossier partagé, page Réglages, installateur.
-- [partage-entre-pc.md](ops/partage-entre-pc.md) — partage de la base entre deux PC (fusion par union, PC de référence du patrimoine).
-- [racine-de-donnees-sur-un-autre-disque.md](ops/racine-de-donnees-sur-un-autre-disque.md) — données sur un autre disque (`patrick data`), correctif du partage des modèles : mémo pour les autres PC.
-- [politique-derive.md](ops/politique-derive.md) — alerte de dérive.
-- [veille-windows-runs-de-reference.md](ops/veille-windows-runs-de-reference.md) — empêcher la veille pendant un run.
-- [taches-planifiees-agents.md](ops/taches-planifiees-agents.md) — tâche planifiée créée par un agent.
-- [feuille-de-route-etat.md](ops/feuille-de-route-etat.md) — feuille de route du 2026-10-20 : pages livrées, déjà présent, reporté, limites.
-- [collecte-news.md](ops/collecte-news.md) — collecte des nouvelles (commandes, réglages, flux par défaut, tâche planifiée).
-- [evenements-resultats.md](ops/evenements-resultats.md) — page `/resultats` : newsletter collée, confirmation, vue semaine, bibliothèque d'études, instantanés quotidiens, commande `patrick earnings`.
+- [Suivi de la vitesse](suivi-vitesse-2026-12-22.md) : ce qui est fait, mesuré, écarté, à faire.
+- [300 idées du 23/12](../idees/patrick-300-idees-2026-12-23.md) : la liste et ses lots. Reste dans `idees/` tant que des sessions la lisent.
 
-## Modélisation et recherche
+## Cours
 
-- [cours/evenements-de-resultats.md](cours/evenements-de-resultats.md) — **cours** sur les événements de résultats : la méthode et les maths derrière chaque carte de `/resultats` (event study, tests, FDR, modèles, stratégies), avec exemples chiffrés et exercices corrigés.
-- `docs/modelisation/` — cadrage du deep learning, horizons longs, chantiers lointains, [tri de la feuille de route du 2026-10-18](modelisation/triage-feuille-de-route-2026-10-18.md) (ce qui est fait, obsolète, livré, bloqué).
-- `docs/research/` — études d'événements, campagnes alpha, fuite de données trouvée et corrigée.
-- `docs/audits/` — audit de vitesse, vérifications de tickers.
-- `docs/superpowers/specs/` — spécifications des chantiers (pages ML / DL / RL / Exploration, fonds, lots prêts à lancer…).
+- [Événements de résultats](cours/evenements-de-resultats.md)
+- [Économétrie d'une série](cours/econometrie/cours-econometrie.md)
 
-## Historique (conservé, plus à jour)
+Ils s'affichent aussi dans l'application (`/connaissances/cours`).
 
-- [historique/audits-2026-09.md](historique/audits-2026-09.md) — trois audits de septembre 2026 (dépôt, environnement, réconciliation).
-- [historique/design-desk-amber.md](historique/design-desk-amber.md) — ancien système visuel « Desk Amber », remplacé par « Cockpit Pro ».
-- [historique/rapports-de-chantier.md](historique/rapports-de-chantier.md) — rapports intermédiaires de chantiers terminés.
-- `notebooks/` — recherche d'origine sur le VIX, réunie dans un notebook maître (voir [notebooks/README.md](../notebooks/README.md)).
+## Études et mesures datées
+
+Chaque document vaut à sa date.
+
+| Sujet | Documents |
+|---|---|
+| Modélisation | [deep learning](modelisation/cadrage-dl.md), [horizons longs](modelisation/horizons-longs.md), [RL](modelisation/analyse-rl-2026-11-16.md), [cible de volatilité](modelisation/cible-volatilite-faisabilite-2026-11-02.md), [bandit et carry](modelisation/mesures-bandit-carry-2026-11-02.md), [chantiers lointains](modelisation/chantiers-lointains.md) |
+| Recherche | [études d'événements](research/README.md), [Apple](research/event-study-apple-keynotes.md), [Netflix](research/event-study-netflix-earnings.md), [campagne alpha : protocole](research/alpha-campagne-valeurs-moyennes-2026-10.md) et [résultats](research/alpha-campagne-valeurs-moyennes-resultats-2026-10-07.md), [fuite du F1 parfait](research/fuite-f1-parfait-2026-10-09.md) |
+| Audits | [vitesse des variables](audits/audit-vitesse-2026-09-25.md), [base](audits/audit-base-2026-10-23.md), [fonds](audits/etat-des-fonds-2026-11-27.md), [univers des cibles](audits/univers-des-cibles-2026-12-04.md), [tickers](audits/verification-tickers.md) |
+| Performance | [référence mesurée](../patrick/benchmarks/benchmark_reference.md) |
+| Notebook VIX | [recherche d'origine](../notebooks/README.md) |
+
+## Spécifications des chantiers livrés
+
+Écrites avant le code, gardées parce que le code et les ADR en citent la plupart. L'état actuel est dans ARCHITECTURE et les ADR.
+
+- 2026-08-02 : [Lancer plusieurs runs à la suite + relancer un run passé](superpowers/specs/2026-08-02-batch-run-launch-design.md)
+- 2026-10-03 : [Refonte Simulation + page Fonds — chantier 1 : le socle](superpowers/specs/2026-10-03-fonds-simulation-socle-design.md)
+- 2026-10-06 : [Cible alpha vs benchmark — β point-in-time (jalon 1)](superpowers/specs/2026-10-06-cible-alpha-beta-point-in-time-design.md)
+- 2026-10-06 : [Fonds, chantier 3 — mode systématique « modèle ML avec seuils »](superpowers/specs/2026-10-06-fonds-mode-ml-seuils-design.md)
+- 2026-10-10 : [Pages ML / DL / RL, page Exploration, interface à texte minimal](superpowers/specs/2026-10-10-pages-ml-dl-rl-exploration-design.md)
+- 2026-10-11 : [Lots prêts à lancer (pages ML, DL, RL) et page d'un run instantanée](superpowers/specs/2026-10-11-lots-pretes-a-lancer-design.md)
+- 2026-10-16 : [Fonds, chantier 3 — pilote automatique : sélection des modèles et simulation systématique](superpowers/specs/2026-10-16-fonds-pilote-automatique-design.md)
+- 2026-10-20 : [Analyse détaillée de tous les entraînements (et suite de la feuille de route)](superpowers/specs/2026-10-20-analyse-des-entrainements-design.md)
+- 2026-10-21 : [Données de PATRICK sur le disque D: (la base active reste sur le SSD)](superpowers/specs/2026-10-21-donnees-sur-disque-d-design.md)
+- 2026-10-31 : [Fiche d'un actif et pages de classes d'actifs](superpowers/specs/2026-10-31-fiche-actif-design.md)
+- 2026-11-03 : [Page « Économétrie » : une série à la fois](superpowers/specs/2026-11-03-econometrie-serie-design.md)
+- 2026-12-12 : [Envoi des runs au fil de l'eau](superpowers/specs/2026-12-12-envoi-par-run-design.md)
+
+## Historique
+
+Listes et rapports clos.
+
+- [120 propositions du 24/11](historique/suivi-propositions-2026-11-24.md) et [du 25/11](historique/suivi-propositions-2026-11-25.md)
+- [200 idées du 04/12](historique/patrick-200-idees-2026-12-04.md) et [leur suivi](historique/suivi-200-idees.md)
+- [Tri de la feuille de route du 18/10](historique/triage-feuille-de-route-2026-10-18.md) et [de la critique du 28/10](historique/triage-critique-2026-10-28.md)
+- [Audits de septembre](historique/audits-2026-09.md) et [rapports de chantier](historique/rapports-de-chantier.md)

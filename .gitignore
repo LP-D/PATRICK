@@ -17,7 +17,7 @@ dist/
 *.sqlite
 *.sqlite3
 runs/
-# `.claude/settings.json` est versionné exprès (outils de planification soumis à approbation, docs/ops/taches-planifiees-agents.md).
+# `.claude/settings.json` est versionné exprès (outils de planification soumis à approbation, docs/CONTRIBUTING.md).
 .claude/*
 !.claude/settings.json
 
@@ -29,7 +29,7 @@ mutants/
 graphify-out/
 .agents/
 skills-lock.json
-design-system/**/*-screenshot*.png
+docs/design/**/*-screenshot*.png
 
 # Notebook maître VIX : cache de données et sorties
 notebooks/.cache_vix/

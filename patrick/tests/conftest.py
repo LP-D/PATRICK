@@ -63,7 +63,7 @@ def pytest_sessionfinish(session, exitstatus):
 # margin regardless of when the suite runs. Shared here (was duplicated in
 # `test_data_quality.py` and `test_audit_degradation.py`, both hitting the
 # same drift once their absolute `2015-01-01`/`2018-01-01` fixtures aged
-# past the 20-year threshold -- see KNOWN_ISSUES.md).
+# past the 20-year threshold).
 OLD_ENOUGH_START = (pd.Timestamp.today() - pd.Timedelta(days=30 * 365.25)).strftime("%Y-%m-%d")
 
 # Version d'ingestion d'un run neuf (A32/A39, paquet 14) : un snapshot préparé par un test pour un run neuf porte ce suffixe dans sa

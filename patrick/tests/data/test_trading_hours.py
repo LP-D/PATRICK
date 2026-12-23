@@ -85,7 +85,7 @@ def test_regular_close_follows_daylight_saving_time():
 def test_the_known_changes_are_dated_and_ordered():
     days = [day for day, _, _ in th.CHANGES]
     assert days == sorted(days)
-    assert th.changes_for("equities_us")[0][0] == date(2026, 12, 6)
+    assert date(2026, 12, 6) in [day for day, venue, _ in th.CHANGES if venue == "us"]
 
 
 # --- session_calendar : état du marché ---------------------------------------------------------------------------------

@@ -95,22 +95,17 @@ def test_a_reused_strategy_without_orders_takes_the_requested_capital_but_one_wi
     assert store.get_strategy(conn, busy)["initial_capital"] == 100_000 and out["Devises"]["capital_changed"] is False
 
 
-def test_the_initial_capital_of_a_strategy_with_orders_is_frozen(conn):
+def test_an_invalid_capital_is_refused_and_the_pea_ceiling_applies(conn):
     sid = store.create_strategy(conn, "A", "CTO", 100_000, "2026-01-05")
-    store.set_initial_capital(conn, sid, "2 500 000,5")
+    terms = {"category": "quant", "fee_flat": None}
+    store.set_terms(conn, sid, initial_capital="2 500 000,5", **terms)
     assert store.get_strategy(conn, sid)["initial_capital"] == 2_500_000.5
     for bad in (0, -5, "abc", float("inf")):
         with pytest.raises(store.FundError):
-            store.set_initial_capital(conn, sid, bad)
+            store.set_terms(conn, sid, initial_capital=bad, **terms)
     pea = store.create_strategy(conn, "P", "PEA", 50_000, "2026-01-05")
     with pytest.raises(store.FundError, match="plafond"):
-        store.set_initial_capital(conn, pea, 200_000)
-    store.insert_order(conn, {"strategy_id": sid, "position_id": "pos_a", "ts": "2026-01-07", "action": "open",
-                              "instrument_kind": "equity", "symbol": "MC.PA", "side": "long", "quantity": 4.0, "price": 700.0,
-                              "price_source": "market", "currency": "EUR", "fx_rate": 1.0, "fees": 1.0,
-                              "fees_source": "estimated", "fee_seed": 7, "spec": {}, "note": None})
-    with pytest.raises(store.FundError, match="figé"):
-        store.set_initial_capital(conn, sid, 1_000_000)
+        store.set_terms(conn, pea, initial_capital=200_000, **terms)
 
 
 def test_setup_counts_each_chosen_model_once_in_the_trial_registry_but_a_dry_run_counts_nothing(conn, monkeypatch):

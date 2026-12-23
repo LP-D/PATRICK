@@ -79,7 +79,7 @@ def check_settings(raw) -> dict | None:
         raise store.FundError("combo invalide : rl et vol sont des booléens")
     if not (rl or vol):
         raise store.FundError("combo invalide : au moins une source en plus du ML (rl ou vol)")
-    multiple = _float(raw.get("cost_multiple", DEFAULTS["cost_multiple"]), "cost_multiple")
+    multiple = store.finite_number(raw.get("cost_multiple", DEFAULTS["cost_multiple"]), "cost_multiple")
     if not 0.0 <= multiple <= 10.0:
         raise store.FundError("cost_multiple invalide : entre 0 et 10 attendu")
     return {"rl": rl, "vol": vol, "cost_multiple": multiple}
@@ -91,7 +91,7 @@ def check_signal(signal: dict) -> dict:
     vol = signal.get("vol", False)
     if not isinstance(vol, bool):
         raise store.FundError("combo : vol est un booléen")
-    multiple = _float(signal.get("cost_multiple", DEFAULTS["cost_multiple"]), "cost_multiple")
+    multiple = store.finite_number(signal.get("cost_multiple", DEFAULTS["cost_multiple"]), "cost_multiple")
     if not 0.0 <= multiple <= 10.0:
         raise store.FundError("cost_multiple invalide : entre 0 et 10 attendu")
     out = {"mode": "combo", "rl": None, "vol": vol, "cost_multiple": multiple, "regime": None,
@@ -110,12 +110,12 @@ def check_signal(signal: dict) -> dict:
             raise store.FundError("combo : regime {trial_id, role, symbol} attendu")
         out["regime"] = {"trial_id": regime["trial_id"], "role": regime["role"], "symbol": str(regime.get("symbol") or "")}
     if signal.get("cost_rt") is not None:
-        cost = _float(signal["cost_rt"], "cost_rt")
+        cost = store.finite_number(signal["cost_rt"], "cost_rt")
         if not 0.0 <= cost < 1.0:
             raise store.FundError("combo : cost_rt entre 0 et 1 attendu")
         out["cost_rt"] = cost
-    persistence = _float(signal.get("persistence", 0.0), "persistence")
-    conviction = _float(signal.get("median_conviction", 0.1), "median_conviction")
+    persistence = store.finite_number(signal.get("persistence", 0.0), "persistence")
+    conviction = store.finite_number(signal.get("median_conviction", 0.1), "median_conviction")
     if not 0.0 <= persistence < 1.0 or not 0.0 < conviction <= 1.0:
         raise store.FundError("combo : persistence dans [0, 1) et median_conviction dans (0, 1] attendus")
     out["persistence"], out["median_conviction"] = persistence, conviction
@@ -136,16 +136,6 @@ def check_log(raw) -> dict:
         if isinstance(value, bool) or not isinstance(value, int) or not -2 <= value <= 2:
             raise store.FundError("combo_log invalide : décision entière entre -2 et 2")
         out[day] = [value, None if weight is None else float(weight)]
-    return out
-
-
-def _float(value, name: str) -> float:
-    try:
-        out = float(value)
-    except (TypeError, ValueError) as exc:
-        raise store.FundError(f"{name} invalide : nombre attendu ({value!r})") from exc
-    if isinstance(value, bool) or not math.isfinite(out):
-        raise store.FundError(f"{name} invalide : nombre fini attendu")
     return out
 
 
@@ -434,10 +424,6 @@ def rule_signal(conn: sqlite3.Connection, model: dict, strategy: dict, combo: di
                                                   strategy.get("fee_flat"), model["horizon"]), 6)
         signal.update(signal_stats(conn, model["trial_id"]))
     return signal
-
-
-def is_combo(stored: dict | None) -> bool:
-    return bool(((stored or {}).get("settings") or {}).get("combo"))
 
 
 def needs_rl(stored: dict | None) -> bool:

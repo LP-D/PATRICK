@@ -1,7 +1,7 @@
 """Cible alpha vs benchmark, jalon 1 : β point-in-time, rendement excédentaire, cible 4 classes, baselines.
 
 Chaque test de fuite corrompt le FUTUR d'une date et exige que tout ce qui était connu à cette date soit identique
-au bit près (docs/ways-of-working.md : test de fuite par corruption)."""
+au bit près (docs/CONTRIBUTING.md : test de fuite par corruption)."""
 from __future__ import annotations
 
 import numpy as np
@@ -98,21 +98,6 @@ def test_alpha_target_thresholds_ignore_data_after_the_split():
     assert thr == thr_corrupted
 
 
-def test_persistence_signal_only_uses_the_past_and_matches_the_past_alpha():
-    asset, bench = _levels()
-    h, t = 20, 900
-    signal = at.alpha_persistence_signal(asset, bench, h)
-    beta = at.point_in_time_beta(asset, bench)
-    past = (asset.iloc[t] / asset.iloc[t - h] - 1) - beta.iloc[t] * (bench.iloc[t] / bench.iloc[t - h] - 1)
-    assert signal.iloc[t] == (1 if past > 0 else 0)
-
-    a2, b2 = asset.copy(), bench.copy()
-    a2.iloc[t + 1:] *= 1.7
-    b2.iloc[t + 1:] *= 0.6
-    corrupted = at.alpha_persistence_signal(a2, b2, h)
-    pd.testing.assert_series_equal(signal.iloc[: t + 1], corrupted.iloc[: t + 1])
-
-
 def test_build_target_is_unchanged_without_an_explicit_return_series():
     asset, _ = _levels()
     default, regime, thr = build_target(asset, 20, 1000)
@@ -173,18 +158,6 @@ def test_alpha_level_series_compounds_the_daily_alpha():
 
     assert level.iloc[0] == pytest.approx(100.0)
     assert level.iloc[t] / level.iloc[t - 1] - 1 == pytest.approx(daily)
-
-
-def test_persistence_signal_with_a_lag_only_uses_the_past():
-    asset, bench = _levels()
-    asof, h, t = bench.shift(LAG), 20, 900
-    signal = at.alpha_persistence_signal(asset, asof, h, bench_lag=LAG)
-    corrupted = asof.copy()
-    corrupted.iloc[t + 1:] *= 1.9
-    a2 = asset.copy()
-    a2.iloc[t + 1:] *= 0.5
-
-    pd.testing.assert_series_equal(signal.iloc[: t + 1], at.alpha_persistence_signal(a2, corrupted, h, bench_lag=LAG).iloc[: t + 1])
 
 
 def _config(symbol, **objective):

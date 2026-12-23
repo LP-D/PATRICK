@@ -42,14 +42,6 @@ def _wilcoxon(x) -> float:
     return float(stats.wilcoxon(a).pvalue)
 
 
-def _mean_path(rows: list[dict], key: str, transform=None) -> np.ndarray:
-    mat = np.array([arr(r, key) for r in rows])
-    if transform:
-        mat = transform(mat, rows)
-    with np.errstate(invalid="ignore"):
-        return np.nanmean(mat, axis=0)
-
-
 # ------------------------------------------------------------------------------------------------------------- B : volatilité
 
 @study("b_vol_prepost", "B", "Volatilité réalisée avant et après",

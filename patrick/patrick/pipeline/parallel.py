@@ -50,7 +50,8 @@ def resolve_jobs(task_count: int | None = None, input_bytes: int = 0) -> int:
     return cap_workers(requested, task_count, input_bytes)
 
 
-def _blas_threads() -> int | None:
+def blas_threads() -> int | None:
+    """Fils BLAS de CE processus ; `run_ordered` impose le même nombre à ses enfants, et le manifeste du run l'inscrit."""
     try:
         import threadpoolctl
         counts = [lib["num_threads"] for lib in threadpoolctl.threadpool_info()
@@ -102,7 +103,7 @@ def run_ordered(tasks: Sequence[tuple[str | Callable[..., Any], tuple, dict]], j
                    for fn, args, kwargs in unique]
     else:
         with parallel_config(backend="loky", n_jobs=min(jobs, len(unique)),
-                             inner_max_num_threads=_blas_threads()):
+                             inner_max_num_threads=blas_threads()):
             results = Parallel()(
                 delayed(_dispatch)(fn, args, kwargs) if isinstance(fn, str) else delayed(fn)(*args, **kwargs)
                 for fn, args, kwargs in unique)

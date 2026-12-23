@@ -27,14 +27,6 @@ correction report for simulation details):
   tested) produces z ≈ 40; more blatant cases (10:1, decimal-point error)
   give 60-700+ -- a clean separation between clean market noise and data
   corruption.
-- `DEFAULT_MIN_COVERAGE = 0.85`: reuses `UniverseConfig.yf_coverage`
-  (already in place, Phase 0), not a newly invented threshold.
-- `DEFAULT_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30`: beyond this, the loss is on
-  ENTIRE series (not the partial coverage already tolerated by
-  `yf_coverage`) -- a third of the requested universe gone signals a
-  systemic problem (bad tickers/start_date/provider outage), not a few
-  individually failing series; below it, feature selection (`pool_prefilter`,
-  already aggressive) remains workable on what's left.
 """
 from __future__ import annotations
 
@@ -46,8 +38,6 @@ import pandas as pd
 DEFAULT_MAX_FROZEN_RUN = 4
 DEFAULT_MAX_GAP_BDAYS = 10
 DEFAULT_MAX_ROBUST_Z = 40.0
-DEFAULT_MIN_COVERAGE = 0.85
-DEFAULT_MAX_UNIVERSE_EXCLUSION_FRAC = 0.30
 # Floor of the tolerated gap for a series published less often than daily (weekly/monthly/quarterly), in business days
 # (~6 months). MEASURED on the real first-release calendars (2026-10-10): the US federal shutdown of autumn 2025 left
 # PERMIT/HOUST without a release for ~81 business days, CFNAI/TOTALSA ~65, ICSA/CCSA ~40 (8 weekly releases) -- the
@@ -359,16 +349,3 @@ def check_fred_missing(name: str, s: pd.Series | None, outage: bool = False) -> 
         return QualityIssue(name, "fred_absent_ou_discontinue",
                              "no observation returned (discontinued series or invalid identifier)")
     return None
-
-
-def check_coverage(s: pd.Series, full_index: pd.DatetimeIndex,
-                    min_coverage: float = DEFAULT_MIN_COVERAGE) -> QualityIssue | None:
-    if len(full_index) == 0:
-        return None
-    coverage = s.reindex(full_index).notna().mean()
-    if coverage < min_coverage:
-        return QualityIssue(s.name, "couverture_insuffisante",
-                             f"{coverage:.1%} of business days populated (threshold {min_coverage:.0%})")
-    return None
-
-

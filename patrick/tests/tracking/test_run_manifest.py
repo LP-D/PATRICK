@@ -86,3 +86,22 @@ def test_the_cli_prints_the_manifest_as_json(tmp_path, monkeypatch):
     assert json.loads(result.output)["config_hash"] == "cfg123"
     missing = CliRunner().invoke(app, ["manifest", "absent"])
     assert missing.exit_code != 0
+
+
+def test_the_manifest_records_the_threads_of_the_scan_and_its_children(conn, monkeypatch):
+    """OP17 (23/12/2026) : les derniers chiffres d'un produit de matrices dépendent du nombre de fils BLAS ; il manquait au manifeste."""
+    monkeypatch.setenv("OMP_NUM_THREADS", "2")
+    monkeypatch.setenv("PATRICK_SCAN_JOBS", "4")
+    _run(conn)
+    threads = manifest.build_manifest(conn, "r1")["threads"]
+    assert threads["env"] == {"OMP_NUM_THREADS": "2"} and threads["scan_jobs"] == 4
+    from patrick.pipeline import parallel
+    assert threads["blas"] == threads["scan_child_blas"] == parallel.blas_threads()
+    assert parallel.run_ordered([(parallel.blas_threads, (), {})] * 2, 2) == [threads["scan_child_blas"]] * 2, "ce qui est inscrit est ce que l'enfant utilise"
+
+
+def test_a_run_without_recorded_threads_says_so(conn):
+    _run(conn)
+    with conn:
+        conn.execute("UPDATE run SET manifest_json = ? WHERE run_id = 'r1'", (json.dumps({"platform": {}, "environment_digest": "x"}),))
+    assert manifest.build_manifest(conn, "r1")["threads"] is None

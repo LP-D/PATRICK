@@ -25,7 +25,6 @@ from patrick.core.clock import utc_today
 ALL_ALGOS = list(D.ALL_ML_ALGOS)
 
 
-COSTS = ("low", "medium", "high", "max")
 TASKS = ("direction", "value")
 
 

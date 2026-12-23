@@ -69,8 +69,7 @@ SQL_FIELDS: tuple[tuple[str, str], ...] = (
 FIELD_KEYS: tuple[str, ...] = tuple(key for key, _path in SQL_FIELDS)
 
 # Verdicts, du plus grave au plus favorable ; libellés `rlp_rd_<verdict>` (et `ra_rl_rd_<verdict>` sur les pages d'analyse).
-VERDICTS: tuple[str, ...] = ("leak", "untradable", "held_bh", "beats", "better", "worse")
-# État visuel de chaque verdict (classes `status-<état>` de `status_badge`, `chip` de rl.js) : les couleurs de sens restent rares.
+# État visuel de chacun (classes `status-<état>` de `status_badge`, `chip` de rl.js) : les couleurs de sens restent rares.
 VERDICT_STATE: dict[str, str] = {"leak": "error", "untradable": "pending", "held_bh": "neutral", "beats": "ok", "better": "neutral",
                                  "worse": "neutral"}
 
