@@ -62,7 +62,8 @@ faisaient chacune une : le serveur restait à ~90 % du processeur, la base dispu
 
 Un marqueur partagé, `~/.patrick/live_pass.json` (qui, quand, avec quels chiffres), dit qui a terminé une passe complète ou qui en fait une :
 
-- l'app ne refait pas la passe si une autre, terminée depuis moins de **12 h** ou en cours dans un processus vivant, existe ; la page
+- l'app ne refait pas la passe si une autre, terminée depuis moins de **12 h** ou en cours dans un processus vivant, existe (depuis le
+  23/12/2026, une passe terminée ne dispense plus de rien si un modèle attend le calcul d'une clôture plus récente, voir plus bas) ; la page
   Prédictions montre alors les chiffres de cette passe-là. Le journal du serveur dit `passe live non refaite` ;
 - `daily_predict.py` (sans `--funds-only` ni `--skip-funds`) fait de même et affiche `Prédictions non refaites`, **mais le cycle du pilote
   automatique, la dérive, l'AUC regroupée, le rattrapage et le rapport tournent comme d'habitude**. `--force-predictions` les refait quand
@@ -73,6 +74,26 @@ Un marqueur partagé, `~/.patrick/live_pass.json` (qui, quand, avec quels chiffr
 Réglage : `PATRICK_LIVE_REFRESH_MIN_GAP_H` (12 par défaut ; `0` = toujours refaire, comme avant). Limite : les deux moitiés
 `--funds-only` / `--skip-funds` de la tâche `Patrick-Nightly` ne marquent pas de passe complète ; un PC qui utilise ce découpage garde la passe
 de l'app au lancement.
+
+## Chaque modèle calculé une fois après chaque clôture (23/12/2026, ADR 0050)
+
+La nuit du 21 au 22/12, l'app et la tâche de nuit ont calculé chacune les 848 modèles des fonds : 5,7 h de travail en double, pour des signaux
+partant du même cours. Désormais :
+
+- `predict_live` ne lit que des séances closes : pas de signal « en séance », ni pour une clôture que Yahoo n'a pas encore publiée, ni un jour
+  où l'actif n'a pas coté. Exception : une paire de devises `=X`, dont la barre porte le cours du début de journée, est calculée dès minuit UTC ;
+- la table `live_computed` note la dernière séance dont chaque modèle a écrit le signal. Une passe (app, `--funds-only`,
+  `--skip-funds`, passe complète) **saute les modèles qui ont déjà la dernière clôture de leur marché**. Le journal dit
+  `N modèle(s) déjà calculé(s) depuis la dernière clôture de leur marché : pas refaits`, et le résumé de la nuit les compte à part ;
+- un modèle en échec ou dont la clôture manque à la source reste à faire : la passe suivante le reprend ;
+- un actif n'est calculé que par un processus à la fois (`~/.patrick/patrick.db.live-locks/`, un petit fichier vide par actif ; le système libère
+  le verrou d'un processus arrêté). L'autre passe continue avec l'actif suivant et y revient à la fin ;
+- avant le cycle des fonds, sont repris une fois les modèles dont le marché a clôturé pendant la phase (cryptos et devises à minuit UTC), et
+  ceux dont la clôture manquait à la source alors que d'autres actifs de la même place l'avaient.
+
+Pour tout refaire : `python scripts/daily_predict.py --force-predictions`, combinable avec `--funds-only` et `--skip-funds`. La première passe
+après la mise à jour calcule tout une fois (aucune trace encore). Les jours fériés ne sont pas connus : les modèles de la place fermée sont refaits à
+chaque passe, sans rien écrire, même si une autre passe vient de finir.
 
 ## Cibles sautées par la passe
 

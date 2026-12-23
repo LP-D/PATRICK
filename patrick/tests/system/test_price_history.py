@@ -142,6 +142,19 @@ def test_the_version_that_explains_the_last_live_signal_is_kept(store, conn):
     assert read_again not in plan.drop and plan.kept[price_history.EXPLAIN][0] == 1 and len(plan.drop) == 2
 
 
+def test_both_versions_that_can_explain_a_signal_are_kept(store, conn):
+    """ADR 0050 : un signal calculé après la clôture se relit sur la version prise après elle, un signal plus ancien sur la première du jour."""
+    cited, in_session, after_close, _, _ = [_version(store, f"2026-11-{d:02d}") for d in (3, 11, 12, 13, 30)]
+    _version(store, _day(1))
+    _run(conn, "r1", cited)
+    trial = trackdb.create_trial(conn, "r1", "none", "XGBoost", "none", 3, "none")
+    conn.execute("UPDATE trial SET is_best = 1 WHERE trial_id = ?", (trial,))
+    conn.execute("INSERT INTO prediction (trial_id, ts, split, y_pred, y_proba) VALUES (?, '2026-11-11', 'live', 1, 0.6)", (trial,))
+    conn.commit()
+    drop = price_history.plan(store, conn, now=NOW).drop
+    assert in_session not in drop and after_close not in drop
+
+
 def test_imported_series_and_files_without_a_row_are_left_alone(store, conn):
     for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
         _version(store, day, key="import_cuivre")

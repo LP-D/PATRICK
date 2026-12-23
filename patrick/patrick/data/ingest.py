@@ -133,6 +133,12 @@ def _attach_snapshot_context(df: pd.DataFrame, universe: UniverseConfig,
 # 2025-12-26, finissait au 2026-12-02 dans son instantané et passait toutes les portes (ADR 0035).
 TARGET_LAST_OBS_ATTR = "target_last_obs"
 
+# Les derniers jours où une cible Yahoo a réellement coté (`AAAA-MM-JJ`, croissants), posés par une ingestion qui télécharge. Le tableau joint a
+# une ligne par jour où UNE série cote, prolongée par report : week-end d'une crypto, jour férié de la cible, dernière barre que Yahoo n'a
+# pas encore publiée. `predict_live` n'écrit de signal que sur ces jours (ADR 0050).
+TARGET_DAYS_ATTR = "target_days"
+TARGET_DAYS_KEPT = 90                    # au-delà des 30 barres de rattrapage au plus d'une prédiction
+
 
 # Verdict de la porte « cours figés » sur la cible (`quality.check_frozen_target`), calculé par une ingestion qui télécharge, sur les
 # cours RAPPORTÉS de la cible (jamais sur le tableau reporté, où un jour férié comblé passerait pour un cours figé). Noté sur l'entrée
@@ -569,5 +575,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     df.attrs["history_repaired"] = sorted(repaired)
     df.attrs[TARGET_REPAIRED_ATTR] = target_repaired
     df.attrs[TARGET_LAST_OBS_ATTR] = _last_date(target)
+    if objective.target_source == "yfinance":
+        df.attrs[TARGET_DAYS_ATTR] = [str(d.date()) for d in target.dropna().index[-TARGET_DAYS_KEPT:]]
     df.attrs.update(frozen_meta)
     return df

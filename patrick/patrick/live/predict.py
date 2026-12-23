@@ -20,26 +20,29 @@ direction?" value, never used to retrain or select a model. The realized
 signal time (`features.target.live_class_thresholds`) -- so the live record can
 say how often each of the four calls was right.
 
-The signal is the latest bar of the target's OWN series: on a closed-market
-day there is no new bar, so a second launch rewrites nothing; and the horizon
-is counted in that series' own bars, so a market holiday never counts as an
-elapsed day.
+The signal is the latest CLOSED bar of the target's OWN series (ADR 0050):
+the data are cut there (`_closed_data`) before anything is computed, so
+neither a signal nor a verdict ever reads a price of the running session. On
+a closed-market day there is no new bar, so a second launch rewrites nothing;
+and the horizon is counted in that series' own bars, so a market holiday
+never counts as an elapsed day.
 """
 from __future__ import annotations
 
 import logging
 import sqlite3
 from collections import OrderedDict
+from datetime import datetime
 
 import joblib
 import numpy as np
 import pandas as pd
 
 from patrick.config.schema import RunConfig
-from patrick.core.clock import utc_now
+from patrick.core.clock import parse_utc, utc_now
 from patrick.data import alignment, session_calendar
 from patrick.data.freshness import short_history_error
-from patrick.data.ingest import check_target_fresh, ingest
+from patrick.data.ingest import TARGET_DAYS_ATTR, check_target_fresh, ingest
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.features import alpha_target, pool_cache
@@ -56,6 +59,7 @@ from patrick.pipeline.engine import (
 )
 from patrick.selection.universe_reduction import restrict_to_required_series
 from patrick.tracking import db as trackdb
+from patrick.tracking import live_computed
 from patrick.tracking.export import scale_selected
 from patrick.validation import conformal
 from patrick.validation.metrics import align_proba
@@ -234,10 +238,46 @@ def _update_live_outcomes(conn: sqlite3.Connection, trial_id: int, horizon: int,
     return n_updated
 
 
+FETCHED_AT_ATTR = "live_fetched_at"          # début du téléchargement (ISO, UTC), gardé avec les données partagées d'une passe
+
+
+def _live_raw(config: RunConfig, store: DataStore, raw_cache: dict | None) -> tuple[pd.DataFrame, datetime]:
+    """Les données de l'actif et le moment où leur téléchargement a COMMENCÉ : une séance close pendant qu'il tournait peut n'y être que
+    partielle. Le téléchargement partagé d'une passe est refait quand une séance de la cible s'est terminée depuis (ADR 0050)."""
+    objective = config.objective
+    key = (objective.model_dump_json(exclude={"horizons"}), config.universe.model_dump_json(), config.data_quality.model_dump_json())
+    now = utc_now()
+    if raw_cache is not None and key in raw_cache:
+        raw = raw_cache[key]
+        fetched_at = parse_utc(raw.attrs[FETCHED_AT_ATTR]) if FETCHED_AT_ATTR in raw.attrs else now
+        latest, held = (session_calendar.last_closed_session(objective.target_symbol, objective.target_source, t) for t in (now, fetched_at))
+        if latest <= held:
+            return raw, fetched_at
+    raw = ingest(objective, config.universe, store, force=True, data_quality=config.data_quality)
+    raw.attrs[FETCHED_AT_ATTR] = now.isoformat()
+    if raw_cache is not None:
+        raw_cache[key] = raw
+    return raw, now
+
+
+def _closed_data(raw: pd.DataFrame, config: RunConfig, fetched_at: datetime) -> pd.DataFrame:
+    """`raw` arrêté à la dernière séance close où la cible a coté.
+
+    La dernière ligne d'un téléchargement est un cours en séance tant que la place est ouverte, et un simple report de la veille quand Yahoo
+    n'a pas encore publié la clôture (fréquent entre minuit et 3 h UTC). Dans les deux cas le signal de ce jour attend (ADR 0050). Une cible
+    qui n'est pas cotée (FRED) garde toutes ses lignes."""
+    objective = config.objective
+    if objective.target_source != "yfinance":
+        return raw
+    limit = session_calendar.last_closed_session(objective.target_symbol, objective.target_source, fetched_at).isoformat()
+    closed = [d for d in raw.attrs.get(TARGET_DAYS_ATTR) or [] if d <= limit]
+    return raw.loc[:closed[-1] if closed else limit]
+
+
 def _record_last_value(conn: sqlite3.Connection, target: str, series: pd.Series, asset_class: str,
-                       store: DataStore, symbol: str) -> None:
-    """Retient le dernier cours de l'actif (affiché dans /predictions avec sa date). La série du modèle est forward-fillée :
-    la vraie date de dernière observation vient de l'index des séries du store, sinon de la dernière barre."""
+                       store: DataStore, symbol: str, fetched_at: datetime | None = None) -> None:
+    """Retient le dernier cours de l'actif (affiché dans /predictions avec sa date), séance en cours comprise. La série du modèle est
+    forward-fillée : la vraie date de dernière observation vient de l'index des séries du store, sinon de la dernière barre."""
     try:
         observed = series.dropna()
         if observed.empty:
@@ -248,25 +288,36 @@ def _record_last_value(conn: sqlite3.Connection, target: str, series: pd.Series,
             real = pd.Timestamp(seen["date_max"])
             if real in observed.index:
                 session_ts = real
-        now = utc_now()
         session = pd.Timestamp(session_ts).date()
         trackdb.upsert_asset_last_value(conn, target, session.isoformat(), float(observed.loc[session_ts]),
-                                        session_calendar.bar_is_final(asset_class, session, now, symbol), now.isoformat())
+                                        session_calendar.bar_is_final(asset_class, session, fetched_at or utc_now(), symbol),
+                                        utc_now().isoformat())
     except Exception:
         logger.exception("last value not recorded for %s", target)
 
 
 def _bars_to_record(full_pool: pd.DataFrame, already: set[str], model_date: pd.Timestamp | None,
-                    max_backfill: int) -> list[tuple[pd.Timestamp, bool]]:
+                    max_backfill: int, quoted: list[str] | None = None) -> list[tuple[pd.Timestamp, bool]]:
     """(bar, is_backfill): every bar strictly AFTER the model's training date
     that has no live row yet, plus the latest bar. Bars up to the training
-    date were seen by the final fit -- scoring them would be in-sample."""
+    date were seen by the final fit -- scoring them would be in-sample.
+    `quoted`: the target's own recent quote days, running session included; a
+    row created by another series (weekend of a crypto, holiday of the
+    target) gets no signal. Nor does the latest bar when the target already
+    quoted after it on the training day: the fit may have read its outcome."""
     last_ts = full_pool.index[-1]
+    own = frozenset(quoted or ())
+
+    def is_quoted(t: pd.Timestamp) -> bool:
+        day = str(t.date())
+        return not own or day < quoted[0] or day in own                 # avant le premier jour connu : on ne sait pas, la barre reste
+
     todo: list[tuple[pd.Timestamp, bool]] = []
     if model_date is not None:
-        missing = [t for t in full_pool.index[:-1] if t > model_date and str(t) not in already]
+        missing = [t for t in full_pool.index[:-1] if t > model_date and str(t) not in already and is_quoted(t)]
         todo = [(t, True) for t in missing[-max_backfill:]]
-    if str(last_ts) not in already:
+    seen_by_fit = model_date is not None and any(str(last_ts.date()) < day <= str(model_date.date()) for day in own)
+    if str(last_ts) not in already and not seen_by_fit:
         todo.append((last_ts, False))
     return todo
 
@@ -310,8 +361,10 @@ def _row_as_of(model_raw: pd.DataFrame, config: RunConfig, target_col: str, inte
 
 def predict_live(run_id: str, db_path: str | None = None, store: DataStore | None = None,
                  raw_cache: dict | None = None, max_backfill: int = 30, split: str = "live") -> dict:
-    """Records today's signal and every bar since the model's training date
-    that was never recorded (`live_backfill=1`: app not opened that day).
+    """Records the signal of the last closed session and every bar since the
+    model's training date that was never recorded (`live_backfill=1`: app not
+    opened that day). Once the signal of that session exists, notes it in
+    `live_computed`: until the next close, another pass can skip the model.
     Idempotent per bar. Reconstituted bars are simulated AS OF their own date
     (`_pool_as_of`): no information posterior to the bar is used. At most
     `max_backfill` most recent missing bars per call (cost: ~14 s each).
@@ -343,17 +396,13 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
 
         config = RunConfig.model_validate_json(run["config_json"])
         store = store or DataStore()
-        cache_key = (config.objective.model_dump_json(exclude={"horizons"}),
-                     config.universe.model_dump_json(), config.data_quality.model_dump_json())
-        if raw_cache is not None and cache_key in raw_cache:
-            raw = raw_cache[cache_key]
-        else:
-            raw = ingest(config.objective, config.universe, store, force=True, data_quality=config.data_quality)
-            if raw_cache is not None:
-                raw_cache[cache_key] = raw
+        raw, fetched_at = _live_raw(config, store, raw_cache)
         # Cible Yahoo arrêtée : le tableau joint la prolonge par report jusqu'à la dernière séance de l'univers, et le modèle écrirait
         # chaque jour un signal (et jugerait des issues) sur un cours figé. La passe live la saute (`live/refresh.py`).
         check_target_fresh(raw, config.objective, config.data_quality)
+        quotes = raw[target_col]                           # séance en cours comprise : seulement pour le dernier cours affiché
+        quoted = raw.attrs.get(TARGET_DAYS_ATTR)
+        raw = _closed_data(raw, config, fetched_at)
 
         horizon = int(run["horizon"])
         # Classe de marché de la cible : sert à dire, à l'instant du signal, si la barre du jour est la clôture ou un cours en séance.
@@ -364,7 +413,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                                         config.validation.min_train_rows)
         if too_short is not None:
             if split == "live":
-                _record_last_value(conn, run["target"], raw[target_col], asset_class, store, config.objective.target_symbol)
+                _record_last_value(conn, run["target"], quotes, asset_class, store, config.objective.target_symbol, fetched_at)
             raise too_short
 
         # Same look-ahead alignment as at training time (`data/alignment.py`); empty for runs that predate it.
@@ -422,7 +471,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         n_written = 0
         new_signal = False
         skipped: list[pd.Timestamp] = []
-        for t, is_backfill in _bars_to_record(full_pool, already, model_date, max_backfill):
+        for t, is_backfill in _bars_to_record(full_pool, already, model_date, max_backfill, quoted):
             if is_backfill and needs_history:
                 # Réseau à fenêtre : il lit les `lookback` dernières lignes réelles, pas une ligne isolée. Les barres de rattrapage (lignes
                 # reconstituées « à la date t ») n'ont pas d'historique reconstitué : elles sont sautées, jamais approximées, AVANT leur pool
@@ -507,7 +556,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
             trackdb.set_live_signal_context(conn, best["trial_id"], str(t), _finite_or_none(lo),
                                             _finite_or_none(hi), is_backfill,
                                             bar_final=True if is_backfill else session_calendar.bar_is_final(
-                                                asset_class, pd.Timestamp(t).date(), utc_now(),
+                                                asset_class, pd.Timestamp(t).date(), fetched_at,
                                                 config.objective.target_symbol),
                                             ref_price=_finite_or_none(series.get(t)), split=split,
                                             extrapolation=extrapolation, conformal=conformal_set)
@@ -520,10 +569,12 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
                                           forward_returns=alpha_forward, verdicts=verdicts,
                                           recheck_since=recheck_since, split=split)
         if split == "live":
-            _record_last_value(conn, run["target"], series, asset_class, store, config.objective.target_symbol)
+            _record_last_value(conn, run["target"], quotes, asset_class, store, config.objective.target_symbol, fetched_at)
         row = conn.execute(
             "SELECT y_pred, y_proba, p_up FROM prediction "
             "WHERE trial_id = ? AND ts = ? AND split = ?", (best["trial_id"], str(last_ts), split)).fetchone()
+        if row and split == "live" and config.objective.target_source == "yfinance":
+            live_computed.record(conn, run_id, str(last_ts.date()))          # sans signal de cette séance (historique trop court...), le modèle reste à faire
         y_pred, y_proba, p_up_now = (int(row[0]), row[1], row[2]) if row else (None, None, None)
         return {"run_id": run_id, "trial_id": best["trial_id"], "ts": str(last_ts),
                 "y_pred": y_pred, "y_proba": y_proba, "p_up": p_up_now,
