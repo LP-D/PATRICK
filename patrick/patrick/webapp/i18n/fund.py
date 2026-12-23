@@ -78,6 +78,11 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_pv_power_after": _s("Liquidités disponibles après", "Available funds after"),
     "fund_pv_provisional": _s("cours du jour, provisoire", "today's quote, provisional"),
     "fund_pv_manual": _s("prix saisi", "typed price"),
+    "fund_pv_quote_day": _s("Date du cours", "Quote date"),
+    "fund_pv_quote_today": _s("aujourd'hui", "today"),
+    "fund_pv_quote_age": _s("il y a {n} jour(s)", "{n} day(s) ago"),
+    "fund_pv_quote_read": _s("relevé à {h}", "read at {h}"),
+    "fund_pv_updating": _s("mise à jour…", "updating…"),
     "fund_blocking_title": _s("Ordre refusé", "Order refused"),
     "fund_warnings_title": _s("À vérifier", "To check"),
     "fund_placed": _s("Position ouverte.", "Position opened."),
@@ -686,4 +691,5 @@ FUND_JS_KEYS: tuple[str, ...] = (
     "fund_warnings_title", "fund_pv_day", "fund_pv_price", "fund_pv_fx", "fund_pv_quantity",
     "fund_pv_notional", "fund_pv_margin", "fund_pv_fees", "fund_pv_fees_detail", "fund_pv_cash_after",
     "fund_pv_power_after", "fund_pv_provisional", "fund_pv_manual", "fund_rule_result",
+    "fund_pv_quote_day", "fund_pv_quote_today", "fund_pv_quote_age", "fund_pv_quote_read", "fund_pv_updating",
 )

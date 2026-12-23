@@ -11,8 +11,8 @@
         <input type="number" name="min_history_years" min="{{ bounds.min_allowed }}" max="{{ bounds.max_allowed }}" step="1" value="{{ o.min_history_years }}">
     </label>
     <button type="submit">{{ t('dq_threshold_apply') }}</button>
-    <span class="hint">{{ t('dq_generated', at=o.generated_at) }}</span>
 </form>
+{% include "_snapshot_line.html" %}
 
 <div class="metric-grid">
 {{ metric(t('dq_kpi_runs'), o.runs.done, t('dq_kpi_runs_rel', failed=o.runs.failed, total=o.runs.total), "ok") }}

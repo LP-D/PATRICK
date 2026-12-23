@@ -246,7 +246,6 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "dq_col_run": _s("Run", "Run"),
     "dq_col_horizon": _s("Horizon", "Horizon"),
     "dq_col_cause": _s("Cause", "Cause"),
-    "dq_generated": _s("Calculé le {at}", "Computed on {at}"),
 
     # ------------------------------------------------------------------ lancement : cibles grisées
     "field_min_history_years": _s("Historique minimum (années)", "Minimum history (years)"),
