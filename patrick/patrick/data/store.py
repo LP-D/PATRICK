@@ -29,9 +29,10 @@ from datetime import UTC, datetime
 import numpy as np
 import pandas as pd
 
+from patrick.config.target_label import ALPHA_SEP
 from patrick.core import paths
 from patrick.core.clock import parse_utc, utc_today
-from patrick.data import requested_series
+from patrick.data import requested_series, revisions
 from patrick.system.interprocess_lock import file_lock
 
 
@@ -384,10 +385,14 @@ class DataStore:
     def _write_snapshot(self, key: str, df: pd.DataFrame, content_hash: str, previous: dict | None) -> dict:
         """Écrit le parquet d'une nouvelle version et renvoie sa ligne d'index, pas encore inscrite."""
         readjust = readjustment(previous, df, key) if previous else None
+        revised = self._revision(previous, df, key) if previous else None
         snapshot_date = utc_today().isoformat()
         path = self._snapshot_path(key, snapshot_date, content_hash)
         os.makedirs(self._partition_dir(snapshot_date), exist_ok=True)
         self._write_parquet(df, path)
+        if revised:
+            with contextlib.suppress(OSError, TimeoutError):          # journal d'appoint : il n'empêche jamais un enregistrement
+                revisions.record(self, key, revised, previous.get("snapshot_id"), f"{snapshot_date}__{self._safe_key(key)}__{content_hash}")
         return {
             "snapshot_id": f"{snapshot_date}__{self._safe_key(key)}__{content_hash}",
             "content_hash": content_hash,
@@ -396,6 +401,18 @@ class DataStore:
             "created_at": datetime.now(UTC).isoformat(),
             **({"readjusted_vs_previous": readjust} if readjust else {}),
         }
+
+    @staticmethod
+    def _revision(previous: dict, df: pd.DataFrame, key: str) -> dict | None:
+        """Barres de la cible réécrites par le fournisseur depuis la version précédente (`data/revisions.py`)."""
+        symbol = key.removeprefix("raw_").partition(ALPHA_SEP)[0]
+        column = next((c for c in (symbol, symbol.replace("^", "IDX_").replace("-", "_")) if c in df.columns), None)
+        if not key.startswith("raw_") or column is None or not previous.get("path"):
+            return None
+        try:
+            return revisions.compare(pd.read_parquet(previous["path"], columns=[column])[column], df[column], NOISE_RTOL)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     # -- per-series last REAL observation (freshness) ----------------------
     # `ingest` joins the whole universe under `raw_<target>` and forward-fills

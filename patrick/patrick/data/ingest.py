@@ -9,7 +9,13 @@ import time
 import pandas as pd
 
 from patrick.config.schema import DataQualityConfig, ObjectiveConfig, UniverseConfig
-from patrick.data import freshness, history_repair, publication_lag, requested_series
+from patrick.data import (
+    freshness,
+    history_repair,
+    publication_lag,
+    quarantine,
+    requested_series,
+)
 from patrick.data import quality as quality_module
 from patrick.data.session_calendar import session_lag_days, session_rule_tag
 from patrick.data.sources import fred_source, yfinance_source
@@ -468,6 +474,13 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             if universe.fred_point_in_time != "reference_date":
                 target = publication_lag.to_availability_index(target, objective.target_symbol)
 
+    suspects: dict[str, list[dict]] = {}                       # barres aberrantes à valider à la main (`data/quarantine.py`), jamais écartées ici
+    if objective.target_source == "yfinance":
+        for days in quarantine.rejected_days(store, {objective.target_symbol: target}).values():
+            target = target.drop(days)
+        if dq.enabled:
+            suspects[objective.target_symbol] = quarantine.find(target, dq.max_robust_z)
+
     df = target.to_frame()
     store.record_series_observations({objective.target_symbol: _last_date(target)},
                                      source=objective.target_source)
@@ -489,6 +502,10 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         _follow_served_bars(store, yf_df, yf_reported, partial, reverse)
         store.record_series_observations(
             {reverse.get(c, c): _last_date(yf_reported[c]) for c in yf_reported.columns}, source="yfinance")
+        for symbol, days in quarantine.rejected_days(store, {reverse.get(c, c): yf_reported[c] for c in yf_reported.columns}).items():
+            col = yfinance_source.clean_symbol(symbol)
+            yf_reported[col] = yf_reported[col].mask(yf_reported.index.isin(days))
+            yf_df[col] = yf_df[col].mask(yf_df.index.isin(days)).ffill()
         if dq.ingest_version >= 1:
             for col in list(yf_df.columns):
                 if is_futures(reverse.get(col, col)):
@@ -507,6 +524,9 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             # gaps are only visible before the fill.
             to_drop = _run_extra_quality_checks(yf_reported, requested_end, dq, issues, prefilled=False,
                                                 window_start=window_start)
+            for issue in issues:
+                if issue.reason == "rendement_aberrant" and issue.series in to_drop:
+                    suspects[reverse.get(issue.series, issue.series)] = quarantine.find(yf_reported[issue.series], dq.max_robust_z)
             yf_df = yf_df.drop(columns=[c for c in to_drop if c in yf_df.columns])
         if lost:
             repaired = _restore_lost_series(store, cache_key, pit, lost, partial, objective, requested_end,
@@ -545,6 +565,11 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                 fred_df, universe.fred_series, df.index,
                 already_point_in_time=already_pit or universe.fred_point_in_time == "reference_date")
             df = pd.concat([df, fred_df], axis=1)
+
+    try:
+        quarantine.report(store, suspects)
+    except (OSError, TimeoutError) as exc:                     # une liste à relire, jamais une cause d'échec
+        print(f"  [QUARANTINE] not recorded ({type(exc).__name__}).")
 
     if dq.enabled and n_requested > 0:
         exclusion_frac = len(issues) / n_requested
