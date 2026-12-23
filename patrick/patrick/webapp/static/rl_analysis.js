@@ -52,7 +52,8 @@
         if (d.run && d.run.error) m.appendChild(h("p", { class: "banner banner-error", role: "alert", text: d.run.error }));
         var base = d.baselines || {}, raw = isNum(rd.agent_share) && rd.agent_share < 1 ? d.agent_ungated : null;
         var rows = [perfRow(T("ra_rl_agent"), s), perfRow(T("ra_rl_agent_raw"), raw), perfRow(T("ra_rl_bh"), bh),
-            base.trend ? perfRow(T("ra_rl_trend"), base.trend) : perfRow(T("ra_rl_mom"), base.momentum), perfRow(T("ra_rl_flat"), base.flat)].filter(Boolean);
+            perfRow(T("ra_rl_trend"), base.trend), perfRow(T("ra_rl_vol"), base.vol_target),
+            !base.trend || base.vol_target ? perfRow(T("ra_rl_mom"), base.momentum) : null, perfRow(T("ra_rl_flat"), base.flat)].filter(Boolean);
         m.appendChild(titled(T("ra_rl_perf"), PK.table(PERF_HEAD.map(function (k) { return k.indexOf("ra_") === 0 ? T(k) : k; }), rows, { num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), T("ra_rl_perf_hint")));
         if (isNum(s.gross_return_ann)) {
             m.appendChild(titled(T("ra_rl_dec"), h("div", { class: "ra-chips" }, [PK.chip(T("ra_rl_dec_gross", { v: PK.spct(s.gross_return_ann, 1) })), PK.chip(T("ra_rl_dec_cost", { v: pct(s.cost_ann, 1) })),
@@ -190,7 +191,7 @@
     // ---------------------------------------------------------------- statistiques
     RA.render.stats = function (m, d) {
         var st = d.stats || {}, rows = [];
-        [["vs_buy_hold", "ra_rl_bh"], ["vs_trend", "ra_rl_trend"], ["vs_momentum", "ra_rl_mom"]].forEach(function (p) {
+        [["vs_buy_hold", "ra_rl_bh"], ["vs_trend", "ra_rl_trend"], ["vs_vol_target", "ra_rl_vol"], ["vs_momentum", "ra_rl_mom"]].forEach(function (p) {
             var s = st[p[0]];
             if (s) rows.push([T("ra_rl_s_vs", { b: T(p[1]) }), PK.signed(s.diff, 2), isNum(s.ci_low) ? "[" + PK.signed(s.ci_low, 2) + " ; " + PK.signed(s.ci_high, 2) + "]" : "—", PK.pval(s.p_one_sided), int(s.n), s.block]);
         });
@@ -200,6 +201,8 @@
         grid.appendChild(PK.kpi(T("ra_rl_k_dsr"), isNum(dsr.dsr) ? pct(dsr.dsr, 1) : "—", T("ra_rl_s_dsr_sub", { n: dsr.n_trials === undefined ? "—" : dsr.n_trials, b: isNum(dsr.benchmark_sr) ? num(dsr.benchmark_sr, 4) : "0" }), isNum(dsr.p_value) && dsr.p_value < 0.1 ? "ok" : "warning"));
         grid.appendChild(PK.kpi(T("ra_rl_s_sr"), isNum(dsr.sr_annualized) ? num(dsr.sr_annualized, 2) : "—", T("ra_rl_s_sr_sub", { n: int(dsr.n_obs) }), "neutral"));
         grid.appendChild(PK.kpi(T("ra_rl_s_moments"), isNum(dsr.kurtosis) ? num(dsr.kurtosis, 1) : "—", T("ra_rl_s_moments_sub", { s: num(dsr.skew, 2) }), "neutral"));
+        var rnd = st.vs_random;
+        if (rnd) grid.appendChild(PK.kpi(T("ra_rl_random"), pct(1 - rnd.p_one_sided, 0), T("ra_rl_random_sub", { n: rnd.n, m: num(rnd.median, 2), hi: num(rnd.q95, 2) }), rnd.p_one_sided < 0.05 ? "ok" : "warning"));
         var dl = st.delay || (d.reading || {}).delay;      // moteur 1 : test rejoué sur le fichier hors échantillon
         if (dl) grid.appendChild(PK.kpi(T("ra_rl_s_delay"), isNum(dl.lagged_sharpe) ? num(dl.lagged_sharpe, 2) : "—", T("ra_rl_s_delay_sub", { g: num(dl.gross_sharpe, 2) }), dl.suspect ? "error" : "neutral"));
         m.appendChild(grid);

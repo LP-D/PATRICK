@@ -51,6 +51,10 @@ RL_ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_rl_s_delay_sub": _s("Sharpe brut {g} ; décalé, il doit garder l'essentiel, sinon fuite", "gross Sharpe {g}; delayed, it must keep most of it, otherwise leak"),
 
     "ra_rl_bh": _s("Achat-garde", "Buy and hold"),
+    "ra_rl_vol": _s("Volatilité cible", "Volatility target"),
+    "ra_rl_random": _s("Mieux que le hasard", "Better than chance"),
+    "ra_rl_random_sub": _s("part des {n} tirages battus : mêmes positions, décalées au sort (médiane {m}, 95 % sous {hi})",
+                           "share of the {n} draws beaten: same positions, randomly shifted (median {m}, 95% below {hi})"),
     "ra_rl_partial": _s("Chiffres partiels : run arrêté après {k} plis sur {n}. Ni test ni verdict.",
                         "Partial figures: run stopped after {k} of {n} folds. No test, no verdict."),
     "ra_rl_mom": _s("Momentum", "Momentum"),

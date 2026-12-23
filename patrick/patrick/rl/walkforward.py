@@ -23,6 +23,7 @@ import pandas as pd
 
 from patrick.rl import data as rl_data
 from patrick.rl import metrics as rl_metrics
+from patrick.rl import references as rl_references
 from patrick.rl.config import RLRunConfig, RLSettings
 from patrick.rl.core import TradingCore, rollout
 from patrick.simulate import metrics as sim_metrics
@@ -167,6 +168,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     mom_net: list[np.ndarray] = []
     mom_pos: list[np.ndarray] = []
     trend_pos: list[np.ndarray] = []
+    vol_pos: list[np.ndarray] = []
     seed_net: dict[int, list[np.ndarray]] = {i: [] for i in range(n_seeds)}
     fold_rows: list[dict] = []
     mom_prev = 0.0
@@ -263,6 +265,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         mom_net.append(mnet)
         mom_pos.append(mpos)
         trend_pos.append(trend_positions(price_by_row, test_rows, s))
+        vol_pos.append(rl_references.vol_target_positions(price_by_row, test_rows, s))
         dates_fold = pd.DatetimeIndex(data.dates[test_rows])
         fold_rows.append({
             "fold": fold.index + 1, "train_start": f"{data.dates[fold.train_lo]:%Y-%m-%d}", "train_end": f"{data.dates[fold.train_hi - 1]:%Y-%m-%d}",
@@ -296,6 +299,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     mom_costs = np.abs(np.diff(np.concatenate([[0.0], mpos]))) * fee_all
     mom, mpos, mom_costs, _ = rl_metrics.apply_ruin(mom, mpos, mom_costs)
     trend, trend_costs = _net_from_positions(tpos, bh, fee_all)
+    vpos = np.concatenate(vol_pos)
+    vnet, vol_costs = _net_from_positions(vpos, bh, fee_all)
+    vnet, vpos, vol_costs, _ = rl_metrics.apply_ruin(vnet, vpos, vol_costs)
     strategy = rl_metrics.summarize(net, pos, costs, dates)
     control = np.concatenate(controlled)
     strategy["agent_share"] = float(control.mean()) if len(control) else float("nan")
@@ -303,6 +309,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         "buy_hold": rl_metrics.summarize(bh, np.ones(len(bh)), np.zeros(len(bh)), dates),
         "momentum": rl_metrics.summarize(mom, mpos, mom_costs, dates),
         "trend": rl_metrics.summarize(trend, tpos, trend_costs, dates),
+        "vol_target": rl_metrics.summarize(vnet, vpos, vol_costs, dates),
         "flat": rl_metrics.summarize(flat, flat, flat, dates),
     }
     seeds = []
@@ -317,6 +324,8 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         "vs_buy_hold": rl_metrics.bootstrap_sharpe_diff(net, bh, int(s.bootstrap_samples), seed=base_seed),
         "vs_momentum": rl_metrics.bootstrap_sharpe_diff(net, mom, int(s.bootstrap_samples), seed=base_seed + 1),
         "vs_trend": rl_metrics.bootstrap_sharpe_diff(net, trend, int(s.bootstrap_samples), seed=base_seed + 2),
+        "vs_vol_target": rl_metrics.bootstrap_sharpe_diff(net, vnet, int(s.bootstrap_samples), seed=base_seed + 3),
+        "vs_random": rl_references.random_timing(pos, bh, fee_all, strategy["sharpe"], seed=base_seed),
         "psr": rl_metrics.probabilistic_sharpe(net),
         "dsr": deflated_sharpe_ratio(net, max(int(n_trials), 1)),
         "n_trials": int(n_trials),

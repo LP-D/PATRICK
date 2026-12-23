@@ -258,6 +258,8 @@ def _panel_view(result: dict) -> dict:
         lines.append(("rlp_leg_agent_raw", raw))
     lines.append(("rlh_p_buyhold", baselines.get("buy_hold") or {}))
     lines.append(("rlp_leg_trend", baselines["trend"]) if baselines.get("trend") else ("rlh_p_momentum", baselines.get("momentum") or {}))
+    if baselines.get("vol_target"):
+        lines.append(("rlp_leg_vol", baselines["vol_target"]))
     lines.append(("rlh_p_flat", baselines.get("flat") or {}))
     folds = [f for f in result.get("folds") or [] if isinstance(f, dict)]
     return {
