@@ -297,3 +297,15 @@ def test_two_statements_are_compared_on_demand(seeded):
     assert "<ins>" in out and "<del>" in out and "&lt;b&gt;New risk" in out and "<b>New" not in out
     assert "1 phrase identique" in out
     assert client.get(f"/fragments/news-compare?doc={ids[0]}").status_code == 404
+
+
+def test_the_topic_map_is_only_computed_on_request(seeded, monkeypatch):
+    client = TestClient(app)
+    assert 'data-news-load="/fragments/news-topics"' in client.get("/news").text
+    assert "Trop peu d&#39;événements" in client.get("/fragments/news-topics").text
+    fake = {"topics": [{"words": ["oil", "<b>"], "n": 3}, {"words": ["bank"], "n": 1}], "n_events": 5,
+            "weeks": [{"monday": "2026-10-05", "partial": True, "n": 5, "counts": [3, 1], "none": 1}],
+            "assets": [{"symbol": "CL=F", "n": 3, "counts": [3, 0], "none": 0}]}
+    monkeypatch.setattr(news_routes.topic_map, "build", lambda conn: fake)
+    text = client.get("/fragments/news-topics").text
+    assert "oil, &lt;b&gt;" in text and "2026-10-05" in text and "60 %" in text and "100 %" in text and "/news?symbol=CL%3DF" in text

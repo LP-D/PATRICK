@@ -82,6 +82,8 @@
     document.addEventListener("click", function (event) {
         var more = event.target.closest && event.target.closest("[data-news-more]");
         if (more && !more.disabled) { loadMore(more); return; }
+        var lazy = event.target.closest && event.target.closest("[data-news-load]");
+        if (lazy && !lazy.disabled) { load(lazy.dataset.newsLoad, lazy.parentNode.nextElementSibling, lazy); return; }
         var refresh = event.target.closest && event.target.closest("#news-refresh");
         if (refresh && !refresh.disabled) {
             refresh.disabled = true;

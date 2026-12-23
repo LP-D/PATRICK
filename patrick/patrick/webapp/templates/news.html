@@ -39,6 +39,12 @@
 </section>
 
 <section class="card">
+<h2>{{ t('news_top_title') }}</h2>
+<p><button type="button" class="btn-secondary" data-news-load="/fragments/news-topics">{{ t('news_top_run') }}</button></p>
+<div aria-live="polite"></div>
+</section>
+
+<section class="card">
 <h2>{{ t('news_agenda_title') }}</h2>
 <p class="hint">{{ t('news_agenda_sub') }}</p>
 {{ lazy_block('/fragments/news-agenda', 3, t('sb_loading'), t('lazy_retry')) }}
