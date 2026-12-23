@@ -371,7 +371,7 @@ def compute_drift_for_ticker_horizon(target: str, horizon: int, db_path: str | N
         run = trackdb.get_run(conn, best["run_id"])
         config = RunConfig.model_validate_json(run["config_json"])
         store = store or DataStore()
-        raw = ingest(config.objective, config.universe, store, data_quality=config.data_quality)
+        raw = ingest(config.objective, config.universe, store, data_quality=config.data_quality, any_universe=True)
         raw = alignment.apply_spec(raw, config.objective.alignment)
 
         model_raw = restrict_to_required_series(raw, feature_names, target_col)

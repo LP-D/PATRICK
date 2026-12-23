@@ -160,5 +160,7 @@ def _config_hash(config: RunConfig) -> str:
     # jamais (le sérialiseur le retire quand il est vrai, comme avant le champ).
     if not config.output.dir_in_hash:
         exclude["output"] = {"dir", "dir_in_hash"}
+    if not config.universe.user_series:                          # IM18 : sans fichier importé, le hachage d'avant le champ
+        exclude["universe"] = {"user_series"}
     exclude["preregistration"] = True                            # I44 : une note, jamais un réglage
     return hashlib.sha256(config.model_dump_json(exclude=exclude).encode()).hexdigest()[:16]

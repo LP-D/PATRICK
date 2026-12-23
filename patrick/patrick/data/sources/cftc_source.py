@@ -17,6 +17,8 @@ import logging
 import pandas as pd
 import requests
 
+from patrick.data.sources import net
+
 logger = logging.getLogger(__name__)
 
 API_URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
@@ -58,9 +60,7 @@ def _download(code: str, session=requests) -> pd.DataFrame:
     while True:
         params = {"$select": ",".join(FIELDS), "cftc_contract_market_code": code, "$order": "report_date_as_yyyy_mm_dd",
                   "$limit": PAGE, "$offset": offset}
-        resp = session.get(API_URL, params=params, timeout=60)
-        resp.raise_for_status()
-        page = resp.json()
+        page = net.get_json(API_URL, params, session=session)
         rows.extend(page)
         if len(page) < PAGE:
             break
@@ -84,10 +84,14 @@ def cot_report(code: str, session=requests) -> pd.DataFrame | None:
     if fresh is not None and not fresh.empty:
         return fresh
     try:
-        df = _download(code, session=session)
-        if not df.empty:
-            disk.save_dataframe(key, df, max_age_days=DISK_KEEP_DAYS)
-            return df
+        with net.single_flight(key):
+            fresh = disk.load_dataframe(key, max_age_days=DISK_FRESH_DAYS)        # un autre programme vient peut-être de l'écrire
+            if fresh is not None and not fresh.empty:
+                return fresh
+            df = _download(code, session=session)
+            if not df.empty:
+                disk.save_dataframe(key, df, max_age_days=DISK_KEEP_DAYS)
+                return df
     except (requests.RequestException, ValueError, KeyError):    # réseau, JSON ou colonnes inattendues : on reprend la copie disque
         logger.warning("CFTC COT %s : téléchargement impossible", code, exc_info=True)
     old = disk.load_dataframe(key, max_age_days=DISK_KEEP_DAYS)
