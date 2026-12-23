@@ -62,6 +62,20 @@ def register(app: FastAPI, templates, i18n_context) -> None:
 
 
 
+    @app.get("/fragments/instrument-profile/{symbol}")
+    def instrument_profile_fragment(request: Request, symbol: str):
+        """De quoi il s'agit (fiche d'un actif) : type, secteur, pays, place, activité. Faits Yahoo gardés 30 jours. Seuls les symboles
+        connus de l'application sont acceptés (`instrument_profile.profile_symbol`)."""
+        from patrick.webapp import instrument_profile
+
+        known = instrument_profile.profile_symbol(symbol)
+        if known is None:
+            raise HTTPException(status_code=404, detail="Cible inconnue")
+        context = i18n_context(request)
+        return templates.TemplateResponse(request, "_instrument_profile.html", {
+            **context, "p": instrument_profile.describe(known, context["lang"]), "slug": instrument_profile.slug})
+
+
     @app.get("/fragments/valuation/{symbol}")
     def valuation_fragment(request: Request, symbol: str, g: float = 0.05):
         """Valorisation d'une action (A8) : multiples, DCF inversé (croissance que le prix suppose) et DCF à hypothèse explicite `g`

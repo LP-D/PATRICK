@@ -198,3 +198,8 @@ def test_the_ticker_scrolls_in_a_loop_and_stops_on_request(client):
     reduced = css[css.index("@keyframes ticker-scroll"):]
     assert re.search(r"prefers-reduced-motion: reduce\) \{\s*\.ticker\[data-looping\] \.ticker-track \{ animation: none; \}", reduced[:400])
     assert '"aria-hidden", "true"' in js and "a.tabIndex = -1" in js                # les copies ne sont ni lues ni atteintes au clavier
+
+
+def test_a_click_on_the_ticker_always_opens_the_asset_page(client):
+    js = client.get("/static/ticker.js").text
+    assert "preventDefault" not in js and "rl-targets" not in js and "target_symbols" not in js

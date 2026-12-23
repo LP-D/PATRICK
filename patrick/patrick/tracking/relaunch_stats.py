@@ -94,6 +94,61 @@ def suggestion_factor(stats: dict | None, key: str) -> float:
     return max(FACTOR_MIN, min(FACTOR_MAX, shrunk / overall))
 
 
+# -- champions qui résistent --------------------------------------------------------------------------------------------
+#
+# Mesuré le 22/12/2026 sur 2 014 duels en AUC (15/11 au 19/12) : un challenger remplace le champion dans 36 % des cas quand le champion
+# n'a encore repoussé personne, 33 % après une défaite, 20 % après deux ou plus. Calibré sur les 60 % de duels les plus anciens et
+# mesuré sur les suivants, ce compte sépare 27 % de remplacements (moitié haute) de 19 % (moitié basse). Le SCORE du champion, lui, ne
+# prédit rien dès qu'on le prend tel qu'il était avant le duel (19 % contre 24 %) : l'effet apparent (49 % sous 0,50, 14 % au-dessus de
+# 0,58) vient de la mesure faite pendant le duel. Il n'entre donc pas dans le classement.
+
+# Critères de duel qui mesurent une direction (les duels de valeur exacte se jugent sur une autre échelle).
+AUC_CRITERIA = ("AUC_dir", "AUC_dir+Brier_up")
+MAX_STREAK = 2                       # « deux défaites ou plus » : au-delà l'échantillon par case devient trop mince
+
+
+def champion_record(conn: sqlite3.Connection) -> dict:
+    """`{"streaks": {(cible, horizon): défaites d'affilée des challengers contre le champion en place}, "total": {"n", "wins"},
+    "by_streak": {k: {"n", "wins"}}}` d'après `duel_outcome` rejoué dans l'ordre. Un champion nouveau remet le compte à zéro."""
+    out: dict = {"streaks": {}, "total": {"n": 0, "wins": 0}, "by_streak": {}}
+    try:
+        rows = conn.execute("SELECT target, horizon, decision, criterion FROM duel_outcome ORDER BY decided_at, duel_id").fetchall()
+    except sqlite3.Error:
+        return out
+    streaks = out["streaks"]
+    for target, horizon, decision, criterion in rows:
+        pair = (target, int(horizon))
+        if decision in DECIDED and criterion in AUC_CRITERIA:
+            before = min(streaks.get(pair, 0), MAX_STREAK)
+            won = decision == "challenger_wins"
+            for cell in (out["total"], out["by_streak"].setdefault(before, {"n": 0, "wins": 0})):
+                cell["n"] += 1
+                cell["wins"] += int(won)
+            streaks[pair] = 0 if won else streaks.get(pair, 0) + 1
+        elif decision in ("challenger_wins", "promoted_first"):
+            streaks[pair] = 0                       # nouveau champion (suspect ou muet remplacé, premier modèle du couple)
+    return out
+
+
+def streak_factor(record: dict | None, target: str, horizons) -> float:
+    """Multiplicateur (entre `FACTOR_MIN` et `FACTOR_MAX`) de la valeur d'une relance de `target` aux `horizons` : la moyenne, sur ces
+    horizons, du taux de remplacement observé après autant de défaites d'affilée, rapporté au taux global. 1,0 pour un couple sans duel
+    (rien à défendre) et tant que la mesure est maigre."""
+    if not record or record["total"]["n"] < MIN_DUELS_TOTAL or record["total"]["wins"] == 0:
+        return 1.0
+    overall = record["total"]["wins"] / record["total"]["n"]
+    factors = []
+    for horizon in horizons:
+        streak = record["streaks"].get((target, int(horizon)))
+        cell = None if streak is None else record["by_streak"].get(min(streak, MAX_STREAK))
+        if cell is None or cell["n"] < MIN_DUELS_PER_KEY:
+            factors.append(1.0)
+            continue
+        shrunk = (cell["wins"] + PRIOR_WEIGHT * overall) / (cell["n"] + PRIOR_WEIGHT)
+        factors.append(max(FACTOR_MIN, min(FACTOR_MAX, shrunk / overall)))
+    return sum(factors) / len(factors) if factors else 1.0
+
+
 # -- modèles qui ne savent plus prédire ---------------------------------------------------------------------------------
 
 def record_live_failure(conn: sqlite3.Connection, run_id: str, error: str) -> bool:

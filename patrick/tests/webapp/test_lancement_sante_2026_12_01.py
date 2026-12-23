@@ -102,6 +102,26 @@ def test_relaunch_history_counts_per_target_and_remembers_a_lost_idea(conn):
     assert past["^VIX"]["n"] == 2 and past["^VIX"]["last_key"] == "seed_check" and past["^VIX"]["last_lost"] is True
 
 
+def test_a_lost_idea_stays_out_until_a_champion_it_faced_is_replaced(conn):
+    _run(conn, "p1", "^VIX", 5)
+    for job, key in (("j1", "overfit"), ("j2", "seed_check")):
+        conn.execute("INSERT INTO relaunch_log(job_id, parent_run_id, suggestion_key, source, created_at) VALUES (?, 'p1', ?, 'batch', '2026-11-24 10:00:00')",
+                     (job, key))
+        conn.execute("INSERT INTO duel_outcome(job_id, run_id, target, horizon, decision, decided_at) "
+                     "VALUES (?, 'x', '^VIX', 5, 'champion_wins', '2026-11-28 10:00:00')", (job,))
+
+    def champion(horizon: int, promoted_at: str) -> None:
+        conn.execute("INSERT OR REPLACE INTO champion(target, horizon, run_id, trial_id, promoted_at, reason) VALUES ('^VIX', ?, 'p1', 1, ?, 'won_duel')",
+                     (horizon, promoted_at))
+        conn.commit()
+
+    champion(5, "2026-11-26 10:00:00")          # promu après le lancement des jobs, mais avant les duels : c'est bien lui qui les a battus
+    champion(1, "2026-12-05 10:00:00")          # un autre horizon, jamais disputé par ces jobs
+    assert launch_batches.relaunch_history(conn)["^VIX"]["failed"] == {"overfit", "seed_check"}
+    champion(5, "2026-12-05 10:00:00")          # nouveau champion : les idées redeviennent essayables
+    assert launch_batches.relaunch_history(conn)["^VIX"]["failed"] == set()
+
+
 def test_the_batch_never_relaunches_a_cpcv_confirmation_nor_the_idea_that_just_lost():
     S = type("S", (), {})
 

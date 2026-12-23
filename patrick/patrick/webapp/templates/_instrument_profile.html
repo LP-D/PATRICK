@@ -1,0 +1,24 @@
+{# Fragment `/fragments/instrument-profile/{symbol}` (`webapp/instrument_profile.py`) : de quoi il s'agit. Faits Yahoo gardés 30 jours ;
+   le texte d'activité est en anglais (Yahoo ne le donne qu'ainsi). `data-keep` : ce sont des données, help.js ne les replie pas. #}
+{% set f = p.facts %}
+{% macro fact(label, value, english=false) %}{% if value %}<div><dt>{{ label }}</dt><dd{% if english and lang != 'en' %} lang="en"{% endif %}>{{ value }}</dd></div>{% endif %}{% endmacro %}
+{% macro known(prefix, raw) %}{% if raw %}{% set key = prefix ~ slug(raw) %}{% set label = t(key) %}{{ raw if label == key else label }}{% endif %}{% endmacro %}
+<dl class="ip-facts">
+    {{ fact(t('ip_kind'), t('ip_kind_' ~ p.kind) if p.kind else '') }}
+    {{ fact(t('ip_sector'), known('ip_sector_', f.sector) | trim) }}
+    {{ fact(t('ip_industry'), f.industry, true) }}
+    {{ fact(t('ip_country'), known('ip_country_', f.country) | trim) }}
+    {{ fact(t('ip_exchange'), f.fullExchangeName or f.exchange) }}
+    {{ fact(t('ip_currency'), f.currency) }}
+    {{ fact(t('ip_market_cap'), p.market_cap) }}
+    {{ fact(t('ip_assets'), p.assets) }}
+    {{ fact(t('ip_category'), f.category, true) }}
+    {{ fact(t('ip_family'), f.fundFamily) }}
+    {% if p.website %}<div><dt>{{ t('ip_website') }}</dt><dd><a href="{{ p.website }}" rel="noopener noreferrer" target="_blank">{{ p.website.split('//', 1)[1].rstrip('/') }}</a></dd></div>{% endif %}
+</dl>
+{% if p.kind in ('index', 'vol', 'future', 'fx', 'crypto', 'rate') %}<p class="ip-about" data-keep>{{ t('ip_about_' ~ p.kind) }}</p>{% endif %}
+{% if p.lead %}
+<p class="ip-summary" lang="en" data-keep>{{ p.lead }}</p>
+{% if p.rest %}<details class="ip-more"><summary>{{ t('ip_more') }}</summary><p lang="en" data-keep>{{ p.rest }}</p></details>{% endif %}
+{% endif %}
+<p class="hint ip-source" data-keep>{{ t('ip_source', d=f.fetched) if f.fetched else t('ip_none') }}</p>
