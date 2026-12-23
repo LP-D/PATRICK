@@ -20,7 +20,7 @@ import sqlite3
 
 import pandas as pd
 
-from patrick.fund import prices, service, store
+from patrick.fund import idempotency, prices, service, store
 
 DEFAULT_VALIDITY_DAYS = 30
 DEFAULT_PARTICIPATION = 0.10
@@ -52,6 +52,10 @@ def create(conn: sqlite3.Connection, req: dict, limit_price, *, expires_on=None,
            today: dt.date | None = None) -> dict:
     """Enregistre un ordre limite (`req` : la demande de `service.place_order`, sans prix) ; renvoie la ligne créée."""
     today = service._today(today)
+    sent = {**req, "limit_price": limit_price, "expires_on": str(expires_on or ""), "participation": participation}
+    done = idempotency.seen(conn, sent)
+    if done is not None:
+        return get(conn, done["limit_id"]) or done
     try:
         limit = float(limit_price)
     except (TypeError, ValueError):
@@ -65,7 +69,9 @@ def create(conn: sqlite3.Connection, req: dict, limit_price, *, expires_on=None,
     qty = float(req.get("quantity") or 0)
     if qty <= 0:
         raise store.FundError("quantité invalide pour un ordre limite")
-    request = {k: v for k, v in req.items() if k not in ("price", "date", "limit_price", "expires_on", "participation")}
+    # Sans la clé d'envoi : `resolve` renvoie cette demande à chaque tranche, la deuxième passerait pour un doublon de la première.
+    request = {k: v for k, v in req.items()
+               if k not in ("price", "date", "limit_price", "expires_on", "participation", idempotency.FIELD)}
     if (request.get("action") or "open") == "open":
         request["position_id"] = request.get("position_id") or store.new_id("pos")
         request["symbol"] = str(request.get("symbol") or "").strip().upper()
@@ -79,12 +85,19 @@ def create(conn: sqlite3.Connection, req: dict, limit_price, *, expires_on=None,
     if expires < today:
         raise store.FundError("la date de validité est déjà passée")
     direction = _direction(conn, request)
-    with conn:
-        cur = conn.execute(
-            "INSERT INTO fund_limit_order (strategy_id, symbol, direction, quantity, limit_price, participation, placed_on, expires_on, "
-            "request_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (request["strategy_id"], request["symbol"], direction, qty, limit, float(participation), today.isoformat(),
-             expires.isoformat(), json.dumps(request, ensure_ascii=False)))
+    try:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO fund_limit_order (strategy_id, symbol, direction, quantity, limit_price, participation, placed_on, expires_on, "
+                "request_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (request["strategy_id"], request["symbol"], direction, qty, limit, float(participation), today.isoformat(),
+                 expires.isoformat(), json.dumps(request, ensure_ascii=False)))
+            idempotency.record(conn, sent, {"limit_id": cur.lastrowid})
+    except sqlite3.IntegrityError:
+        done = idempotency.seen(conn, sent)
+        if done is None:
+            raise
+        return get(conn, done["limit_id"]) or done
     return get(conn, cur.lastrowid)
 
 

@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const STATIC = path.join(__dirname, "..", "..", "patrick", "webapp", "static");
-const SOURCE = ["plural.js", "simulate.js"].map((f) => fs.readFileSync(path.join(STATIC, f), "utf8"));
+const SOURCE = ["plural.js", "send_key.js", "simulate.js"].map((f) => fs.readFileSync(path.join(STATIC, f), "utf8"));
 
 class El {
     constructor(tag) {
@@ -144,6 +144,18 @@ const tests = {
         await shown(p, 3);
         assert.equal(p.quotes()[1].body.position_id, undefined);
         assert.equal(p.submit.disabled, false);
+    },
+    async "CO4 : un nouvel essai après une coupure garde la clé d'envoi, une autre saisie en prend une autre"() {
+        const p = page();
+        await shown(p, 3);
+        p.form.fire("submit"); await settle(); await p.orders()[0].reply({ detail: "coupure" }, 503);
+        p.form.fire("submit"); await settle(); await p.orders()[1].reply({ detail: "coupure" }, 503);
+        await shown(p, 4);
+        p.form.fire("submit"); await settle();
+        const keys = p.orders().map((o) => o.body.request_id);
+        assert.match(keys[0], /^[0-9a-f]{32}$/);
+        assert.equal(keys[0], keys[1]);
+        assert.notEqual(keys[0], keys[2]);
     },
     async "RA1 : une frappe annule l'aperçu en vol, sans message d'erreur"() {
         page.ignoreAbort = false;

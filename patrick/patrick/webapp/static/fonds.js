@@ -14,6 +14,7 @@
     var flash = document.getElementById("fund-flash");
     var overview = document.getElementById("fund-overview");
     var current = null;
+    var sendKey = window.patrickSendKey();       // CO4 : un nouvel essai du même ordre porte la même clé
 
     function say(text, kind) {
         if (!flash) return;
@@ -373,6 +374,7 @@
         } else {
             req.spec = specOf(form);
         }
+        req.request_id = sendKey.of(req);
         await call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")) + "/orders", "POST", req);
     }
     async function submitCorrect(form) {

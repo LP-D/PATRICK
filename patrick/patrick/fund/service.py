@@ -12,7 +12,7 @@ import threading
 import pandas as pd
 
 from patrick.core.clock import utc_today
-from patrick.fund import engine, instruments, kpis, prices, rules, store
+from patrick.fund import engine, idempotency, instruments, kpis, prices, rules, store
 from patrick.fund import fees as fees_mod
 
 TICK_HALF = 0.5
@@ -400,14 +400,25 @@ def quote(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> 
 
 
 def place_order(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> dict:
+    """Écrit l'ordre et renvoie son aperçu. Un envoi déjà traité (`request_id`, voir `idempotency`) redonne la première réponse."""
     today = _today(today)
     with _WRITE_LOCK:
+        done = idempotency.seen(conn, req)
+        if done is not None:
+            return done
         prep = _prepare(conn, req, today)
         check, result, notes = _evaluate(conn, prep, today)
         if check.blocking:
             raise FundRuleError(check.blocking)
-        order_id = store.insert_order(conn, prep["candidate"])
-    return {"order_id": order_id, **_preview(prep, check, result, notes)}
+        preview = _preview(prep, check, result, notes)
+        try:
+            order_id = store.insert_order(conn, prep["candidate"], also=lambda i: idempotency.record(conn, req, {"order_id": i, **preview}))
+        except sqlite3.IntegrityError:
+            done = idempotency.seen(conn, req)          # un autre processus vient d'écrire le même envoi
+            if done is None:
+                raise
+            return done
+    return {"order_id": order_id, **preview}
 
 
 def correct_order(conn: sqlite3.Connection, order_id: int, req: dict, today: dt.date | None = None) -> dict:

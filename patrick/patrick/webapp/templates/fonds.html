@@ -217,5 +217,6 @@
 {% endif %}
 
 <script id="fund-selected" type="application/json">{{ selected_id | tojson }}</script>
+<script src="{{ asset('send_key.js') }}" defer></script>
 <script src="{{ asset('fonds.js') }}" defer></script>
 {% endblock %}

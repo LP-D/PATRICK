@@ -217,14 +217,18 @@ def _parse_order(row: tuple) -> dict:
     return o
 
 
-def insert_order(conn: sqlite3.Connection, raw: dict) -> int:
+def insert_order(conn: sqlite3.Connection, raw: dict, also=None) -> int:
+    """`also(order_id)` (facultatif) s'exécute dans la même transaction : s'il échoue, l'ordre n'est pas écrit."""
     r = _order_row(raw)
     cols = list(r)
     with conn:
         cur = conn.execute(f"INSERT INTO fund_order ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
                            tuple(r[c] for c in cols))
         touch_strategy(conn, r["strategy_id"])
-    return int(cur.lastrowid)
+        order_id = int(cur.lastrowid)
+        if also is not None:
+            also(order_id)
+    return order_id
 
 
 def update_order(conn: sqlite3.Connection, order_id: int, raw: dict) -> None:

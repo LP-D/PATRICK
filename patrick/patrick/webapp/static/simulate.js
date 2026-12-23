@@ -95,6 +95,7 @@
     var symbolList = document.getElementById("f-symbol-list");
     var lastQuote = null;           // aperçu de la saisie ACTUELLE (null dès qu'elle change) : seul lui autorise l'envoi
     var quotedKey = null;           // saisie dont l'aperçu est affiché, demandé ou en attente (null après une erreur : à redemander)
+    var sendKey = window.patrickSendKey();                   // CO4 : un nouvel essai du même ordre porte la même clé
     var sending = false;            // un ordre est parti : pas de second envoi avant la réponse
     var timer = null, seq = 0, quoteAbort = null;
     var searchTimer = null, searchSeq = 0, searchAbort = null;
@@ -378,6 +379,7 @@
             if (form.expires_on && present(form.expires_on.value)) req.expires_on = form.expires_on.value;
             delete req.price;
         }
+        req.request_id = sendKey.of(req);
         sending = true;
         syncSubmit();
         try {
@@ -395,6 +397,7 @@
         dropQuote();
         sending = false;
         quotedKey = ticketPosition = null;
+        sendKey.forget();
         renderEmpty();
     });
 
