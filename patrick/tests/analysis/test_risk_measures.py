@@ -127,11 +127,13 @@ def test_filtered_var_is_closer_to_the_true_var_when_volatility_clusters():
 # ------------------------------------------------------------------------------------------------------------------ AF8
 def test_a_constant_correlation_looks_the_same_in_both_regimes():
     cov = _equicorrelated(3, 0.4) * 1e-4
-    gaps = []
+    gaps, covered = [], []
     for seed in range(20):
         r = pd.DataFrame(np.random.default_rng(seed).multivariate_normal(np.zeros(3), cov, 1500), columns=list("ABC"), index=pd.bdate_range("2015-01-01", periods=1500))
         out = rm.correlation_regimes(r, {"A": 0.4, "B": 0.3, "C": 0.3})
         gaps.append(out["stressed"]["mean"] - out["calm"]["mean"])
+        covered.append(out["gap_ci"]["lo"] <= 0 <= out["gap_ci"]["hi"])
+    assert np.mean(covered) >= 0.85
     assert abs(np.mean(gaps)) < 0.02                                            # trier sur les pires journées donnerait un écart net
     assert out["stressed"]["n"] == pytest.approx(294, abs=2) and out["calm"]["n"] == pytest.approx(735, abs=2)
 
@@ -143,7 +145,7 @@ def test_a_correlation_that_rises_with_volatility_is_seen():
     rho = np.where(wild, 0.9, 0.2)[:, None]
     r = (np.sqrt(rho) * common[:, None] + np.sqrt(1 - rho) * own) * np.where(wild, 0.03, 0.008)[:, None]
     out = rm.correlation_regimes(pd.DataFrame(r, columns=["A", "B"], index=pd.bdate_range("2015-01-01", periods=1600)), {"A": 0.5, "B": 0.5})
-    assert out["stressed"]["mean"] > 0.8 and out["calm"]["mean"] < 0.35 and out["stressed"]["vol"] > 2 * out["calm"]["vol"]
+    assert out["stressed"]["mean"] > 0.8 and out["calm"]["mean"] < 0.35 and out["stressed"]["vol"] > 2 * out["calm"]["vol"] and out["gap_ci"]["lo"] > 0.3
 
 
 def test_short_histories_give_no_regime():

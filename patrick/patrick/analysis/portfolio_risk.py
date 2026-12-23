@@ -379,7 +379,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
         "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order]},
-        "stress": stress_windows(quoted, weights), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
+        "regimes": rm.correlation_regimes(full[order], w), "stress": stress_windows(quoted, weights), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
     })
     return sc.jsonable(out)
 

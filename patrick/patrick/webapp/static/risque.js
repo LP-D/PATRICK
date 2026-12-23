@@ -205,10 +205,25 @@
     }
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");
-        host.appendChild(heat(T("rk_s_corr"), c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
+        host.appendChild(corrHeat(T("rk_s_corr"), c));
+        renderRegimes(r.regimes, host);
+    }
+    function corrHeat(title, c) {
+        return heat(title, c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
             var v = c.values[i][j];
             return { text: num(v, 2), intensity: Math.abs(v), base: v < 0 ? "var(--ra-c2)" : "var(--ra-c1)", title: PK.inst(c.symbols[i]) + " / " + PK.inst(c.symbols[j]) };
-        }));
+        });
+    }
+    // AF8 : les mêmes corrélations les jours calmes et les jours agités, côte à côte.
+    function renderRegimes(g, host) {
+        host.appendChild(h("h3", { text: T("rk_reg_title") }));
+        if (!g.available) { host.appendChild(PK.info(T("rk_reg_short", { n: int(g.n), m: int(g.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_reg_head", { c: num(g.calm.mean, 2), s: num(g.stressed.mean, 2), lo: num(g.gap_ci.lo, 2), hi: num(g.gap_ci.hi, 2), a: g.start, b: g.end })));
+        host.appendChild(h("div", { style: { display: "grid", gap: "16px", "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" } }, ["calm", "stressed"].map(function (k) {
+            var title = T("rk_reg_" + k, { n: int(g[k].n), v: pct(g[k].vol, 0) });
+            return h("div", { style: { "min-width": 0 } }, [h("h4", { text: title }), corrHeat(title, { symbols: g.symbols, values: g[k].values })]);
+        })));
+        host.appendChild(PK.note(T("rk_reg_hint")));
     }
     // AM7 : quelles lignes n'existaient pas pendant l'épisode, et depuis quand elles cotent.
     function missingText(list) {

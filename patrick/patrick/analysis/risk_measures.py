@@ -142,8 +142,22 @@ def correlation_regimes(returns: pd.DataFrame, weights: dict[str, float]) -> dic
         return {"available": False, "n": int(known.sum()), "needed": round(MIN_REGIME_DAYS / (1 - STRESSED))}
     low, high = np.quantile(vol[known], [CALM, STRESSED])
     out: dict = {"available": True, "symbols": list(returns.columns), "start": str(returns.index[0].date()), "end": str(returns.index[-1].date())}
+    draws = []
     for key, mask in (("calm", known & (vol <= low)), ("stressed", known & (vol >= high))):
-        corr = returns[mask].corr().to_numpy()
-        off = corr[np.triu_indices(len(corr), 1)]
-        out[key] = {"n": int(mask.sum()), "values": corr.tolist(), "mean": float(np.nanmean(off)), "vol": float(np.std(port[mask], ddof=1) * math.sqrt(252))}
+        days = returns.to_numpy()[mask]
+        corr = np.corrcoef(days.T)
+        draws.append(_mean_correlation_draws(days))
+        out[key] = {"n": int(mask.sum()), "values": corr.tolist(), "mean": _mean_off_diagonal(corr), "vol": float(np.std(port[mask], ddof=1) * math.sqrt(252))}
+    lo, hi = np.nanpercentile(draws[1] - draws[0], [2.5, 97.5])
+    out["gap_ci"] = {"lo": float(lo), "hi": float(hi)}
     return out
+
+
+def _mean_off_diagonal(corr: np.ndarray) -> float:
+    return float(np.nanmean(corr[np.triu_indices(len(corr), 1)]))
+
+
+def _mean_correlation_draws(days: np.ndarray, n: int = 300) -> np.ndarray:
+    """Corrélation moyenne de `n` échantillons tirés par blocs parmi les jours d'un régime."""
+    from patrick.strategylab.robustness import stationary_bootstrap
+    return np.array([_mean_off_diagonal(np.corrcoef(days[i].T)) for i in stationary_bootstrap(days[:, 0], n, BOOT_BLOCK, 0)])
