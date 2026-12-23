@@ -846,6 +846,54 @@ def notify_night_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Affi
         notify.toast("PATRICK : nuit à regarder", " ".join(lines))
 
 
+@app.command(name="explain-night")
+def explain_night_cmd(runs_dir: str = typer.Option(None, "--runs-dir", help="Dossier des journaux (défaut : runs/ de l'application)")) -> None:
+    """Dernière nuit : ce qui a été fait, sauté et reporté, pourquoi, et quand ce sera repris. Lit les journaux, ne lance rien."""
+    from pathlib import Path
+
+    from patrick.system import night_history, night_report
+
+    folder = Path(runs_dir) if runs_dir else None
+    report = night_report.build(folder)
+    for line in night_report.lines(report):
+        typer.echo(line)
+    left = night_report.countdown(report)
+    if left:
+        typer.echo(f"Heure limite dans {left['seconds_left'] / 3600:.1f} h" + (f", {left['left']} modèle(s) restant(s) sur {left['total']}" if left["total"] else "") + ".")
+    for row in night_history.phase_medians(night_history.history(folder)):
+        usual = f"habituellement {row['median'] / 60:.0f} min ({row['n']} nuits)" if row["median"] is not None else f"pas de médiane ({row['n']} nuit(s))"
+        typer.echo(f"  {row['name']} : {(row['seconds'] or 0) / 60:.0f} min{' (coupée)' if row['cut'] else ''}, {usual}{' : plus longue' if row['slow'] else ''}")
+
+
+@app.command(name="simulate-night")
+def simulate_night_cmd(
+    start: str = typer.Option(None, "--start", help="Début simulé, heure locale (AAAA-MM-JJTHH:MM) ; défaut : maintenant"),
+    seconds: float = typer.Option(None, "--seconds", help="Durée d'un modèle, en secondes ; défaut : celle des dernières nuits"),
+    show: bool = typer.Option(False, "--list", help="Affiche chaque modèle, dans l'ordre de passage"),
+) -> None:
+    """Simulation à blanc d'une nuit : quels modèles seraient calculés, sautés ou reportés, et en combien de temps. Ne calcule rien."""
+    from patrick.core.clock import local_now
+    from patrick.live import plan
+    from patrick.system import night_status
+
+    now = night_status._local(start.replace("T", " ") + ":00") if start else local_now()
+    pace = seconds or plan.seconds_per_model()
+    if not pace:
+        typer.echo("Durée d'un modèle inconnue sur ce PC (aucune nuit dans les journaux) : précisez --seconds.")
+        raise typer.Exit(1)
+    limit = night_status.deadline(now)
+    out = plan.simulate(now=now, stop_at=limit, seconds_per_model=pace)
+    typer.echo(f"Nuit simulée à partir du {now:%d/%m à %H:%M}, {f'{pace:.1f}'.replace('.', ',')} s par modèle, heure limite {limit:%d/%m à %H:%M}. Rien n'est calculé.")
+    for label, part in (("Modèles des fonds", out["funds"]), ("Autres modèles", out["rest"])):
+        typer.echo(f"{label} : {len(part['models'])} à calculer sur {part['total']}, {part['up_to_date']} déjà à jour, {part['paused']} en pause, "
+                   f"{part['deferred']} reporté(s) à l'heure limite.")
+        for m in part["models"] if show else ():
+            typer.echo(f"  {m['target']} h{m['horizon']}{' (en retard)' if m['late'] else ''}")
+    typer.echo(f"Challengers en ombre : {out['shadows']['n']} à calculer, dont {out['shadows']['deferred']} reporté(s).")
+    hours = f"{out['seconds'] / 3600:.1f}".replace(".", ",")
+    typer.echo(f"Durée prévue : {hours} h, fin le {out['ends_at'].astimezone(night_status.TZ):%d/%m à %H:%M}.")
+
+
 @audit_app.command(name="fx-gap")
 def audit_fx_gap_cmd(
     horizon: int = typer.Option(1, "--horizon", help="Horizon des runs de change comparés"),

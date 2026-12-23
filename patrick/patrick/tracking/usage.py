@@ -16,6 +16,7 @@ les compter ferait passer une fuite pour un signal.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -28,6 +29,8 @@ from patrick.core import paths
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.tracking import db as trackdb
 from patrick.validation import metric_panel, suspicion
+
+logger = logging.getLogger("patrick.usage")
 
 _OPERATORS = re.compile(r"__(?:prod|ratio|sum|minus|zrel)__")
 ARTIFACT_BASE_ENV = "PATRICK_ARTIFACT_BASE"
@@ -72,11 +75,44 @@ _META_FIELDS = ("algo", "sampler", "regime", "N", "feature_names")
 _META: dict[str, tuple[tuple[int, int], dict]] = {}
 
 
-def read_meta(artifact_path: str | None, roots: list[Path] | None = None) -> dict | None:
+def meta_store(conn: sqlite3.Connection) -> Path | None:
+    """Où les fiches déjà lues sont gardées d'un démarrage à l'autre : à côté de la base (rien pour une base en mémoire)."""
+    db_file = next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "")
+    return Path(db_file).parent / "views" / "usage-meta.json" if db_file else None
+
+
+def _load_known(store: Path | None) -> dict[str, tuple[tuple[int, int], dict]]:
+    """Les fiches gardées par `_save_known` ; un fichier absent ou abîmé se refait en relisant les fiches."""
+    if store is None:
+        return {}
+    try:
+        files = json.loads(store.read_text(encoding="utf-8"))["files"]
+        return {path: ((int(mtime), int(size)), meta) for path, (mtime, size, meta) in files.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("mémoire des fiches de modèles illisible, elle sera refaite : %s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _save_known(store: Path, known: dict[str, tuple[tuple[int, int], dict]]) -> None:
+    """Remplacement atomique : deux calculs simultanés gardent chacun un fichier entier. Un échec ne coûte qu'une relecture."""
+    tmp = store.with_name(f"{store.name}.{os.getpid()}.tmp")
+    try:
+        store.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"files": {path: [*stamp, meta] for path, (stamp, meta) in known.items()}}), encoding="utf-8")
+        os.replace(tmp, store)
+    except OSError as exc:
+        logger.warning("mémoire des fiches de modèles non écrite : %s: %s", type(exc).__name__, exc)
+        tmp.unlink(missing_ok=True)
+
+
+def read_meta(artifact_path: str | None, roots: list[Path] | None = None, seen: set[str] | None = None) -> dict | None:
     """Les champs `_META_FIELDS` du `*_meta.json` du modèle exporté, ou None s'il a été élagué (modèle remplacé) ou n'est pas sur ce PC.
 
     Un fichier déjà lu par ce processus n'est relu que si sa date ou sa taille a changé : relire les 7 689 fichiers (57 Ko chacun, pour cinq champs)
-    prenait l'essentiel des 154 s de la vue (22/12/2026). `roots` : `artifact_roots()`, à calculer une fois pour toute une liste (2,6 ms)."""
+    prenait l'essentiel des 154 s de la vue (22/12/2026). `roots` : `artifact_roots()`, à calculer une fois pour toute une liste (2,6 ms).
+    `seen` reçoit le chemin de la fiche trouvée."""
     if not artifact_path or not artifact_path.endswith(".joblib"):
         return None
     rel = Path(artifact_path.replace("\\", "/")[: -len(".joblib")] + "_meta.json")
@@ -95,6 +131,8 @@ def read_meta(artifact_path: str | None, roots: list[Path] | None = None) -> dic
             except (OSError, ValueError):
                 return None
             known = _META[str(path)] = (stamp, {k: raw[k] for k in _META_FIELDS if k in raw})
+        if seen is not None:
+            seen.add(str(path))
         return known[1]
     return None
 
@@ -150,12 +188,16 @@ def final_models(conn: sqlite3.Connection) -> list[dict]:
     scores = trackdb.batch_best_metrics(conn, [r[0] for r in runs])
     champions = {row[0] for row in conn.execute("SELECT run_id FROM champion")}
     roots = artifact_roots()
+    store, seen = meta_store(conn), set()
+    kept = _load_known(store)
+    for path, entry in kept.items():
+        _META.setdefault(path, entry)
     out = []
     for run_id, target, horizon, started, trial_id, algo, sampler, regime, n_features, artifact, category, cfg_json in runs:
         asset, kind, benchmark = split_run_label(target)
         sc = scores.get(run_id, {})
         hold, test = sc.get("holdout", {}), sc.get("test", {})
-        meta = read_meta(artifact, roots)
+        meta = read_meta(artifact, roots, seen)
         out.append({
             "run_id": run_id, "target": target, "asset": asset, "kind": kind, "benchmark": benchmark, "horizon": int(horizon),
             "started_at": started, "trial_id": trial_id, "algo": (meta or {}).get("algo", algo),
@@ -166,6 +208,9 @@ def final_models(conn: sqlite3.Connection) -> list[dict]:
             "panel": metric_panel.panel(test), "holdout_panel": metric_panel.panel(hold),
             "suspect": suspicion.suspect_reason(hold) or suspicion.suspect_reason(test),
         })
+    found = {path: _META[path] for path in seen if path in _META}
+    if store is not None and found and found != kept:       # rien trouvé : disque des modèles absent, on garde ce qu'on savait
+        _save_known(store, found)
     return out
 
 

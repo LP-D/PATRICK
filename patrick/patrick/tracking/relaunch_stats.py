@@ -14,6 +14,8 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 
+from patrick.tracking import live_pause
+
 DECIDED = ("challenger_wins", "champion_wins")
 # 15 duels par proposition (30 avant le 01/12/2026) : sur les 259 duels tranchés des relances conseillées, seules `derived_target` (121) et
 # `overfit` (42) atteignaient 30 ; `class_balance` (11 victoires sur 16), `overconfident` (13 sur 27), `seed_check` (9 sur 23) et
@@ -186,13 +188,20 @@ def clear_live_failure(conn: sqlite3.Connection, run_id: str) -> bool:
 
 # Une note d'échec ne compte que si son modèle existe encore : un champion remplacé (run supprimé) n'a plus rien à prédire, sa note est caduque.
 LIVE_MODEL_EXISTS = "EXISTS (SELECT 1 FROM run r WHERE r.run_id = lf.run_id)"
+# En échec ces derniers jours, ou en pause (`live_pause`) : essayé tous les `RETRY_DAYS` jours seulement, il sortirait sinon du contrôle entre deux
+# essais sans que rien soit réparé. Deux jours de marge pour une passe qui ne l'atteint pas à la date prévue ; au-delà, il n'est plus prédit.
+FAILING_NOW = f"(last_at >= datetime('now', ?) OR (n >= {live_pause.PAUSE_AFTER} AND last_at >= datetime('now', ?)))"
+
+
+def _window(days: int) -> tuple[str, str]:
+    return f"-{int(days)} days", f"-{live_pause.RETRY_DAYS + 2} days"
 
 
 def recent_failure_count(conn: sqlite3.Connection, days: int = 2) -> int:
     """Modèles encore existants dont la prédiction quotidienne a échoué ces `days` derniers jours (contrôle « Prédictions en échec » de /sante)."""
     try:
-        return int(conn.execute(f"SELECT COUNT(*) FROM live_failure lf WHERE last_at >= datetime('now', ?) AND {LIVE_MODEL_EXISTS}",
-                                (f"-{int(days)} days",)).fetchone()[0])
+        return int(conn.execute(f"SELECT COUNT(*) FROM live_failure lf WHERE {FAILING_NOW} AND {LIVE_MODEL_EXISTS}",
+                                _window(days)).fetchone()[0])
     except sqlite3.Error:
         return 0
 
@@ -202,8 +211,8 @@ def lost_series(conn: sqlite3.Connection, days: int = 2) -> list[dict]:
     répandue d'abord. Dès le premier jour (la suggestion `inputs_lost`, elle, attend `MIN_FAILURES` jours) : une seule série perdue peut
     arrêter des centaines de modèles (`OJ=F`, 300 modèles, 2026-11-12)."""
     try:
-        rows = conn.execute(f"SELECT detail FROM live_failure lf WHERE reason = 'missing_columns' AND last_at >= datetime('now', ?) AND {LIVE_MODEL_EXISTS}",
-                            (f"-{int(days)} days",)).fetchall()
+        rows = conn.execute(f"SELECT detail FROM live_failure lf WHERE reason = 'missing_columns' AND {FAILING_NOW} AND {LIVE_MODEL_EXISTS}",
+                            _window(days)).fetchall()
     except sqlite3.Error:
         return []
     counts: dict[str, int] = {}
