@@ -41,6 +41,7 @@ construction -- it dilutes risk, it is not dropped from the weights.
 """
 from __future__ import annotations
 
+import bisect
 from collections.abc import Callable
 
 import numpy as np
@@ -74,23 +75,54 @@ def term_deposit_value(principal: float, rate: float, start: str, maturity: str,
     return principal * (1.0 + float(rate) * max(days, 0) / 365.0)
 
 
+def _last_position(series: pd.Series, day) -> int:
+    """Position of the last quote up to `day` (-1: none). Bisection on
+    sorted dates: filtering the whole history on each day of the valuation
+    was 99 % of its time (OP35). Unsorted dates: last row up to `day`."""
+    index = series.index
+    if index.is_monotonic_increasing:
+        return int(index.searchsorted(pd.Timestamp(day), side="right")) - 1
+    hits = np.flatnonzero(np.asarray(index <= day))
+    return int(hits[-1]) if len(hits) else -1
+
+
 def _price_at(series: pd.Series | None, day: pd.Timestamp) -> float | None:
     if series is None or series.empty:
         return None
-    s = series[series.index <= day]
-    return float(s.iloc[-1]) if len(s) else None
+    i = _last_position(series, day)
+    return float(series.iat[i]) if i >= 0 else None
 
 
-def _quote(series: pd.Series | None, day, pos: Position) -> float | None:
+class DailyQuotes:
+    """Closes of one symbol read day after day by `valuation_series`: dates
+    as integers, once, instead of pandas on each of the days x positions
+    reads. Same answer as `_quote` on the sorted series."""
+
+    def __init__(self, series: pd.Series):
+        s = series.dropna().sort_index()
+        self.empty = s.empty
+        self._dates = pd.DatetimeIndex(s.index).as_unit("ns").asi8.tolist()
+        self._closes = s.to_numpy(float).tolist()
+
+    def last(self, day, not_before: str | None) -> float | None:
+        i = bisect.bisect_right(self._dates, pd.Timestamp(day).value) - 1
+        if i < 0 or (not_before and self._dates[i] < pd.Timestamp(not_before).value):
+            return None
+        return self._closes[i]
+
+
+def _quote(series: pd.Series | DailyQuotes | None, day, pos: Position) -> float | None:
     """Last close up to `day`, unless the position traded after it (a close
     missing on the trade day: DCAM.PA on 2026-11-26): the trade price is
     then the fresher information -- None, the caller uses it."""
     if series is None or series.empty:
         return None
-    s = series[series.index <= day]
-    if not len(s) or (pos.last_trade_ts and s.index[-1] < pd.Timestamp(pos.last_trade_ts)):
+    if isinstance(series, DailyQuotes):
+        return series.last(day, pos.last_trade_ts)
+    i = _last_position(series, day)
+    if i < 0 or (pos.last_trade_ts and series.index[i] < pd.Timestamp(pos.last_trade_ts)):
         return None
-    return float(s.iloc[-1])
+    return float(series.iat[i])
 
 
 _YIELD_MEMO: dict[tuple, float | None] = {}
@@ -109,7 +141,7 @@ def _trade_yield(pos: Position) -> float | None:
     return _YIELD_MEMO[key]
 
 
-def bond_quote(pos: Position, series: pd.Series | None, day) -> tuple[float, str]:
+def bond_quote(pos: Position, series: pd.Series | DailyQuotes | None, day) -> tuple[float, str]:
     """(clean price as a fraction of nominal, its source) of a bond on `day`."""
     px = _quote(series, day, pos)
     if px is not None:
@@ -147,7 +179,7 @@ def position_value(pos: Position, series: pd.Series | None, day) -> dict:
     return {"value": pos.quantity * (price or 0.0), "price": price, "source": source, "accrued": None, "ytm": None}
 
 
-def _unit_value(pos: Position, series: pd.Series | None, day) -> float:
+def _unit_value(pos: Position, series: pd.Series | DailyQuotes | None, day) -> float:
     """Value of one unit of the position on `day` (a bond: clean price +
     accrued interest per unit of nominal)."""
     if pos.is_bond:
@@ -177,12 +209,12 @@ def valuation_series(movements: list[dict], prices: PriceProvider, start=None, e
             continue
         by_day.setdefault(days[pos], []).append(mv)
 
-    series_cache: dict[str, pd.Series | None] = {}
+    series_cache: dict[str, DailyQuotes | None] = {}
 
-    def series_of(symbol: str) -> pd.Series | None:
+    def series_of(symbol: str) -> DailyQuotes | None:
         if symbol not in series_cache:
             s = prices(symbol)
-            series_cache[symbol] = s.dropna().sort_index() if s is not None else None
+            series_cache[symbol] = DailyQuotes(s) if s is not None else None
         return series_cache[symbol]
 
     state = LedgerState()

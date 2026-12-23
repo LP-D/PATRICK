@@ -153,3 +153,18 @@ def test_aggregate_rate_exposure_weights_by_value_and_says_what_it_covers():
     exact = 3000 * (bonds.dirty_price(0.03, "2033-05-25", "2025-09-10", 0.045) / bonds.dirty_price(0.03, "2033-05-25", "2025-09-10", 0.035) - 1)
     assert bonds.rate_exposure(rows[:1], 3000, "2025-09-10")["up"] == pytest.approx(exact, rel=0.01)
     assert bonds.rate_exposure(rows[3:], 10_000, "2025-09-10") is None
+
+
+def test_the_last_quote_lookup_gives_what_the_full_scan_gave():
+    """OP35 : la recherche par dichotomie remplace le filtrage de tout l'historique, même résultat, dates hors séance comprises."""
+    days = pd.bdate_range("2024-01-01", periods=30)
+    ordered = pd.Series(np.arange(30.0) + 10, index=days)
+    for series in (ordered, ordered.sample(frac=1, random_state=1), ordered.iloc[:0]):
+        for day in pd.date_range("2023-12-28", "2024-02-20"):
+            kept = series[series.index <= day]
+            assert performance._price_at(series, day) == (float(kept.iloc[-1]) if len(kept) else None)
+            if len(series):
+                quotes = performance.DailyQuotes(series)
+                sorted_kept = kept.sort_index()
+                assert quotes.last(day, None) == (float(sorted_kept.iloc[-1]) if len(kept) else None)
+                assert quotes.last(day, "2024-02-05") == (float(sorted_kept.iloc[-1]) if len(kept) and sorted_kept.index[-1] >= pd.Timestamp("2024-02-05") else None)
