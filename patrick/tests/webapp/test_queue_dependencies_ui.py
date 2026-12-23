@@ -53,9 +53,9 @@ def test_the_hours_per_class_are_set_from_the_health_page(conn, lang, label):
     client = TestClient(app, follow_redirects=False)
     client.cookies.set("patrick_lang", lang)
     empty = client.get("/fragments/night-queue").text
-    assert label in empty and 'name="fx"' in empty and i18n.STRINGS["qb_none"][lang] in empty
+    assert label in empty and 'name="fx"' in empty and f": {i18n.STRINGS['qb_none'][lang]}<" in empty
     sent = client.post("/api/queue/budgets", data={"fx": "2,5", "futures": "", "crypto": "abc"})
     assert sent.status_code == 303 and sent.headers["location"] == "/sante#nuit"
     assert class_budget.budgets() == {"fx": 2.5}
     page = client.get("/fragments/night-queue").text
-    assert 'value="2.5"' in page and i18n.STRINGS["qb_none"][lang] not in page
+    assert 'value="2.5"' in page and f": {i18n.STRINGS['qb_none'][lang]}<" not in page
