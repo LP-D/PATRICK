@@ -202,6 +202,19 @@ def _fetch_ohlc(symbol: str, start: str) -> pd.DataFrame | None:
         return None
 
 
+def _keep_cached_history(cache: LocalCache, key: str, df: pd.DataFrame) -> pd.DataFrame:
+    """`df` complété par la copie en cache, quel que soit son âge, quand le fournisseur n'en sert plus qu'un bout. L'OHLC n'est dans aucun
+    instantané du magasin : cette copie est son seul historique. Celle de `CT=F` a été remplacée par une barre le 18/12/2026."""
+    from patrick.data.history_repair import KEEP_BARS
+
+    if not 0 < len(df) <= KEEP_BARS:
+        return df
+    stored = cache.load_dataframe(key, max_age_days=36_500)
+    if stored is None or stored.empty or stored.index[0] >= df.index[0]:
+        return df
+    return pd.concat([stored[~stored.index.isin(df.index)], df]).sort_index()
+
+
 def download_ohlc(symbol: str, start: str, fresh: bool = False) -> pd.DataFrame | None:
     """OHLC for a single symbol -- used by realized-vol estimators
     (Parkinson/GK/RS/Yang-Zhang), which only need the target, not the whole
@@ -217,6 +230,8 @@ def download_ohlc(symbol: str, start: str, fresh: bool = False) -> pd.DataFrame 
     7 jours en arrière alors que le cours de la cible était à jour, et les vols OHLC du jour, prolongées par report, étaient fausses (au moins 42 % des
     signaux des modèles qui en lisent une, du 08 au 22/12/2026).
 
+    Une réponse tronquée (`CT=F`, `CC=F` : la barre du jour seulement) s'ajoute à la copie en cache au lieu de la remplacer.
+
     Pas de second cache dans le processus : sans expiration, il rendait l'ancien cadre à l'expiration de la copie sur disque, qui était
     alors réenregistré avec une date neuve (`serve` et le worker vivent des jours).
     """
@@ -230,7 +245,9 @@ def download_ohlc(symbol: str, start: str, fresh: bool = False) -> pd.DataFrame 
         return cached
     df = _fetch_ohlc(symbol, start)
     if df is not None and not (fresh and df.empty):
-        cache.save_dataframe(cache_key, df, max_age_days=7)
+        df = _keep_cached_history(cache, cache_key, df)
+        if len(df):                                          # une réponse vide n'efface pas la copie d'avant
+            cache.save_dataframe(cache_key, df, max_age_days=7)
         return df
     if cached is None:
         return df
