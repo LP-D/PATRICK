@@ -23,6 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 from patrick.core import paths
+from patrick.core.sequences import chunked
 
 SCAN_SPLITS = ("test", "test_path", "valid")
 DEFAULT_TOP_K = 5
@@ -66,11 +67,6 @@ def _scan_where(trial_ids: list[int], exclude_splits: tuple[str, ...] | None = N
         return f"trial_id IN ({marks}) AND split NOT IN ({excl})", [*trial_ids, *exclude_splits]
     splits = ",".join("?" for _ in SCAN_SPLITS)
     return f"trial_id IN ({marks}) AND split IN ({splits})", [*trial_ids, *SCAN_SPLITS]
-
-
-def _chunks(items: list[int], size: int):
-    for start in range(0, len(items), size):
-        yield items[start:start + size]
 
 
 def _read_rows(conn: sqlite3.Connection, trial_ids: list[int], exclude_splits: tuple[str, ...] | None = None) -> pd.DataFrame:
@@ -120,9 +116,9 @@ def _export_then_delete(conn: sqlite3.Connection, run_id: str, trial_ids: list[i
     if not trial_ids:
         return out
     if dry_run:
-        out["rows"] = sum(_count_rows(conn, chunk, exclude_splits) for chunk in _chunks(trial_ids, _TRIAL_CHUNK))
+        out["rows"] = sum(_count_rows(conn, chunk, exclude_splits) for chunk in chunked(trial_ids, _TRIAL_CHUNK))
         return out
-    frames = [f for chunk in _chunks(trial_ids, _TRIAL_CHUNK) if len(f := _read_rows(conn, chunk, exclude_splits))]
+    frames = [f for chunk in chunked(trial_ids, _TRIAL_CHUNK) if len(f := _read_rows(conn, chunk, exclude_splits))]
     if not frames:
         return out
     new = pd.concat(frames, ignore_index=True)
@@ -136,7 +132,7 @@ def _export_then_delete(conn: sqlite3.Connection, run_id: str, trial_ids: list[i
         raise RuntimeError(f"archive {path} incomplète ({written} lignes relues sur {len(frame)}) : rien n'est supprimé")
     out.update(rows=len(new), path=str(path), bytes=path.stat().st_size)
     deleted = 0
-    for i, chunk in enumerate(_chunks(trial_ids, _TRIAL_CHUNK)):
+    for i, chunk in enumerate(chunked(trial_ids, _TRIAL_CHUNK)):
         where, params = _scan_where(chunk, exclude_splits)
         cur = conn.execute(f"DELETE FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE {where}", params)
         deleted += cur.rowcount

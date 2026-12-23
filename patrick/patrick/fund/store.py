@@ -85,6 +85,17 @@ def create_strategy(conn: sqlite3.Connection, name: str, wrapper: str, initial_c
     return strategy_id
 
 
+def finite_number(value, name: str) -> float:
+    """Nombre fini saisi dans un réglage, `FundError` nommant le réglage sinon (un booléen n'est pas un nombre)."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError) as exc:
+        raise FundError(f"{name} invalide : nombre attendu ({value!r})") from exc
+    if isinstance(value, bool) or not math.isfinite(out):
+        raise FundError(f"{name} invalide : nombre fini attendu")
+    return out
+
+
 def check_flat_fee(value) -> float | None:
     """Frais forfaitaire par ordre : None (frais estimés) ou un nombre fini entre 0 et `MAX_FLAT_FEE` euros."""
     if value is None or value == "":
@@ -135,19 +146,6 @@ def set_terms(conn: sqlite3.Connection, strategy_id: str, *, category: str, fee_
                      (category, flat, capital, strategy_id))
         touch_strategy(conn, strategy_id)
     return True
-
-
-def set_initial_capital(conn: sqlite3.Connection, strategy_id: str, initial_capital) -> None:
-    """Change le capital de départ d'une stratégie SANS ordre (avec des ordres, il est figé : tout l'historique en dépend)."""
-    strategy = get_strategy(conn, strategy_id)
-    if strategy is None:
-        raise FundError("stratégie introuvable")
-    capital = _check_capital(initial_capital, strategy["wrapper"])
-    if conn.execute("SELECT 1 FROM fund_order WHERE strategy_id = ? LIMIT 1", (strategy_id,)).fetchone():
-        raise FundError("capital figé : la stratégie a déjà des ordres")
-    with conn:
-        conn.execute("UPDATE fund_strategy SET initial_capital = ? WHERE strategy_id = ?", (capital, strategy_id))
-        touch_strategy(conn, strategy_id)
 
 
 def get_strategy(conn: sqlite3.Connection, strategy_id: str) -> dict | None:

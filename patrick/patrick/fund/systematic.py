@@ -31,6 +31,7 @@ from patrick.config import universe_extension as UX
 from patrick.config.schema import RunConfig
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
+from patrick.core.sequences import chunked
 from patrick.features import alpha_target
 from patrick.fund import instruments, prices, service, store
 from patrick.simulate import engine as sim_engine
@@ -510,7 +511,7 @@ def purge_rule(conn: sqlite3.Connection, rule_id: str) -> int:
             "SELECT DISTINCT position_id FROM fund_order WHERE strategy_id = ? AND substr(note, 1, ?) = ?",
             (rule["strategy_id"], len(prefix), prefix))]
         removed = 0
-        for chunk in _chunks(positions):
+        for chunk in chunked(positions):
             removed += conn.execute(
                 f"DELETE FROM fund_order WHERE strategy_id = ? AND position_id IN ({','.join('?' for _ in chunk)})",
                 (rule["strategy_id"], *chunk)).rowcount
@@ -564,11 +565,6 @@ def instrument_hint(symbol: str, groups: dict[str, str]) -> dict:
     return {"kind": "cfd", "symbol": sym}
 
 
-def _chunks(items: list, size: int = 500):
-    for i in range(0, len(items), size):
-        yield items[i:i + size]
-
-
 def _signal_segments(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, tuple[int, int]]]:
     """`{essai: {segment: (lignes, lignes avec p_up)}}`. Une requête par essai, sur l'index de la clé primaire : la requête groupée
     sur une liste d'essais faisait choisir au planificateur de SQLite un parcours de la table `prediction` (18 millions de lignes,
@@ -619,7 +615,7 @@ def available_models(conn: sqlite3.Connection, limit: int = 5000) -> list[dict]:
     run_ids = [c[1] for c in cells]
     headline: dict = {}
     dm_p: dict[str, float] = {}
-    for chunk in _chunks(run_ids):
+    for chunk in chunked(run_ids):
         headline.update(trackdb.batch_best_metrics(conn, chunk))
         marks = ",".join("?" for _ in chunk)
         # p UNILATÉRALE « le modèle fait mieux », holdout seulement : comme la sélection des fonds et la famille BH (ADR 0003).
@@ -841,7 +837,7 @@ def open_positions(conn: sqlite3.Connection, rule: dict) -> list[dict]:
         return []
     closed: set[str] = set()
     ids = [row[0] for row in opens]
-    for chunk in _chunks(ids):
+    for chunk in chunked(ids):
         closed.update(row[0] for row in conn.execute(
             f"SELECT DISTINCT position_id FROM fund_order WHERE strategy_id = ? AND action = 'close' "
             f"AND position_id IN ({','.join('?' for _ in chunk)})", (rule["strategy_id"], *chunk)))

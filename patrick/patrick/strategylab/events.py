@@ -13,8 +13,6 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from patrick.placements import loader
-
 MAX_EVENTS = 20_000
 MAX_SYMBOLS = 250            # téléchargements Yahoo seulement : des cours importés n'ont pas cette limite (voir `prices.downloads_needed`)
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.=^_\-]{0,22}$")
@@ -30,42 +28,6 @@ class EventsError(ValueError):
 
 def _pick(by_name: dict[str, str], names: tuple[str, ...]) -> str | None:
     return next((by_name[n] for n in names if n in by_name), None)
-
-
-def parse_events_csv(data: bytes, source: str = "événements.csv") -> pd.DataFrame:
-    """CSV d'événements : une colonne de symbole, une de date (les noms usuels sont reconnus), éventuellement un prix d'entrée et une cohorte.
-
-    Les lignes sans symbole valide ou sans date lisible sont écartées (le décompte est dans `df.attrs["dropped"]`)."""
-    import io
-    head = data[:4096].decode("utf-8", errors="replace").lstrip("﻿").splitlines()
-    first_line = head[0] if head else ""
-    sep = max((",", ";", "\t", "|"), key=first_line.count)
-    if first_line.count(sep) == 0:
-        raise EventsError(f"{source} : il faut au moins une colonne de symbole et une colonne de date.")
-    try:
-        raw = pd.read_csv(io.BytesIO(data), sep=sep, encoding="utf-8-sig", encoding_errors="replace", dtype=str, on_bad_lines="skip")
-    except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
-        raise EventsError(f"{source} : fichier CSV illisible ({exc}).") from exc
-    by_name = {str(c).strip().lower(): c for c in raw.columns}
-    sym_col, date_col = _pick(by_name, SYMBOL_NAMES), _pick(by_name, DATE_NAMES)
-    if sym_col is None or date_col is None:
-        raise EventsError(f"{source} : colonnes `symbol` (ou ticker) et `date` (ou published_at, trade_date…) introuvables.")
-    price_col, group_col = _pick(by_name, PRICE_NAMES), _pick(by_name, GROUP_NAMES)
-    out = pd.DataFrame({
-        "symbol": raw[sym_col].astype(str).str.strip().str.upper(),
-        "at": loader.to_dates(raw[date_col]),
-        "entry_price": loader.to_number(raw[price_col]) if price_col else float("nan"),
-        "group": raw[group_col].fillna("").astype(str).str.strip().replace("", "tous") if group_col else "tous",
-    })
-    valid = out["symbol"].str.match(SYMBOL_RE) & out["at"].notna()
-    dropped = int((~valid).sum())
-    out = out[valid].sort_values("at", kind="stable").reset_index(drop=True)
-    if out.empty:
-        raise EventsError(f"{source} : aucun événement exploitable ({dropped} lignes écartées).")
-    if len(out) > MAX_EVENTS:
-        raise EventsError(f"{source} : {len(out)} événements, au plus {MAX_EVENTS} sont acceptés.")
-    out.attrs["dropped"] = dropped
-    return out
 
 
 # ---- préréglages
@@ -132,7 +94,9 @@ def parse_symbols(text: str) -> list[str]:
 
 def parse_events_any(filename: str, data: bytes) -> pd.DataFrame:
     """Événements d'un fichier de n'importe quel format lisible (CSV, Excel, ODS) : la première feuille qui a une colonne de symbole et une
-    colonne de date. Mêmes colonnes en sortie que `parse_events_csv`."""
+    colonne de date.
+
+    Colonnes en sortie : `symbol`, `at`, `entry_price`, `group`."""
     from patrick.tabular import parse, reader
     try:
         sheets = reader.read_tables(filename, data)

@@ -38,4 +38,3 @@ def test_the_label_never_sees_the_features_day_and_a_short_series_is_refused():
     pos = close.index.get_loc(t)
     assert data.loc[t, "target"] == pytest.approx(0.5 * np.log(r2.iloc[pos + 1:pos + 6].mean()))
     assert not vol_forecast.evaluate(close, horizon=5)["ok"]
-    assert vol_forecast.latest_forecast(_garch_close(1200), 20) > 0

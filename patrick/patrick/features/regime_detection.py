@@ -30,25 +30,13 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
-from patrick.config.defaults import DEFAULT_MIN_TRAIN_FRAC, DEFAULT_N_WF_FOLDS
 from patrick.features._utils import safe_pct_change
-from patrick.validation.feasibility import (
-    FeasibilityResult,
-    is_feasible,
-    min_obs_required,
-)
 
 if TYPE_CHECKING:
     from hmmlearn.hmm import GaussianHMM
 
 ThresholdMode = Literal["quantile", "fixed"]
 REGIME_LABELS = ("calme", "normal", "stress")
-
-
-class RegimeFragmentationError(ValueError):
-    """Leve quand un regime n'a pas assez d'observations pour un walk-forward
-    statistiquement valide a l'horizon demande -- meme esprit que
-    `validation/feasibility.py` (blocage dur, jamais juste un warning)."""
 
 
 def _fit_cutoff_index(n: int, fit_end_idx: int | None) -> int:
@@ -239,36 +227,3 @@ def detect_regime(series: pd.Series, n_states: int | Literal["auto"] = "auto",
         selection_scores=selection_scores, threshold_mode=threshold_mode,
         threshold_cutoffs=cutoffs,
     )
-
-
-def check_regime_fragmentation(regime: pd.Series, horizon: int,
-                                n_wf_folds: int = DEFAULT_N_WF_FOLDS,
-                                min_train_frac: float = DEFAULT_MIN_TRAIN_FRAC,
-                                ) -> dict[str, FeasibilityResult]:
-    """Garde-fou de fragmentation (CHANTIER A) : pour CHAQUE label de regime
-    present, traite son nombre d'observations comme un `n_obs` a part
-    entiere et reutilise directement `validation/feasibility.is_feasible`
-    (meme formule ~8.33x horizon, deja auditee) -- pas un nouveau seuil
-    invente pour l'occasion. Leve `RegimeFragmentationError` (blocage dur)
-    si au moins un regime present est infaisable a cet horizon ; ne
-    retourne jamais silencieusement un warning."""
-    results: dict[str, FeasibilityResult] = {}
-    infeasible: list[str] = []
-    for label, n_obs in regime.value_counts().items():
-        required = min_obs_required(horizon, n_wf_folds, min_train_frac)
-        feasible = is_feasible(int(n_obs), horizon, n_wf_folds, min_train_frac)
-        results[label] = FeasibilityResult(
-            symbol=str(label), horizon=horizon, feasible=feasible, n_obs=int(n_obs),
-            n_obs_required=required, source="regime",
-            reason=(f"Regime '{label}' : {n_obs}j, {required}j requis pour horizon {horizon}j."),
-        )
-        if not feasible:
-            infeasible.append(str(label))
-
-    if infeasible:
-        details = ", ".join(f"{lbl} ({results[lbl].n_obs}j < {results[lbl].n_obs_required}j requis)"
-                             for lbl in infeasible)
-        raise RegimeFragmentationError(
-            f"Regime(s) trop fragmente(s) pour un walk-forward valide a horizon={horizon}j : {details}"
-        )
-    return results

@@ -244,7 +244,6 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
         "tiny p-value with a 0.1% gain has no practical interest. The Bonferroni p-value over all orders is a sensitivity check. With "
         "\"Volatility\" the test is on |return|."),
     "exp_granger_dir": _s("{a} → {b}", "{a} → {b}"),
-    "exp_granger_lag": _s("meilleur décalage", "best lag"),
     "exp_v_predictive": _s("pouvoir prédictif", "predictive"),
     "exp_v_not_predictive": _s("aucun pouvoir prédictif", "not predictive"),
     "exp_coint_title": _s("Cointégration", "Cointegration"),
@@ -359,7 +358,6 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     "batch_rec_name": _s("Runs conseillés", "Recommended runs"),
     "batch_rec_desc": _s("Le meilleur réentraînement du conseiller, 50 cibles par clic : jamais relancées d'abord, pires résultats deux fois plus souvent.",
                          "The advisor's best retraining, 50 targets per click: never relaunched first, worst results twice as often."),
-    "batch_n_targets": _s("{n} cible(s)", "{n} target(s)"),
     "batch_n_pairs": _s("{pairs} couple(s) cible × horizon · {n} cible(s)", "{pairs} target × horizon pair(s) · {n} target(s)"),
     "batch_rec_meta": _s("Analyse à la demande", "Analysed on demand"),
     "batch_nothing": _s("Rien à lancer", "Nothing to launch"),
