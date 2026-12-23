@@ -16,6 +16,12 @@
 {{ metric(t('earn_k_snap'), summary.n_snapshots, t('earn_k_snap_rel'), "neutral") }}
 </div>
 
+<section class="card" id="earn-mine-card">
+<h2>{{ t('earn_mine_title') }}</h2>
+{{ lazy_block('/fragments/earn-mine', 3, t('sb_loading'), t('lazy_retry')) }}
+<p id="earn-mine-status" role="status" aria-live="polite" data-keep></p>
+</section>
+
 <section class="card">
 <h2>{{ t('earn_paste_title') }}</h2>
 <form id="earn-paste" autocomplete="off">

@@ -120,6 +120,22 @@
         }).catch(function (e) { btn.disabled = false; fail("earn-snapshot-status", e); });
     }
 
+    function onMine(btn) {
+        btn.disabled = true;
+        post("/api/earnings/personal").then(function () {
+            return poll("personal", function (s) { say("earn-mine-status", fmt(I.earn_mine_running, { done: s.done, total: s.total })); });
+        }).then(function (res) {
+            return fetch("/fragments/earn-mine", { credentials: "same-origin" }).then(function (r) { return r.text(); }).then(function (html) {
+                var host = $("earn-mine-card").querySelector(".lazy-block");
+                host.innerHTML = html;
+                announce(host);
+                var failed = res.failed || [];
+                say("earn-mine-status", fmt(I.earn_mine_done, { n: res.dated || 0, total: res.symbols || 0 })
+                    + (failed.length ? " " + fmt(I.earn_process_failed, { names: failed.join(", ") }) : ""));
+            });
+        }).catch(function (e) { btn.disabled = false; fail("earn-mine-status", e); });
+    }
+
     // ------------------------------------------------------------------------------------------------- bibliothèque
     function enabledMap() { try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { return {}; } }
     function saveEnabled(map) { try { localStorage.setItem(STORE, JSON.stringify(map)); } catch (e) { /* stockage indisponible : réglage non mémorisé */ } }
@@ -192,6 +208,7 @@
         if (force) { runCard(force.closest(".earn-card"), true); return; }
         var id = (t.closest && t.closest("button")) ? t.closest("button").id : "";
         if (id === "earn-snapshot") onSnapshot($(id));
+        else if (id === "earn-mine-refresh") onMine($(id));
         else if (id === "earn-recompute") onRecompute($(id));
         else if (id === "earn-compute-all") computeAll($(id));
         else if (id === "earn-ledger-run") {

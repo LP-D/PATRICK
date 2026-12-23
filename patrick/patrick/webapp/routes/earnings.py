@@ -15,7 +15,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from patrick.core.clock import local_now
-from patrick.earnings import consensus, parse, pipeline, schedule, service, store
+from patrick.earnings import (
+    consensus,
+    parse,
+    personal,
+    pipeline,
+    schedule,
+    service,
+    store,
+)
 from patrick.earnings.config import DEFAULT, RETURN_MODELS, TESTS, EarningsConfig
 from patrick.earnings.panel import Scope, load_panel
 from patrick.earnings.studies import (
@@ -34,7 +42,7 @@ WARN_FLAGS = ("introuvable", "nom différent", "ambigu", "symbole inconnu de Yah
 _SYMBOL = re.compile(r"^[A-Za-z0-9.^=\-_]{1,20}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_TEXT = 60_000
-JOB_KINDS = ("parse", "process", "snapshot", "recompute")
+JOB_KINDS = ("parse", "process", "snapshot", "recompute", "personal")
 
 _lock = threading.Lock()
 
@@ -198,6 +206,18 @@ def register(app: FastAPI, templates, i18n_context) -> None:
 
         return {"started": _start("snapshot", work), "symbols": len(symbols)}
 
+    @app.post("/api/earnings/personal")
+    def api_personal():
+        """Dates à venir des titres détenus (IM40), relues chez Yahoo à la demande."""
+        def work(progress):
+            conn = conn_factory()
+            try:
+                return personal.refresh(conn, provider_factory(), local_now().date(), progress)
+            finally:
+                conn.close()
+
+        return {"started": _start("personal", work)}
+
     @app.post("/api/earnings/recompute")
     def api_recompute():
         conn = conn_factory()
@@ -283,6 +303,15 @@ def register(app: FastAPI, templates, i18n_context) -> None:
             it["flag_view"] = [{"text": f, "warn": f in WARN_FLAGS} for f in it["flags"]]
             it["warn"] = any(f["warn"] for f in it["flag_view"])
         return templates.TemplateResponse(request, "_earn_confirm.html", {"items": items, "batch": meta, **i18n_context(request)})
+
+    @app.get("/fragments/earn-mine")
+    def frag_mine(request: Request):
+        conn = conn_factory()
+        try:
+            cal = personal.calendar(conn, local_now().date())
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_earn_mine.html", {"cal": cal, "days": personal.HORIZON_DAYS, **i18n_context(request)})
 
     @app.get("/fragments/earn-week")
     def frag_week(request: Request, batch: int):

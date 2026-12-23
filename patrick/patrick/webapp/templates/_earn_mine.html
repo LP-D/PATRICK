@@ -1,0 +1,27 @@
+{# Fragment `/fragments/earn-mine` (IM40) : annonces à venir des titres détenus dans les comptes réels. #}
+{% if not cal.held %}
+<p class="hint">{{ t('earn_mine_none') }} <a href="/patrimoine">{{ t('earn_mine_wealth') }}</a></p>
+{% else %}
+{% if cal.rows %}
+<div class="table-wrap"><table class="data-table">
+    <thead><tr><th scope="col">{{ t('earn_mine_when') }}</th><th scope="col">{{ t('earn_w_title') }}</th><th scope="col">{{ t('earn_mine_moment') }}</th>
+        <th scope="col" class="num">{{ t('earn_mine_eps') }}</th></tr></thead>
+    <tbody>
+    {% for r in cal.rows %}
+    <tr>
+        <td class="nowrap">{{ r.ann_date }}<br><span class="hint">{{ t('earn_mine_in', n=r.days_left) if r.days_left else t('earn_mine_today') }}</span></td>
+        <td><a href="/resultats/titre/{{ r.symbol | urlencode }}">{{ r.name or (r.symbol | iname) }}</a><br><span class="hint">{{ r.symbol }}</span></td>
+        <td>{{ t('earn_timing_' ~ (r.timing | lower)) }}{% if r.uncertain %} <span class="status-badge status-warning" title="{{ r.reason }}">{{ t('earn_mine_uncertain') }}</span>{% endif %}</td>
+        <td class="num">{{ r.eps_estimate | num(2) if r.eps_estimate is not none else '—' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+{% else %}
+<p class="hint">{{ t('earn_mine_empty', n=days) }}</p>
+{% endif %}
+{% if cal.without_date %}
+<p class="hint">{{ t('earn_mine_without') }} {% for s in cal.without_date %}<a href="/resultats/titre/{{ s | urlencode }}">{{ s | iname }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{% endif %}
+<p class="earn-row"><button type="button" class="btn-secondary" id="earn-mine-refresh">{{ t('earn_mine_refresh') }}</button></p>
+{% endif %}
