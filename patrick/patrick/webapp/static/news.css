@@ -1,0 +1,2 @@
+/* Page /news : la liste des communiqués porte des titres longs, elle reste dans sa carte à 320 px. */
+#news-cmp-doc { min-width: 0; max-width: 100%; }

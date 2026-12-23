@@ -6,7 +6,7 @@
 {% else %}
 <form class="link-seg news-toolbar" data-news-compare="/fragments/news-compare" autocomplete="off">
     <label for="news-cmp-doc">{{ t('news_cmp_label') }}</label>
-    <select id="news-cmp-doc" name="doc" style="max-width: 100%">
+    <select id="news-cmp-doc" name="doc">
     {% for p in pairs %}<option value="{{ p.new.item_id }}">{{ p.source | replace('rss:', '') }} · {{ t('news_cmp_kind_' ~ p.kind) }} · {{ p.new.day }} / {{ p.old.day }}</option>{% endfor %}
     </select>
     <button type="submit" class="btn-secondary">{{ t('news_cmp_run') }}</button>

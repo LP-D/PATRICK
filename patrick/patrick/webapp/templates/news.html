@@ -5,6 +5,7 @@
 {# Page /news : le cadre (titre, chiffres de tête, fenêtre, bouton) s'affiche tout de suite ; les tableaux arrivent par
    fragments (`static/lazy.js`), l'étude d'événement seulement au clic. #}
 {% block content %}
+<link rel="stylesheet" href="{{ asset('news.css') }}">
 <h1 class="page-title">{{ t('news_title') }}
     {{ help_icon('news_point_in_time', t('gl_t_news_point_in_time'), t('glossary_open_aria', term=t('gl_t_news_point_in_time'))) }}
 </h1>

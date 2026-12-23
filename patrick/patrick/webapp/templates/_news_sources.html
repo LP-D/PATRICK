@@ -9,7 +9,7 @@
     r.source | e,
     r.n_items,
     r.lag_label if r.lag_label else '—',
-    ('%.0f %%' | format(r.repeat_share * 100)) if r.repeat_share is not none else '—',
+    r.repeat_share | num(0, unit='%', scale=100),
     r.n_stale,
     r.n_set_aside,
 ]) %}

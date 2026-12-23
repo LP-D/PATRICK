@@ -16,7 +16,7 @@
     r.n_events,
     r.n_scored,
     score_cell,
-    ('%+.2f' | format(r.event_mean_score)) if r.event_mean_score is not none else '—',
+    r.event_mean_score | num(2, signed=true),
     ('%.0f %%' | format(r.share_positive * 100)) if r.share_positive is not none else '—',
     ('%.2f' | format(r.mean_novelty)) if r.mean_novelty is not none else '—',
     r.last_known_at,
