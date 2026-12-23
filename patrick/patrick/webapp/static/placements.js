@@ -334,7 +334,12 @@
         };
     }
 
-    var api = { liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
+    // Un résultat d'outil n'est valable que pour l'analyse qui l'a produit (même identifiant d'allocation, autre profil après une relance).
+    function toolOwner(id, result) { return id + "|" + ((result && result.generated_at) || ""); }
+    // Curseur de la rente : jusqu'à 1 % du capital par mois, arrondi à la centaine.
+    function rentMax(values) { return Math.max(100, Math.ceil(values.capital / 10000) * 100); }
+
+    var api = { toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
                 maxVolOf: maxVolOf, scatterSvg: scatterSvg, esc: esc, countRateLines: countRateLines, returnsFromGrowth: returnsFromGrowth,
                 quantile: quantile, moments: moments, normPdf: normPdf, normInv: normInv, histogram: histogram, monthlyTable: monthlyTable,
                 rolling: rolling, distSvg: distSvg, qqSvg: qqSvg, barsSvg: barsSvg };
@@ -1203,7 +1208,8 @@
     // Chaque outil garde ses réglages et son dernier résultat dans `state.tools` : un nouveau rendu de la page ne les perd pas.
     state.tools = {};
     function toolState(name, defaults) {
-        if (state.tools.owner !== state.id) state.tools = { owner: state.id };                  // un autre jeu de données : réglages neufs
+        var owner = toolOwner(state.id, state.result);
+        if (state.tools.owner !== owner) state.tools = { owner: owner };                        // autre jeu de données ou nouvelle analyse : réglages neufs
         var s = state.tools[name] = state.tools[name] || { open: false, values: {}, out: null, sig: null, error: null };
         Object.keys(defaults).forEach(function (k) { if (s.values[k] === undefined) s.values[k] = defaults[k]; });
         return s;
@@ -1211,7 +1217,7 @@
 
     // `fields` : [clé, libellé, {range, min, max, step, show}] ; `live` : un tirage réduit pendant le glissement, le calcul complet au relâchement.
     function toolCard(name, chosen, spec) {
-        var s = toolState(name, spec.defaults), sig = state.id + "|" + chosen.id + "|" + (spec.centred ? state.sel.centering : "");
+        var s = toolState(name, spec.defaults), sig = toolOwner(state.id, state.result) + "|" + chosen.id + "|" + (spec.centred ? state.sel.centering : "");
         var status = h("p", { class: "hint", "data-keep": "", role: "status" }), out = h("div", {});
         function paint() {
             clear(out);
@@ -1224,14 +1230,22 @@
             return call("POST", "/api/placements/datasets/" + encodeURIComponent(state.id) + "/tools/" + name, body)
                 .then(function (o) { s.out = o; s.error = null; s.sig = sig; }, function (e) { s.error = e.message; s.sig = null; }).then(paint);
         });
+        var limits = [];                                          // curseurs dont le maximum dépend d'un autre réglage
         function ask(exact) { if (exact || spec.live) { if (exact && !s.out) status.textContent = t("pl_tool_wait"); run(exact); } }
         var inputs = spec.fields.map(function (f) {
             var key = f[0], o = f[2], show = o.show || function (v) { return fmt(v, 0); };
             var label = h("output", { class: "pl-out", text: show(s.values[key]) });
-            function read(e) { var v = parseFloat(e.target.value); if (!isFinite(v)) return false; s.values[key] = Math.max(o.min, Math.min(o.max, v)); label.textContent = show(s.values[key]); return true; }
-            var input = h("input", { type: o.range ? "range" : "number", class: o.range ? "pl-range" : "pl-input", min: String(o.min), max: String(o.max), step: String(o.step), value: String(s.values[key]), "aria-label": t(f[1]),
+            function read(e) { var v = parseFloat(e.target.value); if (!isFinite(v)) return false; s.values[key] = Math.max(o.min, Math.min(o.maxOf ? o.maxOf(s.values) : o.max, v)); label.textContent = show(s.values[key]); limits.forEach(function (f) { f(); }); return true; }
+            var input = h("input", { type: o.range ? "range" : "number", class: o.range ? "pl-range" : "pl-input", min: String(o.min), max: String(o.maxOf ? o.maxOf(s.values) : o.max), step: String(o.step), value: String(s.values[key]), "aria-label": t(f[1]),
+                style: o.range ? "min-width:0;flex:1 1 120px" : null,
                 oninput: function (e) { if (o.range && read(e)) ask(false); }, onchange: function (e) { if (read(e)) ask(true); else e.target.value = s.values[key]; } });
-            return h("label", { class: "pl-label" }, [t(f[1]), o.range ? h("span", { class: "pl-range-row" }, [input, label]) : input]);
+            if (o.maxOf) limits.push(function () {
+                var max = o.maxOf(s.values);
+                input.max = String(max);
+                if (s.values[key] > max) { s.values[key] = max; label.textContent = show(max); }
+                input.value = String(s.values[key]);
+            });
+            return h("label", { class: "pl-label", style: "min-width:0;max-width:100%" }, [t(f[1]), o.range ? h("span", { class: "pl-range-row" }, [input, label]) : input]);
         });
         var box = h("details", { class: "adv", ontoggle: function () { s.open = box.open; if (box.open && s.sig !== sig) ask(true); } }, [
             h("summary", { class: "adv-summary", text: t(spec.title) }), h("div", { class: "pl-row" }, inputs), status, out, hint(t(spec.note))]);
@@ -1343,7 +1357,6 @@
         var c = r.contributions || {}, pr = chosen.projection[state.sel.centering] || chosen.projection.prudent;
         var capital = Math.max(1000, Math.round(((pr && pr.net && pr.net.p50) || c.initial || 100000) / 1000) * 1000);
         var months = function (v) { return t("pl_fan_month", { n: v }); }, years = function (v) { return t("pl_fan_year", { n: v }); };
-        var wd = toolState("withdrawal", { capital: capital });
         return h("div", { class: "card pl-card", id: "pl-tools" }, [h("h3", { text: t("pl_tools_h") }), hint(t("pl_tools_hint", { p: objectiveName(chosen.objective) + " · " + capName(chosen.cap) })),
             toolCard("saving", chosen, { title: "pl_tool_saving", note: "pl_tool_saving_note", live: true, centred: true, draw: drawSaving,
                 defaults: { initial: c.initial || 0, monthly: c.monthly || 0, years: r.params.horizon_years },
@@ -1353,7 +1366,7 @@
             toolCard("withdrawal", chosen, { title: "pl_tool_wd", note: "pl_tool_wd_note", live: true, centred: true, draw: drawWithdrawal,
                 defaults: { capital: capital, monthly: Math.max(10, Math.round(capital * 0.04 / 120) * 10), inflation: state.sel.infl, years: 25 },
                 fields: [["capital", "pl_wd_capital", { min: 1, max: 1e9, step: 1000 }],
-                         ["monthly", "pl_wd_monthly", { range: true, min: 0, max: Math.max(100, Math.ceil(wd.values.capital / 100 / 100) * 100), step: 10, show: eur }],
+                         ["monthly", "pl_wd_monthly", { range: true, min: 0, maxOf: rentMax, step: 10, show: eur }],
                          ["inflation", "pl_inflation", { range: true, min: 0, max: 10, step: 0.1, show: function (v) { return fmt(v, 1) + " %"; } }],
                          ["years", "pl_wd_years", { range: true, min: 5, max: 40, step: 1, show: years }]] }),
             toolCard("lump", chosen, { title: "pl_tool_ls", note: "pl_tool_ls_note", live: false, centred: false, draw: drawLump,

@@ -139,3 +139,6 @@ console.log("placements.test.js : euros d'aujourd'hui OK");
     assert.equal(asked.length, 3);
     console.log("placements.test.js : réglage en direct OK");
 }
+assert.notEqual(P.toolOwner("ds", { generated_at: "2026-01-01" }), P.toolOwner("ds", { generated_at: "2026-01-02" }));      // relance : réglages neufs
+assert.equal(P.rentMax({ capital: 25000 }), 300);
+assert.equal(P.rentMax({ capital: 500000 }), 5000);                                                                             // suit le capital saisi

@@ -13,6 +13,7 @@ import argparse
 import json
 from collections.abc import Callable
 from functools import partial
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -60,7 +61,7 @@ def out_of_sample(R: pd.DataFrame, cash: str, fn: Callable, cap: float = 1.0, mi
         held.append(w.to_numpy())
     p = pd.concat(parts)
     excess = p - R.loc[p.index, cash]
-    turnover = [0.5 * np.abs(b - a).sum() for a, b in zip(held, held[1:], strict=False)]
+    turnover = [0.5 * np.abs(b - a).sum() for a, b in pairwise(held)]
     return {"cagr": optimize.cagr(p), "vol": float(p.std() * np.sqrt(FREQ)), "sharpe": float(excess.mean() / max(excess.std(), 1e-12) * np.sqrt(FREQ)),
             "cdar": optimize.cdar(p.to_numpy()), "max_dd": optimize.mdd_series(p), "turnover": float(np.mean(turnover)) if turnover else 0.0,
             "months": len(p)}
