@@ -27,7 +27,7 @@
 {% endif %}
 <p class="hint">{% if budget.budget %}{{ t('nq_budget', u=budget.used, b=budget.budget) }}{% else %}{{ t('nq_budget_off') }}{% endif %}</p>
 {# IM25 : heures de calcul par semaine et par classe d'actifs (`system/class_budget.py`) ; vide = sans limite #}
-<details class="nq-classes"{% if limited %} open{% endif %}>
+<details class="nq-classes">
   <summary>{{ t('qb_title') }}{% if not limited %} : {{ t('qb_none') }}{% endif %}</summary>
   <p class="hint">{{ t('qb_help') }}</p>
   <form method="post" action="/api/queue/budgets">
@@ -38,8 +38,8 @@
           {% for c in classes %}
           <tr><td>{{ t('mkt_' ~ c.key) }}</td>
             <td class="n pk-mono{{ ' neg' if c.limit is not none and c.used >= c.limit else '' }}">{{ c.used | num(1) }}</td>
-            <td class="n"><input type="number" name="{{ c.key }}" min="0" max="168" step="0.5" inputmode="decimal" style="width: 6em"
-                                 value="{{ '%g' | format(c.limit) if c.limit is not none else '' }}" aria-label="{{ t('qb_limit') }} · {{ t('mkt_' ~ c.key) }}"></td></tr>
+            <td class="n"><input type="number" name="{{ c.key }}" min="0" max="168" step="0.5" inputmode="decimal"
+                                 value="{{ '' if c.limit is none else c.limit if c.limit % 1 else c.limit | int }}" aria-label="{{ t('qb_limit') }} · {{ t('mkt_' ~ c.key) }}"></td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -49,7 +49,7 @@
 </details>
 {# OP16 : entraînement suspendu pendant que quelqu'un se sert du PC ; vide = désactivé #}
 <form method="post" action="/api/queue/quiet" class="nq-quiet">
-  <label>{{ t('qa_label') }} <input type="number" name="minutes" min="1" max="240" step="1" inputmode="numeric" style="width: 6em" value="{{ quiet or '' }}"></label>
+  <label>{{ t('qa_label') }} <input type="number" name="minutes" min="1" max="240" step="1" inputmode="numeric" value="{{ quiet or '' }}"></label>
   <p class="hint">{{ t('qa_help') }}</p>
   <label>{{ t('qp_label') }} <select name="night_passes"><option value="1"{% if night_passes == 1 %} selected{% endif %}>1</option><option value="2"{% if night_passes == 2 %} selected{% endif %}>2</option></select></label>
   <p class="hint">{{ t('qp_help') }}</p>
