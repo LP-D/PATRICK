@@ -9,6 +9,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from collections.abc import Iterator
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
@@ -116,10 +117,10 @@ def get_json(url: str, params: dict, *, session=requests, timeout: float = 60, a
 
 # ------------------------------------------------------------------------------------------------------ un seul téléchargement
 @contextlib.contextmanager
-def single_flight(key: str, timeout_s: float | None = None) -> Iterator[None]:
+def single_flight(key: str, timeout_s: float | None = None, folder: Path | None = None) -> Iterator[None]:
     """Un seul fil, tous processus confondus, télécharge `key` à la fois. Les autres attendent : à l'entrée du bloc ils relisent le cache, que
     le premier vient d'écrire. Au bout du délai on entre quand même : un téléchargement en double vaut mieux qu'un blocage."""
-    folder = paths.cache_dir() / "locks"
+    folder = folder or paths.cache_dir() / "locks"
     lock = file_lock(folder / f"{re.sub(r'[^A-Za-z0-9._=-]', '_', key)}.lock", timeout_s=FLIGHT_TIMEOUT_S if timeout_s is None else timeout_s, poll_s=0.1)
     try:
         lock.__enter__()
