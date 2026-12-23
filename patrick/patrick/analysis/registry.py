@@ -19,6 +19,7 @@ from patrick.analysis import (
     sec_predict,
     sec_regimes,
     sec_robust,
+    sec_tests,
 )
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx
@@ -41,6 +42,7 @@ SECTIONS: dict[str, Callable[[Ctx], dict]] = {
     "features": sec_meta.features,
     "trials": sec_meta.trials,
     "robustness": sec_robust.robustness,
+    "extra_tests": sec_tests.extra_tests,
     "holdout_live": sec_meta.holdout_live,
     "paths": sec_meta.paths,
     "notes": sec_meta.notes,

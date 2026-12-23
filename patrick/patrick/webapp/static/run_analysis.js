@@ -401,4 +401,32 @@
         }
     };
 
+    // ---------------------------------------------------------------- tests complémentaires (lot J, 2026-12-23) : informatifs, aucun ne décide d'un duel
+    function why(d) { return PK.empty(T("ra_xt_no_" + (d && d.reason || "unknown"))); }
+    function murphyChart(mu) {
+        var top = Math.max.apply(null, mu.score_a.concat(mu.score_b)) * 1.1 || 1;
+        var P = PK.plot({ w: 500, h: 280, x: { type: "linear", domain: [0, 1], fmt: function (v) { return num(v, 1); }, label: T("ra_xt_mu_x") }, y: { domain: [0, top], fmt: function (v) { return num(v, 2); }, label: T("ra_xt_mu_y") }, title: T("ra_xt_mu") });
+        PK.line(P, mu.theta, mu.score_a, { color: "var(--brand)", width: 1.8 });
+        PK.line(P, mu.theta, mu.score_b, { color: "var(--warn)", width: 1.8, dash: "6 3" });
+        PK.hover(P, function (xv) { var i = nearestIdx(mu.theta, xv); return i < 0 ? null : [T("ra_xt_mu_t", { t: num(mu.theta[i], 2) }), T("ra_xt_champion") + " " + num(mu.score_a[i], 4), T("ra_xt_rival") + " " + num(mu.score_b[i], 4)]; }, function (xv) { return mu.theta[nearestIdx(mu.theta, xv)]; });
+        return h("div", {}, [P.node, PK.legend([{ color: "var(--brand)", label: T("ra_xt_champion"), line: true }, { color: "var(--warn)", label: T("ra_xt_rival"), line: true }]), PK.info(T("ra_xt_mu_" + mu.verdict))]);
+    }
+    RA.render.extra_tests = function (m, d) {
+        var p = d.pair, c = d.crps;
+        if (p.available) {
+            var known = p.encompassing.some(function (r) { return isNum(r.p_value); });
+            m.appendChild(titled(T("ra_xt_enc"), h("div", {}, [PK.table([T("ra_xt_rival"), T("ra_sc_t_n"), T("ra_xt_brier_champion"), T("ra_xt_brier_rival"), T("ra_xt_weight"), "p", T("ra_xt_p_holm")],
+                p.encompassing.map(function (r) { return [r.run_id, int(r.n), num(r.brier_champion, 4), num(r.brier_rival, 4), pct(r.weight, 0), isNum(r.p_value) ? PK.pval(r.p_value) : T("ra_xt_unmeasurable"), PK.pval(r.p_holm)]; }), { num: [1, 2, 3, 4, 5, 6] }),
+                known ? null : PK.info(T("ra_xt_blocks", { n: p.min_blocks, h: p.horizon }))]), T("ra_xt_enc_hint")));
+            if (p.murphy && p.murphy.verdict) m.appendChild(titled(T("ra_xt_mu_h", { run: p.murphy_run }), murphyChart(p.murphy), T("ra_xt_mu_hint")));
+        } else m.appendChild(titled(T("ra_xt_enc"), why(p), T("ra_xt_enc_hint")));
+        if (c.reason !== "not_value") {
+            var body = !c.available ? why(c) : (!c.measurable ? PK.info(T("ra_xt_crps_wait", { n: int(c.n), need: int(c.min_blocks * d.horizon) })) : h("div", { class: "metric-grid ra-kpis" }, [
+                PK.kpi("CRPS", PK.spct(c.crps, 2).replace("+", ""), T("ra_xt_crps_n", { n: int(c.n) }), "neutral"),
+                PK.kpi(T("ra_xt_crps_ref"), PK.spct(c.crps_history, 2).replace("+", ""), T("ra_xt_crps_ref_sub"), "neutral"),
+                PK.kpi(T("ra_xt_crps_skill"), PK.spct(c.skill, 1), T("ra_xt_crps_skill_sub"), "neutral")]));
+            m.appendChild(titled(T("ra_xt_crps"), body, T("ra_xt_crps_hint")));
+        }
+    };
+
 })();

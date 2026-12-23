@@ -40,7 +40,7 @@ _ML_SCRIPTS = ("analysis_kit.js", "analysis_loader.js", "run_analysis.js", "run_
 _RL_SCRIPTS = ("analysis_kit.js", "analysis_loader.js", "rl_analysis.js")
 
 ML_SECTIONS = ("overview", "guide", "protocol", "timeline", "rolling", "scatter", "confusion", "calibration", "folds", "equity", "errors", "regimes",
-               "features", "trials", "robustness", "holdout_live", "paths", "notes")
+               "features", "trials", "robustness", "extra_tests", "holdout_live", "paths", "notes")
 RL_SECTIONS = rl_sections.SECTIONS
 
 
