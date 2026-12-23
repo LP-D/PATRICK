@@ -259,7 +259,8 @@ class DataStore:
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
         return entries[-1]["snapshot_id"] if entries else None
 
-    def load(self, key: str, snapshot_id: str | None = None) -> pd.DataFrame:
+    def load(self, key: str, snapshot_id: str | None = None, columns: list[str] | None = None) -> pd.DataFrame:
+        """`columns` : seulement ces colonnes, sans décoder les autres (OP12 : 12,6 ms → 4,6 ms pour une colonne sur les vrais tableaux)."""
         entries = self._read_index_shared().get(key, {}).get("snapshots", [])
         # Kept in French: these messages are interpolated verbatim into
         # webapp/app.py's French HTTPException detail (f"Données de la
@@ -271,10 +272,24 @@ class DataStore:
             (e for e in entries if e["snapshot_id"] == snapshot_id), None)
         if entry is None:
             raise FileNotFoundError(f"Snapshot '{snapshot_id}' introuvable pour la clé '{key}'.")
-        df = pd.read_parquet(entry["path"])
+        df = pd.read_parquet(entry["path"], columns=columns)
         df.attrs["snapshot_id"] = entry["snapshot_id"]
         df.attrs["data_hash"] = entry["content_hash"]
         return df
+
+    def load_price(self, symbol: str) -> pd.Series:
+        """Les cours de `raw_<symbol>` lus seuls : la colonne du symbole, sinon `Close`, sinon la première."""
+        import pyarrow.parquet as pq
+
+        from patrick.data.sources.yfinance_source import clean_symbol
+
+        key = f"raw_{symbol}"
+        entry = self.latest_entry(key)
+        if entry is None:
+            raise FileNotFoundError(f"Aucun snapshot pour la clé '{key}'.")
+        names = pq.read_schema(entry["path"]).names
+        column = next((c for c in (clean_symbol(symbol), "Close") if c in names), names[0])
+        return self.load(key, entry["snapshot_id"], columns=[column])[column].dropna()
 
     def history_span(self, key: str) -> tuple[int, pd.Timestamp | None] | None:
         """`(nombre de lignes, première date)` de la dernière version de `key`, ou `None` si elle n'existe pas : lus dans l'index (`rows`, `date_min`, notés à
