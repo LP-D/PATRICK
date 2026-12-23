@@ -12,7 +12,7 @@ Recherche sur le VIX, menée avant l'application. Le pipeline actuel vit dans le
 ## Lancer le notebook maître
 
 1. L'ouvrir dans VS Code et choisir le noyau de `patrick/.venv`.
-2. Cliquer sur **Tout exécuter**. Aucune clé ni saisie n'est nécessaire, seulement une connexion Internet au premier lancement.
+2. Cliquer sur **Tout exécuter**. Aucune clé ni saisie n'est nécessaire, seulement une connexion Internet au premier lancement. Le profil `rapide` a pris 43 minutes ; compter davantage si le PC est occupé.
 
 Le profil `rapide` est celui des résultats enregistrés. Le profil `complet` (variable `PROFIL` dans la première cellule de code, ou variable
 d'environnement `VIX_PROFIL`) élargit l'univers et les grilles ; il demande plusieurs heures.

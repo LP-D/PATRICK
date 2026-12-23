@@ -26,7 +26,7 @@ C:\Users\leonp\PATRICK\              <- racine git (outer)
 ├── app\                             <- installeur Windows (Installer.bat/.ps1, icône)
 ├── design-system\patrick\           <- système de design (MASTER.md, recherches v4)
 ├── docs\                            <- toute la documentation (index.md, ADR, ops, cours, ARCHITECTURE, METHODOLOGY)
-├── notebooks\                       <- carnets Jupyter (production, validation, archive)
+├── notebooks\                       <- notebook maître de la recherche VIX et ses références
 └── patrick\                         <- racine du package Python (inner)
     ├── patrick\                     <- code source (import patrick...), voir §3
     ├── tests\                       <- suite pytest, un dossier par domaine (golden\ et js\ à part)
