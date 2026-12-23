@@ -42,7 +42,57 @@ def clean_symbol(ticker: str) -> str:
     return _clean_col(ticker)
 
 
+OVERLAP_DAYS = 40                            # fenêtre redemandée à chaque lot (OP10)
+COPY_MAX_AGE_DAYS = 7                        # un historique complet est retéléchargé au moins une fois par semaine
+MIN_OVERLAP_BARS = 10
+OVERLAP_RTOL = 5e-6                          # le bruit de Yahoo d'une requête à l'autre (`store.NOISE_RTOL`)
+
+
+def _same_history(copy: pd.Series, recent: pd.Series, since: pd.Timestamp) -> bool:
+    """Les barres redemandées sont-elles celles de la copie (dates et valeurs) ? La dernière barre de la copie, prise en séance, ne compte
+    pas. Un dividende ou une division change tout ce qui le précède : le recouvrement le voit."""
+    old = copy[copy.index >= since].iloc[:-1]
+    if len(old) < MIN_OVERLAP_BARS or not len(recent) or recent.index[-1] < copy.index[-1]:
+        return False
+    new = recent[recent.index <= old.index[-1]]
+    return old.index.equals(new.index) and bool(((new - old).abs() <= OVERLAP_RTOL * old.abs()).all())
+
+
 def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
+    """Clôtures d'un lot. Une série dont l'historique complet a été téléchargé depuis moins de `COPY_MAX_AGE_DAYS` jours n'est redemandée que
+    sur `OVERLAP_DAYS` jours ; si ces barres diffèrent de la copie, son historique entier est retéléchargé. Les demandes courtes
+    (bandeau des variations) vont toujours directement au fournisseur."""
+    since = pd.Timestamp(utc_now().date()) - pd.Timedelta(days=OVERLAP_DAYS)
+    if pd.Timestamp(start) > since - pd.Timedelta(days=365):
+        return _full_batch(tickers, start)
+    cache, names = LocalCache(), sorted(set(tickers))
+    copies = {}
+    for t in names:
+        kept = cache.load_dataframe(f"batch_{_clean_col(t)}_{start}", max_age_days=COPY_MAX_AGE_DAYS)
+        if kept is not None:
+            copies[t] = kept.iloc[:, 0]
+    known = list(copies)
+    recent = _full_batch(known, str(since.date()))
+    out: dict[str, pd.Series] = {}
+    for t in known:
+        col = _clean_col(t)
+        bars = recent[col].dropna() if col in recent.columns else pd.Series(dtype=float)
+        if _same_history(copies[t], bars, since):
+            out[col] = pd.concat([copies[t][copies[t].index < since], bars[bars.index >= since]])
+    full = _full_batch([t for t in names if _clean_col(t) not in out], start)
+    for col in full.columns:
+        out[col] = full[col].dropna()
+        if len(out[col]) > MIN_OVERLAP_BARS:
+            cache.save_dataframe(f"batch_{col}_{start}", out[col].to_frame(), max_age_days=COPY_MAX_AGE_DAYS)
+    columns = [c for c in dict.fromkeys(_clean_col(t) for t in names) if c in out]       # l'ordre du fournisseur : alphabétique
+    if not any(len(out[c]) for c in columns):
+        return full
+    frame = pd.concat([out[c].rename(c) for c in columns], axis=1).sort_index()
+    frame.index.name = "Date"
+    return frame
+
+
+def _full_batch(tickers: list[str], start: str) -> pd.DataFrame:
     if not tickers:
         return pd.DataFrame()
     raw = _yahoo(tickers, start)
