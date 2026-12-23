@@ -30,7 +30,7 @@ class El {
     remove() {} focus() {} scrollIntoView() {} closest() { return null; }
 }
 
-function page() {
+function page(setup) {
     const ids = {}, el = (id, tag) => (ids[id] = Object.assign(new El(tag || "div"), { id }));
     ["fund-flash", "ticket-preview", "ticket-preview-body", "ticket-preview-status", "ticket-submit", "f-root", "f-contract", "f-leverage", "f-leverage-hint",
      "f-symbol-pick", "f-symbol-manual", "f-symbol-list"].forEach((id) => el(id));
@@ -43,6 +43,7 @@ function page() {
     form.limit_price = new El("input");
     form.quantity = new El("input");
     form.amount = new El("input");
+    form.price = new El("input"); form.fees = new El("input");
     form.strategy_id = { options: [], selectedIndex: 0 };
     const short = new El("input"); short.parentElement = new El("label");
     form.querySelector = (sel) => (sel.includes(":checked") ? { value: fields.instrument_kind } : short);
@@ -71,10 +72,14 @@ function page() {
         }),
     };
     window.document = sandbox.document;
+    const store = {};
+    window.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    form.setAttribute("data-today", "2026-01-16");
+    if (setup) setup({ el, store, form });
     vm.createContext(sandbox);
     SOURCE.forEach((s) => vm.runInContext(s, sandbox));
     const p = {
-        ids, form, fields, requests, window,
+        ids, form, fields, requests, window, store,
         restore: () => onWindow.pageshow({ persisted: true }),
         submit: ids["ticket-submit"], status: ids["ticket-preview-status"], body: ids["ticket-preview-body"], options: ids["f-symbol-list"],
         text: () => ids["ticket-preview-body"].textContent.replace(/\u2011/g, "-"),
@@ -268,6 +273,42 @@ const tests = {
         await button.fire("click");
         assert.equal(p.form.quantity.value, "14");
         assert.equal(p.form.amount.value, "");
+    },
+    async "IM1 : le ticket non envoyé est gardé, proposé au retour, effacé après l'envoi"() {
+        const p = page();
+        await p.type("7");
+        const draft = JSON.parse(p.store["patrick-ticket-draft"]);
+        assert.equal(draft.symbol, "MC.PA"); assert.equal(draft.quantity, "7"); assert.equal(draft.saved_on, "2026-01-16");
+        const back = page(({ el, store }) => {
+            store["patrick-ticket-draft"] = JSON.stringify(Object.assign({}, draft, { saved_on: "2026-01-15", date: "2026-01-15" }));
+            ["ticket-draft", "ticket-draft-text", "ticket-draft-use", "ticket-draft-drop", "f-manual-price"].forEach((id) => el(id));
+        });
+        assert.equal(back.ids["ticket-draft"].hidden, false);
+        assert.equal(back.requests.length, 0);                                       // proposé, jamais rempli d'office
+        await back.ids["ticket-draft-use"].fire("click");
+        assert.equal(back.form.quantity.value, "7");
+        assert.equal(back.form.date.value, "2026-01-16");                            // brouillon du jour : repris à la date du jour
+        assert.equal(back.ids["ticket-draft"].hidden, true);
+        await shown(p, 7); p.form.fire("submit"); await settle(); await p.orders()[0].reply({});
+        assert.equal(p.store["patrick-ticket-draft"], undefined);
+    },
+    async "IM3 : la taille calculée par le serveur est celle envoyée"() {
+        const p = page();
+        p.fields.max_loss = "500"; p.fields.loss_stop = "650";
+        await p.type(""); await p.tick(300);
+        assert.equal(p.quotes()[0].body.max_loss, "500"); assert.equal(p.quotes()[0].body.loss_stop, "650");
+        await p.quotes()[0].reply(quote(9, { planned_loss: 480 }));
+        p.form.fire("submit"); await settle();
+        assert.equal(p.orders()[0].body.quantity, 9);
+    },
+    async "AF1 : les parts avant et après, liquidités comprises"() {
+        const p = page();
+        await p.type("1"); await p.tick(300);
+        await p.quotes()[0].reply(quote(1, { allocation: { before: [{ symbol: "A", value: 25 }, { symbol: null, value: 75 }],
+            after: [{ symbol: "A", value: 25 }, { symbol: "MC.PA", value: 50 }, { symbol: null, value: 25 }] } }));
+        assert.match(p.text(), /MC.PA : 0,0 % → 50,0 %/);
+        assert.match(p.text(), /A : 25,0 % → 25,0 %/);
+        assert.match(p.text(), /fund_alloc_cash : 75,0 % → 25,0 %/);
     },
 };
 

@@ -1222,6 +1222,19 @@ a.visually-hidden[href="#main"]:focus {
 .fund-preview-list { display: grid; grid-template-columns: auto 1fr; gap: 8px var(--space-md); margin: 0 0 var(--space-md); font-size: var(--fs-base); }
 .fund-preview-list dt { color: var(--text-2); }
 .fund-preview-list dd { margin: 0; text-align: right; }
+/* AF1 : répartition avant et après l'ordre */
+.fund-alloc { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px var(--space-sm); font-size: var(--fs-base); color: var(--text-2); }
+.fund-alloc-bar { display: flex; gap: 1px; height: 14px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); }
+.fund-alloc-bar > span { display: block; height: 100%; }
+.fund-alloc-legend { list-style: none; margin: var(--space-sm) 0 var(--space-md); padding: 0; display: grid; gap: 4px; color: var(--text-2); overflow-wrap: anywhere; }
+.fund-alloc-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.alloc-0 { background: var(--brand); }
+.alloc-1 { background: color-mix(in srgb, var(--brand) 72%, var(--surface-2)); }
+.alloc-2 { background: color-mix(in srgb, var(--brand) 52%, var(--surface-2)); }
+.alloc-3 { background: color-mix(in srgb, var(--brand) 36%, var(--surface-2)); }
+.alloc-4 { background: color-mix(in srgb, var(--brand) 24%, var(--surface-2)); }
+.alloc-other { background: var(--text-3); }
+.fund-alloc-legend .alloc-cash { background: var(--surface-3); outline: 1px solid var(--text-3); outline-offset: -1px; }
 .fund-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
 .fund-choice legend { padding: 0 var(--space-xs); }
 @media (max-width: 900px) {

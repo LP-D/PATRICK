@@ -199,16 +199,19 @@ def register(app: FastAPI, templates, context) -> None:
     # -------------------------------------------------------------- pages
 
     @app.get("/simulate")
-    def simulate_page(request: Request, strategy: str | None = None, placed: int = 0):
+    def simulate_page(request: Request, strategy: str | None = None, placed: int = 0, copie: int | None = None):
+        """`?copie=<ordre>` : le ticket s'ouvre rempli comme cet ordre passé, à la date du jour (IM2) ; rien n'est envoyé."""
         today = service.current_date()
         data = _overview_snapshot()
         ctx = context(request)
         if data is None:
             return _preparing(request, ctx)
         models = _call(_cached_models)
+        prefill = _call(service.order_template, copie) if copie is not None else None
         return templates.TemplateResponse(request, "simulate.html", {
+            "prefill": prefill,
             "models": models, "model_options_html": _model_options(templates, models, ctx["t"], ctx["lang"]),
-            "strategies": data.value["strategies"], "selected_id": strategy, "placed": bool(placed),
+            "strategies": data.value["strategies"], "selected_id": prefill["strategy_id"] if prefill else strategy, "placed": bool(placed),
             "today": today.isoformat(), "futures": futures_payload(today),
             "cfd_classes": list(instruments.CFD_LEVERAGE_CAPS),
             "ticker_bank": ticker_bank(ctx.get("group_labels") or {}), **_view_ctx(data), **ctx})
