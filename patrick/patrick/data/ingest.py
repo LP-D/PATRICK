@@ -85,6 +85,26 @@ def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[
     return restored
 
 
+def _restore_truncated_target(store: DataStore, cache_key: str, pit: str, objective: ObjectiveConfig, universe: UniverseConfig,
+                              target: pd.Series, dq: DataQualityConfig, *, just_served: bool) -> tuple[pd.Series, bool]:
+    """`(cible, reprise ?)`. Une cible Yahoo dont il ne reste que quelques barres retrouve son historique (`history_repair.restore_target`) ;
+    toute autre est rendue telle quelle, sans lecture du magasin. Un échec laisse la cible telle que servie."""
+    n_served = int(target.notna().sum())
+    if objective.target_source != "yfinance" or n_served > history_repair.KEEP_BARS:
+        return target, False
+    try:
+        rebuilt = history_repair.restore_target(store, cache_key, pit, objective.target_symbol, target, universe.start_date,
+                                                own_days=dq.ingest_version >= 1, just_served=just_served)
+    except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
+        print(f"  [REPAIR] target {objective.target_symbol}: history repair failed ({type(exc).__name__}: {exc}).")
+        return target, False
+    if rebuilt is None:
+        return target, False
+    print(f"  [REPAIR] target {objective.target_symbol}: only {n_served} bar(s) served, history restored from the data lake "
+          f"({len(rebuilt)} sessions, {rebuilt.index[0].date()} -> {rebuilt.index[-1].date()}).")
+    return rebuilt, True
+
+
 def _last_date(s: pd.Series) -> str | None:
     valid = s.dropna().index
     return str(pd.Timestamp(valid.max()).date()) if len(valid) else None
@@ -119,6 +139,10 @@ TARGET_LAST_OBS_ATTR = "target_last_obs"
 # de l'instantané dans le magasin et dans le cache local, puis relu par les chemins du cache : `{"issue": None}` (contrôlée, saine),
 # `{"issue": {...}}` (refusée), absent (instantané d'avant le contrôle, ou cible non contrôlée).
 TARGET_FROZEN_ATTR = "target_frozen"
+
+# La cible était tronquée par le fournisseur et son historique vient du magasin (`_restore_truncated_target`), posé par une ingestion qui
+# télécharge. Ses clôtures sont complètes, son OHLC peut avoir des trous : la passe live les cherche (`live/ohlc_holes.py`).
+TARGET_REPAIRED_ATTR = "target_repaired"
 
 
 def _target_frozen_verdict(target: pd.Series, objective: ObjectiveConfig, dq: DataQualityConfig,
@@ -385,11 +409,13 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
 
     t0 = time.time()
     target_issue = None
+    target_repaired = False
     if objective.target_source == "yfinance":
         if force:
             # la cible d'une ingestion forcée ne sort jamais du cache de 7 jours (voir `yfinance_source.request_fresh`)
             yfinance_source.request_fresh(objective.target_symbol, universe.start_date)
         target = yfinance_source.download_target(objective.target_symbol, universe.start_date)
+        target, target_repaired = _restore_truncated_target(store, cache_key, pit, objective, universe, target, dq, just_served=force)
         if dq.ingest_version >= 1 and not is_futures(objective.target_symbol):
             target, last_bad = cut_before_non_positive(target)
             if last_bad is not None:
@@ -541,6 +567,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta={"pit_version": pit, **frozen_meta})
     _attach_snapshot_context(df, universe, quality_issues=issues if dq.enabled else None)
     df.attrs["history_repaired"] = sorted(repaired)
+    df.attrs[TARGET_REPAIRED_ATTR] = target_repaired
     df.attrs[TARGET_LAST_OBS_ATTR] = _last_date(target)
     df.attrs.update(frozen_meta)
     return df
