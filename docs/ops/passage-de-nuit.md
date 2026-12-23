@@ -108,6 +108,11 @@ Ce qui change :
   `variables par série : N relues, M calculées` ;
 - **réseaux à fenêtre** (GRU, LSTM...) : leurs barres de rattrapage, jamais écrites, ne reconstruisent plus un pool pour rien à chaque passe
   (depuis le 22/12/2026, ceux qui prédisent une valeur exacte, `__val`, aussi) ;
+- **barres de rattrapage incomplètes** (22/12/2026) : une barre où une variable du modèle manque n'a jamais de ligne, et chaque passe la reprend
+  tant qu'elle est parmi les 30 dernières manquantes, donc des mois pour un champion qui reste en titre. Les variables à fenêtre glissante
+  « à la date t » (environ 15 % du coût d'un pool) sont maintenant calculées et lues d'abord ; s'il en manque une, la barre est abandonnée
+  avant les modèles de volatilité (`engine.rolling_row_complete`). Causes vues : un indice à zéro exact (`NFCI_Leverage` du 2 au 8/12), l'exposant
+  de Hurst d'un indice négatif, le z-score d'un taux directeur immobile ;
 - **données brutes bornées** (`predict.RawCache`, 8 téléchargements) : le dictionnaire d'avant gardait les données de toutes les cibles
   jusqu'à la fin (5,6 Go de mémoire privée pour la tâche à mi-passe, sur un PC de 16 Go à 0,6 Go libre).
 
