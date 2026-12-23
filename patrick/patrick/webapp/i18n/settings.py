@@ -170,6 +170,9 @@ SETTINGS_STRINGS: dict[str, dict[str, str]] = {
     "app_update_check": _s("Rechercher maintenant", "Check now"),
     "app_update_apply": _s("Mettre à jour maintenant", "Update now"),
     "app_update_uptodate": _s("PATRICK est à jour.", "PATRICK is up to date."),
+    "app_update_validating": _s(
+        "PATRICK est à jour. {n} nouveauté(s) en cours de validation sur GitHub (environ 30 minutes après une fusion).",
+        "PATRICK is up to date. {n} update(s) being validated on GitHub (about 30 minutes after a merge)."),
     "app_update_available": _s("{n} nouveauté(s) disponible(s) :", "{n} update(s) available:"),
     "app_update_hint": _s(
         "Au démarrage, à la fermeture, entre deux runs, et quand PATRICK reste ouvert sans être utilisé. Un run en cours finit d'abord ; un "
@@ -216,6 +219,6 @@ SETTINGS_JS_KEYS: tuple[str, ...] = (
     "app_status_disk", "app_status_disk_low", "app_status_data_disk", "app_status_data_low", "app_status_data_missing", "app_status_role_merge", "app_status_role_switch", "app_task_on", "app_task_off", "app_confirm_clear",
     "app_confirm_sync", "app_confirm_update",
     "app_share_clear_label", "app_share_sync_now_label", "app_update_apply_label", "app_relaunch_lost", "app_busy_training", "app_update_uptodate",
-    "app_update_available", "app_update_checking", "app_shortcuts_done", "app_backup_info", "app_backup_none",
+    "app_update_available", "app_update_validating", "app_update_checking", "app_shortcuts_done", "app_backup_info", "app_backup_none",
     "app_backup_started", "app_lastsync_title", "app_update_version", "setting_saved", "app_update_now_confirm", "app_update_now", "app_update_scheduled",
 )

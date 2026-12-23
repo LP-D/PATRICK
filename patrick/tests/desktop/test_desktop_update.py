@@ -100,6 +100,28 @@ def test_check_reports_news_without_touching_the_checkout(world):
     assert git(world.stable, "rev-parse", "HEAD") == before
 
 
+def test_check_announces_news_still_being_validated(world):
+    # 22/12 : neuf fusions attendaient la CI, le bouton répondait « à jour » sans rien dire.
+    assert update.check(world.stable)["validating"] == 0
+    world.publish("a.txt", "1", "feat: pas encore validée", release=False)
+    world.publish("b.txt", "2", "fix: non plus", release=False)
+    info = update.check(world.stable)
+    assert info["state"] == "uptodate" and info["validating"] == 2
+    assert "2 nouveauté(s) en cours de validation" in info["message"]
+    result, calls = _apply(world)                       # le raccourci du menu Démarrer affiche ce message ; rien n'est installé
+    assert result["status"] == "uptodate" and result["message"] == info["message"] and calls["stop"] == 0
+    world.release()
+    assert update.check(world.stable)["state"] == "available"
+
+
+def test_a_copy_ahead_of_stable_does_not_count_its_own_commits(world):
+    world.publish("a.txt", "1", "feat: tirée à la main", release=False)
+    git(world.stable, "pull", "-q", "origin", "main")
+    assert update.check(world.stable)["validating"] == 0
+    world.publish("b.txt", "2", "fix: suivante", release=False)
+    assert update.check(world.stable)["validating"] == 1
+
+
 MIGRATION = "patrick/patrick/tracking/migrations/0999_test.sql"
 
 

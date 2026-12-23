@@ -286,7 +286,7 @@
             news.innerHTML = "";
             $("update-apply").classList.toggle("hidden", d.state !== "available");
             if (d.state === "uptodate") {
-                result.textContent = tr("app_update_uptodate");
+                result.textContent = d.validating ? tr("app_update_validating", {n: d.validating}) : tr("app_update_uptodate");
             } else if (d.state === "available") {
                 result.textContent = tr("app_update_available", {n: d.behind});
                 (d.news || []).forEach(function (line) {
