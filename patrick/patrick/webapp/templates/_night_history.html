@@ -38,13 +38,13 @@
 {% if report.funds or report.rest %}
 <div class="table-scroll">
   <table class="data-table">
-    <thead><tr><th></th><th class="n">{{ t('nr_c_done') }}</th><th class="n">{{ t('nr_c_ok') }}</th><th class="n">{{ t('nr_c_up_to_date') }}</th><th class="n">{{ t('nr_c_skipped') }}</th><th class="n">{{ t('nr_c_failed') }}</th><th class="n">{{ t('nr_c_deferred') }}</th></tr></thead>
+    <thead><tr><th></th><th class="n">{{ t('nr_c_done') }}</th><th class="n">{{ t('nr_c_ok') }}</th><th class="n">{{ t('nr_c_up_to_date') }}</th><th class="n">{{ t('nr_c_skipped') }}</th><th class="n">{{ t('nr_c_paused') }}</th><th class="n">{{ t('nr_c_failed') }}</th><th class="n">{{ t('nr_c_deferred') }}</th></tr></thead>
     <tbody>
       {% for key in ('funds', 'rest') %}{% set c = report[key] %}{% if c %}
-      <tr><td>{{ t('nr_' ~ key) }}</td><td class="n">{{ c.done }}{% if c.total is not none %} / {{ c.total }}{% endif %}</td><td class="n">{{ c.ok }}</td><td class="n">{{ c.up_to_date }}</td><td class="n">{{ c.skipped }}</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
+      <tr><td>{{ t('nr_' ~ key) }}</td><td class="n">{{ c.done }}{% if c.total is not none %} / {{ c.total }}{% endif %}</td><td class="n">{{ c.ok }}</td><td class="n">{{ c.up_to_date }}</td><td class="n">{{ c.skipped }}</td><td class="n">{{ c.paused }}</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
       {% endif %}{% endfor %}
       {% if report.shadows %}{% set c = report.shadows %}
-      <tr><td>{{ t('nr_shadows') }}</td><td class="n">{{ c.ok + c.failed }}</td><td class="n">{{ c.ok }}</td><td class="n">—</td><td class="n">—</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
+      <tr><td>{{ t('nr_shadows') }}</td><td class="n">{{ c.ok + c.failed + c.up_to_date + c.paused }}</td><td class="n">{{ c.ok }}</td><td class="n">{{ c.up_to_date }}</td><td class="n">—</td><td class="n">{{ c.paused }}</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
       {% endif %}
     </tbody>
   </table>
@@ -59,4 +59,22 @@
 <p class="hint">{{ t('nr_next', day=report.next_at[8:10] ~ '/' ~ report.next_at[5:7], time=report.next_at[11:16]) }}</p>
 {% elif not report.running %}<p class="hint">{{ t('nr_nothing') }}</p>{% endif %}
 {% endif %}
+{% endif %}
+{# AM24 : modèles en pause après cinq jours d'échec, avec le jour du prochain essai ; la reprise est automatique #}
+{% if paused %}
+<details class="night-paused">
+  <summary>{{ t('nr_paused', n=paused | length) }}</summary>
+  <p class="hint">{{ t('nr_paused_why', n=pause_after) }}</p>
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead><tr><th>{{ t('nr_p_model') }}</th><th class="n">{{ t('nr_p_days') }}</th><th>{{ t('nr_p_since') }}</th><th>{{ t('nr_p_retry') }}</th><th>{{ t('nr_p_reason') }}</th></tr></thead>
+      <tbody>
+        {% for p in paused %}
+        <tr><td><a href="/targets/{{ p.target | urlencode }}" title="{{ p.target }}">{{ p.target | iname }}</a> h{{ p.horizon }}{% if p.shadow %} ({{ t('nr_p_shadow') }}){% endif %}</td>
+          <td class="n">{{ p.n }}</td><td>{{ p.since[8:10] }}/{{ p.since[5:7] }}</td><td>{{ p.retry_on[8:10] }}/{{ p.retry_on[5:7] }}</td><td>{{ (p.detail or '—') | truncate(160) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
 {% endif %}

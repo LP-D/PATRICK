@@ -28,9 +28,9 @@ from patrick.analysis import (
     registry,
     rl_sections,
 )
-from patrick.core.clock import local_now
+from patrick.core.clock import local_now, utc_now
 from patrick.tracking import db as trackdb
-from patrick.tracking import health, research_notes, weekly_report
+from patrick.tracking import health, live_pause, research_notes, weekly_report
 from patrick.tracking import journal as journal_mod
 from patrick.webapp import cached_views
 from patrick.webapp.i18n import core as i18n
@@ -397,10 +397,16 @@ def register(app: FastAPI, templates, context) -> None:
         nights = night_history.history()
         names = sorted({s["name"] for n in nights for s in n["steps"]})
         scale = max([n["total_h"] for n in nights] + [1.0])
+        conn = trackdb.connect()
+        try:
+            paused = live_pause.listing(conn, utc_now())
+        finally:
+            conn.close()
         return templates.TemplateResponse(request, "_night_history.html", {**context(request), "nights": nights,
                                                                             "names": names, "scale": scale,
                                                                             "phases": night_history.phase_medians(nights),
-                                                                            "report": night_report.build(now=local_now())})
+                                                                            "report": night_report.build(now=local_now()),
+                                                                            "paused": paused, "pause_after": live_pause.PAUSE_AFTER})
 
     @app.get("/sante", response_class=HTMLResponse)
     def health_page(request: Request):

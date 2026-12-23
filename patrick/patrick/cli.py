@@ -866,6 +866,35 @@ def explain_night_cmd(runs_dir: str = typer.Option(None, "--runs-dir", help="Dos
         typer.echo(f"  {row['name']} : {(row['seconds'] or 0) / 60:.0f} min{' (coupée)' if row['cut'] else ''}, {usual}{' : plus longue' if row['slow'] else ''}")
 
 
+@app.command(name="simulate-night")
+def simulate_night_cmd(
+    start: str = typer.Option(None, "--start", help="Début simulé, heure locale (AAAA-MM-JJTHH:MM) ; défaut : maintenant"),
+    seconds: float = typer.Option(None, "--seconds", help="Durée d'un modèle, en secondes ; défaut : celle des dernières nuits"),
+    show: bool = typer.Option(False, "--list", help="Affiche chaque modèle, dans l'ordre de passage"),
+) -> None:
+    """Simulation à blanc d'une nuit : quels modèles seraient calculés, sautés ou reportés, et en combien de temps. Ne calcule rien."""
+    from patrick.core.clock import local_now
+    from patrick.live import plan
+    from patrick.system import night_status
+
+    now = night_status._local(start.replace("T", " ") + ":00") if start else local_now()
+    pace = seconds or plan.seconds_per_model()
+    if not pace:
+        typer.echo("Durée d'un modèle inconnue sur ce PC (aucune nuit dans les journaux) : précisez --seconds.")
+        raise typer.Exit(1)
+    limit = night_status.deadline(now)
+    out = plan.simulate(now=now, stop_at=limit, seconds_per_model=pace)
+    typer.echo(f"Nuit simulée à partir du {now:%d/%m à %H:%M}, {f'{pace:.1f}'.replace('.', ',')} s par modèle, heure limite {limit:%d/%m à %H:%M}. Rien n'est calculé.")
+    for label, part in (("Modèles des fonds", out["funds"]), ("Autres modèles", out["rest"])):
+        typer.echo(f"{label} : {len(part['models'])} à calculer sur {part['total']}, {part['up_to_date']} déjà à jour, {part['paused']} en pause, "
+                   f"{part['deferred']} reporté(s) à l'heure limite.")
+        for m in part["models"] if show else ():
+            typer.echo(f"  {m['target']} h{m['horizon']}{' (en retard)' if m['late'] else ''}")
+    typer.echo(f"Challengers en ombre : {out['shadows']['n']} à calculer, dont {out['shadows']['deferred']} reporté(s).")
+    hours = f"{out['seconds'] / 3600:.1f}".replace(".", ",")
+    typer.echo(f"Durée prévue : {hours} h, fin le {out['ends_at'].astimezone(night_status.TZ):%d/%m à %H:%M}.")
+
+
 @audit_app.command(name="fx-gap")
 def audit_fx_gap_cmd(
     horizon: int = typer.Option(1, "--horizon", help="Horizon des runs de change comparés"),

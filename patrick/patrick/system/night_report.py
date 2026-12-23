@@ -21,10 +21,11 @@ MINUTE = "%Y-%m-%dT%H:%M"                      # heure locale, comme `night_stat
 _STAMP = re.compile(rb"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \[")
 _SPLIT = re.compile(r"(\d+) prédiction\(s\) utiles aux fonds d'abord, (\d+) ensuite")
 _DEFERRED = re.compile(r"Heure limite atteinte \(.*?\) : (\d+) prédiction")
-_SHADOWS = re.compile(r"Challengers en ombre : (\d+) signal\(aux\), (\d+) échec\(s\), (\d+) reporté")
+_SHADOWS = re.compile(r"Challengers en ombre : (\d+) signal\(aux\), (\d+) échec\(s\), (\d+) reporté(?:\(s\), (\d+) déjà à jour, (\d+) en pause)?")
 _UP_TO_DATE = re.compile(r"À JOUR target=\S+ n=(\d+)")
 _UP_TO_DATE_ALL = re.compile(r"\] (\d+) modèle\(s\) déjà calculé\(s\)")
-_KEEP = ("début (pid", "utiles aux fonds d'abord", "Heure limite atteinte (", "Challengers en ombre", "À JOUR target=", "modèle(s) déjà calculé(s)")
+_ANNEX = re.compile(r"ÉTAPE EN ÉCHEC step=(.+?) : ")
+_KEEP = ("début (pid", "EN PAUSE target=", "ÉTAPE EN ÉCHEC step=", "utiles aux fonds d'abord", "Heure limite atteinte (", "Challengers en ombre", "À JOUR target=", "modèle(s) déjà calculé(s)")
 _KEEP_BYTES = tuple(k.encode("utf-8") for k in _KEEP)
 _cache: dict = {}
 
@@ -32,7 +33,7 @@ _cache: dict = {}
 def _new_session(when: str, text: str) -> dict:
     mode = "funds" if "--funds-only" in text else "rest" if "--skip-funds" in text else "full"
     return {"started": when, "last": when, "mode": mode, "funds_total": None, "rest_total": None, "ok": 0, "failed": 0, "skipped": 0,
-            "first_start": None, "up_to_date": 0, "up_to_date_all": 0, "deferred": 0, "shadows": None}
+            "first_start": None, "up_to_date": 0, "up_to_date_all": 0, "deferred": 0, "paused": 0, "annex_failed": [], "shadows": None}
 
 
 def _parse(path: Path) -> list[dict]:
@@ -67,11 +68,16 @@ def _parse(path: Path) -> list[dict]:
             elif found := _DEFERRED.search(text):
                 s["deferred"] = int(found.group(1))
             elif found := _SHADOWS.search(text):
-                s["shadows"] = {"ok": int(found.group(1)), "failed": int(found.group(2)), "deferred": int(found.group(3))}
+                s["shadows"] = {"ok": int(found.group(1)), "failed": int(found.group(2)), "deferred": int(found.group(3)),
+                                "up_to_date": int(found.group(4) or 0), "paused": int(found.group(5) or 0)}
             elif found := _UP_TO_DATE.search(text):
                 s["up_to_date"] += int(found.group(1))
             elif found := _UP_TO_DATE_ALL.search(text):
                 s["up_to_date_all"] += int(found.group(1))
+            elif "EN PAUSE target=" in text:
+                s["paused"] += 1
+            elif (found := _ANNEX.search(text)) and found.group(1) not in s["annex_failed"]:
+                s["annex_failed"].append(found.group(1))
     return sessions
 
 
@@ -102,9 +108,9 @@ def _tally(found: list[dict], total_key: str) -> dict | None:
     if not found:
         return None
     total = next((s[total_key] for s in reversed(found) if s[total_key] is not None), None)
-    out = {"total": total, **{k: sum(s[k] for s in found) for k in ("ok", "failed", "skipped")},
+    out = {"total": total, **{k: sum(s[k] for s in found) for k in ("ok", "failed", "skipped", "paused")},
            "up_to_date": sum(max(s["up_to_date"], s["up_to_date_all"]) for s in found)}
-    done = sum(out[k] for k in ("ok", "failed", "skipped", "up_to_date"))
+    done = sum(out[k] for k in ("ok", "failed", "skipped", "paused", "up_to_date"))
     out["done"] = done if total is None else min(done, total)       # un modèle repris avant le cycle des fonds compte deux fois dans le journal
     out["deferred"] = found[-1]["deferred"]
     return out
@@ -149,6 +155,7 @@ def build(runs_dir: Path | None = None, now: dt.datetime | None = None) -> dict:
     rest = [s for s in mine if s["mode"] == "rest"]
     out["rest"] = _tally(rest, "rest_total")
     out["shadows"] = next((s["shadows"] for s in reversed(rest) if s["shadows"]), None)
+    out["annex_failed"] = list(dict.fromkeys(name for s in mine for name in s["annex_failed"]))
     out["rest_since"] = rest[-1]["first_start"] if rest else None
     if state["status"] == "missed":
         out["issues"].append({"kind": "missed"})
@@ -177,6 +184,8 @@ def _issues(report: dict, state: dict, runs_dir: Path) -> list[dict]:
     failed = sum(t["failed"] for t in tallies)
     if failed:
         issues.append({"kind": "models_failed", "n": failed})
+    if report["annex_failed"]:
+        issues.append({"kind": "annex_failed", "steps": report["annex_failed"]})
     rest = report["rest"]
     if rest and rest["deferred"]:
         issues.append({"kind": "models_deferred", "n": rest["deferred"], "deadline": report["deadline"]})
@@ -227,6 +236,8 @@ def issue_line(issue: dict, next_at: str | None) -> str:
         return f"Étapes jamais commencées : {', '.join(issue['steps'])}. Reprise : {resume}."
     if kind == "step_failed":
         return f"Étape « {issue['step']} » en échec (code {issue['code']}). Nouvel essai : {resume}."
+    if kind == "annex_failed":
+        return f"Étapes annexes en échec : {', '.join(issue['steps'])} (détail dans runs/{LOG_NAME}). Nouvel essai : {resume}."
     if kind == "models_failed":
         return f"{issue['n']} modèle(s) en échec (détail dans runs/{LOG_NAME}). Nouvel essai : {resume}."
     if kind == "models_deferred":
@@ -241,7 +252,8 @@ _STATUS = {"ok": "complète", "partial": "partielle", "failed": "cycle des fonds
 
 def _tally_line(label: str, t: dict) -> str:
     total = f" sur {t['total']}" if t["total"] is not None else ""
-    return f"{label} : {t['done']}{total} traité(s), dont {t['ok']} calculé(s), {t['up_to_date']} déjà à jour, {t['skipped']} sauté(s), {t['failed']} en échec."
+    return (f"{label} : {t['done']}{total} traité(s), dont {t['ok']} calculé(s), {t['up_to_date']} déjà à jour, "
+            f"{t['skipped']} sauté(s), {t['paused']} en pause, {t['failed']} en échec.")
 
 
 def lines(report: dict) -> list[str]:

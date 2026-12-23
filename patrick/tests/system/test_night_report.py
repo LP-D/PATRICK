@@ -82,9 +82,9 @@ def _kinds(report):
 def test_the_report_counts_what_was_done_skipped_and_deferred(tmp_path):
     report = night_report.build(_night(tmp_path), _at("2026-12-22T22:00"))
 
-    assert report["funds"] == {"total": 2, "ok": 1, "failed": 1, "skipped": 0, "up_to_date": 0, "done": 2, "deferred": 0}
-    assert report["rest"] == {"total": 5, "ok": 1, "failed": 0, "skipped": 1, "up_to_date": 0, "done": 2, "deferred": 3}
-    assert report["shadows"] == {"ok": 0, "failed": 0, "deferred": 124}
+    assert report["funds"] == {"total": 2, "ok": 1, "failed": 1, "skipped": 0, "paused": 0, "up_to_date": 0, "done": 2, "deferred": 0}
+    assert report["rest"] == {"total": 5, "ok": 1, "failed": 0, "skipped": 1, "paused": 0, "up_to_date": 0, "done": 2, "deferred": 3}
+    assert report["shadows"] == {"ok": 0, "failed": 0, "deferred": 124, "up_to_date": 0, "paused": 0}
     assert _kinds(report) == ["models_failed", "models_deferred", "shadows_deferred"]
     assert report["next_at"] == "2026-12-22T23:00" and report["running"] is False
 
@@ -190,3 +190,49 @@ def test_the_end_of_night_summary_is_not_told_that_the_night_is_still_running(tm
     end = END.splitlines(keepends=True)[0]
     folder = _night(tmp_path, end=end, sync=3)
     assert ns.night_status(folder, _at("2026-12-22T21:33:25"))["status"] == "partial"
+
+
+# --- groupe 4 : modèles en pause, étapes annexes en échec, durée d'un modèle ---------------------------------------------
+
+EXTRA = """2026-12-22 05:32:00,000 [INFO] EN PAUSE target=DDD horizon=1 run_id=d1 : 5 jours d'échec ou plus, un essai tous les 3 jours
+2026-12-22 05:33:00,000 [INFO] À JOUR target=EEE n=1
+2026-12-22 05:40:00,000 [INFO] Challengers en ombre : 1 signal(aux), 2 échec(s), 0 reporté(s), 7 déjà à jour, 3 en pause
+2026-12-22 05:41:00,000 [ERROR] ÉTAPE EN ÉCHEC step=signal regroupé : OperationalError: database is locked
+"""
+
+
+def test_paused_models_and_failed_annex_steps_are_part_of_the_report(tmp_path):
+    report = night_report.build(_night(tmp_path, predict=FUNDS + REST + EXTRA), _at("2026-12-22T22:00"))
+    assert (report["rest"]["paused"], report["rest"]["up_to_date"], report["rest"]["done"]) == (1, 1, 4)
+    assert report["shadows"] == {"ok": 1, "failed": 2, "deferred": 0, "up_to_date": 7, "paused": 3}
+    assert {"kind": "annex_failed", "steps": ["signal regroupé"]} in report["issues"]
+    text = "\n".join(night_report.lines(report))
+    assert "signal regroupé" in text and "1 en pause" in text
+
+
+def test_the_duration_of_a_model_comes_from_the_log(tmp_path):
+    from patrick.live import plan
+    begun = dt.datetime.fromisoformat("2026-12-22T05:30")
+    lines = ["2026-12-22 05:01:25,000 [INFO] début (pid 2) : --skip-funds\n"]
+    for i in range(30):
+        lines.append(f"{begun + dt.timedelta(seconds=40 * i)},000 [INFO] START target=A horizon=1 run_id=r{i}\n")
+        lines.append(f"{begun + dt.timedelta(seconds=40 * (i + 1))},000 [INFO] OK    target=A horizon=1 run_id=r{i} y_pred=1\n")
+    (tmp_path / "daily_predict.log").write_text("".join(lines), encoding="utf-8")
+    assert plan.seconds_per_model(tmp_path) == 40.0
+    assert plan.seconds_per_model(tmp_path / "vide") is None
+
+
+def test_the_simulation_command_prints_the_plan_and_computes_nothing(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from patrick.cli import app
+    from patrick.live import plan
+    seen = {}
+    part = {"total": 3, "models": [{"run_id": "a1", "target": "AAA", "horizon": 1, "late": True}], "up_to_date": 1, "paused": 1, "deferred": 0}
+    monkeypatch.setattr(plan, "simulate", lambda db_path=None, **kw: seen.update(kw) or {
+        "funds": part, "rest": {**part, "deferred": 4}, "shadows": {"n": 2, "deferred": 1}, "seconds": 7200.0, "ends_at": _at("2026-12-23T01:00")})
+    result = CliRunner().invoke(app, ["simulate-night", "--start", "2026-12-22T23:00", "--seconds", "30", "--list"])
+    assert result.exit_code == 0, result.output
+    assert seen["seconds_per_model"] == 30.0 and seen["stop_at"] == ns.deadline(seen["now"])
+    assert "Modèles des fonds : 1 à calculer sur 3" in result.output and "4 reporté(s)" in result.output and "2,0 h" in result.output
+    assert "AAA h1" in result.output

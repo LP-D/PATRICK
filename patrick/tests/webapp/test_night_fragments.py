@@ -53,3 +53,15 @@ def test_the_queue_shows_the_countdown_only_while_the_night_runs(tmp_path, page)
     assert "16,0 h" in text and "3 modèles sur 5" in text and "60 %" in text
     _night(tmp_path)
     assert "heure limite" not in page("/fragments/night-queue", "2026-12-22T22:00").lower()
+
+
+def test_the_paused_models_are_listed_with_their_reason_and_next_try(tmp_path, page, monkeypatch):
+    from patrick.tracking import live_pause
+    _night(tmp_path)
+    monkeypatch.setattr(live_pause, "listing", lambda conn, now: [
+        {"run_id": "r1", "target": "CT=F", "horizon": 3, "shadow": True, "n": 15, "since": "2026-12-08", "detail": "colonnes <absentes>", "retry_on": "2026-12-24"}])
+    text = page("/fragments/night-history", "2026-12-22T22:00")
+    assert "1 modèle en pause" in text and "15" in text and "08/12" in text and "24/12" in text and "&lt;absentes&gt;" in text and "en ombre" in text
+    assert "1 model paused" in page("/fragments/night-history", "2026-12-22T22:00", "en")
+    monkeypatch.setattr(live_pause, "listing", lambda conn, now: [])
+    assert "en pause" not in page("/fragments/night-history", "2026-12-22T22:00").split("Bilan de la dernière nuit")[0]
