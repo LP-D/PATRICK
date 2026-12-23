@@ -4,6 +4,9 @@ repliés."""
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -161,3 +164,10 @@ def test_the_position_changes_are_listed_with_what_followed(conn, tmp_path):
     held = daily.iloc[-last["bars"]:]
     assert last["date"] == held["date"].iloc[0][:10] and last["to"] == pos[-1] != last["from"]
     assert last["net"] == pytest.approx((1 + held["net_return"]).prod() - 1) and last["asset"] == pytest.approx((1 + held["buy_hold_return"]).prod() - 1)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_the_position_blocks_under_the_price():
+    script = Path(__file__).resolve().parents[1] / "js" / "rl_analysis.test.js"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"

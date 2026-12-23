@@ -27,6 +27,32 @@
                 h("span", { class: "ra-hbar-val pk-mono", text: o.fmt(it.value) })]);
         }));
     }
+    // AF40 : séances consécutives à la même position, réunies en un seul bloc [début, fin exclue, position] ; à plat = pas de bloc.
+    function positionSpans(pos) {
+        var out = [], from = 0;
+        for (var i = 1; i <= pos.length; i++) {
+            if (i < pos.length && Math.abs(pos[i] - pos[from]) < 1e-9) continue;
+            if (isNum(pos[from]) && Math.abs(pos[from]) > 1e-9) out.push([from, i, pos[from]]);
+            from = i;
+        }
+        return out;
+    }
+    RA.helpers.positionSpans = positionSpans;
+    // Le cours sur sa position : vert à l'achat, rouge à la vente, d'autant plus soutenu que la position est forte ; rien à plat.
+    function priceWithPosition(d, ms, x, marks) {
+        var price = d.curves.buy_hold, top = Math.max.apply(null, d.position.map(function (v) { return Math.abs(v || 0); }).concat([1e-9]));
+        var P = PK.plot({ w: 780, h: 200, x: { type: "time", domain: x }, y: { domain: PK.extent([price], 0.06), fmt: function (v) { return num(v, 2); }, zero: false }, title: T("ra_rl_band") });
+        positionSpans(d.position).forEach(function (s) {
+            PK.xband(P, ms[s[0]], ms[Math.min(s[1], ms.length - 1)], { color: s[2] > 0 ? "var(--pos)" : "var(--neg)", opacity: 0.08 + 0.22 * Math.abs(s[2]) / top });
+        });
+        marks(P);
+        PK.line(P, ms, price, { color: "var(--text)", width: 1.4 });
+        PK.hover(P, function (xv) { var i = nearestIdx(ms, xv); return i < 0 ? null : [d.dates[i], T("ra_rl_band_price") + " : " + num(price[i], 3), T("ra_rl_pos") + " : " + num(d.position[i], 2)]; },
+            function (xv) { return ms[nearestIdx(ms, xv)]; });
+        var short = d.position.some(function (v) { return v < -1e-9; });
+        return h("div", {}, [P.node, PK.legend([{ color: "var(--text)", label: T("ra_rl_band_price") }, { color: "var(--pos)", label: T("ra_rl_band_long") }]
+            .concat(short ? [{ color: "var(--neg)", label: T("ra_rl_band_short") }] : []))]);
+    }
     function perfRow(label, s) {
         if (!s) return null;
         return [label, PK.spct(s.total_return, 1), PK.spct(s.cagr, 1), pct(s.vol, 1), num(s.sharpe, 2), num(s.sortino, 2), pct(s.max_drawdown, 1), int(s.max_drawdown_days),
@@ -149,6 +175,7 @@
                 rsKeys.forEach(function (k) { PK.line(rs, ms, d.rolling_sharpe[k], { color: SERIES.filter(function (s) { return s[0] === k; })[0][2], width: 1.3 }); });
                 host.appendChild(titled(T("ra_eq_rs"), rs.node, T("ra_eq_rs_hint")));
             }
+            if (d.curves.buy_hold) host.appendChild(titled(T("ra_rl_band"), priceWithPosition(d, ms, [lo - pad, hi + pad], marks), T("ra_rl_band_hint")));
             var minPos = Math.min.apply(null, d.position.concat([0])), maxPos = Math.max.apply(null, d.position.concat([1]));
             var ps = PK.plot({ w: 780, h: 150, x: { type: "time", domain: [lo - pad, hi + pad] }, y: { domain: [Math.min(minPos, 0) - 0.15, maxPos + 0.15], ticks: minPos < 0 ? [-1, 0, 1] : [0, 0.5, 1], fmt: function (v) { return num(v, minPos < 0 ? 0 : 1); } }, title: T("ra_rl_pos") });
             marks(ps);
