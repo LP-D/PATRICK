@@ -13,12 +13,13 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from patrick.placements import jobs, projection, service, stats, store
+from patrick.placements import jobs, optimize, projection, service, stats, store
 from patrick.placements.stats import FREQ
 
 EXACT_PATHS = 3000
 APPROX_PATHS = 300
 SEQUENCE_YEARS = 5          # premières années qui servent à classer les trajectoires (risque de séquence)
+FRONTIER_DRAWS, FRONTIER_RANKS = 60, 8
 RUIN_LEVELS = (0.05, 0.25, 0.50)
 
 
@@ -136,6 +137,20 @@ def withdrawal(paths: projection.Paths, capital: float, monthly: float, inflatio
 # ---- appels de la page
 def _target(ctx: Context, centering: str) -> float | None:
     return None if centering == "historique" else ctx.expected
+
+
+def run_frontier(ctx: Context) -> dict:
+    """Frontière rééchantillonnée de la fenêtre de l'allocation, sous les contraintes du profil (QT42)."""
+    bounds, groups = service._constraints_for(ctx.panel, ctx.params)
+    try:
+        got = optimize.resampled_frontier(ctx.panel, ctx.cash, 1.0, bounds, groups, draws=FRONTIER_DRAWS, ranks=FRONTIER_RANKS)
+    except ValueError as exc:
+        raise service.AnalysisError(str(exc)) from exc
+    mean, cov = ctx.panel.mean().to_numpy() * FREQ, ctx.panel.cov().to_numpy() * FREQ
+    place = lambda W: [{"vol": float(math.sqrt(max(w @ cov @ w, 0.0))), "ret": float(w @ mean)} for w in W]
+    return {"keys": got["columns"], "draws": len(got["cloud"]), "ranks": FRONTIER_RANKS, "classic": place(got["classic"]), "resampled": place(got["weights"]),
+            "weights": got["weights"].round(4).tolist(), "classic_weights": got["classic"].round(4).tolist(),
+            "cloud": got["cloud"].round(3).tolist()}
 
 
 def run_lump(ctx: Context, amount: float, spread_months: int, hold_months: int) -> dict:

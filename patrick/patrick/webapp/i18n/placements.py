@@ -250,6 +250,8 @@ PLACEMENTS_STRINGS.update({
     "pl_obj_mv_dynamic": _s("Markowitz dynamique (75 % du risque)", "Markowitz growth (75% of risk)"),
     "pl_obj_max_diversification": _s("Diversification maximale", "Maximum diversification"),
     "pl_objs_mv_prudent": _s("MV prudent", "MV cons."), "pl_objs_mv_balanced": _s("MV équilibré", "MV bal."), "pl_objs_mv_dynamic": _s("MV dynamique", "MV growth"),
+    "pl_obj_robust_sharpe": _s("Sharpe au pire cas (robuste)", "Worst-case Sharpe (robust)"), "pl_objs_robust_sharpe": _s("Robuste", "Robust"),
+    "pl_obj_min_cdar": _s("Baisses prolongées minimales (CDaR)", "Minimum drawdowns (CDaR)"), "pl_objs_min_cdar": _s("Min CDaR", "Min CDaR"),
     "pl_objs_max_diversification": _s("Max divers.", "Max divers."), "pl_objs_max_sharpe": _s("Max Sharpe", "Max Sharpe"), "pl_objs_min_vol": _s("Min vol.", "Min vol."),
     "pl_objs_max_sortino": _s("Max Sortino", "Max Sortino"), "pl_objs_max_return": _s("Max rdt", "Max ret."), "pl_objs_risk_parity": _s("Parité risque", "Risk parity"),
     "pl_objs_equal": _s("1/N", "1/N"),
@@ -361,6 +363,14 @@ PLACEMENTS_STRINGS.update({
     "pl_ls_ext": _s("Écart le plus favorable au versement unique : {x} (départ {a}). Le moins favorable : {y} de plus en étalant (départ {b}).", "Largest gap in favour of investing at once: {x} (start {a}). Least favourable: {y} more when spread out (start {b})."),
     "pl_tool_ls_note": _s("Rejeu de l'historique réel de l'allocation, avant frais d'enveloppe et impôts. L'argent en attente est placé au monétaire de votre jeu de données. Les poids ont été choisis en connaissant cette période : les gains passés sont flattés.",
                           "Replay of the allocation's real history, before wrapper fees and taxes. Waiting money earns your dataset's cash fund. The weights were chosen knowing this period: past gains are flattered."),
+    # ---- frontière rééchantillonnée (QT42)
+    "pl_tool_rf": _s("Frontière rééchantillonnée : à quel point les poids sont-ils certains ?", "Resampled frontier: how certain are the weights?"),
+    "pl_rf_rank": _s("Du moins risqué au plus risqué", "From least to most risky"), "pl_rf_rank_v": _s("volatilité {v}", "volatility {v}"),
+    "pl_rf_cloud_h": _s("Poids de chaque support dans chaque tirage", "Weight of each fund in each draw"),
+    "pl_rf_classic": _s("Frontière classique", "Classic frontier"), "pl_rf_mean": _s("Moyenne des tirages", "Mean of the draws"), "pl_rf_range": _s("9 tirages sur 10", "9 draws in 10"),
+    "pl_rf_legend": _s("Un point par tirage ({n} tirages). Trait : moyenne. Losange : frontière classique.", "One dot per draw ({n} draws). Line: mean. Diamond: classic frontier."),
+    "pl_tool_rf_note": _s("La frontière est recalculée sur des historiques tirés avec remise dans les mois observés. Des points très étalés disent que l'historique ne suffit pas à fixer ce poids.",
+                          "The frontier is recomputed on histories drawn with replacement from the observed months. Widely spread dots mean the history is not enough to pin down that weight."),
 })
 
 PLACEMENTS_JS_KEYS: tuple[str, ...] = tuple(k for k in PLACEMENTS_STRINGS if k.startswith("pl_") and k not in ("pl_title", "pl_subtitle", "pl_s1", "pl_s2", "pl_s3", "pl_disclaimer"))

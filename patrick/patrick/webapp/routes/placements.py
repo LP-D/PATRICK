@@ -283,6 +283,11 @@ def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Reque
         return JSONResponse(tools.run_withdrawal(tools.context(dataset_id, body.portfolio), body.capital, body.monthly, body.inflation, body.years,
                                                  body.centering, body.approx))
 
+    @app.post("/api/placements/datasets/{dataset_id}/tools/frontier")
+    @_guard
+    def tool_frontier(dataset_id: str, body: ToolBody):
+        return JSONResponse(tools.run_frontier(tools.context(dataset_id, body.portfolio)))
+
     @app.post("/api/placements/datasets/{dataset_id}/tools/saving")
     @_guard
     def tool_saving(dataset_id: str, body: SavingBody):

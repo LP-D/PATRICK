@@ -401,7 +401,8 @@
     } catch (e) { state.id = null; }
     function remember() { try { root.localStorage.setItem(STORE_KEY, JSON.stringify({ id: state.id, real: state.sel.real, infl: state.sel.infl })); } catch (e) { /* stockage indisponible */ } }
 
-    var OBJ_KEYS = ["mv_prudent", "mv_balanced", "mv_dynamic", "max_sharpe", "min_vol", "max_diversification", "risk_parity", "max_sortino", "max_return", "equal"];
+    var OBJ_KEYS = ["mv_prudent", "mv_balanced", "mv_dynamic", "max_sharpe", "min_vol", "max_diversification", "risk_parity", "max_sortino", "max_return", "robust_sharpe", "min_cdar", "equal"];
+    var OBJ_OFF = ["equal", "robust_sharpe", "min_cdar"];                       // proposés, non cochés
     var ENV_FIELDS = [["entry_fee", "%"], ["mgmt_fee", "%"], ["abond_rate", "%"], ["abond_cap", "€"], ["abond_csg", "%"], ["euro_ps", "%"], ["ps_exit", "%"],
                       ["ir_before", "%"], ["ir_after", "%"], ["years_threshold", "ans"], ["allowance", "€"], ["tmi_in", "%"], ["tmi_out", "%"], ["lock_years", "ans"]];
     var METHOD_KEYS = ["bootstrap blocs 6 mois", "bootstrap i.i.d.", "bootstrap stationnaire", "GARCH résidus", "Monte Carlo μ incertain"];
@@ -698,7 +699,7 @@
         });
         box.appendChild(h("div", { class: "pl-grid" }, [
             h("label", { class: "pl-label" }, [t("pl_horizon"), horizon]),
-            checkboxes(t("pl_objectives"), OBJ_KEYS.map(function (o) { return { value: o, label: objectiveName(o) }; }), "objective", function (v) { return v !== "equal"; }),
+            checkboxes(t("pl_objectives"), OBJ_KEYS.map(function (o) { return { value: o, label: objectiveName(o) }; }), "objective", function (v) { return OBJ_OFF.indexOf(v) < 0; }),
             checkboxes(t("pl_caps"), CAPS.map(function (c) { return { value: c, label: capName(c) }; }), "cap", function (v) { return v === 1 || v === 0.4; })]));
         box.appendChild(advanced);
         box.appendChild(h("div", { class: "pl-row" }, [button, bar, status]));
@@ -1298,6 +1299,45 @@
             hint(t("pl_ls_ext", { a: o.best_for_lump.start, x: eur(Math.abs(o.best_for_lump.gap)), b: o.best_for_spread.start, y: eur(Math.abs(o.best_for_spread.gap)) }))]);
     }
 
+    // QT42 : à un rang de la frontière, un point par tirage et par support ; le trait plein est la moyenne, le losange la frontière classique.
+    function cloudSvg(o, rank, labels, width) {
+        var kept = o.keys.map(function (_k, i) { return i; }).filter(function (i) { return Math.max.apply(null, o.cloud.map(function (d) { return d[rank][i]; }).concat([o.classic_weights[rank][i]])) > 0.005; });
+        var left = Math.min(210, width * 0.36), row = 30, top = 24, H = top + kept.length * row + 6, span = width - left - 16;
+        var x = function (v) { return (left + v * span).toFixed(1); };
+        var s = '<svg viewBox="0 0 ' + width + " " + H + '" width="100%" style="max-width:' + width + 'px" role="img" aria-label="' + esc(labels.title) + '">';
+        [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+            s += '<line x1="' + x(v) + '" x2="' + x(v) + '" y1="' + top + '" y2="' + (H - 6) + '" stroke="var(--line)"/><text x="' + x(v) + '" y="14" text-anchor="middle" font-size="11" fill="var(--text-3)">' + Math.round(v * 100) + " %</text>";
+        });
+        kept.forEach(function (i, j) {
+            var y = top + j * row + row / 2, name = labels.of(o.keys[i]), max = Math.floor(left / 7.2);
+            s += '<text x="0" y="' + (y + 4) + '" font-size="12" fill="var(--text-2)"><title>' + esc(name) + "</title>" + esc(name.length > max ? name.slice(0, max - 1) + "…" : name) + "</text>";
+            o.cloud.forEach(function (d, n) { s += '<circle cx="' + x(d[rank][i]) + '" cy="' + (y + ((n * 7) % 13 - 6)).toFixed(1) + '" r="2.4" fill="var(--brand)" fill-opacity="0.3"/>'; });
+            var m = x(o.weights[rank][i]), c = +x(o.classic_weights[rank][i]);
+            s += '<line x1="' + m + '" x2="' + m + '" y1="' + (y - 11) + '" y2="' + (y + 11) + '" stroke="var(--text)" stroke-width="2.5"/>';
+            s += '<path d="M' + (c - 5) + " " + y + "L" + c + " " + (y - 5) + "L" + (c + 5) + " " + y + "L" + c + " " + (y + 5) + 'Z" fill="none" stroke="var(--warn)" stroke-width="2"/>';
+        });
+        return s + "</svg>";
+    }
+
+    function drawFrontier(o) {
+        var r = state.result, s = toolState("frontier", {}), top = o.ranks - 1;
+        if (s.rank === undefined) s.rank = Math.floor(top / 2);
+        var body = h("div", {}), label = h("output", { class: "pl-out" });
+        function paint() {
+            var k = s.rank, low = function (i) { return o.cloud.map(function (d) { return d[k][i]; }).sort(function (a, b) { return a - b; }); };
+            label.textContent = t("pl_rf_rank_v", { v: pct(o.resampled[k].vol) });
+            clear(body);
+            body.appendChild(svgBox(cloudSvg(o, k, { title: t("pl_rf_cloud_h"), of: function (key) { return labelOf(r, key); } }, Math.max(280, Math.min(760, (els.resultBody.clientWidth || 760) - 48))), "pl-dist-box", t("pl_rf_cloud_h")));
+            body.appendChild(simpleTable([t("pl_col_fund"), t("pl_rf_classic"), t("pl_rf_mean"), t("pl_rf_range")], o.keys.map(function (key, i) {
+                var v = low(i), n = v.length;
+                return { key: key, c: o.classic_weights[k][i], m: o.weights[k][i], a: v[Math.floor(0.05 * (n - 1))], b: v[Math.ceil(0.95 * (n - 1))] };
+            }).filter(function (x) { return x.b > 0.005 || x.c > 0.005; }).sort(function (a, b) { return b.m - a.m; }).map(function (x) { return [labelOf(r, x.key), pct(x.c, 0), pct(x.m, 0), pct(x.a, 0) + " – " + pct(x.b, 0)]; })));
+        }
+        var range = h("input", { type: "range", class: "pl-range", min: "0", max: String(top), step: "1", value: String(s.rank), "aria-label": t("pl_rf_rank"), oninput: function (e) { s.rank = parseInt(e.target.value, 10); paint(); } });
+        paint();
+        return h("div", {}, [h("label", { class: "pl-label" }, [t("pl_rf_rank"), h("span", { class: "pl-range-row" }, [range, label])]), body, hint(t("pl_rf_legend", { n: o.draws }))]);
+    }
+
     function toolsSection(r, chosen) {
         if (!chosen || !chosen.projection) return null;
         var c = r.contributions || {}, pr = chosen.projection[state.sel.centering] || chosen.projection.prudent;
@@ -1319,7 +1359,8 @@
             toolCard("lump", chosen, { title: "pl_tool_ls", note: "pl_tool_ls_note", live: false, centred: false, draw: drawLump,
                 defaults: { amount: c.initial || 10000, spread_months: 12, hold_months: 60 },
                 fields: [["amount", "pl_ls_amount", { min: 1, max: 1e9, step: 100 }], ["spread_months", "pl_ls_months", { range: true, min: 2, max: 36, step: 1, show: months }],
-                         ["hold_months", "pl_ls_hold", { range: true, min: 36, max: 120, step: 12, show: function (v) { return years(v / 12); } }]] })]);
+                         ["hold_months", "pl_ls_hold", { range: true, min: 36, max: 120, step: 12, show: function (v) { return years(v / 12); } }]] }),
+            toolCard("frontier", chosen, { title: "pl_tool_rf", note: "pl_tool_rf_note", live: false, centred: false, draw: drawFrontier, defaults: {}, fields: [] })]);
     }
 
     function renderResult() {
