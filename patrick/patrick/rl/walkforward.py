@@ -196,8 +196,12 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         x_fit, x_all = rl_data.scale_fold(fit_frame, data.features.iloc[rows_all], cols)
         sd = float(np.std(fwd_fit))
         reward_scale = 1.0 / sd if sd > 0 else 1.0
-        core_train = TradingCore(x_fit, fwd_fit, s, reward_scale, fee_mult=float(s.train_cost_mult),
-                                 fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_fit])
+        fee_fit = None if fee_bps_rows is None else fee_bps_rows[rows_fit]
+        learn = np.arange(n_fit)
+        if s.train_scenarios == "blocks":             # QT45 : seules les lignes apprises sont remélangées ; validation et test restent l'histoire
+            learn = rl_data.block_scenarios(n_fit, int(s.scenario_block), int(s.scenario_paths), base_seed + 100 * fold.index)
+        core_train = TradingCore(x_fit[learn], fwd_fit[learn], s, reward_scale, fee_mult=float(s.train_cost_mult),
+                                 fee_bps_rows=None if fee_fit is None else fee_fit[learn])
         core_eval = TradingCore(x_all, fwd_all, s, reward_scale, fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_all])
         lo, hi = fold.test_lo - fold.train_lo, fold.test_hi - fold.train_lo
         val_lo, val_hi = n_fit + 1, n_train
@@ -217,9 +221,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
             seed = base_seed + 100 * fold.index + si
             t_fit = time.time()
             if has_val:
-                model = train_agent(core_train, s, seed, 0, n_fit, None, validate=score)
+                model = train_agent(core_train, s, seed, 0, len(learn), None, validate=score)
             else:
-                model = train_agent(core_train, s, seed, 0, n_fit, None)
+                model = train_agent(core_train, s, seed, 0, len(learn), None)
             policy = policy_from_model(model, s)
             policies.append(policy)
             info = getattr(model, "patrick_validation", None)
