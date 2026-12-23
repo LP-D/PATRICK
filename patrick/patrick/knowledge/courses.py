@@ -59,9 +59,9 @@ COURSES: tuple[Course, ...] = (
         "Les événements de résultats : la méthode et les maths",
         "Earnings events: the method and the maths",
         "Mesurer la réaction d'un titre à une annonce de résultats (rendements anormaux, CAR, BHAR), savoir si elle est significative (BMP, Patell, Corrado, "
-        "corrections multiples), les 54 études de la page et comment lire un résultat.",
+        "corrections multiples), les 55 études de la page et comment lire un résultat.",
         "Measuring a stock's reaction to an earnings announcement (abnormal returns, CAR, BHAR), telling whether it is significant (BMP, Patell, Corrado, multiple-"
-        "testing corrections), the 54 studies of the page and how to read a result. (Course text in French.)",
+        "testing corrections), the 55 studies of the page and how to read a result. (Course text in French.)",
         3, ("evenements", "probas", "backtest")),
 )
 

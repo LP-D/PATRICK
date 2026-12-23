@@ -25,7 +25,7 @@
 |---|---|---|
 | I. Mesurer un événement | 1 à 5 | Quel jour regarder, quel rendement était « attendu », de combien le titre s'en écarte-t-il ? |
 | II. Savoir si c'est significatif | 6 à 11 | L'écart moyen sur N annonces est-il réel ou dû au hasard ? |
-| III. Les familles d'études | 12 à 17 | Que mesure chacune des 54 cartes, avec quelle formule ? |
+| III. Les familles d'études | 12 à 17 | Que mesure chacune des 55 cartes, avec quelle formule ? |
 | IV. Modéliser et décider | 18 à 24 | Peut-on prédire l'amplitude ou le sens ? Une stratégie survit-elle à l'honnêteté statistique ? |
 | V. Lire un résultat | 25 à 27 | Ce que les données gratuites interdisent, check-list de lecture, exercices corrigés. |
 
@@ -97,7 +97,7 @@ newsletter collée ──► noms de sociétés ──► symboles Yahoo ──�
                                                         │
                          tableau « un événement par ligne » + historique point-in-time  (panel)
                                                         │
-          54 cartes d'étude (studies/) ──► cache ──► registre FDR  ──► page /resultats
+          55 cartes d'étude (studies/) ──► cache ──► registre FDR  ──► page /resultats
 ```
 
 Chaque flèche est un fichier du dossier [`patrick/patrick/earnings/`](../../patrick/patrick/earnings/). Le chapitre 2 traite de « quel jour », les chapitres 3 à 5 de « quel écart ».
@@ -700,7 +700,7 @@ où $X_g,\hat{\mathbf e}_g$ sont les lignes et résidus du groupe $g$. Le $t$ es
 
 # Partie III. Les familles d'études
 
-La page propose 54 cartes, rangées en familles notées par des lettres. Chaque carte est une brique **activable et paramétrable**, calculée une fois puis lue dans un cache (la clé contient les paramètres et la version des données ; elle change dès qu'un événement est ajouté ou recalculé). Cette partie explique ce que mesure chaque famille et la formule qui la sous-tend ; la correspondance exacte carte → fichier est en annexe B.
+La page propose 55 cartes, rangées en familles notées par des lettres. Chaque carte est une brique **activable et paramétrable**, calculée une fois puis lue dans un cache (la clé contient les paramètres et la version des données ; elle change dès qu'un événement est ajouté ou recalculé). Cette partie explique ce que mesure chaque famille et la formule qui la sous-tend ; la correspondance exacte carte → fichier est en annexe B.
 
 Deux règles s'appliquent à **toutes** les cartes :
 
@@ -894,6 +894,14 @@ $$
 où $x_i$ est la surprise rognée à 2 %/98 % (en fraction du BPA estimé pour la surprise en pourcentage : 0,10 = +10 %), erreurs groupées par semaine. Un ERC positif : le marché récompense les surprises positives, et $\mathrm{ERC}=0{,}05$ veut dire que +10 points de surprise valent +0,5 point de réaction. La carte affiche aussi la réaction moyenne par quintile de surprise (lecture sans régression).
 
 **PEAD.** Les événements sont classés par décile de $SUE$ (5 classes si $N<200$, 3 si $N<80$), puis on regarde le CAR cumulé après l'annonce par classe. Le test porte sur l'**écart haut moins bas** de la dérive (test t de Welch) et sur la pente de la dérive contre le **rang** percentile de la surprise (erreurs groupées par semaine). La littérature décrit cette dérive comme très affaiblie, voire disparue, dans les grandes capitalisations (par exemple Martineau, 2021) : la carte demande si elle existe dans **ton** échantillon, elle ne le présume pas.
+
+**Dérive, liquidité et coûts.** La carte *Dérive selon la surprise et la liquidité* pose la question en argent : suivre le signe de la surprise dès l'**ouverture suivante**, se couvrir avec l'indice, tenir 20 ou 60 séances, puis retirer la commission, l'écart achat-vente estimé avant l'annonce et une part du gap d'entrée.
+
+$$
+\text{net}_i=\operatorname{sign}(S_i)\left(\frac{C_{h}}{O_{1}}-\frac{C^{m}_{h}}{O^{m}_{1}}\right)-2(c+c^{m})-s_i-\lambda\left|\frac{O_1}{C_0}-1\right|
+$$
+
+$S_i$ : surprise ; $O_1$ : ouverture de J0+1 ; $C_h$ : clôture de J0+$h$ ; exposant $m$ : l'indice ; $c$ et $c^m$ : coût par côté sur le titre et sur l'indice ; $s_i$ : écart achat-vente ; $\lambda$ : part du gap payée. Un titre est « peu échangé » si son volume est sous la médiane des titres de même devise **déjà vus à cette date**. Mesure du 23/12/2026 sur 1 501 annonces de la base : gain net de −3,1 % à 60 séances sur les titres peu échangés ($p=0{,}02$) et de +0,3 % sur les autres ($p=0{,}70$). La dérive n'apparaît donc pas ici ; détail et limites dans `docs/research/derive-et-absorption-2026-12-23.md`.
 
 **Séries de dépassements.** Réaction selon le nombre de *beats* consécutifs précédents (0, 1, 2, 3 ou plus), testée par Kruskal-Wallis. L'hypothèse : une série de beats habitue le consensus à monter, donc le beat suivant surprend moins.
 
@@ -1609,6 +1617,7 @@ Tous les fichiers sont dans [`patrick/patrick/earnings/studies/`](../../patrick/
 | `e_short_interest` *(i)* | vendeurs à découvert avant l'annonce | 16 | `vol_liq.py` |
 | `d_surprise_erc` | ERC par groupe, quintiles de surprise | 15 | `surprise.py` |
 | `d_sue_pead` | dérive post-annonce par décile de SUE | 15 | `surprise.py` |
+| `d_drift_liquidity` | dérive selon la surprise et la liquidité, coûts compris | 15 | `liquidity_drift.py` |
 | `d_guidance` *(i)* | révision de guidance | 15 | `surprise.py` |
 | `d_sequences` | séries de beats consécutifs | 15 | `surprise.py` |
 | `f_news_sentiment` | sentiment, attention, nouveauté avant l'annonce | 16 | `news_analysts.py` |
