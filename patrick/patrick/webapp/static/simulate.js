@@ -20,9 +20,10 @@
         if (kind !== "error" && window.patrickMotion) window.patrickMotion.success(flash);    // pulsation de réussite
         flash.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-    async function call(url, method, body) {
+    async function call(url, method, body, signal) {
         var res = await fetch(url, {
             method: method || "POST",
+            signal: signal,
             headers: { "Content-Type": "application/json" },
             body: body === undefined ? undefined : JSON.stringify(body),
         });
@@ -84,13 +85,19 @@
     var tickerBank = JSON.parse(document.getElementById("ticker-bank").textContent || "{}");
     var symbolPick = document.getElementById("f-symbol-pick");
     var symbolManual = document.getElementById("f-symbol-manual");
-    var box = document.getElementById("ticket-preview");
+    var box = document.getElementById("ticket-preview-body");
+    var updating = document.getElementById("ticket-preview-status");
     var submit = document.getElementById("ticket-submit");
     var rootSel = document.getElementById("f-root");
     var contractSel = document.getElementById("f-contract");
     var levInput = document.getElementById("f-leverage");
     var levHint = document.getElementById("f-leverage-hint");
-    var lastQuote = null, timer = null, searchTimer = null, seq = 0;
+    var symbolList = document.getElementById("f-symbol-list");
+    var lastQuote = null;           // aperçu de la saisie ACTUELLE (null dès qu'elle change) : seul lui autorise l'envoi
+    var quotedKey = null;           // saisie dont l'aperçu est affiché, demandé ou en attente (null après une erreur : à redemander)
+    var sending = false;            // un ordre est parti : pas de second envoi avant la réponse
+    var timer = null, seq = 0, quoteAbort = null;
+    var searchTimer = null, searchSeq = 0, searchAbort = null;
     var ticketPosition = null;      // identifiant de position de l'aperçu : garde les frais estimés stables entre deux rafraîchissements
 
     function kind() { return form.querySelector('input[name="instrument_kind"]:checked').value; }
@@ -209,17 +216,35 @@
         div.appendChild(ul);
         box.appendChild(div);
     }
+    function setUpdating(on) {
+        var text = on ? tr("fund_pv_updating") : "";
+        if (updating.textContent !== text) updating.textContent = text;     // écrit une seule fois : annoncé une seule fois
+        box.classList.toggle("ra-busy", on);
+        box.setAttribute("aria-busy", on ? "true" : "false");
+    }
+    function syncSubmit() { submit.disabled = sending || !lastQuote || !lastQuote.ok; }
+    /* « 2026-01-16 · aujourd'hui · relevé à 14:05 » : l'heure (locale) n'est donnée que pour le cours du jour, qui bouge encore. */
+    function quoteDate(p) {
+        var parts = [p.quote_day, p.quote_age_days > 0 ? tr("fund_pv_quote_age", "", { n: p.quote_age_days }) : tr("fund_pv_quote_today")];
+        if (p.quote_read_at) {
+            parts.push(tr("fund_pv_quote_read", "", { h: new Date(p.quote_read_at).toLocaleTimeString(document.documentElement.lang || "fr",
+                { hour: "2-digit", minute: "2-digit" }) }));
+        }
+        return parts.join(" · ");
+    }
     function renderEmpty() {
         lastQuote = null;
+        setUpdating(false);
         box.textContent = "";
         var p = document.createElement("p");
         p.className = "hint";
         p.textContent = tr("fund_preview_empty");
         box.appendChild(p);
-        submit.disabled = true;
+        syncSubmit();
     }
     function renderPreview(q) {
         lastQuote = q;
+        setUpdating(false);
         box.textContent = "";
         var p = q.preview;
         if (p) {
@@ -228,6 +253,7 @@
             row(dl, tr("fund_pv_day"), p.exec_day + (p.provisional ? " · " + tr("fund_pv_provisional") : ""));
             row(dl, tr("fund_pv_price"), p.price === null ? "—" :
                 num(p.price, 4) + " " + p.currency + (p.price_source === "manual" ? " (" + tr("fund_pv_manual") + ")" : ""));
+            if (p.quote_day) row(dl, tr("fund_pv_quote_day"), quoteDate(p));
             if (p.currency !== "EUR") row(dl, tr("fund_pv_fx"), num(p.fx_rate, 5));
             row(dl, tr("fund_pv_quantity"), num(p.quantity, 4));
             if (p.notional_local !== null) {
@@ -254,53 +280,81 @@
         }
         messages("banner-error", tr("fund_blocking_title"), q.blocking);
         messages("banner-warning", tr("fund_warnings_title"), q.warnings);
-        submit.disabled = !q.ok;
+        syncSubmit();
     }
     function renderError(message) {
         renderPreview({ ok: false, blocking: [message], warnings: [], preview: null });
     }
 
-    async function refresh() {
-        var mine = ++seq, req = request();
-        if (!req) { renderEmpty(); return; }
+    /* Aperçu en vol ou en attente : périmé. Le compteur d'abord : une réponse déjà arrivée échappe à l'annulation, pas à lui. */
+    function dropQuote() {
+        seq++;
+        window.clearTimeout(timer);
+        if (quoteAbort) quoteAbort.abort();
+        quoteAbort = null;
+    }
+    async function refresh(req) {
+        var mine = seq;
+        quoteAbort = new AbortController();
         try {
-            var q = await call("/api/fund/quote", "POST", req);
+            var q = await call("/api/fund/quote", "POST", req, quoteAbort.signal);
             if (mine === seq) renderPreview(q);
         } catch (e) {
-            if (mine === seq) renderError(e.message);
+            if (mine !== seq) return;           // annulée par une frappe : pas une erreur
+            quotedKey = null;
+            renderError(e.message);
         }
     }
+    /* L'identifiant de position vient de l'aperçu lui-même : il ne fait pas partie de la saisie. */
+    function inputKey(req) { return req && JSON.stringify(Object.assign({}, req, { position_id: undefined })); }
+    /* Toute modification du ticket passe ici. Saisie inchangée (« change » émis en quittant un champ, juste avant le clic sur le bouton) :
+       l'aperçu reste bon, on n'y touche pas. */
     function schedule() {
-        window.clearTimeout(timer);
-        submit.disabled = true;
-        timer = window.setTimeout(refresh, 300);
+        var req = request(), key = inputKey(req);
+        if (key && key === quotedKey) return;
+        dropQuote();
+        quotedKey = key;
+        lastQuote = null;
+        syncSubmit();
+        if (!req) { renderEmpty(); return; }
+        setUpdating(true);
+        timer = window.setTimeout(function () { refresh(req); }, 300);
     }
 
-    /* Suggestions de tickers (Yahoo) pendant la saisie. */
-    form.symbol.addEventListener("input", function () {
+    /* Suggestions de tickers (Yahoo) pendant la saisie : seule la réponse à la dernière frappe compte ; en erreur, la liste reste telle quelle. */
+    function suggest() {
+        var mine = ++searchSeq, q = form.symbol.value.trim();
         window.clearTimeout(searchTimer);
-        var q = form.symbol.value.trim();
-        if (q.length < 2) return;
+        if (searchAbort) searchAbort.abort();
+        searchAbort = null;
+        if (q.length < 2) { symbolList.textContent = ""; return; }
         searchTimer = window.setTimeout(async function () {
+            searchAbort = new AbortController();
             try {
-                var res = await fetch("/api/fund/instruments/search?q=" + encodeURIComponent(q) + "&kind=" + kind());
+                var res = await fetch("/api/fund/instruments/search?q=" + encodeURIComponent(q) + "&kind=" + kind(), { signal: searchAbort.signal });
+                if (!res.ok) return;
                 var data = await res.json();
-                var list = document.getElementById("f-symbol-list");
-                list.textContent = "";
+                if (mine !== searchSeq) return;
+                symbolList.textContent = "";
                 (data.results || []).forEach(function (r) {
                     var o = document.createElement("option");
                     o.value = r.symbol;
                     o.label = r.name + (r.exchange ? " · " + r.exchange : "");
-                    list.appendChild(o);
+                    symbolList.appendChild(o);
                 });
-            } catch (e) { /* suggestions facultatives */ }
+            } catch (e) { /* suggestions facultatives (réseau coupé ou recherche annulée) */ }
         }, 250);
-    });
+    }
+    form.symbol.addEventListener("input", suggest);
 
     form.addEventListener("input", schedule);
     form.addEventListener("change", function (ev) {
         if (ev.target.id === "f-symbol-pick") syncTicker(true);
-        if (ev.target.name === "instrument_kind") applyKind();
+        if (ev.target.name === "instrument_kind") {
+            applyKind();
+            symbolList.textContent = "";        // suggestions de l'ancien type
+            suggest();
+        }
         if (ev.target.name === "root") fillContracts();
         if (ev.target.name === "strategy_id") applyStrategy();
         if (ev.target.id === "f-manual-price") form.price.disabled = !ev.target.checked;
@@ -309,7 +363,7 @@
     });
     form.addEventListener("submit", async function (ev) {
         ev.preventDefault();
-        if (!lastQuote || !lastQuote.ok) return;
+        if (sending || !lastQuote || !lastQuote.ok) return;
         var req = request(), p = lastQuote.preview;
         if (!req) return;
         req.position_id = p.position_id;
@@ -322,14 +376,24 @@
             if (form.expires_on && present(form.expires_on.value)) req.expires_on = form.expires_on.value;
             delete req.price;
         }
-        submit.disabled = true;
+        sending = true;
+        syncSubmit();
         try {
             await call("/api/fund/strategies/" + encodeURIComponent(req.strategy_id) + "/orders", "POST", req);
             window.location.href = "/simulate?strategy=" + encodeURIComponent(req.strategy_id) + "&placed=1";
         } catch (e) {
             say((e.blocking || [e.message]).join(" · "), "error");
-            submit.disabled = false;
+            sending = false;
+            syncSubmit();                       // la saisie a pu changer pendant l'envoi : seul son propre aperçu rouvre le bouton
         }
+    });
+    // Retour arrière du navigateur après un ordre : la page revient telle qu'à l'envoi, on repart d'un ticket sans aperçu.
+    window.addEventListener("pageshow", function (ev) {
+        if (!ev.persisted) return;
+        dropQuote();
+        sending = false;
+        quotedKey = ticketPosition = null;
+        renderEmpty();
     });
 
     fillRoots();
