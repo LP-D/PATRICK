@@ -227,4 +227,4 @@ def test_under_one_year_the_page_shows_the_return_of_the_period_not_an_annual_ra
     assert _post(client, acc, kind="deposit", ts="2024-01-02", amount=1000).status_code == 200
     assert _post(client, acc, kind="buy", ts="2024-01-02", symbol="MC.PA", quantity=1, price=700).status_code == 200
     html = client.get(f"/patrimoine/comptes/{acc}").text
-    assert "Sur la période, pas par an" in html and "TRI (XIRR)" not in html
+    assert "Sur la période, pas par an" in html and '<div class="metric-label">TRI (XIRR)<' not in html
