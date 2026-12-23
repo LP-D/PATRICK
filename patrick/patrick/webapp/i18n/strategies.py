@@ -200,6 +200,7 @@ _SIMPLE: dict[str, tuple[str, str]] = {
     "st_name": ("Nom de l'étude", "Study name"), "st_export_spec": ("Exporter la stratégie", "Export strategy"), "st_import_spec": ("Importer…", "Import…"),
     "st_bad_spec": ("Fichier de stratégie illisible.", "Unreadable strategy file."), "st_run": ("Lancer l'étude", "Run the study"),
     "st_need_symbol": ("Ajoutez au moins un instrument.", "Add at least one instrument."), "st_starting": ("Démarrage…", "Starting…"), "st_running": ("Calcul…", "Computing…"),
+    "st_stop": ("Arrêter", "Stop"), "st_stopping": ("Arrêt demandé…", "Stopping…"),
     "st_failed": ("Échec : {e}", "Failed: {e}"), "st_done": ("Terminé en {s} s.", "Done in {s} s."),
     "st_result_line": ("Du {a} au {b} · {n} instrument(s) · {tpl}", "From {a} to {b} · {n} instrument(s) · {tpl}"),
     "st_reload_form": ("Reprendre dans le formulaire", "Load into the form"),

@@ -4,7 +4,8 @@
     <racine de données>/strategylab/runs/index.json  résumé de chaque étude (nom, date, modèle, indicateurs clés, courbe allégée)
 
 Une seule étude à la fois : relancer pendant qu'une étude tourne renvoie la même tâche (le téléchargement des cours est le plus long, deux études
-en parallèle se gêneraient). L'historique garde les `KEEP_RUNS` plus récentes ; une étude épinglée n'est jamais supprimée.
+en parallèle se gêneraient). Une étude s'arrête d'elle-même après `TIME_LIMIT_S`, ou quand la page le demande (`cancel`, voir `limits`) : sans
+cela, une étude bloquée empêcherait toutes les suivantes. L'historique garde les `KEEP_RUNS` plus récentes ; une étude épinglée n'est jamais supprimée.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import os
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,26 +26,33 @@ from patrick.strategylab import (
     data,
     events,
     indicators,
+    limits,
     rules,
     service,
     templates,
 )
 
-__all__ = ["Job", "delete_run", "get", "list_runs", "load_run", "runs_dir", "save_run", "snapshot", "start", "update_run"]
+__all__ = ["Job", "cancel", "delete_run", "get", "list_runs", "load_run", "runs_dir", "save_run", "snapshot", "start", "update_run"]
 KEEP_RUNS = 40
+TIME_LIMIT_S = 20 * 60          # la plus grande grille permise (144 réglages) sur 60 instruments tient dessous
 RUN_ID = re.compile(r"^[a-f0-9]{12}$")
 USER_ERRORS = (service.StudyError, data.DataError, events.EventsError, backtest.BacktestError, rules.RuleError, indicators.IndicatorError,
-               templates.TemplateError)
+               templates.TemplateError, limits.StudyStopped)
 
 
 @dataclass
 class Job(background.Job):
     run_id: str | None = None
 
+    def progress(self, fraction: float, message: str) -> None:
+        limits.checkpoint()
+        super().progress(fraction, message)
+
 
 _board = background.JobBoard("strategylab", Job, user_errors=USER_ERRORS)
 get = _board.get
 _index_lock = threading.Lock()
+_stops: dict[str, threading.Event] = {}          # arrêt demandé, par tâche en cours
 
 
 def runs_dir() -> Path:
@@ -136,6 +145,22 @@ def delete_run(run_id: str) -> None:
 def start(runner: Callable[[Callable[[float, str], None]], dict]) -> Job:
     """Lance l'étude (ou renvoie celle qui tourne déjà)."""
     def work(job: Job) -> None:
-        job.run_id = save_run(runner(job.progress))
+        stop = _stops.setdefault(job.id, threading.Event())
+        try:
+            with limits.guard(time.monotonic() + TIME_LIMIT_S, stop, f"Étude arrêtée : limite de {TIME_LIMIT_S / 60:g} minutes dépassée. Réduisez la grille ou le nombre d'instruments."):
+                result = runner(job.progress)
+                limits.checkpoint()
+            job.run_id = save_run(result)
+        finally:
+            _stops.pop(job.id, None)
 
     return _board.start(work)
+
+
+def cancel(job_id: str) -> bool:
+    """Demande l'arrêt d'une étude en cours ; faux si elle est inconnue ou déjà finie."""
+    job = get(job_id)
+    if job is None or job.status != "running":
+        return False
+    _stops.setdefault(job_id, threading.Event()).set()
+    return True

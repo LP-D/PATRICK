@@ -146,6 +146,11 @@ def register(app: FastAPI, templates_: Jinja2Templates, i18n_ctx: Callable[[Requ
             raise HTTPException(status_code=404, detail="Étude inconnue (le serveur a redémarré ?).")
         return jobs.snapshot(job)
 
+    @app.delete("/api/strategies/jobs/{job_id}")
+    def job_cancel(job_id: str):
+        """Arrêt demandé : l'étude s'interrompt à son prochain point de contrôle et n'est pas enregistrée."""
+        return {"stopping": jobs.cancel(job_id)}
+
     @app.get("/api/strategies/runs")
     @_guard
     def runs():

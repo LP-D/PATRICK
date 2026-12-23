@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from patrick.strategylab import indicators, rules
+from patrick.strategylab import indicators, limits, rules
 
 FREQS = ("daily", "weekly", "monthly", "quarterly", "annual", "never")
 SIZING = ("equal", "inverse_vol", "vol_target", "fixed")
@@ -392,6 +392,7 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
         return cost, float(gross_traded.sum())
 
     for j, i in enumerate(range(i0, i1 + 1)):
+        limits.checkpoint()
         s = i - lag
         trade_day = False
         if s >= 0:

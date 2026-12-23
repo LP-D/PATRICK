@@ -584,6 +584,11 @@
             call("POST", "/api/strategies/run", body, true).then(function (job) { poll(job.id, bar, status, button); })
                 .catch(function (e) { button.disabled = false; bar.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
         } });
+        var stop = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_stop"), hidden: true, onclick: function () {
+            stop.disabled = true; state.stopping = true; status.textContent = t("st_stopping");
+            call("DELETE", "/api/strategies/jobs/" + stop.getAttribute("data-job")).catch(function () { stop.disabled = false; state.stopping = false; });
+        } });
+        button.stButton = stop;
         var name = h("input", { type: "text", class: "st-input st-grow", value: state.form.name, "aria-label": t("st_name"), onchange: function (e) { state.form.name = e.target.value; remember(); } });
         var exportBtn = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_export_spec"), onclick: function () { download("strategie.json", JSON.stringify(specOf(state.form), null, 1), "application/json"); } });
         var importBtn = h("label", { class: "btn-secondary st-small st-file-btn" }, [t("st_import_spec"), h("input", { type: "file", accept: ".json", hidden: true, onchange: function (e) {
@@ -591,7 +596,7 @@
             fl.text().then(function (txt) { loadSpec(JSON.parse(txt)); }).catch(function () { status.textContent = t("st_bad_spec"); });
         } })]);
         return h("div", { class: "st-run" }, [h("div", { class: "st-row" }, [h("span", { class: "st-label", text: t("st_name") }), name, exportBtn, importBtn]),
-            h("div", { class: "st-row" }, [button, bar, status])]);
+            h("div", { class: "st-row" }, [button, stop, bar, status])]);
     }
 
     function loadSpec(spec) {
@@ -618,15 +623,17 @@
 
     function poll(jobId, bar, status, button) {
         root.clearTimeout(state.timer);
+        var stop = button.stButton;
+        if (stop.getAttribute("data-job") !== jobId) { stop.setAttribute("data-job", jobId); stop.hidden = false; stop.disabled = false; state.stopping = false; }
         call("GET", "/api/strategies/jobs/" + jobId).then(function (job) {
             bar.value = job.fraction || 0;
-            status.textContent = (job.message || t("st_running")) + " · " + Math.round(job.elapsed) + " s";
+            status.textContent = (state.stopping ? t("st_stopping") : (job.message || t("st_running"))) + " · " + Math.round(job.elapsed) + " s";
             if (job.status === "running") { state.timer = root.setTimeout(function () { poll(jobId, bar, status, button); }, 800); return; }
-            button.disabled = false; bar.hidden = true;
+            button.disabled = false; bar.hidden = true; stop.hidden = true;
             if (job.status === "error") { status.textContent = t("st_failed", { e: job.error }); return; }
             status.textContent = t("st_done", { s: Math.round(job.elapsed) });
             return loadRun(job.run_id).then(loadRuns);
-        }).catch(function (e) { button.disabled = false; bar.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
+        }).catch(function (e) { button.disabled = false; bar.hidden = true; stop.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
     }
 
     function renderForm() {
