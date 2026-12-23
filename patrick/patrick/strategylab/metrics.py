@@ -142,7 +142,7 @@ def trade_stats(trades: list[dict]) -> dict:
             "expectancy": float(pnl.mean()), "avg_days": float(np.mean([t.get("days", 0) for t in closed])),
             "best": float(r.max()), "worst": float(r.min()), "max_losing_streak": int(best),
             "long_share": float(np.mean([t["side"] > 0 for t in closed])),
-            "top": top_trades(np.array([t.get("pnl_net", t.get("pnl")) or 0.0 for t in closed], dtype=float)),
+            "top": top_trades(np.array([t.get("pnl", 0.0) or 0.0 for t in closed], dtype=float)),
             "independent": independent_trades([t for t in closed if t.get("entry")]), "independent_min": MIN_INDEPENDENT}
 
 

@@ -789,7 +789,8 @@
         });
         var csv = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_export_trades"), onclick: function () { download("operations.csv", tradesCsv(r.trades)); } });
         var byYear = r.costs.by_year;
-        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_trade_stats_h") }), explain(t("st_indep_hint")), stats].concat(topLine || [], [
+        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_trade_stats_h") }), explain(t("st_indep_hint")),
+            (r.version || 0) < 3 ? hint(t("st_old_pnl")) : null, stats].concat(topLine || [], [
             cHost ? h("h3", { text: t("st_contrib_h") }) : null, cHost,
             td ? h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_tdist_h") }), distHost]), h("div", {}, [h("h3", { text: t("st_qq_h") }), qqHost])]) : null,
             td ? hint(t("st_tdist_line", { n: fmt(td.n, 0), s: num(td.skew), k: num(td.excess_kurtosis), p: td.jarque_bera_p === null ? "—" : num(td.jarque_bera_p, 3),

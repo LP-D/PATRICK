@@ -366,22 +366,25 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
         per_asset = np.zeros(K)
         per_asset[traded] = fee
         cash -= float(delta[traded].sum()) + cost
+        before = h
         h = np.where(traded, h + delta, h)
         new_dir = np.sign(np.where(np.abs(h) > 1e-9, h, 0.0)).astype(np.int8)
         for k in np.where(traded)[0]:
             pnl_asset[k] -= per_asset[k]
-            entry_fee = float(per_asset[k]) if held[k] == 0 else 0.0           # retournement : l'ordre unique est déjà compté dans l'opération fermée
+            fee_k = float(per_asset[k])
+            # retournement (achat -> découvert en un seul ordre) : frais partagés entre l'opération fermée et la nouvelle, au prorata des montants
+            exit_fee = fee_k * min(1.0, abs(before[k] / delta[k])) if held[k] != 0 and new_dir[k] == -held[k] else (fee_k if held[k] != 0 else 0.0)
+            entry_fee = fee_k - exit_fee
             if held[k] != 0 and new_dir[k] != held[k]:
                 tr = open_trade.pop(k, None)
                 if tr:
                     tr.update({"exit": idx[day].date().isoformat(), "exit_price": float(price[k]), "reason": REASONS[int(reasons[k]) or R_SIGNAL],
                                "days": int(day - tr["_i"]), "return": float((price[k] / tr["entry_price"] - 1) * tr["side"]) if tr["entry_price"] else None,
-                               "pnl": float(tr["_pnl"] - per_asset[k]),
-                               "pnl_net": float(tr["_pnl"] - per_asset[k] - tr["_entry_fee"]), "costs": float(tr["costs"] + per_asset[k])})
+                               "pnl": float(tr["_pnl"] - exit_fee), "costs": float(tr["costs"] + exit_fee)})
                     trades.append(tr)
             if new_dir[k] != 0 and new_dir[k] != held[k]:
                 open_trade[k] = {"symbol": cols[k], "side": int(new_dir[k]), "entry": idx[day].date().isoformat(), "entry_price": float(price[k]),
-                                 "_i": day, "_pnl": 0.0, "_entry_fee": entry_fee, "costs": float(per_asset[k])}
+                                 "_i": day, "_pnl": -entry_fee, "costs": entry_fee}
             elif k in open_trade:
                 open_trade[k]["costs"] += float(per_asset[k])
                 open_trade[k]["_pnl"] -= float(per_asset[k])
@@ -454,13 +457,11 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
     for k, tr in list(open_trade.items()):
         px = close[last_day, k]
         tr.update({"exit": None, "exit_price": float(px), "reason": REASONS[8], "days": int(last_day - tr["_i"]),
-                   "return": float((px / tr["entry_price"] - 1) * tr["side"]) if tr["entry_price"] else None, "pnl": float(tr["_pnl"]),
-                   "pnl_net": float(tr["_pnl"] - tr["_entry_fee"])})
+                   "return": float((px / tr["entry_price"] - 1) * tr["side"]) if tr["entry_price"] else None, "pnl": float(tr["_pnl"])})
         trades.append(tr)
     for tr in trades:
         tr.pop("_i", None)
         tr.pop("_pnl", None)
-        tr.pop("_entry_fee", None)
     trades.sort(key=lambda x: (x["entry"], x["symbol"]))
     dates = idx[i0:i0 + n_days]
     daily = pd.DataFrame(rec, index=dates)

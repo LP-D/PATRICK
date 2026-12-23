@@ -25,7 +25,7 @@ from patrick.strategylab import (
     templates,
 )
 
-VERSION = 2
+VERSION = 3                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
 RISK_KEYS = ("stop_loss", "take_profit", "trailing", "max_days")

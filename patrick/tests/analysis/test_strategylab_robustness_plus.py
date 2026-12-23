@@ -50,7 +50,7 @@ def test_martin_ratio_is_undefined_without_any_drawdown():
 # ------------------------------------------------------------------ AM14 : part du gain due aux cinq meilleures opérations
 def _trades(pnls, days=1):
     d = pd.bdate_range("2020-01-01", periods=len(pnls) * days + 1)
-    return [{"return": p / 1000, "pnl_net": float(p), "pnl": float(p), "side": 1, "days": days, "symbol": "A",
+    return [{"return": p / 1000, "pnl": float(p), "side": 1, "days": days, "symbol": "A",
              "entry": d[i * days].date().isoformat(), "exit": d[(i + 1) * days].date().isoformat()} for i, p in enumerate(pnls)]
 
 
@@ -82,7 +82,21 @@ def test_net_trade_pnl_adds_up_to_the_contributions(side):
     m, _, _ = data.build_market(s["symbols"], [], _book())
     res = service.run_once(m, s, strat, service.costs_of(s))
     assert len(res.trades) > 20
-    assert sum(t["pnl_net"] for t in res.trades) == pytest.approx(sum(res.contributions.values()), abs=1e-6)
+    assert sum(t["pnl"] for t in res.trades) == pytest.approx(sum(res.contributions.values()), abs=1e-6)
+    assert sum(t["costs"] for t in res.trades) == pytest.approx(res.costs_total, abs=1e-6)       # l'ordre d'un retournement n'est compté qu'une fois
+
+
+def test_a_trade_that_only_pays_its_costs_is_a_loser():
+    """Cours immobile : l'opération perd exactement ses frais d'entrée et de sortie, elle ne peut pas être « gagnante »."""
+    n = 60
+    px = pd.DataFrame({k: 100.0 for k in ("open", "high", "low", "close", "volume")}, index=pd.bdate_range("2020-01-01", periods=n))
+    m, _, _ = data.build_market(["FLAT"], [], _book(FLAT=px))
+    first, last = px.index[5], px.index[25]
+    strat = backtest.Strategy(long_entry={"all": [{"left": {"ind": "month"}, "op": "<=", "right": {"value": first.month}}]}, rebalance="never")
+    res = backtest.run(m, strat, backtest.Costs(commission=0.01, slippage=0, cash_rate=0), first, last + pd.Timedelta(days=30), 10_000)
+    trade = res.trades[0]
+    assert trade["exit"] is not None and trade["costs"] == pytest.approx(200, rel=0.02)
+    assert trade["pnl"] == pytest.approx(-trade["costs"]) and metrics.trade_stats(res.trades)["win_rate"] == 0
 
 
 # ------------------------------------------------------------------ AM13 : opérations indépendantes

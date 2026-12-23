@@ -248,6 +248,8 @@ _SIMPLE: dict[str, tuple[str, str]] = {
     "st_t_indep": ("Opérations indépendantes", "Independent trades"),
     "st_indep_hint": ("Opérations indépendantes : le plus grand nombre d'opérations qui ne se chevauchent pas dans le temps, tous instruments confondus. Dix positions ouvertes en même temps subissent le même marché et ne valent pas dix observations.",
                       "Independent trades: the largest number of trades that do not overlap in time, across all instruments. Ten positions open together face the same market and are not worth ten observations."),
+    "st_old_pnl": ("Étude enregistrée avant le 23/12/2026 : le P&L de chaque opération oublie ses frais d'entrée. Relancez-la pour le corriger.",
+                   "Study saved before 23/12/2026: each trade's P&L leaves out its entry costs. Run it again to correct it."),
     "st_few_badge": ("Peu d'opérations", "Few trades"),
     "st_few_line": ("Opérations indépendantes : {n} sur {c}, sous le seuil de {m}. Le taux de gagnantes, le gain moyen et le facteur de profit sont peu fiables.",
                     "Independent trades: {n} of {c}, below the threshold of {m}. The win rate, average gain and profit factor are unreliable."),
