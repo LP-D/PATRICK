@@ -123,3 +123,19 @@ near(P.realInvested({ initial: 0, monthly: 0, yearly: 110, growth: 10 }, 2, 10),
 near(P.realRate(0.0506, 3), 0.02);
 assert.equal(P.realRate(null, 2), null);
 console.log("placements.test.js : euros d'aujourd'hui OK");
+
+// ---- RA31 : une requête à la fois, la dernière demande seulement, et le calcul complet n'est jamais remplacé par un approché
+{
+    const asked = [], done = [];
+    const run = P.liveRunner((exact) => { asked.push(exact); return { then: (ok) => done.push(ok) }; });
+    run(false); run(false); run(false);
+    assert.deepEqual(asked, [false]);                                   // les suivantes attendent, regroupées
+    done.shift()();
+    assert.deepEqual(asked, [false, false]);
+    run(true); run(false);                                              // relâchement puis nouveau glissement avant la réponse
+    done.shift()();
+    assert.deepEqual(asked, [false, false, true]);
+    done.shift()();
+    assert.equal(asked.length, 3);
+    console.log("placements.test.js : réglage en direct OK");
+}

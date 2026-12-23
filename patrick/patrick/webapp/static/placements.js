@@ -322,7 +322,19 @@
     }
     function realRate(rate, infl) { return rate === null || rate === undefined ? null : (1 + rate) / (1 + (infl || 0) / 100) - 1; }
 
-    var api = { deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
+    // RA31 : une requête à la fois ; pendant qu'elle court, seule la DERNIÈRE demande est gardée. Un calcul complet demandé n'est jamais remplacé
+    // par un approché, et une réponse ancienne n'écrase jamais une plus récente (les demandes se suivent, elles ne se croisent pas).
+    function liveRunner(send) {
+        var busy = false, next = null;
+        return function run(exact) {
+            if (busy) { next = !!(next || exact); return; }
+            busy = true;
+            function after() { busy = false; if (next !== null) { var e = next; next = null; run(e); } }
+            send(!!exact).then(after, after);
+        };
+    }
+
+    var api = { liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
                 maxVolOf: maxVolOf, scatterSvg: scatterSvg, esc: esc, countRateLines: countRateLines, returnsFromGrowth: returnsFromGrowth,
                 quantile: quantile, moments: moments, normPdf: normPdf, normInv: normInv, histogram: histogram, monthlyTable: monthlyTable,
                 rolling: rolling, distSvg: distSvg, qqSvg: qqSvg, barsSvg: barsSvg };
@@ -1186,6 +1198,130 @@
                 h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [t("pl_col_fund"), "E", "P5", "P50", "P95", t("pl_col_loss")].map(function (c, i) { return h("th", { class: i ? "n" : "", text: c }); }))]), h("tbody", {}, fs.filter(Boolean))])])]) : null]);
     }
 
+    // ---- 3 e. outils : régler l'épargne (RA31), phase de retrait (IM35), versement unique ou étalé (IM34)
+    // Chaque outil garde ses réglages et son dernier résultat dans `state.tools` : un nouveau rendu de la page ne les perd pas.
+    state.tools = {};
+    function toolState(name, defaults) {
+        if (state.tools.owner !== state.id) state.tools = { owner: state.id };                  // un autre jeu de données : réglages neufs
+        var s = state.tools[name] = state.tools[name] || { open: false, values: {}, out: null, sig: null, error: null };
+        Object.keys(defaults).forEach(function (k) { if (s.values[k] === undefined) s.values[k] = defaults[k]; });
+        return s;
+    }
+
+    // `fields` : [clé, libellé, {range, min, max, step, show}] ; `live` : un tirage réduit pendant le glissement, le calcul complet au relâchement.
+    function toolCard(name, chosen, spec) {
+        var s = toolState(name, spec.defaults), sig = state.id + "|" + chosen.id + "|" + (spec.centred ? state.sel.centering : "");
+        var status = h("p", { class: "hint", "data-keep": "", role: "status" }), out = h("div", {});
+        function paint() {
+            clear(out);
+            status.textContent = s.error ? s.error : s.out && s.out.approx !== undefined ? t(s.out.approx ? "pl_tool_approx" : "pl_tool_exact") : "";
+            if (s.out && !s.error) { out.appendChild(spec.draw(s.out)); }
+        }
+        var run = liveRunner(function (exact) {
+            var body = Object.assign({ portfolio: chosen.id, centering: state.sel.centering, approx: !exact }, s.values);
+            if (!spec.live) { delete body.approx; }
+            return call("POST", "/api/placements/datasets/" + encodeURIComponent(state.id) + "/tools/" + name, body)
+                .then(function (o) { s.out = o; s.error = null; s.sig = sig; }, function (e) { s.error = e.message; s.sig = null; }).then(paint);
+        });
+        function ask(exact) { if (exact || spec.live) { if (exact && !s.out) status.textContent = t("pl_tool_wait"); run(exact); } }
+        var inputs = spec.fields.map(function (f) {
+            var key = f[0], o = f[2], show = o.show || function (v) { return fmt(v, 0); };
+            var label = h("output", { class: "pl-out", text: show(s.values[key]) });
+            function read(e) { var v = parseFloat(e.target.value); if (!isFinite(v)) return false; s.values[key] = Math.max(o.min, Math.min(o.max, v)); label.textContent = show(s.values[key]); return true; }
+            var input = h("input", { type: o.range ? "range" : "number", class: o.range ? "pl-range" : "pl-input", min: String(o.min), max: String(o.max), step: String(o.step), value: String(s.values[key]), "aria-label": t(f[1]),
+                oninput: function (e) { if (o.range && read(e)) ask(false); }, onchange: function (e) { if (read(e)) ask(true); else e.target.value = s.values[key]; } });
+            return h("label", { class: "pl-label" }, [t(f[1]), o.range ? h("span", { class: "pl-range-row" }, [input, label]) : input]);
+        });
+        var box = h("details", { class: "adv", ontoggle: function () { s.open = box.open; if (box.open && s.sig !== sig) ask(true); } }, [
+            h("summary", { class: "adv-summary", text: t(spec.title) }), h("div", { class: "pl-row" }, inputs), status, out, hint(t(spec.note))]);
+        if (s.sig === sig) paint();
+        box.open = s.open;                                        // déclenche `toggle` : recalcul si l'allocation affichée a changé
+        return box;
+    }
+
+    function facts(rows) {
+        return h("dl", { class: "pl-metrics" }, rows.filter(Boolean).reduce(function (acc, x) { return acc.concat([h("dt", { text: t(x[0], x[2]) }), h("dd", { text: x[1] })]); }, []));
+    }
+    function simpleTable(head, rows) {
+        return h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [
+            h("thead", {}, [h("tr", {}, head.map(function (c, i) { return h("th", { class: i ? "n" : "", scope: "col", text: c }); }))]),
+            h("tbody", {}, rows.map(function (r) { return h("tr", {}, r.map(function (c, i) { return h("td", { class: i ? "n" : "", text: c }); })); }))])]);
+    }
+    function trajectoryChart(fan, title, extra) {
+        var host = h("div", { class: "pl-chart", role: "img", "aria-label": title });
+        root.setTimeout(function () {
+            paintChart(host, Object.assign({ type: "line", xKind: "index", xs: fan.p50.map(function (_v, i) { return i; }), xLabel: monthLabel, height: 220, legend: true, markers: false, finance: false, zoomable: false,
+                series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.5, values: fan.p05 }, { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: fan.p50 }, { name: t("pl_traj_p95"), color: "--pos", width: 1.5, values: fan.p95 }],
+                yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } }, extra || {}));
+        }, 0);
+        return host;
+    }
+    function duration(m) { return m === null || m === undefined ? null : m < 24 ? t("pl_fan_month", { n: m }) : t("pl_fan_year", { n: fmt(m / 12, m % 12 ? 1 : 0) }); }
+
+    function drawSaving(o) {
+        return h("div", {}, [simpleTable(["", t("pl_traj_p05"), t("pl_traj_p50"), t("pl_traj_p95")], [[t("pl_sav_net"), eur(o.net.p05), eur(o.net.p50), eur(o.net.p95)]]),
+            facts([["pl_sav_invested", eur(o.invested)], ["pl_sav_irr", pct(o.net_irr_median, 2)], ["pl_sav_loss", pct(o.prob_loss, 0)],
+                   o.prob_goal === null || o.prob_goal === undefined ? null : ["pl_sav_goal", t("pl_sav_goal_v", { p: pct(o.prob_goal, 0), g: eur(o.goal) })]]),
+            trajectoryChart(o.fan, t("pl_sav_fan"), { hlines: o.goal ? [{ y: o.goal, label: t("pl_goal_line"), color: "--warn" }] : [] })]);
+    }
+
+    function drawWithdrawal(o) {
+        function lasting(q) { return duration(o.lasts[q]) || t("pl_wd_term", { n: o.years }); }
+        var ruin = h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_wd_ruin_h") });
+        root.setTimeout(function () {
+            paintChart(ruin, { type: "line", xKind: "index", xs: o.ruin_by_year.map(function (_v, i) { return i; }), xLabel: function (i) { return t("pl_fan_year", { n: i + 1 }); }, height: 160, legend: false, markers: false, finance: false, zoomable: false,
+                series: [{ name: t("pl_wd_ruin_h"), color: "--neg", width: 2, values: o.ruin_by_year.map(function (v) { return v * 100; }) }], yFmt: function (v) { return fmt(v, 0) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
+        }, 0);
+        return h("div", {}, [
+            facts([["pl_wd_ruin", pct(o.ruin, 0), { n: o.years }], ["pl_wd_last95", lasting("p05")], ["pl_wd_last50", lasting("p50")],
+                   ["pl_wd_rent95", eur(o.rent.p05), { n: o.years }], ["pl_wd_rent50", eur(o.rent.p50), { n: o.years }], ["pl_wd_final", eur(o.final.p50)]]),
+            trajectoryChart(o.fan, t("pl_wd_fan")), h("h4", { text: t("pl_wd_ruin_h") }), ruin,
+            h("h4", { text: t("pl_wd_seq_h") }),
+            simpleTable([t("pl_wd_seq_group", { n: o.sequence_years }), t("pl_wd_seq_ret"), t("pl_wd_seq_ruin"), t("pl_wd_seq_rent"), t("pl_wd_final")], o.sequence.map(function (g) {
+                return [t("pl_wd_seq_" + g.group), pct(g.first_years_return), pct(g.ruin, 0), eur(g.rent), eur(g.final)];
+            })), hint(t("pl_wd_seq_note"))]);
+    }
+
+    function drawLump(o) {
+        var host = h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_ls_gap_h") });
+        root.setTimeout(function () {
+            paintChart(host, { type: "line", xKind: "time", xs: o.dates.map(function (d) { return Date.parse(d); }), height: 200, legend: false, markers: false, finance: false,
+                series: [{ name: t("pl_ls_gap"), color: "--brand", width: 2, values: o.gaps }], hlines: [{ y: 0, label: "", color: "--text-3" }], yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } });
+        }, 0);
+        return h("div", {}, [
+            h("p", { text: t("pl_ls_line", { p: pct(o.share_lump_ahead, 0), w: o.windows, i: o.independent }) }),
+            simpleTable(["", t("pl_traj_p05"), t("pl_traj_p50"), t("pl_traj_p95"), t("pl_ls_loss")], [
+                [t("pl_ls_lump"), eur(o.lump.p05), eur(o.lump.p50), eur(o.lump.p95), pct(o.loss_lump, 0)],
+                [t("pl_ls_spread"), eur(o.spread.p05), eur(o.spread.p50), eur(o.spread.p95), pct(o.loss_spread, 0)],
+                [t("pl_ls_gap"), eur(o.gap.p05), eur(o.gap.p50), eur(o.gap.p95), ""]]),
+            h("h4", { text: t("pl_ls_gap_h") }), host,
+            hint(t("pl_ls_ext", { a: o.best_for_lump.start, x: eur(Math.abs(o.best_for_lump.gap)), b: o.best_for_spread.start, y: eur(Math.abs(o.best_for_spread.gap)) }))]);
+    }
+
+    function toolsSection(r, chosen) {
+        if (!chosen || !chosen.projection) return null;
+        var c = r.contributions || {}, pr = chosen.projection[state.sel.centering] || chosen.projection.prudent;
+        var capital = Math.max(1000, Math.round(((pr && pr.net && pr.net.p50) || c.initial || 100000) / 1000) * 1000);
+        var months = function (v) { return t("pl_fan_month", { n: v }); }, years = function (v) { return t("pl_fan_year", { n: v }); };
+        var wd = toolState("withdrawal", { capital: capital });
+        return h("div", { class: "card pl-card", id: "pl-tools" }, [h("h3", { text: t("pl_tools_h") }), hint(t("pl_tools_hint", { p: objectiveName(chosen.objective) + " · " + capName(chosen.cap) })),
+            toolCard("saving", chosen, { title: "pl_tool_saving", note: "pl_tool_saving_note", live: true, centred: true, draw: drawSaving,
+                defaults: { initial: c.initial || 0, monthly: c.monthly || 0, years: r.params.horizon_years },
+                fields: [["initial", "pl_contrib_initial", { min: 0, max: 1e9, step: 100 }],
+                         ["monthly", "pl_contrib_monthly", { range: true, min: 0, max: Math.max(1000, Math.ceil((c.monthly || 0) * 3 / 100) * 100), step: 10, show: eur }],
+                         ["years", "pl_tool_years", { range: true, min: 1, max: 40, step: 1, show: years }]] }),
+            toolCard("withdrawal", chosen, { title: "pl_tool_wd", note: "pl_tool_wd_note", live: true, centred: true, draw: drawWithdrawal,
+                defaults: { capital: capital, monthly: Math.max(10, Math.round(capital * 0.04 / 120) * 10), inflation: state.sel.infl, years: 25 },
+                fields: [["capital", "pl_wd_capital", { min: 1, max: 1e9, step: 1000 }],
+                         ["monthly", "pl_wd_monthly", { range: true, min: 0, max: Math.max(100, Math.ceil(wd.values.capital / 100 / 100) * 100), step: 10, show: eur }],
+                         ["inflation", "pl_inflation", { range: true, min: 0, max: 10, step: 0.1, show: function (v) { return fmt(v, 1) + " %"; } }],
+                         ["years", "pl_wd_years", { range: true, min: 5, max: 40, step: 1, show: years }]] }),
+            toolCard("lump", chosen, { title: "pl_tool_ls", note: "pl_tool_ls_note", live: false, centred: false, draw: drawLump,
+                defaults: { amount: c.initial || 10000, spread_months: 12, hold_months: 60 },
+                fields: [["amount", "pl_ls_amount", { min: 1, max: 1e9, step: 100 }], ["spread_months", "pl_ls_months", { range: true, min: 2, max: 36, step: 1, show: months }],
+                         ["hold_months", "pl_ls_hold", { range: true, min: 36, max: 120, step: 12, show: function (v) { return years(v / 12); } }]] })]);
+    }
+
     function renderResult() {
         var r = state.result;
         els.result.hidden = !r || state.creating;
@@ -1203,7 +1339,7 @@
         // D'abord toutes les ventilations proposées (comparées, triées selon le critère), puis le détail de celle qu'on regarde.
         box.appendChild(proposalsSection(r));
         box.appendChild(bestSection(r));
-        [frontierSection(r, chosen), currentSection(r, chosen), envelopeSection(r)].forEach(function (sec) { if (sec) box.appendChild(sec); });
+        [toolsSection(r, chosen), frontierSection(r, chosen), currentSection(r, chosen), envelopeSection(r)].forEach(function (sec) { if (sec) box.appendChild(sec); });
         var growth = growthSection(r, chosen);
         if (growth) box.appendChild(h("div", { class: "card pl-card" }, [growth]));
         box.appendChild(allocationsTable(r));

@@ -80,6 +80,18 @@
   {% endif %}
 </section>
 
+{# IM33 : mois de dépenses couverts ; hors des zones `data-live`, une saisie n'est jamais effacée par l'actualisation des cours #}
+{% set livrets = data.accounts | selectattr('mode', 'equalto', 'real') | selectattr('kind', 'equalto', 'LIVRET') | sum(attribute='value') %}
+<section class="card" id="wealth-precaution">
+  <h2>{{ t('pat_prec_h') }}</h2>
+  <div class="subgrid">
+    <label>{{ t('pat_prec_available') }} <input type="number" name="available" min="0" step="any" value="{{ livrets | round(2) }}" autocomplete="off"></label>
+    <label>{{ t('pat_prec_monthly') }} <input type="number" name="monthly" min="0" step="any" autocomplete="off"></label>
+  </div>
+  <p><output class="account-value" aria-live="polite"></output></p>
+  <p class="hint" data-keep>{{ t('pat_prec_note') }}</p>
+</section>
+
 <div data-live="details">
 {# AF36 : valeur des comptes réels au cours du temps, une bande par enveloppe #}
 {% if data.stacked %}

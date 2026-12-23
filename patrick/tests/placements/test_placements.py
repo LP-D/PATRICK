@@ -321,6 +321,18 @@ def test_full_workflow_import_run_read_result_delete(client):
     assert result["dataset"]["id"] == ds_id and len(result["portfolios"]) == 2
     assert client.get("/api/placements/datasets").json()[0]["has_result"] is True
 
+    # outils rapides sur l'allocation calculée (IM34, IM35, RA31) : complet, le réglage redonne la projection de l'analyse
+    pf = result["portfolios"][-1]
+    tool = lambda name, **body: client.post(f"/api/placements/datasets/{ds_id}/tools/{name}", json={"portfolio": pf["id"], **body})
+    initial = result["contributions"]["initial"]
+    exact, near = tool("saving", initial=initial, years=3).json(), tool("saving", initial=initial, years=3, approx=True).json()
+    assert exact["net"]["p50"] == pytest.approx(pf["projection"]["prudent"]["net"]["p50"], rel=1e-6)
+    assert near["approx"] is True and near["net"]["p50"] == pytest.approx(exact["net"]["p50"], rel=0.05)
+    assert tool("withdrawal", capital=50_000, monthly=300, years=10).json()["n"] == 3000
+    assert tool("lump", amount=1_000, spread_months=6, hold_months=24).json()["windows"] > 12
+    assert tool("lump", portfolio="inconnu").status_code == 400 and tool("saving", initial=0, monthly=0).status_code == 400
+    assert tool("withdrawal", capital=-1).status_code == 422
+
     assert client.post(f"/api/placements/datasets/{ds_id}/settings", json={"amount": 2500, "excluded": {"beta_obligations": True}}).json()["amount"] == 2500
     assert client.delete(f"/api/placements/datasets/{ds_id}/funds/gamma_mixte").json()["funds"].get("gamma_mixte") is None
     assert client.delete(f"/api/placements/datasets/{ds_id}").json() == {"deleted": ds_id}

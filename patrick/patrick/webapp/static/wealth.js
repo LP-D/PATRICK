@@ -437,6 +437,25 @@
     drawAccountChart();
     drawStack();
 
+    /* ---- IM33 : épargne de précaution. Tout se calcule dans la page : les dépenses saisies restent dans ce navigateur, rien n'est envoyé. ---- */
+    (function precaution() {
+        var box = document.getElementById("wealth-precaution");
+        if (!box) return;
+        var KEY = "patrick.precaution.v1", out = box.querySelector("output");
+        var available = box.querySelector('[name="available"]'), monthly = box.querySelector('[name="monthly"]');
+        try { monthly.value = window.localStorage.getItem(KEY) || ""; } catch (e) { /* stockage refusé : champ vide */ }
+        function show() {
+            var months = window.PatrickWealthCharts.monthsCovered(parseFloat(available.value), parseFloat(monthly.value));
+            var text = function (v, d) { return v.toLocaleString(document.documentElement.lang === "en" ? "en-GB" : "fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }); };
+            out.textContent = months === null ? wt("wj_prec_empty") : months < 24 ? wt("wj_prec_months", { m: text(months, 1) }) : wt("wj_prec_years", { m: text(months, 0), y: text(months / 12, 1) });
+        }
+        box.addEventListener("input", function () {
+            try { window.localStorage.setItem(KEY, monthly.value); } catch (e) { /* idem */ }
+            show();
+        });
+        show();
+    })();
+
     /* ---- RA30 : la page est affichée avec les derniers cours connus ; les zones `data-live` sont remplacées une fois les cours téléchargés.
        Les formulaires, l'import et les mouvements sont hors de ces zones : une saisie en cours n'est jamais effacée. ---- */
     async function refreshPrices(note) {

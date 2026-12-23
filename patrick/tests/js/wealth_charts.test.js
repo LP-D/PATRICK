@@ -24,3 +24,8 @@ const r = C.readout(data, 1, { money: String });
 assert.equal(r.total, "150");
 assert.deepEqual(r.rows.map((x) => x.label), ["CTO", "<b>PEA</b>"]);     // du haut de la pile vers le bas
 console.log("ok");
+// ---- IM33 : mois de dépenses couverts
+assert.equal(C.monthsCovered(9000, 1500), 6);
+assert.equal(C.monthsCovered(0, 1500), 0);
+assert.equal(C.monthsCovered(9000, 0), null);
+assert.equal(C.monthsCovered(NaN, 1500), null);

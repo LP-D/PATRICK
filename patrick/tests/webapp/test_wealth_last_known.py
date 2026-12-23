@@ -96,3 +96,13 @@ def test_a_failed_download_keeps_the_known_price_and_says_so(isolated, monkeypat
     _cached("FIC.PA", 100.0, age_days=3)
     provider = prices.make_provider()
     assert provider("FIC.PA").iloc[-1] == 100.0 and provider.state["failed"] is True
+
+
+def test_the_emergency_savings_card_starts_from_the_real_savings_accounts_only(isolated):
+    """IM33 : livrets réels préremplis (ni compte fictif, ni autre enveloppe), le calcul reste dans la page."""
+    client = TestClient(app)
+    for name, kind, mode, amount in (("Livret inventé", "LIVRET", "real", 900), ("Autre inventé", "LIVRET", "fictive", 50), ("PEA inventé", "PEA", "real", 70)):
+        acc = client.post("/api/wealth/accounts", json={"name": name, "kind": kind, "mode": mode}).json()["account_id"]
+        assert client.post(f"/api/wealth/accounts/{acc}/movements", json={"kind": "deposit", "ts": "2024-01-02", "amount": amount}).status_code == 200
+    html = client.get("/patrimoine").text
+    assert 'name="available" min="0" step="any" value="900.0"' in html and 'id="wealth-precaution"' in html

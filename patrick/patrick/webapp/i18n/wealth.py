@@ -84,6 +84,13 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
     "wj_fresh_done": _s("Cours actualisés.", "Prices refreshed."),
     "wj_fresh_error": _s("Actualisation impossible : la page garde les derniers cours connus.", "Refresh failed: the page keeps the last known prices."),
     # ---- évolution par enveloppe (AF36)
+    "pat_prec_h": _s("Épargne de précaution", "Emergency savings"),
+    "pat_prec_available": _s("Épargne disponible (€)", "Available savings (€)"), "pat_prec_monthly": _s("Dépenses par mois (€)", "Monthly spending (€)"),
+    "pat_prec_note": _s("Le premier montant reprend vos livrets réels ; modifiez-le pour compter autre chose. Ni intérêts ni hausse des prix ne sont ajoutés. Les dépenses saisies restent dans ce navigateur.",
+                        "The first amount is your real savings accounts; change it to count something else. Neither interest nor price rises are added. The spending you enter stays in this browser."),
+    "wj_prec_empty": _s("Saisissez vos dépenses mensuelles pour voir la durée couverte.", "Enter your monthly spending to see how long it lasts."),
+    "wj_prec_months": _s("{m} mois de dépenses couverts", "{m} months of spending covered"),
+    "wj_prec_years": _s("{m} mois de dépenses couverts, soit {y} ans", "{m} months of spending covered, or {y} years"),
     "pat_stack_h": _s("Évolution par enveloppe", "History by account type"),
     "pat_stack_aria": _s("Valeur des comptes réels empilée par enveloppe", "Value of the real accounts stacked by account type"),
     "pat_stack_none": _s("Pas encore assez de jours pour tracer une évolution.", "Not enough days yet to draw a history."),

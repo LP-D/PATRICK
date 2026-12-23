@@ -128,7 +128,12 @@
         }
     }
 
-    var api = { stackSvg: stackSvg, bands: bands, readout: readout, nearest: nearest, mountStack: mountStack };
+    // IM33 : mois de dépenses couverts par une épargne disponible ; `null` si une saisie manque.
+    function monthsCovered(available, monthly) {
+        return isFinite(available) && isFinite(monthly) && available >= 0 && monthly > 0 ? available / monthly : null;
+    }
+
+    var api = { monthsCovered: monthsCovered, stackSvg: stackSvg, bands: bands, readout: readout, nearest: nearest, mountStack: mountStack };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     root.PatrickWealthCharts = api;
 })(typeof window !== "undefined" ? window : globalThis);

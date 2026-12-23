@@ -328,4 +328,39 @@ PLACEMENTS_STRINGS.update({
     "pl_traj_note": _s("Pessimiste : 5 trajectoires sur 100 font moins bien. Médiane : une sur deux. Favorable : 5 sur 100 font mieux.", "Pessimistic: 5 paths in 100 do worse. Median: one in two. Favourable: 5 in 100 do better."),
 })
 
+PLACEMENTS_STRINGS.update({
+    # ---- outils (RA31, IM35, IM34)
+    "pl_tools_h": _s("Essayer d'autres réglages", "Try other settings"),
+    "pl_tools_hint": _s("Calculs sur l'allocation affichée au-dessus ({p}), sans refaire l'analyse ni modifier votre profil.", "Computed on the allocation shown above ({p}), without rerunning the analysis or changing your profile."),
+    "pl_tool_wait": _s("Calcul en cours…", "Computing…"),
+    "pl_tool_approx": _s("Résultat approché (300 trajectoires) pendant le réglage.", "Approximate result (300 paths) while adjusting."),
+    "pl_tool_exact": _s("Résultat complet (3 000 trajectoires).", "Full result (3,000 paths)."),
+    "pl_tool_saving": _s("Changer le versement ou la durée", "Change the contribution or the duration"), "pl_tool_years": _s("Durée", "Duration"),
+    "pl_tool_saving_note": _s("Mêmes règles que la projection de votre épargne : enveloppe, frais, impôts de sortie, versement annuel et progression du profil.", "Same rules as your savings projection: wrapper, fees, exit taxes, yearly contribution and growth from the profile."),
+    "pl_tool_wd": _s("Phase de retrait : une rente mensuelle", "Withdrawal phase: a monthly income"),
+    "pl_wd_capital": _s("Capital au départ", "Starting capital"), "pl_wd_monthly": _s("Rente mensuelle", "Monthly income"), "pl_wd_years": _s("Durée étudiée", "Period studied"),
+    "pl_wd_term": _s("au moins {n} an(s)", "at least {n} yr"),
+    "pl_wd_ruin": _s("Trajectoires où le capital est épuisé avant {n} an(s)", "Paths where the capital runs out before {n} yr"),
+    "pl_wd_last95": _s("Durée tenue par 95 trajectoires sur 100", "Duration reached by 95 paths in 100"), "pl_wd_last50": _s("Durée tenue par une trajectoire sur deux", "Duration reached by one path in two"),
+    "pl_wd_rent95": _s("Rente de départ tenue {n} an(s) par 95 trajectoires sur 100", "Starting income sustained {n} yr by 95 paths in 100"),
+    "pl_wd_rent50": _s("Rente de départ tenue {n} an(s) par une trajectoire sur deux", "Starting income sustained {n} yr by one path in two"),
+    "pl_wd_final": _s("Capital restant (médiane)", "Remaining capital (median)"), "pl_wd_fan": _s("Capital restant au cours du temps", "Remaining capital over time"),
+    "pl_wd_ruin_h": _s("Part des trajectoires épuisées, par année", "Share of depleted paths, by year"),
+    "pl_wd_seq_h": _s("Risque de séquence : l'ordre des bonnes et des mauvaises années", "Sequence risk: the order of good and bad years"),
+    "pl_wd_seq_group": _s("Les {n} premières années", "The first {n} years"), "pl_wd_seq_ret": _s("Rendement annuel de ces années", "Annual return of those years"),
+    "pl_wd_seq_ruin": _s("Capital épuisé", "Capital depleted"), "pl_wd_seq_rent": _s("Rente tenue (médiane)", "Sustained income (median)"),
+    "pl_wd_seq_bad": _s("Tiers le moins bon", "Worst third"), "pl_wd_seq_middle": _s("Tiers du milieu", "Middle third"), "pl_wd_seq_good": _s("Meilleur tiers", "Best third"),
+    "pl_wd_seq_note": _s("Une baisse au début coûte plus cher qu'une baisse à la fin : les parts vendues pour verser la rente ne profitent plus de la remontée.", "A fall at the start costs more than a fall at the end: the units sold to pay the income no longer benefit from the recovery."),
+    "pl_tool_wd_note": _s("Rente versée en début de mois et relevée de l'inflation ; frais de gestion de l'enveloppe déduits, impôts et prélèvements sociaux non déduits. Trajectoires tirées dans l'historique, avec l'hypothèse de performance choisie plus haut.",
+                           "Income paid at the start of each month and raised with inflation; wrapper management fees deducted, income tax and social charges not deducted. Paths drawn from history, with the return assumption chosen above."),
+    "pl_tool_ls": _s("Verser en une fois ou étaler", "Invest at once or spread out"), "pl_ls_amount": _s("Montant", "Amount"), "pl_ls_months": _s("Étalé sur", "Spread over"), "pl_ls_hold": _s("Valeur mesurée après", "Value measured after"),
+    "pl_ls_line": _s("Tout verser le premier jour a donné plus dans {p} des {w} départs observés. Ces départs se chevauchent : l'historique ne contient que {i} période(s) indépendante(s).",
+                     "Investing everything on day one gave more in {p} of the {w} observed starts. These starts overlap: the history holds only {i} independent period(s)."),
+    "pl_ls_lump": _s("En une fois", "At once"), "pl_ls_spread": _s("Étalé", "Spread out"), "pl_ls_gap": _s("Étalé moins en une fois", "Spread out minus at once"), "pl_ls_loss": _s("Sous le montant versé", "Below the amount paid in"),
+    "pl_ls_gap_h": _s("Écart selon la date de départ", "Gap by start date"),
+    "pl_ls_ext": _s("Écart le plus favorable au versement unique : {x} (départ {a}). Le moins favorable : {y} de plus en étalant (départ {b}).", "Largest gap in favour of investing at once: {x} (start {a}). Least favourable: {y} more when spread out (start {b})."),
+    "pl_tool_ls_note": _s("Rejeu de l'historique réel de l'allocation, avant frais d'enveloppe et impôts. L'argent en attente est placé au monétaire de votre jeu de données. Les poids ont été choisis en connaissant cette période : les gains passés sont flattés.",
+                          "Replay of the allocation's real history, before wrapper fees and taxes. Waiting money earns your dataset's cash fund. The weights were chosen knowing this period: past gains are flattered."),
+})
+
 PLACEMENTS_JS_KEYS: tuple[str, ...] = tuple(k for k in PLACEMENTS_STRINGS if k.startswith("pl_") and k not in ("pl_title", "pl_subtitle", "pl_s1", "pl_s2", "pl_s3", "pl_disclaimer"))
