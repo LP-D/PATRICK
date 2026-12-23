@@ -196,6 +196,9 @@ _RULES: list[tuple[str, str]] = [
     (r"envoi des runs, laissé de côté : (?P<r>\S+) : (?P<rest>.+)", "sending runs, left aside: {r}: {rest}"),
     (r"envoi des runs : (?P<rest>.+)", "sending runs: {rest}"),
     (r"réception des runs de (?P<pc>.+?) : lot n° (?P<n>\d+) : (?P<rest>.+)", "receiving runs from {pc}: batch #{n}: {rest}"),
+    (r"horloge de (?P<pc>.+?) en avance d'au moins (?P<gap>\d+ (?:min|h)) sur celle de ce PC : à date de modification proche, la mauvaise version "
+     r"peut l'emporter\. Vérifie l'heure de Windows sur les deux PC",
+     "clock of {pc} at least {gap} ahead of this PC's: for edits made close together, the wrong version may win. Check the Windows time on both PCs"),
     (r"réception des runs : (?P<rest>.+)", "receiving runs: {rest}"),
     (r"pas encore entièrement recopié par le dossier partagé", "not fully copied by the shared folder yet"),
     (r"attend le n° (?P<n>\d+), pas encore recopié par le dossier partagé", "waiting for #{n}, not copied by the shared folder yet"),

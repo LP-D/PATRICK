@@ -46,6 +46,10 @@ def test_french_is_never_modified():
     ("réception des runs de pc2 : lot n° 3 : vient d'une version plus récente de PATRICK : il sera rangé après la mise à jour de ce PC",
      "receiving runs from pc2: batch #3: comes from a newer version of PATRICK: it will be stored once this PC is updated"),
     ("réception des runs : base verrouillée", "receiving runs: base verrouillée"),
+    ("horloge de pc2 en avance d'au moins 14 min sur celle de ce PC : à date de modification proche, la mauvaise version peut l'emporter. "
+     "Vérifie l'heure de Windows sur les deux PC",
+     "clock of pc2 at least 14 min ahead of this PC's: for edits made close together, the wrong version may win. "
+     "Check the Windows time on both PCs"),
     (("synchronisation reportée : Le disque de données D:\\PATRICK DATA est introuvable. Branche-le, ou lance `patrick data use <dossier>` "
       "(ou `patrick data use --none`) pour changer de racine de données."),
      ("sync postponed: The data disk D:\\PATRICK DATA was not found. Plug it in, or run `patrick data use <folder>` "
