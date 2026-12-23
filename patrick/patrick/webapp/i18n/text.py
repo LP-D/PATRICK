@@ -92,7 +92,14 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_col_n": _s("Nouvelles", "Stories"),
     "news_col_scored": _s("Notées", "Scored"),
     "news_col_mean": _s("Note moyenne", "Mean score"),
+    "news_col_n_events": _s("Événements distincts", "Distinct events"),
+    "news_col_event_mean": _s("Note par événement", "Score per event"),
     "news_col_pos": _s("Part positive", "Positive share"),
+    "news_assets_events_note": _s(
+        "Une dépêche reprise plusieurs fois ne compte qu'une fois dans « événements distincts » et « note par événement » (titres presque "
+        "identiques à moins de 72 h). Lecture seulement : les variables des modèles n'en dépendent pas.",
+        "A story carried several times counts once in \"distinct events\" and \"score per event\" (near-identical headlines within 72 h). "
+        "Display only: model variables do not depend on it."),
     "news_col_nov": _s("Nouveauté moy.", "Mean novelty"),
     "news_col_last": _s("Dernière", "Latest"),
     "news_feed_title": _s("Flux", "Feed"),

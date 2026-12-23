@@ -15,6 +15,7 @@ import pandas as pd
 from patrick.core import settings as machine_settings
 from patrick.text import (
     central_bank,
+    clusters,
     events,
     fulltext,
     lexicon,
@@ -191,22 +192,26 @@ MAX_LAG_HOURS = 72.0      # au-delà, une news n'est plus de l'actualité (flux 
 
 def asset_overview(conn: sqlite3.Connection, since, now=None) -> pd.DataFrame:
     """Par actif : nombre de news utilisables depuis `since`, note moyenne du lexique, part de notes positives, nouveauté
-    moyenne, dernière parution connue."""
+    moyenne, dernière parution connue ; `n_events` et `event_mean_score` ne comptent qu'une fois les dépêches presque identiques."""
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     items = store.load_items(conn, start=since, end=(now + pd.Timedelta(days=1)), max_lag_hours=MAX_LAG_HOURS)
-    items = items[items["known_at"] <= now]
+    items = clusters.with_events(items[items["known_at"] <= now])
     links = store.load_links(conn)
     score = store.load_scores(conn, LEXICON, lexicon_version())[["item_id", "score"]]
     nov = store.load_scores(conn, NOVELTY, NOVELTY_VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
-    df = links.merge(items[["item_id", "known_at"]], on="item_id").merge(score, on="item_id", how="left") \
+    df = links.merge(items[["item_id", "known_at", "published_at", "event_id"]], on="item_id").merge(score, on="item_id", how="left") \
               .merge(nov, on="item_id", how="left")
-    cols = ["symbol", "n_items", "n_scored", "mean_score", "share_positive", "mean_novelty", "last_known_at"]
+    cols = ["symbol", "n_items", "n_scored", "mean_score", "share_positive", "mean_novelty", "last_known_at",
+            "n_events", "event_mean_score"]
     if df.empty:
         return pd.DataFrame(columns=cols)
     out = df.groupby("symbol").agg(
         n_items=("item_id", "count"), n_scored=("score", "count"), mean_score=("score", "mean"),
         share_positive=("score", lambda s: float((s.dropna() > 0).mean()) if s.notna().any() else float("nan")),
         mean_novelty=("novelty", "mean"), last_known_at=("known_at", "max")).reset_index()
+    first = df.sort_values(["known_at", "published_at", "item_id"]).drop_duplicates(["symbol", "event_id"])
+    out = out.merge(first.groupby("symbol").agg(n_events=("event_id", "count"), event_mean_score=("score", "mean")).reset_index(),
+                    on="symbol")
     return out.sort_values(["n_items", "symbol"], ascending=[False, True]).reset_index(drop=True)[cols]
 
 
