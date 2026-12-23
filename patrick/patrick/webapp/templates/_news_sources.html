@@ -15,6 +15,6 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('news_col_source'), t('news_col_n'), t('news_src_lag'), t('news_src_repeat'), t('news_src_stale'), t('news_src_aside')],
-              out, num_cols=[1, 2, 3, 4, 5]) }}
+              out, num_cols=[1, 2, 3, 4, 5], title=t('news_src_title')) }}
 <p class="hint">{{ t('news_src_note') }}</p>
 {% endif %}

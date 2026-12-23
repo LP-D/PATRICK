@@ -11,7 +11,7 @@
   {% set _ = rows.append([year_cell, t('acct_kind_' ~ r.kind), realized, income, latent]) %}
   {% endfor %}
   {{ data_table([t('pat_gain_year'), t('pat_f_kind'), t('pat_gain_realized'), t('pat_gain_income'), t('pat_gain_latent')], rows, num_cols=[2, 3, 4], collapse_after=8,
-                footer=t('pat_gain_foot')) }}
+                footer=t('pat_gain_foot'), title=t('pat_gain_h')) }}
 </section>
 {% endif %}
 
@@ -28,7 +28,7 @@
   {% set heads = [t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_amount')] %}
   {% if not one_account %}{% set _ = heads.insert(3, t('mv_col_account')) %}{% endif %}
   {{ data_table(heads, rows, t('pat_sched_none'), num_cols=[heads | length - 1], collapse_after=10,
-                footer=t('pat_sched_foot', c=(insights.schedule_certain | eur), e=(insights.schedule_estimated | eur))) }}
+                footer=t('pat_sched_foot', c=(insights.schedule_certain | eur), e=(insights.schedule_estimated | eur)), title=t('pat_sched_h')) }}
 </section>
 
 {% if insights.rates %}

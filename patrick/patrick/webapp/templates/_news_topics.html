@@ -4,7 +4,7 @@
 <p class="hint">{{ t('news_top_few', n=min_events) }}</p>
 {% else %}
 <h3>{{ t('news_top_weeks') }}</h3>
-<div class="table-scroll no-table-tools"><table class="data-table">
+<div class="table-scroll no-table-tools"><table class="data-table" aria-label="{{ t('news_top_weeks') }}">
     <thead><tr><th scope="col">{{ t('news_top_topic') }}</th>{% for w in map.weeks %}<th scope="col" class="num">{{ w.monday }}{% if w.partial %} *{% endif %}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for topic in map.topics %}{% set k = loop.index0 %}
@@ -16,7 +16,7 @@
 {% if map.weeks and map.weeks[-1].partial %}<p class="hint">{{ t('news_top_partial') }}</p>{% endif %}
 {% if map.assets %}
 <h3>{{ t('news_top_assets') }}</h3>
-<div class="table-scroll no-table-tools"><table class="data-table">
+<div class="table-scroll no-table-tools"><table class="data-table" aria-label="{{ t('news_top_assets') }}">
     <thead><tr><th scope="col">{{ t('news_col_asset') }}</th><th scope="col" class="num">{{ t('news_top_events') }}</th>{% for topic in map.topics %}<th scope="col" class="num">{{ topic.words[:2] | join(', ') }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for a in map.assets %}

@@ -156,7 +156,7 @@
   </form>
 </dialog>
 {% include "_wealth_i18n.html" %}
-<script src="{{ asset('wealth_charts.js') }}"></script>
+<script src="{{ asset('wealth_charts.js') }}" defer></script>
 {{ trade_dialog(t) }}
 <script src="{{ asset('wealth.js') }}" defer></script>
 {% endblock %}
