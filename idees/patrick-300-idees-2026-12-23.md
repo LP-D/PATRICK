@@ -393,3 +393,10 @@ Première vague, premier passage (le reste de chaque lot suit dans une PR suivan
 | J | tout le lot J (validation statistique) | 23 |
 
 Vague 1 : PR 210 (B), 211 (C), 212 (A), 213 (D).
+
+## Vague 3, premiers lots lancés le 23/12
+
+| Lot | Idées | Nombre |
+|---|---|---|
+| L + M | patrimoine et placements | 28 |
+| N + O + P | apprentissage par renforcement, actualités et résultats, connaissances | 25 |
