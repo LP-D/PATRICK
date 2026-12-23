@@ -166,6 +166,7 @@ def test_the_run_page_shows_the_packet_10_blocks(web):
     assert tid
 
     html = TestClient(app_client()).get("/runs/p10/detail").text
+    assert "predictions_pop.js" in html                                                      # AF33 : les chiffres du bandeau sont en bulle
     assert "data-evidence" in html and "/fragments/run-evidence/p10" in html                  # D1 : bandeau, DSR et MCS chargés après
     assert "AUC du holdout, biais du gagnant retiré" in html                                # D2 : 2 runs ont lu ce holdout
     assert "Frise des 2 lectures du holdout de cette cible (2026-01-01 → 2026-02-01)" in html   # D8

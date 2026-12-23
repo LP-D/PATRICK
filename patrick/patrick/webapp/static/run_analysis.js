@@ -462,9 +462,9 @@
         if (parts.length < 2) return null;
         var yr = PK.extent([].concat.apply([[0]], parts.map(function (p) { return [p.m, p.h]; })), 0.06);
         var won = parts.filter(function (p) { return p.m[p.m.length - 1] > 0; }).length;
-        var grid = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(210px, 100%), 1fr))", gap: "12px" } }, parts.map(function (p) {
+        var grid = h("div", { style: { display: "grid", "grid-template-columns": "repeat(auto-fill, minmax(min(210px, 100%), 1fr))", gap: "12px" } }, parts.map(function (p) {
             var last = p.m[p.m.length - 1], x = p.m.map(function (_, i) { return i; });
-            var P = PK.plot({ w: 260, h: 140, m: { l: 42, r: 8, t: 8, b: 20 }, x: { type: "linear", domain: [0, x.length - 1], ticks: [0, x.length - 1], fmt: function (v) { return PK.dateStr(p.t[Math.max(0, Math.min(p.t.length, v) - 1)]).slice(0, 7); } },
+            var P = PK.plot({ w: 260, h: 140, m: { l: 42, r: 26, t: 8, b: 20 }, x: { type: "linear", domain: [0, x.length - 1], ticks: [0, x.length - 1], fmt: function (v) { return PK.dateStr(p.t[Math.max(0, Math.min(p.t.length, v) - 1)]).slice(0, 7); } },
                 y: { domain: yr, n: 3, fmt: function (v) { return pct(v, 0); } }, title: p.name + " : " + PK.spct(last, 1) });
             PK.line(P, x, p.h, { color: "var(--text-3)", width: 1.1, dash: "4 3" });
             PK.line(P, x, p.m, { color: p.split === "holdout" ? "var(--warn)" : "var(--brand)", width: 1.8 });

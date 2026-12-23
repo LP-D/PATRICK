@@ -49,6 +49,7 @@
 <span class="evidence-lazy">{{ lazy_block('/fragments/run-evidence/' ~ (run.run_id | urlencode), 1, t('sb_loading'), t('lazy_retry')) }}</span>
 <a class="hint" href="#resume">{{ t('ev_details') }}</a>
 </div>
+<script src="{{ asset('predictions_pop.js') }}" defer></script>
 {% if detail.suspect %}
 <p class="banner banner-error" role="alert"><b>{{ t('suspect_banner_title') }}</b> {{ t('suspect_banner_body', reason=detail.suspect) }} <a href="/data-quality">{{ t('suspect_banner_link') }}</a></p>
 {{ glossary_terms(['suspect_result', 'data_leak'], t) }}
@@ -561,7 +562,6 @@
 <div class="run-qa-answer" aria-live="polite" hidden></div>
 </section>
 <script src="{{ asset('run_qa.js') }}" defer></script>
-<script src="{{ asset('predictions_pop.js') }}" defer></script>
 {% endif %}
 
 <section id="config" class="card">
