@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 
-from patrick.text import aggregate, service
+from patrick.text import aggregate, reliability, service
 from patrick.tracking import db as trackdb
 
 WINDOWS = (1, 7, 30)
@@ -135,6 +135,19 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         for it in items:
             it["known_at_label"] = _fmt_ts(it["known_at"])
         return templates.TemplateResponse(request, "_news_central.html", {"items": items, **i18n_context(request)})
+
+    @app.get("/fragments/news-sources")
+    def news_sources_fragment(request: Request):
+        ctx = i18n_context(request)
+        conn = trackdb.connect()
+        try:
+            rows = reliability.by_source(conn)
+        finally:
+            conn.close()
+        for r in rows:
+            lag = r["median_lag_hours"]
+            r["lag_label"] = None if lag is None else f"{lag:.1f} h".replace(".", "," if ctx.get("lang") != "en" else ".")
+        return templates.TemplateResponse(request, "_news_sources.html", {"rows": rows, **ctx})
 
     @app.get("/fragments/news-agenda")
     def news_agenda_fragment(request: Request):

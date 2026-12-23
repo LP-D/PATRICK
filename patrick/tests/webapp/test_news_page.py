@@ -269,3 +269,9 @@ def test_an_event_shows_its_sources_and_escapes_hostile_titles(seeded):
     conn.close()
     text = TestClient(app).get("/fragments/news-feed").text
     assert "2 dépêches, 2 sources" in text and "<script>alert" not in text and "javascript:" not in text and "<b>x" not in text
+
+
+def test_the_sources_block_gives_delay_and_repeats(seeded):
+    text = TestClient(app).get("/fragments/news-sources").text
+    assert "rss:press" in text and "3,0 h" in text and "Retard médian" in text
+    assert "/fragments/news-sources" in TestClient(app).get("/news").text

@@ -159,6 +159,18 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_agenda_col_what": _s("Publication", "Release"),
     "news_agenda_col_when": _s("Échéance", "When"),
     "news_agenda_col_bank": _s("Banque", "Bank"),
+    "news_src_title": _s("Fiabilité par source", "Reliability by source"),
+    "news_src_lag": _s("Retard médian", "Median delay"),
+    "news_src_repeat": _s("Déjà parues", "Already out"),
+    "news_src_stale": _s("Anciennes", "Stale"),
+    "news_src_aside": _s("Mises à part", "Set aside"),
+    "news_src_note": _s(
+        "Retard : de la publication annoncée à la première lecture par PATRICK, il dépend surtout de l'heure des collectes. "
+        "Déjà parues : titre presque identique à une dépêche connue avant. Anciennes : lues plus de 72 h après leur publication. "
+        "Mises à part : date future ou sans fuseau.",
+        "Delay: from the announced publication to PATRICK's first read; it mostly depends on when collections run. "
+        "Already out: headline nearly identical to a story known earlier. Stale: read more than 72 h after publication. "
+        "Set aside: future date or no time zone."),
     "news_central_title": _s("Banques centrales", "Central banks"),
     "news_central_empty": _s("Aucun communiqué ni discours de banque centrale collecté.",
                              "No central bank statement or speech collected."),

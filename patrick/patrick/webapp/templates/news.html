@@ -64,6 +64,11 @@
 </section>
 
 <section class="card">
+<h2>{{ t('news_src_title') }}</h2>
+{{ lazy_block('/fragments/news-sources', 3, t('sb_loading'), t('lazy_retry')) }}
+</section>
+
+<section class="card">
 <h2>{{ t('news_method_title') }}</h2>
 {{ glossary_terms(['news_novelty', 'news_attention', 'llm_leakage'], t) }}
 <p class="hint">{{ t('news_method') }}</p>
