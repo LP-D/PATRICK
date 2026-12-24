@@ -32,8 +32,8 @@
   <p class="hint">{{ t('qb_help') }}</p>
   <form method="post" action="/api/queue/budgets">
     <div class="table-scroll">
-      <table class="data-table">
-        <thead><tr><th>{{ t('qb_class') }}</th><th class="n">{{ t('qb_used') }}</th><th class="n">{{ t('qb_limit') }}</th></tr></thead>
+      <table class="data-table" aria-label="{{ t('qb_title') }}">
+        <thead><tr><th scope="col">{{ t('qb_class') }}</th><th scope="col" class="n">{{ t('qb_used') }}</th><th scope="col" class="n">{{ t('qb_limit') }}</th></tr></thead>
         <tbody>
           {% for c in classes %}
           <tr><td>{{ t('mkt_' ~ c.key) }}</td>

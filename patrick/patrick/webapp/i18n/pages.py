@@ -203,6 +203,12 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "dq_failures_targets": _s("Cibles : {targets}", "Targets: {targets}"),
     "dq_failures_last": _s("dernier : {at}", "last: {at}"),
     "dq_failures_fix": _s("État", "Status"),
+    "dq_ex_title": _s("Séries absentes des derniers entraînements", "Series missing from recent training runs"),
+    "dq_ex_intro": _s("Sur {n} entraînement(s) des {days} derniers jours. Motif du dernier entraînement touché.", "Out of {n} training run(s) over the last {days} days. Reason from the latest affected run."),
+    "dq_ex_none": _s("Aucune série écartée sur les {days} derniers jours.", "No series dropped over the last {days} days."),
+    "dq_ex_reason": _s("Motif", "Reason"),
+    "dq_ex_share": _s("Entraînements touchés", "Affected runs"),
+    "dq_ex_runs": _s("{n} run(s)", "{n} run(s)"),
     "dq_issues_title": _s("Séries écartées ou décalées à l'ingestion", "Series dropped or shifted at ingestion"),
     "dq_issues_intro": _s(
         "Chaque motif est un contrôle de qualité qui retire une série du pool de features d'un run. Une série retirée "

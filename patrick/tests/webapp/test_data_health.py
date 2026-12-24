@@ -142,3 +142,19 @@ def test_the_data_quality_page_is_translated(tmp_path, monkeypatch):
     client = TestClient(app)
     client.cookies.set("patrick_lang", "en")
     assert "Why training runs failed" in client.get("/data-quality").text
+
+
+def test_missing_series_come_with_their_reason_and_the_share_of_recent_runs(conn):
+    """AM20 : un entraînement = un run ; une série gardée malgré un défaut, ou seulement décalée, n'est pas absente."""
+    for sid, issues in (("s1", [("AAA", "prix_figes", "ancien détail"), ("GC=F", "contrat_continu_non_ajuste", "raccord"), ("BBB", "alignement_temporel", "retardée de 1 barre(s) : x")]),
+                        ("s2", [("AAA", "prix_figes", "6 clôtures identiques"), ("BBB", "alignement_temporel", "retirée : fuite")]), ("vieux", [("ZZZ", "prix_figes", "d")])):
+        trackdb.upsert_snapshot(conn, sid, "h", 0, 0, None)
+        trackdb.add_data_quality_issues(conn, sid, [dict(zip(("series", "reason", "detail"), i, strict=True)) for i in issues])
+    for run_id, sid, ago in (("a", "s1", 5), ("b", "s1", 5), ("c", "s2", 1), ("d", "vieux", 60)):
+        trackdb.create_run(conn, run_id, target="T", horizon=1, snapshot_id=sid, config_json="{}", config_hash="h", git_sha="g", seed=1)
+        conn.execute("UPDATE run SET started_at = datetime('now', ?) WHERE run_id = ?", (f"-{ago} days", run_id))
+    conn.commit()
+    found = data_health.exclusions(conn)
+    assert found["n_runs"] == 3
+    assert [(r["series"], r["n_runs"], r["title"]) for r in found["rows"]] == [("AAA", 3, "Cours figés"), ("BBB", 1, "Décalage anti-fuite")]
+    assert found["rows"][0]["detail"] == "6 clôtures identiques" and found["rows"][0]["share"] == 1.0

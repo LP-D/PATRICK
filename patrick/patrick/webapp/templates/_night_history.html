@@ -21,8 +21,8 @@
 {# AF31 : la dernière nuit, étape par étape, face à la médiane des 30 précédentes (trois nuits finies au moins) #}
 <h4>{{ t('nr_phases') }}</h4>
 <div class="table-scroll">
-  <table class="data-table">
-    <thead><tr><th>{{ t('hl_night_step') }}</th><th class="n">{{ t('nr_c_last') }}</th><th class="n">{{ t('nr_c_median') }}</th><th class="n">{{ t('nr_c_nights') }}</th></tr></thead>
+  <table class="data-table" aria-label="{{ t('nr_phases') }}">
+    <thead><tr><th scope="col">{{ t('hl_night_step') }}</th><th scope="col" class="n">{{ t('nr_c_last') }}</th><th scope="col" class="n">{{ t('nr_c_median') }}</th><th scope="col" class="n">{{ t('nr_c_nights') }}</th></tr></thead>
     <tbody>
       {% for r in phases %}
       <tr><td>{{ r.name }}</td>
@@ -37,8 +37,8 @@
 <h4>{{ t('nr_title') }}</h4>
 {% if report.funds or report.rest %}
 <div class="table-scroll">
-  <table class="data-table">
-    <thead><tr><th></th><th class="n">{{ t('nr_c_done') }}</th><th class="n">{{ t('nr_c_ok') }}</th><th class="n">{{ t('nr_c_up_to_date') }}</th><th class="n">{{ t('nr_c_skipped') }}</th><th class="n">{{ t('nr_c_paused') }}</th><th class="n">{{ t('nr_c_failed') }}</th><th class="n">{{ t('nr_c_deferred') }}</th></tr></thead>
+  <table class="data-table" aria-label="{{ t('nr_title') }}">
+    <thead><tr><th scope="col">{{ t('nr_p_model') }}</th><th scope="col" class="n">{{ t('nr_c_done') }}</th><th scope="col" class="n">{{ t('nr_c_ok') }}</th><th scope="col" class="n">{{ t('nr_c_up_to_date') }}</th><th scope="col" class="n">{{ t('nr_c_skipped') }}</th><th scope="col" class="n">{{ t('nr_c_paused') }}</th><th scope="col" class="n">{{ t('nr_c_failed') }}</th><th scope="col" class="n">{{ t('nr_c_deferred') }}</th></tr></thead>
     <tbody>
       {% for key in ('funds', 'rest') %}{% set c = report[key] %}{% if c %}
       <tr><td>{{ t('nr_' ~ key) }}</td><td class="n">{{ c.done }}{% if c.total is not none %} / {{ c.total }}{% endif %}</td><td class="n">{{ c.ok }}</td><td class="n">{{ c.up_to_date }}</td><td class="n">{{ c.skipped }}</td><td class="n">{{ c.paused }}</td><td class="n">{{ c.failed }}</td><td class="n">{{ c.deferred }}</td></tr>
@@ -66,8 +66,8 @@
   <summary>{{ t('nr_paused', n=paused | length) }}</summary>
   <p class="hint">{{ t('nr_paused_why', n=pause_after) }}</p>
   <div class="table-scroll">
-    <table class="data-table">
-      <thead><tr><th>{{ t('nr_p_model') }}</th><th class="n">{{ t('nr_p_days') }}</th><th>{{ t('nr_p_since') }}</th><th>{{ t('nr_p_retry') }}</th><th>{{ t('nr_p_reason') }}</th></tr></thead>
+    <table class="data-table" aria-label="{{ t('nr_paused', n=paused | length) }}">
+      <thead><tr><th scope="col">{{ t('nr_p_model') }}</th><th scope="col" class="n">{{ t('nr_p_days') }}</th><th scope="col">{{ t('nr_p_since') }}</th><th scope="col">{{ t('nr_p_retry') }}</th><th scope="col">{{ t('nr_p_reason') }}</th></tr></thead>
       <tbody>
         {% for p in paused %}
         <tr><td><a href="/targets/{{ p.target | urlencode }}" title="{{ p.target }}">{{ p.target | iname }}</a> h{{ p.horizon }}{% if p.shadow %} ({{ t('nr_p_shadow') }}){% endif %}</td>
