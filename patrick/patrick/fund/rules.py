@@ -15,6 +15,7 @@ import math
 import threading
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 import pandas as pd
 
@@ -109,7 +110,7 @@ def _baseline(strategy: dict, orders: list[dict], market: engine.MarketData, tod
             _BASELINES.move_to_end(key)
             return _BASELINES[key]
     result = engine.simulate(strategy, orders, market, end=today)
-    found = (tuple((v["day"], v["message"]) for v in result.violations), result.daily["buying_power"])
+    found = (tuple((v["day"], v["message"]) for v in result.violations), cast(pd.Series, result.daily["buying_power"]))
     with _BASELINES_LOCK:           # deux fils peuvent avoir calculé la même : résultats égaux, le dernier reste
         _BASELINES[key] = found
         _BASELINES.move_to_end(key)
@@ -140,8 +141,8 @@ def largest_passing(strategy: dict, orders: list[dict], candidate: dict, market:
         return not validate(strategy, orders, trial, market, today)[0].blocking
 
     lo, hi = 0, math.ceil(asked / step - 1e-9)                      # `lo` passe (rien à faire), `hi` est refusé
-    before = _baseline(strategy, orders, market, today)[1]
-    after = result.daily["buying_power"]
+    before = cast(Any, _baseline(strategy, orders, market, today)[1])       # séries pandas : leurs accès par jour sont mal typés
+    after = cast(Any, result.daily["buying_power"])
     share = 1.0
     for day in after.index[(after < 0) & (after.index >= pd.Timestamp(candidate["ts"]))]:
         room = float(before.get(day, 0.0))
