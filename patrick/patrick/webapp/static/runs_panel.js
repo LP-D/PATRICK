@@ -67,6 +67,8 @@
         tbody.addEventListener("click", function (e) {
             var rename = e.target.closest("[data-rename]");
             if (rename) { openRename(rename); return; }
+            var tags = e.target.closest("[data-tags-for]");
+            if (tags) { openTags(tags); return; }
             if (e.target.closest("a, button, input, form, label")) return;
             var tr = e.target.closest(".history-row");
             if (tr) toggle(tr.dataset.runId);
@@ -90,6 +92,118 @@
         input.select();
     }
     document.getElementById("rename-cancel").addEventListener("click", function () { dialog.close(); });
+
+    // IM27 : étiquettes d'un run
+    var tagsDialog = document.getElementById("tags-dialog");
+    function openTags(btn) {
+        document.getElementById("tags-form").action = "/runs/" + encodeURIComponent(btn.dataset.tagsFor) + "/tags";
+        document.getElementById("tags-input").value = btn.dataset.tags || "";
+        tagsDialog.showModal();
+    }
+
+    // AF28 : replier et déplier un groupe
+    document.querySelectorAll(".history-group-toggle").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var open = btn.getAttribute("aria-expanded") !== "true";
+            btn.setAttribute("aria-expanded", String(open));
+            document.getElementById(btn.getAttribute("aria-controls")).hidden = !open;
+        });
+    });
+})();
+
+/* IM28 : recherches enregistrées ; AF29 : colonnes au choix. Tout est gardé dans ce navigateur (localStorage) ; sans stockage, rien ne casse.
+   Présent même quand aucun run ne correspond aux filtres (le tableau, lui, est alors absent). */
+(function () {
+    "use strict";
+    var tools = document.getElementById("history-tools");
+    if (!tools) return;
+    function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } }
+    function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* stockage plein ou refusé */ } }
+
+    document.querySelectorAll("[data-close-dialog]").forEach(function (btn) {
+        btn.addEventListener("click", function () { btn.closest("dialog").close(); });
+    });
+
+    // --- recherches : {nom, requête} ; la page (`page=`) n'en fait pas partie
+    var KEY = "patrick.runs.searches", box = document.getElementById("history-saved"), dialog = document.getElementById("search-dialog");
+    function current() {
+        var q = new URLSearchParams(window.location.search);
+        ["page", "compare"].forEach(function (k) { q.delete(k); });
+        Array.from(q.keys()).forEach(function (k) { if (!q.get(k) || (k === "groupes" && q.get(k) === "0")) q.delete(k); });
+        q.sort();
+        return q.toString();
+    }
+    function draw() {
+        var list = read(KEY, []), here = current();
+        box.textContent = "";
+        list.forEach(function (item, i) {
+            var chip = document.createElement("span"), link = document.createElement("a"), drop = document.createElement("button");
+            chip.className = "history-saved-item";
+            link.href = "/runs" + (item.query ? "?" + item.query : "");
+            link.textContent = item.name;
+            if (item.query === here) link.setAttribute("aria-current", "page");
+            drop.type = "button";
+            drop.textContent = "×";
+            drop.setAttribute("aria-label", tools.dataset.remove + " " + item.name);
+            drop.addEventListener("click", function () { var l = read(KEY, []); l.splice(i, 1); write(KEY, l); draw(); save.focus(); });
+            chip.append(link, drop);
+            box.appendChild(chip);
+        });
+        box.hidden = !list.length;
+    }
+    var save = document.getElementById("save-search"), name = document.getElementById("search-name");
+    save.hidden = !current();
+    save.addEventListener("click", function () { name.value = ""; dialog.showModal(); });
+    document.getElementById("search-form").addEventListener("submit", function () {
+        var label = name.value.trim();
+        if (!label) return;
+        write(KEY, read(KEY, []).filter(function (s) { return s.name !== label; }).concat({ name: label, query: current() }));
+        draw();
+    });
+    draw();
+
+    // --- colonnes : une liste de colonnes masquées par type de tableau (ML et DL ensemble, RL à part)
+    var details = document.getElementById("history-columns"), host = details.querySelector(".history-columns-list"), kinds = {};
+    document.querySelectorAll(".history-table").forEach(function (table) {
+        var kind = table.classList.contains("history-table-rl") ? "rl" : "cls";
+        (kinds[kind] = kinds[kind] || []).push(table);
+    });
+    function columnKey(th) { return (th.className.match(/\bhc-(?!check|actions|name)[\w-]+/) || [])[0]; }
+    function apply(kind) {
+        var hidden = read("patrick.runs.columns." + kind, []);
+        kinds[kind].forEach(function (table) {
+            Array.prototype.forEach.call(table.tHead.rows[0].cells, function (th, i) {
+                var off = hidden.indexOf(columnKey(th)) !== -1;
+                th.hidden = off;
+                table.querySelectorAll(".history-row").forEach(function (tr) { if (tr.cells[i]) tr.cells[i].hidden = off; });
+            });
+        });
+    }
+    Object.keys(kinds).forEach(function (kind) {
+        var seen = {}, group = document.createElement("fieldset"), legend = document.createElement("legend");
+        legend.textContent = kinds[kind].map(function (t) { return t.getAttribute("aria-label"); }).join(" · ");
+        group.appendChild(legend);
+        Array.prototype.forEach.call(kinds[kind][0].tHead.rows[0].cells, function (th) {
+            var key = columnKey(th);
+            if (!key) return;
+            if (seen[key]) { seen[key].append(" / " + th.textContent.trim()); return; }        // deux colonnes liées (haut et bas) : une case
+            var label = document.createElement("label"), input = document.createElement("input"), store = "patrick.runs.columns." + kind;
+            input.type = "checkbox";
+            input.checked = read(store, []).indexOf(key) === -1;
+            input.addEventListener("change", function () {
+                var hidden = read(store, []).filter(function (k) { return k !== key; });
+                write(store, input.checked ? hidden : hidden.concat(key));
+                apply(kind);
+            });
+            label.append(input, " " + th.textContent.trim());
+            group.appendChild(label);
+            seen[key] = label;
+        });
+        host.appendChild(group);
+        apply(kind);
+    });
+    details.hidden = !Object.keys(kinds).length;
+    tools.hidden = false;
 })();
 
 /* Comparaison de runs : un formulaire par famille (ML et DL ensemble, RL à part) ; son bouton s'active quand 2 à 4 cases qui lui sont

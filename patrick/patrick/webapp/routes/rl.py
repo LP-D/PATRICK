@@ -16,10 +16,17 @@ from pydantic import ValidationError
 
 from patrick.config import defaults as D
 from patrick.config import rl_profiles
+from patrick.core.sequences import chunked
 from patrick.rl import agents
+from patrick.rl import partial as rl_partial
 from patrick.rl import reading as rl_reading
 from patrick.rl.config import RLRunConfig
-from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, is_deleted_rl_job
+from patrick.rl.history import (
+    DELETED_PHASE,
+    RL_JOB_FILTER,
+    RL_JOB_SQL,
+    is_deleted_rl_job,
+)
 from patrick.tracking import db as trackdb
 from patrick.webapp import forms, forms_rl, run_manager
 from patrick.webapp.rl_compare import dig
@@ -126,17 +133,36 @@ def list_rl_jobs(limit: int | None = LIST_LIMIT) -> list[dict]:
     return [_summary(dict(zip(cols, r, strict=True))) for r in rows]
 
 
+# Chiffres clés des runs RL terminés, déjà lus : `{(base, job_id, fin): valeurs}`. Le résultat d'un run terminé ne change plus ; un run relancé
+# prend une autre date de fin, donc une autre clé. Vidé des runs disparus à chaque lecture.
+_DONE_FIELDS: dict[tuple, tuple] = {}
+
+
+def _done_fields(conn: sqlite3.Connection, db: str, done: list[tuple]) -> dict[str, tuple]:
+    """Les chiffres clés (`rl_reading.FIELD_KEYS`) des jobs terminés `(job_id, fin)` : seuls les nouveaux sont lus dans leur résultat."""
+    keys = {job_id: (db, job_id, finished_at) for job_id, finished_at in done}
+    missing = [job_id for job_id, key in keys.items() if key not in _DONE_FIELDS]
+    for chunk in chunked(missing):
+        for job_id, *values in conn.execute(f"SELECT job_id, {rl_reading.sql_columns()} FROM job WHERE job_id IN ({','.join('?' for _ in chunk)})", chunk):
+            _DONE_FIELDS[keys[job_id]] = tuple(values)
+    wanted = set(keys.values())
+    for key in [k for k in list(_DONE_FIELDS) if k not in wanted]:
+        _DONE_FIELDS.pop(key, None)
+    return {job_id: _DONE_FIELDS[key] for job_id, key in keys.items() if key in _DONE_FIELDS}
+
+
 def list_rl_history() -> list[dict]:
-    """Tous les runs RL de l'Historique, au format de `list_rl_jobs(None)`, en UNE requête : les chiffres clés sont lus dans le résultat par
-    `json_extract` au lieu de relire et d'analyser 437 résultats complets en Python (57 Mo : ~2 s contre ~0,3 s). Un résultat illisible
-    fait échouer la requête : on retombe alors sur la lecture ligne à ligne, qui le tolère."""
+    """Tous les runs RL de l'Historique, au format de `list_rl_jobs(None)` : la liste par l'index partiel `idx_job_rl`, puis les chiffres clés
+    par `json_extract`, une seule fois par run terminé (`_done_fields`). Un résultat illisible fait échouer la requête : on retombe alors
+    sur la lecture ligne à ligne, qui le tolère."""
+    db = str(trackdb.default_db_path())
     conn = trackdb.connect(trackdb.default_db_path())
     try:
         rows = conn.execute(
             "SELECT job_id, status, created_at, started_at, finished_at, error, "
-            "json_extract(config_json, '$.name'), json_extract(config_json, '$.objective.target_symbol'), json_extract(config_json, '$.rl.algo'), "
-            f"{rl_reading.sql_columns()} FROM job WHERE config_json LIKE ? AND phase != ? ORDER BY created_at DESC, rowid DESC",
-            (RL_JOB_FILTER, DELETED_PHASE)).fetchall()
+            "json_extract(config_json, '$.name'), json_extract(config_json, '$.objective.target_symbol'), json_extract(config_json, '$.rl.algo') "
+            f"FROM job WHERE {RL_JOB_SQL} ORDER BY created_at DESC, rowid DESC").fetchall()
+        fields = _done_fields(conn, db, [(r[0], r[4]) for r in rows if r[1] == "done"])
     except sqlite3.Error:
         rows = None
     finally:
@@ -146,8 +172,8 @@ def list_rl_history() -> list[dict]:
     keys = ("run_id", "status", "created_at", "started_at", "finished_at", "error", "name", "target", "algo")
     out = []
     for row in rows:
-        base = dict(zip(keys, row[:len(keys)], strict=True))
-        out.append(_with_reading(base, dict(zip(rl_reading.FIELD_KEYS, row[len(keys):], strict=True))))
+        values = fields.get(row[0], (None,) * len(rl_reading.FIELD_KEYS))
+        out.append(_with_reading(dict(zip(keys, row, strict=True)), dict(zip(rl_reading.FIELD_KEYS, values, strict=True))))
     return out
 
 
@@ -233,7 +259,12 @@ def get_rl_run(run_id: str) -> dict | None:
         config = json.loads(job["config_json"])
     except (TypeError, ValueError):
         config = {}
-    return {"row": _summary(job), "view": _panel_view(result), "error": job.get("error"), "result": result, "config": config}
+    view = _panel_view(result)
+    if job["status"] == "error":                 # run arrêté : ses plis terminés, annoncés comme partiels (CO36)
+        partial = rl_partial.load(config, run_id)
+        if partial:
+            view = {**_panel_view(partial), "partial": {"done": partial.get("folds_done"), "total": partial.get("n_folds")}}
+    return {"row": _summary(job), "view": view, "error": job.get("error"), "result": result, "config": config}
 
 
 def _panel_view(result: dict) -> dict:
@@ -248,10 +279,12 @@ def _panel_view(result: dict) -> dict:
         lines.append(("rlp_leg_agent_raw", raw))
     lines.append(("rlh_p_buyhold", baselines.get("buy_hold") or {}))
     lines.append(("rlp_leg_trend", baselines["trend"]) if baselines.get("trend") else ("rlh_p_momentum", baselines.get("momentum") or {}))
+    if baselines.get("vol_target"):
+        lines.append(("rlp_leg_vol", baselines["vol_target"]))
     lines.append(("rlh_p_flat", baselines.get("flat") or {}))
     folds = [f for f in result.get("folds") or [] if isinstance(f, dict)]
     return {
-        "done": bool(strategy),
+        "done": bool(strategy), "partial": None,
         "lines": lines,
         "reading": rl_reading.of_result(result),
         "dsr": dig(stats, "dsr", "dsr"), "psr": stats.get("psr"), "n_trials": stats.get("n_trials"),

@@ -3,6 +3,17 @@
 {% from "_components.html" import status_badge, empty_state, up_down, panel_th, panel_td, mcc_gap %}
 {% block title %}PATRICK — {{ t('rl_title') }}{% endblock %}
 
+{# AF28 : ligne de titre d'un groupe (cible et horizon) ; ses autres runs sont dans le corps de tableau suivant, replié. Deux colonnes seulement, celles qui ne sont
+   jamais masquées : en trop, `colspan` ajoute des colonnes vides qui prennent la place du nom ; le titre déborde à droite, la ligne est vide. #}
+{% macro group_head(g, fam, i) %}{% if g.target %}
+<tr class="history-group"><th scope="rowgroup" colspan="2">
+    {% if g.runs | length > 1 %}<button type="button" class="history-group-toggle" aria-expanded="false" aria-controls="hg-{{ fam }}-{{ i }}">{{ icon('chevron-right', 14) }}<span>{{ g.target | iname }}{% if g.horizon %} · {{ g.horizon | hlabel }}{% endif %}</span></button>
+    {% else %}<span class="history-group-solo">{{ g.target | iname }}{% if g.horizon %} · {{ g.horizon | hlabel }}{% endif %}</span>{% endif %}
+    <span class="kind-count">{{ g.total }}</span>
+    {% if g.total > 1 %}<a href="{{ g.url }}">{{ t('hist_group_all', n=g.total) }}</a>{% endif %}
+</th></tr>
+{% endif %}{% endmacro %}
+
 {% block content %}
 {% set fam_label = {'ml': t('nav_ml'), 'dl': t('nav_dl'), 'rl': t('nav_rl')} %}
 {% set fam_url = {'ml': '/ml', 'dl': '/dl', 'rl': '/rl'} %}
@@ -95,6 +106,26 @@
             <option value="cpcv" {% if filter_scheme == "cpcv" %}selected{% endif %}>CPCV</option>
         </select>
     </label>
+    {% if filter_family != 'rl' %}
+    <label>{{ t('dq_col_horizon') }}
+        <select name="horizon" onchange="this.form.submit()">
+            <option value="">— {{ t('rl_filter_all_m') }} —</option>
+            {% for h in horizon_options %}
+            <option value="{{ h }}" {% if h == filter_horizon %}selected{% endif %}>{{ h | hlabel }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% endif %}
+    {% if tag_options and filter_family != 'rl' %}
+    <label>{{ t('hist_tag') }}
+        <select name="etiquette" onchange="this.form.submit()">
+            <option value="">— {{ t('rl_filter_all_f') }} —</option>
+            {% for tag in tag_options %}
+            <option value="{{ tag }}" {% if tag == filter_tag %}selected{% endif %}>{{ tag }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% endif %}
     <label>{{ t('rd_c_algo') }}
         <select name="algo">
             <option value="">— {{ t('rl_filter_all_m') }} —</option>
@@ -120,6 +151,12 @@
         </select>
     </label>
     {% endif %}
+    <label>{{ t('hist_layout') }}
+        <select name="groupes" onchange="this.form.submit()">
+            <option value="0">{{ t('hist_layout_list') }}</option>
+            <option value="1" {% if filter_groups %}selected{% endif %}>{{ t('hist_layout_groups') }}</option>
+        </select>
+    </label>
     <button type="submit">{{ t('rl_filter_submit') }}</button>
     <a class="btn-secondary" href="/runs{{ '?family=' ~ filter_family if filter_family else '' }}">{{ t('rn_clear') }}</a>
     <details class="filter-more"{% if filter_started_after or filter_started_before or filter_min_duration_s != '' or filter_max_duration_s != '' %} open{% endif %}>
@@ -140,11 +177,27 @@
         </div>
     </details>
 </form>
+{# IM28 (recherches enregistrées) et AF29 (colonnes au choix) : gardées dans ce navigateur par `runs_panel.js`, masquées sans script. #}
+<div class="history-tools" id="history-tools" hidden data-remove="{{ t('hist_search_remove') }}">
+    <div class="history-saved" id="history-saved" role="group" aria-label="{{ t('hist_saved') }}"></div>
+    <button type="button" class="btn-secondary" id="save-search">{{ t('hist_search_save') }}</button>
+    <details class="history-columns" id="history-columns"><summary>{{ t('hist_columns') }}</summary><div class="history-columns-list"></div></details>
+</div>
+<dialog id="search-dialog" class="history-dialog" aria-labelledby="search-label">
+    <form method="dialog" id="search-form">
+        <label for="search-name" id="search-label">{{ t('hist_search_name') }}</label>
+        <input id="search-name" maxlength="60" required autocomplete="off">
+        <div class="history-dialog-actions">
+            <button type="button" class="btn-secondary" data-close-dialog>{{ t('pat_cancel') }}</button>
+            <button type="submit" class="primary">{{ t('hist_save') }}</button>
+        </div>
+    </form>
+</dialog>
 
 {% if filter_ordre %}
 <p class="scope-line history-ranking" data-keep>
     <b>{{ t('hist_ranking_' ~ filter_ordre) }}</b>
-    <span class="scope-rel">{{ t('hist_ranking_rel', m=t('hist_measure_' ~ filter_mesure)) }}{% if n_unscored %} · {{ t('hist_ranking_unscored', n=n_unscored) }}{% endif %}</span>
+    <span class="scope-rel">{{ t('hist_ranking_rel', m=t('hist_measure_' ~ filter_mesure)) }}{% if ranking_horizon %} · {{ t('hist_ranking_horizon' if filter_horizon else 'hist_ranking_horizon_auto', h=ranking_horizon | hlabel) }}{% endif %}{% if n_unscored %} · {{ t('hist_ranking_unscored', n=n_unscored) }}{% endif %}</span>
 </p>
 {% endif %}
 
@@ -183,33 +236,37 @@
         <button type="submit" class="primary" disabled>{{ t('rn_compare_btn') }}</button>
         <span class="hint" aria-live="polite">{{ t('rn_compare_hint') }}</span>
     </form>
-    <div class="table-scroll history-table-wrap">
-    <table class="data-table history-table history-table-rl">
+    <div class="table-scroll history-table-wrap{% if filter_groups %} no-table-tools{% endif %}">
+    <table class="data-table history-table history-table-rl" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
-            <th class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
-            <th class="hc-name">{{ t('dq_col_run') }}</th>
-            <th class="hc-target">{{ t('dq_col_target') }}</th>
-            <th class="hc-algo" title="{{ t('rd_c_algo') }}">{{ t('rlh_col_algo') }}</th>
-            <th class="hc-engine" title="{{ t('rlh_col_engine_tip') }}">{{ t('rlh_col_engine') }}</th>
-            <th class="hc-verdict" title="{{ t('rlh_col_verdict_tip') }}">{{ t('rlh_col_verdict') }}</th>
-            <th class="num hc-sharpe" title="{{ t('rlh_col_oos_tip') }}">{{ t('rlp_k_sharpe') }}</th>
-            <th class="num hc-bh" title="{{ t('rlh_col_bh_tip') }}">{{ t('rlh_col_bh') }}</th>
-            <th class="num hc-gap">{{ t('hist_gap') }}</th>
-            <th class="num headline hc-excess" title="{{ t('rlh_col_excess_tip') }}">{{ t('rlh_col_excess') }}</th>
-            <th class="hc-spark" title="{{ t('rlh_col_curve_tip') }}">{{ t('rlh_col_curve') }}</th>
-            <th class="num hc-share" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
-            <th class="num hc-cost" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
-            <th class="num hc-dsr" title="{{ t('rlp_stat_dsr') }}">DSR</th>
-            <th class="hc-date">{{ t('hist_started') }}</th>
-            <th class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
+            <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
+            <th scope="col" class="hc-name">{{ t('dq_col_run') }}</th>
+            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
+            <th scope="col" class="hc-algo" title="{{ t('rd_c_algo') }}">{{ t('rlh_col_algo') }}</th>
+            <th scope="col" class="hc-engine" title="{{ t('rlh_col_engine_tip') }}">{{ t('rlh_col_engine') }}</th>
+            <th scope="col" class="hc-verdict" title="{{ t('rlh_col_verdict_tip') }}">{{ t('rlh_col_verdict') }}</th>
+            <th scope="col" class="num hc-sharpe" title="{{ t('rlh_col_oos_tip') }}">{{ t('rlp_k_sharpe') }}</th>
+            <th scope="col" class="num hc-bh" title="{{ t('rlh_col_bh_tip') }}">{{ t('rlh_col_bh') }}</th>
+            <th scope="col" class="num hc-gap">{{ t('hist_gap') }}</th>
+            <th scope="col" class="num headline hc-excess" title="{{ t('rlh_col_excess_tip') }}">{{ t('rlh_col_excess') }}</th>
+            <th scope="col" class="hc-spark" title="{{ t('rlh_col_curve_tip') }}">{{ t('rlh_col_curve') }}</th>
+            <th scope="col" class="num hc-share" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
+            <th scope="col" class="num hc-cost" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
+            <th scope="col" class="num hc-dsr" title="{{ t('rlp_stat_dsr') }}">DSR</th>
+            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
+            <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
+        {% for g in section.groups %}
         <tbody>
-        {% for r in section.runs %}
+        {% set group_no = loop.index %}
+        {{ group_head(g, fam, group_no) }}
+        {% for r in g.runs %}
+        {% if g.target and loop.index == 2 %}</tbody><tbody id="hg-{{ fam }}-{{ group_no }}" hidden>{% endif %}
         {% set shown_status = r.status_label or r.status %}
         {% set state = 'ok' if shown_status == 'done' else ('pending' if shown_status in ('running', 'queued') else ('error' if shown_status in ('failed', 'error') else 'neutral')) %}
         {% set locked = r.status in ('running', 'queued') %}
         {% set has_gap = r.sharpe is not none and r.sharpe_buy_hold is not none %}
-        <tr class="history-row" data-run-id="{{ r.run_id }}" tabindex="0">
+        <tr class="history-row{% if g.target and r.run_id == g.best %} is-best{% endif %}" data-run-id="{{ r.run_id }}" tabindex="0">
             <td class="hc-check">{% if r.status == 'done' %}<input type="checkbox" class="compare-run-checkbox" form="compare-rl-form" name="run_ids" value="{{ r.run_id }}" aria-label="{{ t('rn_select_aria', r=r.run_id) }}">{% endif %}</td>
             <td class="hc-name" title="{{ r.run_id }}">{{ r.name or r.run_id }}</td>
             <td class="hc-target" title="{{ r.target }}">{% if r.target %}{{ r.target | iclass }}{{ r.target | iname }}{% else %}—{% endif %}</td>
@@ -241,37 +298,42 @@
         </tr>
         {% endfor %}
         </tbody>
+        {% endfor %}
     </table>
     </div>
     {% else %}
-    <div class="table-scroll history-table-wrap">
-    <table class="data-table history-table history-table-cls">
+    <div class="table-scroll history-table-wrap{% if filter_groups %} no-table-tools{% endif %}">
+    <table class="data-table history-table history-table-cls" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
-            <th class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
-            <th>{{ t('dq_col_run') }}</th>
-            <th class="hc-kind">{{ t('kind_col') }}</th>
-            <th class="hc-target">{{ t('dq_col_target') }}</th>
-            <th class="hc-horizon">{{ t('dq_col_horizon') }}</th>
-            <th class="hc-state">{{ t('dq_col_status') }}</th>
+            <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
+            <th scope="col">{{ t('dq_col_run') }}</th>
+            <th scope="col" class="hc-kind">{{ t('kind_col') }}</th>
+            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
+            <th scope="col" class="hc-horizon">{{ t('dq_col_horizon') }}</th>
+            <th scope="col" class="hc-state">{{ t('dq_col_status') }}</th>
             {# Onglet « Valeur exacte » : le panneau des régresseurs (IC, R² hors échantillon, bon signe, couverture ; ADR 0032). #}
             {% set hist_pk = VALUE_PANEL_KEYS if filter_kind == 'value' else PANEL_KEYS %}
             {{ panel_th(m_labels, 'headline', hist_pk) }}
-            <th class="hc-spark" title="{{ t('hist_col_spark_tip') }}">{{ t('hist_col_spark') }}</th>
-            <th class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
-            <th class="num hc-dm">DM p</th>
-            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
-            <th class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
-            <th class="hc-date">{{ t('hist_started') }}</th>
-            <th class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
+            <th scope="col" class="hc-spark" title="{{ t('hist_col_spark_tip') }}">{{ t('hist_col_spark') }}</th>
+            <th scope="col" class="num hc-gap" title="{{ t('hist_gap_mcc_tip') }}">{{ t('hist_gap_mcc') }}</th>
+            <th scope="col" class="num hc-dm">DM p</th>
+            <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
+            <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
+            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
+            <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
+        {% for g in section.groups %}
         <tbody>
-        {% for r in section.runs %}
+        {% set group_no = loop.index %}
+        {{ group_head(g, fam, group_no) }}
+        {% for r in g.runs %}
+        {% if g.target and loop.index == 2 %}</tbody><tbody id="hg-{{ fam }}-{{ group_no }}" hidden>{% endif %}
         {% set shown_status = r.status_label or r.status %}
         {% set state = 'ok' if shown_status == 'done' else ('pending' if shown_status in ('running', 'queued') else ('error' if shown_status in ('failed', 'error') else 'neutral')) %}
         {% set locked = r.status in ('running', 'queued') %}
-        <tr class="history-row" data-run-id="{{ r.run_id }}" tabindex="0">
+        <tr class="history-row{% if g.target and r.run_id == g.best %} is-best{% endif %}" data-run-id="{{ r.run_id }}" tabindex="0">
             <td class="hc-check">{% if not locked %}<input type="checkbox" class="compare-run-checkbox" form="compare-runs-form" name="run_ids" value="{{ r.run_id }}" aria-label="{{ t('rn_select_aria', r=r.run_id) }}">{% endif %}</td>
-            <td class="hc-name" title="{{ r.run_id }}"><span class="hc-name-line"><span class="hc-name-text">{{ (r.name or r.run_id) | safe }}</span>{% if r.partial %} <span class="tag tag-partial" title="{{ t('hist_partial_tip') }}">{{ t('hist_partial_tag') }}</span>{% endif %}{% if r.suspect %} <span class="tag tag-suspect" title="{{ t('suspect_banner_body', reason=r.suspect) }}">{{ t('suspect_tag') }}</span>{% endif %}</span></td>
+            <td class="hc-name" title="{{ r.run_id }}"><span class="hc-name-line"><span class="hc-name-text">{{ (r.name or r.run_id) | safe }}</span>{% if r.partial %} <span class="tag tag-partial" title="{{ t('hist_partial_tip') }}">{{ t('hist_partial_tag') }}</span>{% endif %}{% if r.suspect %} <span class="tag tag-suspect" title="{{ t('suspect_banner_body', reason=r.suspect) }}">{{ t('suspect_tag') }}</span>{% endif %}{% for tag in r.tags or [] %} <a class="tag tag-user" href="/runs?etiquette={{ tag | urlencode }}" title="{{ t('hist_tag_filter', tag=tag) }}">{{ tag }}</a>{% endfor %}</span></td>
             <td class="hc-kind"><span class="kind-badge kind-{{ r.kind }}">{{ t('kind_alpha') if r.kind == 'alpha' else t('kind_value') if r.kind == 'value' else t('kind_directional') }}</span></td>
             <td class="hc-target" title="{{ r.target }}">{{ r.target | iclass }}{{ (r.target | iname) if r.kind == 'alpha' or not (r.target | iclass) else (r.target | iname_short) }}</td>
             <td class="hc-horizon">{{ r.horizon | hlabel }}</td>
@@ -291,6 +353,7 @@
                 <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('bar-chart', 14) }}</a>
             {% endif %}{% if not locked %}
                 <button type="button" class="icon-btn" data-rename="{{ r.run_id }}" data-name="{{ (r.name or r.run_id) | safe }}" aria-label="{{ t('rn_rename_btn') }} {{ r.run_id }}" title="{{ t('rn_rename_btn') }}">{{ icon('pencil', 14) }}</button>
+                <button type="button" class="icon-btn" data-tags-for="{{ r.run_id }}" data-tags="{{ (r.tags or []) | join(', ') }}" aria-label="{{ t('hist_tags_edit') }} {{ r.run_id }}" title="{{ t('hist_tags_edit') }}">{{ icon('tag', 14) }}</button>
                 <form method="post" action="/runs/{{ r.run_id }}/delete" class="inline-form"
                       data-confirm="{{ t('rn_del_confirm') }}" data-confirm-label="{{ t('pat_delete') }}" data-confirm-danger>
                     <button type="submit" class="icon-btn danger" aria-label="{{ t('pat_delete') }} {{ r.run_id }}" title="{{ t('pat_delete') }}">{{ icon('trash', 14) }}</button>
@@ -299,6 +362,7 @@
         </tr>
         {% endfor %}
         </tbody>
+        {% endfor %}
     </table>
     </div>
     {% endif %}
@@ -331,6 +395,18 @@
         <div class="history-dialog-actions">
             <button type="button" class="btn-secondary" id="rename-cancel">{{ t('pat_cancel') }}</button>
             <button type="submit" class="primary">{{ t('rn_rename_btn') }}</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="tags-dialog" class="history-dialog" aria-labelledby="tags-label">
+    <form method="post" id="tags-form">
+        <label for="tags-input" id="tags-label">{{ t('hist_tags_label') }}</label>
+        <input id="tags-input" name="tags" maxlength="500" autocomplete="off" list="tags-known">
+        <datalist id="tags-known">{% for tag in tag_options %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
+        <div class="history-dialog-actions">
+            <button type="button" class="btn-secondary" data-close-dialog>{{ t('pat_cancel') }}</button>
+            <button type="submit" class="primary">{{ t('hist_save') }}</button>
         </div>
     </form>
 </dialog>

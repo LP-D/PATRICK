@@ -1,15 +1,17 @@
-{# Fragment `/fragments/news-feed` : les dernières nouvelles utilisables (par heure de connaissance), avec leur note, leur nouveauté,
-   leurs étiquettes d'événement et les actifs rattachés. Les titres viennent de flux externes : chaque variable passe par un bloc
+{# Fragment `/fragments/news-feed` : 30 événements par page (`?before=` = la suite, ajoutée au tableau par `static/news.js`), du plus récent
+   au plus ancien ; un événement = sa première dépêche, et les suivantes presque identiques derrière une flèche. Note, nouveauté : celles
+   de la première dépêche. Les titres viennent de flux externes : chaque variable passe par un bloc
    `set` (échappement automatique), jamais par `~` avec du Markup. Seuls les liens http(s) deviennent des liens. #}
 {% from "_components.html" import data_table, empty_state %}
+{% macro headline(it) %}{% if it.url and it.url.startswith(('http://', 'https://')) %}<a href="{{ it.url }}" target="_blank" rel="noopener noreferrer">{{ it.title }}</a>{% else %}{{ it.title }}{% endif %}{% endmacro %}
 {% if not items %}
-{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint')) }}
+{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint'), '/news' if symbol else '', t('nav_news')) }}
 {% else %}
 {% set out = [] %}
 {% for it in items %}
 {% set cls = '' if it.score is none else ('exp-chip-pos' if it.score > 0.15 else ('exp-chip-neg' if it.score < -0.15 else '')) %}
 {% set time_cell %}{{ it.known_at_label }}{% if it.published_label and it.lag_hours and it.lag_hours > 1 %}<br><small class="hint">{{ t('news_published', d=it.published_label) }}</small>{% endif %}{% endset %}
-{% set title_cell %}{% if it.url and it.url.startswith(('http://', 'https://')) %}<a href="{{ it.url }}" target="_blank" rel="noopener noreferrer">{{ it.title }}</a>{% else %}{{ it.title }}{% endif %}{% endset %}
+{% set title_cell %}{{ headline(it) }}{% if it.others %}<details><summary>{{ t('news_group', n=it.n_items, s=it.n_sources) }}</summary><ul>{% for o in it.others %}<li>{{ o.known_at_label }} · {{ o.source }} · {{ headline(o) }}</li>{% endfor %}</ul></details>{% endif %}{% endset %}
 {% set score_cell %}{% if it.score is not none %}<span class="exp-chip {{ cls }}">{{ '%+.2f' | format(it.score) }}</span>{% else %}<span class="na">—</span>{% endif %}{% endset %}
 {% set events_cell %}{% for tag in it.events %}<span class="exp-chip exp-chip-warn">{{ t('news_ev_' ~ tag) }}</span> {% endfor %}{% endset %}
 {% set symbols_cell %}{% for s in it.symbols %}<a href="/news?symbol={{ s | urlencode }}" title="{{ s }}">{{ s | iname }}</a> {% endfor %}{% endset %}
@@ -25,5 +27,7 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('news_col_time'), t('news_col_title'), t('news_col_source'), t('news_col_score'), t('news_col_tone'), t('news_col_novelty'),
-               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5], collapse_after=12) }}
+               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5], title=t('news_feed_title')) }}
+{% if more %}<p><button type="button" class="btn-secondary" data-news-more="{{ more }}">{{ t('news_feed_more', n=page_size) }}</button></p>{% endif %}
+<p class="visually-hidden" role="status" data-news-more-status></p>
 {% endif %}

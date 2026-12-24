@@ -128,3 +128,46 @@ console.log("chart_kit : tous les tests passent");
     assert.equal(K.seriesCsv([{ name: "", xs: [0, 1], ys: [5, 6] }], false, ["janv.", "févr."]), "x,serie_1\njanv.,5\nfévr.,6\n");
 }
 console.log("chart_kit export CSV : ok");
+
+// ---- AF22 : étiquettes de fin de courbe, jamais l'une sur l'autre ni hors du cadre
+{
+    const apart = (ys, gap) => { const s = ys.slice().sort((a, b) => a - b); return s.every((y, i) => !i || y - s[i - 1] >= gap - 1e-9); };
+    assert.deepEqual(K.spreadLabels([10, 100, 200], 19, 0, 240), [10, 100, 200], "déjà espacées : rien ne bouge");
+    const low = K.spreadLabels([236, 235, 234], 19, 0, 240);
+    assert.ok(apart(low, 19) && Math.max(...low) <= 240, "groupées en bas : elles remontent au lieu de sortir du cadre");
+    assert.ok(low[0] > low[1] && low[1] > low[2], "l'ordre des courbes est gardé");
+    assert.ok(apart(K.spreadLabels([50, 50, 50, 50], 19, 0, 240), 19));
+    assert.equal(K.spreadLabels([1, 2, 3], 19, 0, 30), null, "pas la place : aucune étiquette plutôt qu'un tas illisible");
+}
+// ---- AF24 : mesure entre deux points
+{
+    const a = Date.UTC(2024, 0, 1), b = Date.UTC(2026, 0, 1);
+    const m = K.measure(a, 100, b, 121, true);
+    assert.equal(m.abs, 21); assert.ok(Math.abs(m.pct - 21) < 1e-9); assert.equal(m.days, 731);
+    assert.ok(Math.abs(m.annual - 9.99) < 0.05, "21 % en deux ans = 10 % par an, composé");
+    assert.deepEqual(K.measure(b, 121, a, 100, true), m, "le sens du geste ne change pas la mesure");
+    assert.equal(K.measure(a, 100, a + 90 * DAY, 110, true).annual, null, "moins d'un an : pas de rendement annualisé");
+    assert.equal(K.measure(a, -5, b, 5, true).annual, null, "valeurs négatives : pas de rendement");
+    assert.equal(K.measure(a, 0, b, 5, true).pct, null);
+    assert.equal(K.measure(0, 1, 5, 2, false).days, null, "axe d'indices : pas de durée");
+}
+// ---- AF21 : un motif seulement quand deux courbes ont le même trait
+{
+    assert.deepEqual(K.seriesShapes([{ dash: null }, { dash: [4, 4] }]), [null, null], "le pointillé suffit à les distinguer");
+    assert.deepEqual(K.seriesShapes([{ dash: null }]), [null]);
+    const s = K.seriesShapes([{ dash: null }, { dash: null }, { dash: [4, 4] }, { dash: null }]);
+    assert.equal(s[2], null); assert.equal(new Set([s[0], s[1], s[3]]).size, 3, "trois formes différentes");
+}
+// ---- AF18 : tableau équivalent (les plus récentes d'abord, borné)
+{
+    const t0 = Date.UTC(2026, 0, 5);
+    const t = K.seriesTable([{ name: "Prix", xs: [t0, t0 + DAY], ys: [1.5, null] }, { name: "", xs: [t0 + DAY], ys: [3] }], 500);
+    assert.deepEqual(t.rows, [[t0 + DAY, null, 3], [t0, 1.5, null]]); assert.equal(t.total, 2);
+    const big = K.seriesTable([{ name: "a", xs: [0, 1, 2, 3], ys: [1, 2, 3, 4] }], 2);
+    assert.deepEqual(big.rows, [[3, 4], [2, 3]]); assert.equal(big.total, 4);
+}
+// ---- CO23 : couleur du système résolue avant d'arriver sur la toile
+assert.equal(K.isSystemColor("CanvasText"), true);
+assert.equal(K.isSystemColor("#fff"), false);
+assert.equal(K.isSystemColor("rgba(0,0,0,.1)"), false);
+console.log("chart_kit étiquettes, mesure, motifs et tableau : ok");

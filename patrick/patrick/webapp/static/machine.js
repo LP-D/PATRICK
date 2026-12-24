@@ -34,6 +34,8 @@
 
     var state = { active: null, queue: [] };
     var activeJobId = null;
+    var stopping = null;         // RA27 : { id, since } de l'arrêt demandé, jusqu'à ce que le serveur montre que le run ne tourne plus
+    var STOP_SLOW_MS = 20000;
     var queueSignature = null;   // ne reconstruire la liste que si elle a changé : un poll toutes les 4 s qui la vide perdait défilement et focus
     var queueDragging = null;    // <li> en cours de glisser-déposer
     var queuePendingFocus = null;
@@ -66,6 +68,11 @@
 
     function renderControls(active) {
         activeJobId = active ? active.id : null;
+        if (stopping && stopping.id !== activeJobId) stopping = null;                  // vérifié : ce run n'est plus actif
+        else if (stopping && stopping.confirmed && Date.now() - stopping.since > STOP_SLOW_MS) {
+            stopping = null;
+            showControlError(tr("run_stop_slow", "The run is still active: the stop was not confirmed. Try again."));
+        }
         if (!runControls || !pauseBtn) return;
         runControls.classList.toggle("hidden", !active);
         if (!active) {
@@ -78,8 +85,11 @@
         var paused = active.status === "paused";
         pauseBtn.dataset.jobId = active.id;
         pauseBtn.dataset.paused = paused ? "true" : "false";
-        pauseBtn.disabled = false;
+        pauseBtn.disabled = !!stopping;
         pauseBtn.textContent = paused ? tr("run_resume", "Resume") : tr("run_pause", "Pause");
+        if (!stopBtn) return;
+        stopBtn.setAttribute("aria-disabled", stopping ? "true" : "false");            // pas `disabled` : le bouton garderait mal le focus
+        stopBtn.textContent = stopping ? tr("run_stopping", "Stop requested…") : tr("run_stop", "Stop run");
     }
 
     // --- durées : forme courte (« 6 h 20 », « 42 min ») pour la carte, où la place manque ---
@@ -357,12 +367,14 @@
                 var detail = await response.json().catch(function () { return {}; });
                 showControlError(typeof detail.detail === "string" && detail.detail
                     ? detail.detail : tr("run_control_error", "Could not apply this action."));
-                return;
+                return false;
             }
             await poll();
             actionListeners.forEach(function (fn) { fn(); });
+            return true;
         } catch (e) {
             showControlError(tr("run_control_error", "Could not apply this action."));
+            return false;
         }
     }
 
@@ -371,7 +383,15 @@
         sendJobControl("/api/jobs/" + pauseBtn.dataset.jobId + "/" + action, { method: "POST" });
     });
     if (stopBtn) stopBtn.addEventListener("click", function () {
-        if (activeJobId) sendJobControl("/api/jobs/" + activeJobId + "/stop", { method: "POST" });
+        if (!activeJobId || stopping) return;
+        // RA27 : la demande se voit tout de suite (le serveur met jusqu'à plusieurs secondes à arrêter le calcul) ; un refus rend les boutons.
+        var asked = stopping = { id: activeJobId, since: Date.now(), confirmed: false };
+        renderControls(state.active);
+        sendJobControl("/api/jobs/" + activeJobId + "/stop", { method: "POST" }).then(function (ok) {
+            if (stopping !== asked) return;
+            if (ok) asked.confirmed = true; else { stopping = null; }
+            renderControls(state.active);
+        });
     });
     queueToggle.addEventListener("click", function () {
         setQueueOpen(queueToggle.getAttribute("aria-expanded") !== "true");

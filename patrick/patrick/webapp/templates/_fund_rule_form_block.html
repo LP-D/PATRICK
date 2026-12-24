@@ -1,9 +1,10 @@
 {# Contenu de « Nouvelle règle » dans le panneau d'une stratégie (fragment chargé à part : /api/fund/strategies/{id}/rule-form).
    Variables : `models`, `strategy_id`, `today`. #}
+{% from "_components.html" import empty_line %}
 {% if models %}
 {% with form_id='rule-form-' ~ strategy_id, strategies=none, apply_after=false %}
 {% include "_fund_rule_form.html" %}
 {% endwith %}
 {% else %}
-<p class="hint">{{ t('fund_rule_no_model') }}</p>
+{{ empty_line(t('fund_rule_no_model'), '/ml?profile=quick', t('es_launch_quick')) }}
 {% endif %}

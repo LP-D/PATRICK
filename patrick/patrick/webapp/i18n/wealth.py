@@ -108,6 +108,21 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
     "wj_rec_gaps": _s("Quantité, montant ou titre différent", "Different quantity, amount or asset"),
     "wj_rec_versus": _s("relevé : {a} · compte : {b}", "statement: {a} · account: {b}"),
     "wj_rec_note": _s("Lecture seule : rien n'est corrigé ni supprimé.", "Read only: nothing is corrected or deleted."),
+    # ---- opérations sur titres (IM30)
+    "pat_ca_h": _s("Opérations sur titres", "Corporate actions"),
+    "pat_ca_hint": _s("Changement de symbole, fusion, scission ou division d'un titre détenu. Le coût d'achat est conservé et seules les espèces reçues comptent comme un gain. Ratio, part du coût et fiscalité : à vérifier sur l'avis d'opéré.",
+                      "Symbol change, merger, spin-off or split of a holding. The purchase cost is kept and only cash received counts as a gain. Check the ratio, cost share and tax treatment on your broker's notice."),
+    "pat_ca_rename": _s("Changement de symbole", "Symbol change"), "pat_ca_merger": _s("Fusion", "Merger"),
+    "pat_ca_spinoff": _s("Scission", "Spin-off"), "pat_ca_split": _s("Division ou regroupement", "Split or reverse split"),
+    "pat_ca_date": _s("Date d'effet", "Effective date"), "pat_ca_new": _s("Nouveau symbole", "New symbol"),
+    "pat_ca_ratio": _s("Titres reçus pour un détenu", "Shares received per share held"),
+    "pat_ca_share": _s("Part du coût transférée (%)", "Share of cost transferred (%)"),
+    "pat_ca_cash": _s("Espèces par titre (€)", "Cash per share (€)"), "pat_ca_save": _s("Enregistrer l'opération", "Save the action"),
+    "pat_ca_none": _s("Aucune opération enregistrée.", "No corporate action recorded."),
+    "pat_ca_del": _s("Supprimer cette opération ? Les positions seront recalculées sans elle.", "Delete this action? Positions will be recomputed without it."),
+    "wj_ca_line": _s("{q} {s} (coût {c})", "{q} {s} (cost {c})"),
+    "wj_ca_preview": _s("Avant : {b}. Après : {a}.", "Before: {b}. After: {a}."),
+    "wj_ca_cash": _s("Espèces reçues : {c}.", "Cash received: {c}."),
     "wj_last_use": _s("Reprendre dans les champs vides", "Fill the empty fields"),
 }
 

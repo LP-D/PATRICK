@@ -73,23 +73,19 @@ def live_by_pid(monkeypatch):
     monkeypatch.setattr(jobs_db, "worker_process_alive", lambda pid, started_at=None: jobs_db.pid_alive(pid))
 
 
-def test_old_job_of_a_live_worker_is_not_reaped(db_path, live_by_pid):
+def test_old_job_of_a_live_worker_is_not_dead(db_path, live_by_pid):
     import os
 
     conn = trackdb.connect(db_path)
     _insert_running_job(conn, "live_old", worker_pid=os.getpid(), hours_ago=3)
-    assert jobs_db.reap_stale_running_jobs(conn) == 0
-    assert jobs_db.get_job(conn, "live_old")["status"] == "running"
+    assert jobs_db.dead_running_jobs(conn) == []
     conn.close()
 
 
-def test_job_of_a_dead_worker_is_reaped_without_waiting_an_hour(db_path):
+def test_job_of_a_dead_worker_is_seen_without_waiting_an_hour(db_path):
     conn = trackdb.connect(db_path)
     _insert_running_job(conn, "dead_recent", worker_pid=_dead_pid(), hours_ago=0.01)
-    assert jobs_db.reap_stale_running_jobs(conn) == 1
-    job = jobs_db.get_job(conn, "dead_recent")
-    assert job["status"] == "error"
-    assert job["error"] == "worker interrupted (process died)"
+    assert [job_id for job_id, _ in jobs_db.dead_running_jobs(conn)] == ["dead_recent"]
     conn.close()
 
 
@@ -97,9 +93,7 @@ def test_job_without_worker_pid_keeps_the_age_gate(db_path):
     conn = trackdb.connect(db_path)
     _insert_running_job(conn, "legacy_recent", worker_pid=None, hours_ago=0.01)
     _insert_running_job(conn, "legacy_old", worker_pid=None, hours_ago=2)
-    assert jobs_db.reap_stale_running_jobs(conn) == 1
-    assert jobs_db.get_job(conn, "legacy_recent")["status"] == "running"
-    assert jobs_db.get_job(conn, "legacy_old")["status"] == "error"
+    assert [job_id for job_id, _ in jobs_db.dead_running_jobs(conn)] == ["legacy_old"]
     conn.close()
 
 

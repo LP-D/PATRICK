@@ -20,7 +20,9 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from patrick.analysis import risk_measures as rm
 from patrick.analysis import stats_core as sc
+from patrick.analysis.risk_measures import loss_quantile as _loss_quantile
 from patrick.core.perf import TRADING_DAYS
 from patrick.features._utils import safe_pct_change
 from patrick.tracking.hrp import hrp_weights
@@ -104,16 +106,36 @@ def returns_frame(series: dict[str, pd.Series], lookback: int | None = None) -> 
     return df.iloc[-lookback:] if lookback else df
 
 
+def common_window(series: dict[str, pd.Series], weights: dict[str, float], wanted: int | None = None, max_steps: int = 3) -> dict:
+    """CO12 : quelle ligne raccourcit la fenêtre commune, et combien de jours son retrait rendrait.
+
+    La plus récente n'est pas toujours la coupable : une ligne dont les cours s'arrêtent, ou qui cote sur un autre calendrier, coupe aussi.
+    On retire donc à chaque étape la ligne qui rend le plus de jours (à égalité, la plus récente), tant que la fenêtre reste plus courte que
+    `wanted` et au plus `max_steps` fois : deux lignes récentes ensemble ne rendent rien si une seule part."""
+    present = pd.DataFrame({s: safe_pct_change(v) for s, v in series.items()}).notna()
+    n = int(present.all(axis=1).sum())
+    out: dict = {"n": n, "short": wanted is None or n < wanted, "steps": []}
+    left, current = list(series), n
+    while out["short"] and len(left) > 1 and len(out["steps"]) < max_steps and (wanted is None or current < wanted):
+        missing = ~present[left]
+        alone = missing.sum(axis=1) == 1                                    # jours perdus par la faute d'une seule ligne
+        gain = {s: int((missing[s] & alone).sum()) for s in left}
+        worst = max(left, key=lambda s: (gain[s], series[s].index[0]))
+        if gain[worst] == 0 and all(series[s].index[0] == series[worst].index[0] and series[s].index[-1] == series[worst].index[-1] for s in left):
+            break                                                           # même période pour toutes : aucune n'est en cause
+        current += gain[worst]
+        left.remove(worst)
+        out["steps"].append({"symbol": worst, "weight": float(weights.get(worst, 0.0)), "first": str(series[worst].index[0].date()),
+                             "last": str(series[worst].index[-1].date()), "n": current, "gain": gain[worst]})
+    while out["steps"] and out["steps"][-1]["gain"] == 0:                   # retirer cette ligne ne rend rien : inutile de la citer
+        out["steps"].pop()
+    return out
+
+
 # ------------------------------------------------------------------------------------------------------------- VaR / ES
 def _z(level: float) -> float:
     from scipy.stats import norm
     return float(norm.ppf(1.0 - level))
-
-
-def _loss_quantile(r: np.ndarray, level: float, axis=None):
-    """Quantile bas de rang (n + 1)·p. Avec cette définition, le rendement suivant passe dessous avec la probabilité p exactement si les
-    rendements sont échangeables ; l'interpolation par défaut de numpy donnerait 1,4 % de dépassements au lieu de 1 % sur 250 jours."""
-    return np.quantile(r, 1.0 - level, axis=axis, method="weibull")
 
 
 def cornish_fisher_valid(skew: float, kurt: float) -> bool:
@@ -271,29 +293,35 @@ def stress_windows(series: dict[str, pd.Series], weights: dict[str, float], wind
     """Rendement qu'aurait eu la part risquée actuelle sur chaque fenêtre de crise historique.
 
     Seules les lignes cotées sur toute la fenêtre comptent ; les poids sont renormalisés sur elles et la couverture est affichée.
-    Sous `MIN_COVERAGE` de couverture le résultat est marqué insuffisant plutôt que présenté comme une mesure."""
+    Sous `MIN_COVERAGE` de couverture le résultat est marqué insuffisant plutôt que présenté comme une mesure.
+    `missing` (AM7) : les lignes qui manquent, leur poids et pourquoi (`no_data`, `late` : cotée après le début, `stopped` : arrêtée avant la fin)."""
     risky_total = sum(weights.values())
     out = []
     for key, start, end in windows:
         t0, t1 = pd.Timestamp(start), pd.Timestamp(end)
-        legs, covered = [], 0.0
+        legs, missing, covered = [], [], 0.0
         for s, w in weights.items():
             ser = series.get(s)
-            if ser is None or ser.index.min() > t0 or ser.index.max() < t1:
+            if ser is None or not len(ser):
+                missing.append({"symbol": s, "weight": w, "reason": "no_data", "date": None})
+                continue
+            if ser.index.min() > t0 or ser.index.max() < t1:
+                late = ser.index.min() > t0
+                missing.append({"symbol": s, "weight": w, "reason": "late" if late else "stopped", "date": str((ser.index.min() if late else ser.index.max()).date())})
                 continue
             a = ser[ser.index <= t0]
             b = ser[ser.index <= t1]
             if a.empty or b.empty or float(a.iloc[-1]) <= 0:
                 continue
             ret = float(b.iloc[-1]) / float(a.iloc[-1]) - 1.0
-            legs.append({"symbol": s, "weight": w, "return": ret})
+            legs.append({"symbol": s, "weight": w, "return": ret, "contribution": w * ret})
             covered += w
         cov_share = covered / risky_total if risky_total > 0 else 0.0
         ok = cov_share >= MIN_COVERAGE and covered > 0
         ret = sum(l["weight"] * l["return"] for l in legs) / covered if ok else None
         out.append({"key": key, "start": start, "end": end, "coverage": cov_share, "sufficient": ok,
                     "return_risky": ret, "return_total": ret * risky_total if ret is not None else None,
-                    "legs": sorted(legs, key=lambda l: l["return"])})
+                    "legs": sorted(legs, key=lambda l: l["return"]), "missing": sorted(missing, key=lambda l: -abs(l["weight"]))})
     return out
 
 
@@ -301,6 +329,13 @@ def shock_scenarios(weights: dict[str, float], total_cash_share: float) -> list[
     """Effet d'un choc uniforme sur toutes les lignes cotées (sensibilité, pas une prévision)."""
     risky = sum(weights.values())
     return [{"shock": s, "loss_total": s * risky, "risky_share": risky, "protected_share": total_cash_share} for s in SHOCKS]
+
+
+def common_returns(holdings: dict, prices: PriceFn, min_obs: int = 60) -> tuple[pd.DataFrame, dict[str, float], dict[str, pd.Series]]:
+    """Rendements communs de tout l'historique, poids et cours des lignes cotées exploitables (vides s'il n'y en a pas)."""
+    weights = risky_weights(holdings) if holdings["total"] > 0 else {}
+    series, _ = load_prices(list(weights), prices, min_obs)
+    return (returns_frame(series) if series else pd.DataFrame()), {s: weights[s] for s in series}, series
 
 
 # ------------------------------------------------------------------------------------------------------------------ rapport
@@ -317,6 +352,7 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         return out
     full = returns_frame(series)                                            # l'historique d'avant la fenêtre sert d'amorce au test de la VaR
     df = full.iloc[-lookback:]
+    out["common"] = common_window(series, weights, lookback)
     if len(df) < min_obs:
         out["excluded"] += [{"symbol": "*", "reason": "common_window", "n": len(df)}]
         return out
@@ -328,26 +364,29 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
     eq = sc.equity_from_returns(port.to_numpy())
     dd = sc.drawdown_series(eq)
     cov = _ledoit_wolf(df)
-    contrib = risk_contributions(w, cov)
+    es_part = rm.es_contributions(df, w)
+    contrib = [{**c, **es_part.get(c["symbol"], {"es": None, "es_share": None})} for c in risk_contributions(w, cov)]
     pvol = float(sum(c["contribution"] for c in contrib)) if contrib else None
     risk_rows = []
     for lvl in LEVELS:
         for hz in (1, 10):
             v = var_es(port.to_numpy(), lvl, hz)
-            risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None})
+            risk_rows.append({**v, "overlap": var_overlapping(port.to_numpy(), lvl, hz) if hz > 1 else None,
+                              "ci": rm.var_es_intervals(port.to_numpy(), lvl) if hz == 1 else None})
     backtests = [var_backtest(port_full, lvl, tested=len(df)) for lvl in LEVELS]
+    quoted = {s: v.dropna() for s in weights if (v := series[s] if s in series else prices(s)) is not None}      # AM7 : les lignes exclues comptent aussi
     idx = sc.thin_indices(len(port), MAX_POINTS)
     corr = df.corr()
     order = [c["symbol"] for c in contrib]
     out.update({
         "available": True, "start": str(df.index[0].date()), "end": str(df.index[-1].date()), "n_days": len(df),
         "covered_weight": float(covered), "shrinkage": cov.attrs.get("shrinkage"), "volatility": pvol,
-        "perf": sc.performance_summary(port.to_numpy()), "var": risk_rows, "contributions": contrib,
+        "bets": rm.effective_bets(wv, cov.to_numpy()), "perf": sc.performance_summary(port.to_numpy()), "var": risk_rows, "contributions": contrib,
         "var_backtest": backtests, "returns_curve": _returns_curve(port_full, len(df), backtests),
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
         "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order]},
-        "stress": stress_windows({s: series[s] for s in w}, w), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
+        "regimes": rm.correlation_regimes(full[order], w), "stress": stress_windows(quoted, weights), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
     })
     return sc.jsonable(out)
 
@@ -426,7 +465,8 @@ def backtest(holdings: dict, prices: PriceFn, methods=METHODS, lookback: int = 2
         out["reason"] = "need_two_assets"
         return out
     df = returns_frame(series)
-    limiting = max(series, key=lambda s: series[s].index.min())
+    out["common"] = common_window(series, weights, lookback + 61)
+    limiting = out["common"]["steps"][0]["symbol"] if out["common"]["steps"] else max(series, key=lambda s: series[s].index.min())
     out["common_start"] = str(df.index[0].date()) if len(df) else None
     out["limiting_asset"] = limiting
     if len(df) <= lookback + 60:

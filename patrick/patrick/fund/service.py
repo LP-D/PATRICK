@@ -12,7 +12,7 @@ import threading
 import pandas as pd
 
 from patrick.core.clock import utc_today
-from patrick.fund import engine, instruments, kpis, prices, rules, store
+from patrick.fund import engine, idempotency, instruments, kpis, prices, rules, store
 from patrick.fund import fees as fees_mod
 
 TICK_HALF = 0.5
@@ -137,13 +137,38 @@ def _execution_day(df: pd.DataFrame, requested, today: dt.date) -> tuple[pd.Time
     return exec_day, exec_day.date() == today
 
 
-def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None) -> dict:
+def _size_from_loss(max_loss: float, unit_loss: float, fees_for, whole: bool) -> float:
+    """IM3 : la plus grande quantité dont la perte au seuil de sortie, frais d'entrée et de sortie compris (la sortie est supposée coûter
+    autant que l'entrée), tient dans `max_loss`. Entière si `whole`, sinon à quatre chiffres. 0 : même la plus petite taille perd davantage."""
+    rough = max_loss / unit_loss
+    step = 1.0 if whole else 10.0 ** (math.floor(math.log10(rough)) - 3)
+    top = n = math.floor(rough / step + 1e-9)
+    for _ in range(200):
+        if n < 1:
+            n = 0
+            break
+        fee = fees_for(n * step)
+        if n * step * unit_loss + 2 * fee <= max_loss + 1e-9:
+            break
+        top = n - 1
+        n = min(top, math.floor((max_loss - 2 * fee) / unit_loss / step))
+    else:
+        return 0.0
+    # le saut retire les frais de la taille refusée, plus élevés que ceux de la bonne : il peut descendre trop bas
+    while n < top and (n + 1) * step * unit_loss + 2 * fees_for((n + 1) * step) <= max_loss + 1e-9:
+        n += 1
+    return n * step if whole else round(n * step, 10)
+
+
+def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None,
+             orders: list[dict] | None = None) -> dict:
+    """`orders` : ordres du fonds à prendre en compte à la place de ceux de la base (import CSV : ceux des lignes précédentes en plus)."""
     req = _clean(req)
     strategy = store.get_strategy(conn, req.get("strategy_id") or "")
     if strategy is None:
         raise store.FundError("stratégie introuvable")
     base = strategy["base_currency"]
-    orders = store.list_orders(conn, strategy["strategy_id"])
+    orders = store.list_orders(conn, strategy["strategy_id"]) if orders is None else orders
     action = req.get("action") or "open"
     if action not in store.ACTIONS:
         raise store.FundError(f"action inconnue : {action!r}")
@@ -207,10 +232,21 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
     mult = fut.multiplier if fut else 1.0
     quantity = _number(req.get("quantity"), "quantité", positive=True)
     amount = _number(req.get("amount"), "montant", positive=True)
-    sized_by_amount = False
+    sized_by_amount = sized_by_loss = False
+    max_loss = _number(req.get("max_loss"), "perte acceptée", positive=True) if action == "open" else None
+    exit_level = None
+    if action == "open":            # IM3 : le stop d'un future ou d'un CFD, un seuil de sortie indicatif pour une action ou un ETF
+        exit_level = _number(req_spec.get("stop") if kind in engine.DERIV_KINDS else req.get("loss_stop"), "seuil de sortie", positive=True)
+    exit_gap = (price - exit_level) * (1 if side == "long" else -1) if exit_level is not None else None
     if action in ("open", "increase"):
         if kind in engine.EQUITY_KINDS and quantity is None and amount is not None:
             sized_by_amount = True          # la quantité se calcule plus bas, une fois les frais connus
+        elif quantity is None and max_loss is not None:
+            if exit_level is None:
+                raise store.FundError("perte acceptée : indique aussi le cours de sortie (stop)")
+            if exit_gap <= 0:
+                raise FundRuleError(["long : stop sous le prix" if side == "long" else "short : stop au-dessus du prix"])
+            sized_by_loss = True
         elif quantity is None:
             raise store.FundError("quantité ou montant requis")
     elif action == "reduce" and quantity is None:
@@ -268,6 +304,17 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
     if kind in engine.EQUITY_KINDS and vol and not math.isnan(vol):
         adv = float(vol) * price * fx
 
+    # QT1 : impact de marché, seulement pour un fonds du laboratoire qui l'a demandé, et sur ce que l'on savait à la date de l'ordre
+    impact_coef = strategy.get("impact_coef") if strategy.get("category") == "lab" and kind in engine.EQUITY_KINDS else None
+    past = bars.df[bars.df.index <= exec_day].tail(fees_mod.IMPACT_WINDOW + 1) if impact_coef else None
+    day_volume = float(past["volume"].tail(fees_mod.IMPACT_WINDOW).mean()) if impact_coef else 0.0
+    day_vol = float(past["close"].pct_change().std()) if impact_coef and len(past) > 2 else 0.0
+
+    def impact_of(qty: float) -> float:
+        if not impact_coef or not day_volume > 0:
+            return 0.0
+        return fees_mod.market_impact(qty * mult * price * fx, qty / day_volume, day_vol, float(impact_coef))
+
     def fees_for(qty: float):
         """(frais, origine, détail) d'un ordre de `qty` ; frais saisis, nuls (modification) ou estimés."""
         if action == "modify":
@@ -279,7 +326,7 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
             return typed, "manual", None
         ctx = fees_mod.FeeContext(kind=kind, notional_base=qty * mult * price * fx, quantity=qty,
                                   currency=currency, base_currency=base, adv_notional_base=adv,
-                                  flat_fee=strategy.get("fee_flat"), **fee_ctx)
+                                  flat_fee=strategy.get("fee_flat"), impact=impact_of(qty), **fee_ctx)
         breakdown = fees_mod.estimate_fees(ctx, fee_seed)
         return breakdown.total, "estimated", breakdown
 
@@ -299,9 +346,15 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
             raise FundRuleError(["montant insuffisant pour une action entière"])
         quantity = float(qty)
 
+    if sized_by_loss:
+        unit_loss = exit_gap * mult * fx
+        quantity = _size_from_loss(max_loss, unit_loss, lambda q: fees_for(q)[0], kind != "cfd")
+        if not quantity:
+            raise FundRuleError([f"perte acceptée trop petite : une seule unité perdrait déjà {unit_loss + 2 * fees_for(1.0)[0]:,.2f} {base} au stop"])
     if action == "close":
         quantity = _remaining(conn, strategy, orders, position_id, today)
     fees, fees_source, breakdown = fees_for(quantity)
+    planned_loss = quantity * exit_gap * mult * fx + 2 * fees if exit_gap is not None and exit_gap > 0 else None
     # AM2 : de quand date le cours utilisé. L'heure du relevé ne se donne que pour le cours du jour, qui bouge encore.
     quoted = price_source == "market" and action != "modify"
     read_at = (prices.get_meta(conn, symbol) or {}).get("refreshed_at") if quoted and provisional else None
@@ -317,7 +370,8 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
         "requested": requested.date().isoformat(),   # date demandée (≠ ts quand il n'y a pas de séance)
     }
     return {"strategy": strategy, "orders": orders, "candidate": candidate, "provisional": provisional,
-            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info}
+            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info,
+            "fees_for": lambda q: fees_for(q)[0], "planned_loss": planned_loss}
 
 
 def _remaining(conn, strategy, orders, position_id, today) -> float:
@@ -328,10 +382,13 @@ def _remaining(conn, strategy, orders, position_id, today) -> float:
     return float(pos["quantity"]) if pos else 0.0
 
 
-def _evaluate(conn: sqlite3.Connection, prep: dict, today: dt.date) -> tuple[rules.Check, engine.SimResult, list[str]]:
+def _evaluate(conn: sqlite3.Connection, prep: dict, today: dt.date, suggest: bool = False) -> tuple[rules.Check, engine.SimResult, list[str]]:
+    """`suggest` : si seule la taille bloque l'ordre, `prep["max_quantity"]` reçoit la plus grande quantité acceptée (AM1)."""
     strategy, orders, cand = prep["strategy"], prep["orders"], prep["candidate"]
     market, notes = prices.build_market(conn, orders + [cand], strategy["base_currency"], opened_on=strategy.get("opened_on"))
     check, result = rules.validate(strategy, orders, cand, market, today)
+    if suggest and check.details and cand["action"] in ("open", "increase", "reduce") and all(d["rule"] in rules.SIZE_RULES for d in check.details):
+        prep["max_quantity"] = rules.largest_passing(strategy, orders, cand, market, today, result, prep["fees_for"], cand["instrument_kind"] != "cfd")
     return check, result, notes
 
 
@@ -344,6 +401,28 @@ def _leverage_on(orders: list[dict], position_id: str, day: str) -> float | None
         if o["action"] in ("open", "modify") and o["spec"].get("leverage") is not None:
             leverage = o["spec"]["leverage"]
     return leverage
+
+
+def _allocation(result: engine.SimResult, position_id: str) -> dict | None:
+    """AF1 : répartition d'aujourd'hui sans puis avec la position ouverte par l'ordre : `[{symbol, value}]` (`symbol` None : liquidités
+    disponibles). Un future ou un CFD compte pour sa marge. Les positions ne se touchent pas dans le moteur : retirer celle-ci revient à
+    retirer son P&L de la valeur nette, sans second rejeu."""
+    if result.daily.empty:
+        return None
+    nav = float(result.daily["nav"].iloc[-1])
+    mine = next((p for p in result.positions if p["position_id"] == position_id), None)
+    if mine is None:
+        return None
+
+    def split(positions: list[dict], total: float) -> list[dict]:
+        held: dict[str, float] = {}
+        for p in positions:
+            if p["status"] == "open":
+                held[p["symbol"]] = held.get(p["symbol"], 0.0) + (p["value_base"] if p["kind"] in engine.EQUITY_KINDS else p["margin"])
+        items = [{"symbol": s, "value": v} for s, v in sorted(held.items(), key=lambda kv: -kv[1])]
+        return [*items, {"symbol": None, "value": total - sum(held.values())}]
+    others = [p for p in result.positions if p is not mine]
+    return {"before": split(others, nav - mine["pnl"]), "after": split(result.positions, nav)}
 
 
 def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: list[str]) -> dict:
@@ -367,7 +446,7 @@ def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: li
     if c["spec"].get("price_quality") or (prep["opening"] or {}).get("spec", {}).get("price_quality"):
         warnings = [*warnings, CONTINUOUS_SERIES_WARNING]
     return {
-        "ok": not check.blocking, "blocking": check.blocking, "warnings": warnings,
+        "ok": not check.blocking, "blocking": check.blocking, "details": check.details, "max_quantity": prep.get("max_quantity"), "warnings": warnings,
         "order": {k: v for k, v in c.items() if k != "spec"} | {"spec": c["spec"]},
         "preview": {
             "symbol": c["symbol"], "exec_day": c["ts"], "price": price, "price_source": c["price_source"],
@@ -376,7 +455,9 @@ def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: li
             "notional_local": notional_local, "notional_base": notional_base, "margin_required": margin,
             "fees": {"total": c["fees"], "source": c["fees_source"], "seed": c["fee_seed"],
                      "commission": b.commission if b else None, "spread": b.spread if b else None,
-                     "fx": b.fx if b else None},
+                     "fx": b.fx if b else None, "impact": b.impact if b else None},
+            "planned_loss": prep["planned_loss"],
+            "allocation": _allocation(result, c["position_id"]) if c["action"] == "open" else None,
             "buying_power_after": None if row is None else float(row["buying_power"]),
             "cash_after": None if row is None else float(row["cash"]),
             "provisional": prep["provisional"], "position_id": c["position_id"],
@@ -395,19 +476,68 @@ def quote(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> 
         return {"ok": False, "blocking": exc.blocking, "warnings": [], "order": None, "preview": None}
     except store.FundError as exc:       # saisie en cours : motif affiché, pas une erreur HTTP
         return {"ok": False, "blocking": [str(exc)], "warnings": [], "order": None, "preview": None}
-    check, result, notes = _evaluate(conn, prep, today)
+    check, result, notes = _evaluate(conn, prep, today, suggest=True)
     return _preview(prep, check, result, notes)
 
 
+def order_template(conn: sqlite3.Connection, order_id: int) -> dict | None:
+    """IM2 : les champs du ticket qui recopient un ordre passé (instrument, sens, taille, stop) ; ni sa date, ni son prix, ni ses frais."""
+    order = store.get_order(conn, order_id)
+    if order is None or order["action"] not in ("open", "increase"):
+        return None
+    opening = _opening(store.list_orders(conn, order["strategy_id"]), order["position_id"]) or order
+    kind, spec = order["instrument_kind"], opening.get("spec") or {}
+    out = {"strategy_id": order["strategy_id"], "instrument_kind": kind, "side": order["side"], "copied_from": order["ts"]}
+    if kind == "future":
+        return out | {"root": spec.get("root"), "contract": f"{spec.get('year')}-{spec.get('month')}", "contracts": order["quantity"],
+                      "stop": spec.get("stop"), "target": spec.get("target")}
+    out["symbol"] = order["symbol"]
+    if kind == "cfd":
+        return out | {"units": order["quantity"], "leverage": spec.get("leverage"), "stop": spec.get("stop"), "target": spec.get("target")}
+    return out | {"quantity": order["quantity"]}
+
+
+def deletion_effect(conn: sqlite3.Connection, position_id: str, today: dt.date | None = None) -> dict:
+    """AM3 : ce que changerait la suppression d'une position, sans rien écrire : `nav_before`, `nav_after`, `n_orders`, et `new_problems`, les
+    refus que les ordres restants rencontreraient (retirer une position gagnante peut priver de liquidités un achat postérieur)."""
+    today = _today(today)
+    row = conn.execute("SELECT strategy_id FROM fund_order WHERE position_id = ? LIMIT 1", (position_id,)).fetchone()
+    if row is None:
+        raise store.FundError("position introuvable")
+    strategy = store.get_strategy(conn, row[0])
+    orders = store.list_orders(conn, row[0])
+    kept = [o for o in orders if o["position_id"] != position_id]
+    market, _ = prices.build_market(conn, orders, strategy["base_currency"], opened_on=strategy.get("opened_on"))
+    before, after = (engine.simulate(strategy, part, market, end=today) for part in (orders, kept))
+
+    def nav(result: engine.SimResult) -> float:
+        return float(result.daily["nav"].iloc[-1]) if len(result.daily) else float(strategy["initial_capital"])
+    known = {(v["day"], v["message"].split(" (")[0]) for v in before.violations}       # le montant entre parenthèses change, pas le refus
+    problems = [v["message"] for v in after.violations if (v["day"], v["message"].split(" (")[0]) not in known]
+    return {"position_id": position_id, "n_orders": len(orders) - len(kept), "nav_before": nav(before), "nav_after": nav(after),
+            "new_problems": problems}
+
+
 def place_order(conn: sqlite3.Connection, req: dict, today: dt.date | None = None) -> dict:
+    """Écrit l'ordre et renvoie son aperçu. Un envoi déjà traité (`request_id`, voir `idempotency`) redonne la première réponse."""
     today = _today(today)
     with _WRITE_LOCK:
+        done = idempotency.seen(conn, req)
+        if done is not None:
+            return done
         prep = _prepare(conn, req, today)
         check, result, notes = _evaluate(conn, prep, today)
         if check.blocking:
             raise FundRuleError(check.blocking)
-        order_id = store.insert_order(conn, prep["candidate"])
-    return {"order_id": order_id, **_preview(prep, check, result, notes)}
+        preview = _preview(prep, check, result, notes)
+        try:
+            order_id = store.insert_order(conn, prep["candidate"], also=lambda i: idempotency.record(conn, req, {"order_id": i, **preview}))
+        except sqlite3.IntegrityError:
+            done = idempotency.seen(conn, req)          # un autre processus vient d'écrire le même envoi
+            if done is None:
+                raise
+            return done
+    return {"order_id": order_id, **preview}
 
 
 def correct_order(conn: sqlite3.Connection, order_id: int, req: dict, today: dt.date | None = None) -> dict:
@@ -455,15 +585,19 @@ def _classes_compared(conn: sqlite3.Connection) -> int:
         return 0
 
 
-def strategy_snapshot(conn: sqlite3.Connection, strategy: dict, today: dt.date | None = None) -> dict:
+def _n_choices(conn: sqlite3.Connection) -> int:
+    """Choix parmi lesquels une stratégie a été retenue : toutes celles du fonds (archivées comprises) et les classes d'actifs de la Synthèse."""
+    return kpis.deflation_trials(len(store.list_strategies(conn, include_archived=True)), _classes_compared(conn))
+
+
+def strategy_snapshot(conn: sqlite3.Connection, strategy: dict, today: dt.date | None = None, n_choices: int | None = None) -> dict:
+    """`n_choices` : `_n_choices(conn)` déjà calculé, le même pour toutes les stratégies d'une vue d'ensemble."""
     today = _today(today)
     orders = store.list_orders(conn, strategy["strategy_id"])
     market, notes = prices.build_market(conn, orders, strategy["base_currency"], opened_on=strategy.get("opened_on"))
     result = engine.simulate(strategy, orders, market, end=today)
     strategy_kpis = kpis.compute(strategy, result)
-    # Sharpe déflaté : la stratégie a été choisie parmi toutes celles du fonds (archivées comprises) et parmi les classes d'actifs classées par la Synthèse
-    strategy_kpis["deflated"] = kpis.deflated(result.daily, kpis.deflation_trials(
-        len(store.list_strategies(conn, include_archived=True)), _classes_compared(conn)))
+    strategy_kpis["deflated"] = kpis.deflated(result.daily, _n_choices(conn) if n_choices is None else n_choices)
     return {"strategy": strategy, "kpis": strategy_kpis, "positions": result.positions,
             "series": kpis.series_points(result.daily), "orders": orders, "notes": notes,
             "violations": [v["message"] for v in result.violations],
@@ -497,11 +631,12 @@ def overview(conn: sqlite3.Connection, today: dt.date | None = None, on_step=Non
     `groups` (les stratégies, par enveloppe pour les fonds reproductibles, chacune avec son sous-total `fund` ; un seul groupe `wrapper = None`
     pour les fonds quant et les fonds de test). `on_step(i)` (facultatif) est appelée avant chaque stratégie."""
     snaps = []
+    n_choices = _n_choices(conn)
     with prices.bars_memo():        # B20 : un symbole commun à plusieurs stratégies n'est lu qu'une fois
         for index, strategy in enumerate(store.list_strategies(conn)):
             if on_step is not None:
                 on_step(index)      # avancement du calcul (barre de chargement de /fonds et /simulate) : la stratégie `index` commence
-            snaps.append(strategy_snapshot(conn, strategy, today))
+            snaps.append(strategy_snapshot(conn, strategy, today, n_choices))
     total = _totals(snaps)
     categories = []
     for category in store.CATEGORIES:

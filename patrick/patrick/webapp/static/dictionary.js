@@ -2,6 +2,11 @@
    Accents et casse ignorés ; plusieurs mots = tous doivent apparaître. Tout le contenu est déjà dans la page : aucun appel serveur. */
 (function () {
     "use strict";
+    function norm(s) { return String(s || "").toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+    // Tirets et apostrophes séparent les mots : « écart-type » trouve « Écart type », et l'inverse.
+    function tokens(q) { return norm(q).split(/[\s\-\u2010-\u2015'\u2019]+/).filter(Boolean); }
+    function matches(haystack, words) { return words.every(function (w) { return haystack.indexOf(w) !== -1; }); }
+    window.PatrickDictionary = { norm: norm, tokens: tokens, matches: matches };
     var input = document.getElementById("kb-search");
     if (!input) return;
     var terms = Array.prototype.slice.call(document.querySelectorAll(".kb-term"));
@@ -14,7 +19,6 @@
     var none = document.getElementById("kb-none");
     var state = { q: "", theme: "", level: "" };
 
-    function norm(s) { return String(s || "").toLocaleLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
     terms.forEach(function (el) { el._n = norm(el.textContent + " " + (el.dataset.alias || "") + " " + (el.dataset.other || "")); });
 
     function readUrl() {
@@ -35,11 +39,10 @@
     }
 
     function apply() {
-        var tokens = norm(state.q).split(/\s+/).filter(Boolean);
+        var words = tokens(state.q);
         var shown = 0;
         terms.forEach(function (el) {
-            var ok = (!state.theme || el.dataset.theme === state.theme) && (!state.level || el.dataset.level === state.level) &&
-                tokens.every(function (t) { return el._n.indexOf(t) !== -1; });
+            var ok = (!state.theme || el.dataset.theme === state.theme) && (!state.level || el.dataset.level === state.level) && matches(el._n, words);
             el.hidden = !ok;
             if (ok) shown += 1;
         });

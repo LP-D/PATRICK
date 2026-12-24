@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -34,6 +35,12 @@ WINDOW_POLL_S = 3
 WINDOW_CLOSED_CHECKS = 3          # contrôles « fenêtre absente » d'affilée avant de considérer PATRICK fermé
 SYNC_TIMEOUT_S = 4 * 3600
 LAST_LAUNCH = "last_launch.json"
+LAUNCH_TIMES = "launch_times.json"
+LAUNCHES_KEPT = 60
+LOADING_MAX_S = 60                # au-delà, le processus n'a pas été lancé pour cette ouverture
+LAUNCH_STEPS = {"loading": "chargement", "update": "mise à jour", "sync": "fusion avec les autres PC", "server": "serveur", "window": "fenêtre"}
+COMPARE_MIN = 3                   # ouvertures par version avant de comparer
+SLOWER_RATIO, SLOWER_S = 1.3, 1.0
 RELAUNCH_STATE = "relaunch.json"
 STOP_STATE = "stop.json"          # heure du dernier « Arrêter PATRICK » : une relance commencée avant ne rouvre rien
 
@@ -70,6 +77,80 @@ def read_json(name: str) -> dict:
 def _record_launch(**fields) -> None:
     with contextlib.suppress(OSError):
         _write_json(LAST_LAUNCH, {**read_json(LAST_LAUNCH), **fields, "at": _now()})
+
+
+# --- durée du démarrage (RA34) ----------------------------------------------------------------------------------
+
+class LaunchTimer:
+    """Durée de chaque étape entre le double-clic et l'ouverture de la fenêtre. L'assistant de premier démarrage n'est pas compté : il attend
+    l'utilisateur. Une mesure qui échoue ne gêne jamais le démarrage."""
+
+    def __init__(self) -> None:
+        self.steps: dict[str, float] = {}
+        with contextlib.suppress(psutil.Error):
+            loading = time.time() - psutil.Process().create_time()
+            if 0 <= loading < LOADING_MAX_S:
+                self.steps["loading"] = loading
+
+    @contextlib.contextmanager
+    def step(self, name: str):
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.steps[name] = self.steps.get(name, 0.0) + time.perf_counter() - started
+
+    def save(self, *, after_update: bool) -> None:
+        try:
+            entry = {"at": _now(), "version": update.installed_commit()[:8] or "inconnue", "after_update": after_update,
+                     "steps": {k: round(v, 2) for k, v in self.steps.items()}}
+            history = [*launch_history(), entry][-LAUNCHES_KEPT:]
+            _write_json(LAUNCH_TIMES, {"launches": history})
+            log("durée du démarrage : " + launch_text(entry["steps"]) + slower_text(compare_launches(history)))
+        except Exception as exc:  # noqa: BLE001 -- une mesure ne doit jamais empêcher PATRICK de s'ouvrir
+            log(f"durée du démarrage non enregistrée : {type(exc).__name__}")
+
+
+def launch_history() -> list[dict]:
+    rows = read_json(LAUNCH_TIMES).get("launches")
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("steps"), dict)] if isinstance(rows, list) else []
+
+
+def launch_text(steps: dict[str, float]) -> str:
+    detail = ", ".join(f"{LAUNCH_STEPS[k]} {steps[k]:.1f} s" for k in LAUNCH_STEPS if k in steps)
+    return f"{sum(steps.values()):.1f} s ({detail})"
+
+
+def compare_launches(history: list[dict]) -> dict | None:
+    """Médiane de chaque étape pour la version en place et pour la précédente ; `slower` : étapes nettement plus longues. None sans version
+    précédente. Rien n'est jugé avant `COMPARE_MIN` ouvertures de chaque côté : une seule ouverture dépend trop de ce que fait le PC."""
+    if not history:
+        return None
+    current = history[-1]["version"]
+    previous = next((r["version"] for r in reversed(history) if r["version"] != current), None)
+    if previous is None:
+        return None
+
+    def medians(version: str) -> tuple[dict[str, float], dict[str, int]]:
+        found: dict[str, list[float]] = {}
+        for row in history:
+            if row["version"] == version:
+                for name, seconds in row["steps"].items():
+                    found.setdefault(name, []).append(float(seconds))
+        return {k: statistics.median(v) for k, v in found.items()}, {k: len(v) for k, v in found.items()}
+
+    (now, n_now), (before, n_before) = medians(current), medians(previous)
+    slower = [k for k in LAUNCH_STEPS if k in now and k in before and min(n_now[k], n_before[k]) >= COMPARE_MIN
+              and now[k] > before[k] * SLOWER_RATIO and now[k] - before[k] > SLOWER_S]
+    return {"current": current, "previous": previous, "now": now, "before": before, "slower": slower,
+            "enough": min(sum(r["version"] == v for r in history) for v in (current, previous)) >= COMPARE_MIN}
+
+
+def slower_text(comparison: dict | None) -> str:
+    if not comparison or not comparison["slower"]:
+        return ""
+    return " ; plus long que la version précédente : " + ", ".join(
+        f"{LAUNCH_STEPS[k]} {comparison['before'][k]:.1f} à {comparison['now'][k]:.1f} s" for k in comparison["slower"])
 
 
 class SingleInstance:
@@ -260,6 +341,8 @@ def run(rep: Reporter, *, skip_update: bool = False) -> int:
     if not instance.acquire():
         return _second_click(rep, port, url)
     try:
+        timer = LaunchTimer()
+        cold = not runtime.port_open(port)   # serveur déjà en marche : rien à mesurer
         problem = paths.data_root_problem()
         if problem:                          # disque de données débranché : rien ne démarre, on l'explique
             log(f"démarrage annulé : {problem}")
@@ -267,10 +350,13 @@ def run(rep: Reporter, *, skip_update: bool = False) -> int:
             return 1
         if not skip_update:
             try:
-                status = step_update(rep, port)
+                with timer.step("update"):
+                    status = step_update(rep, port)
             except Exception as exc:  # noqa: BLE001 -- une mise à jour ne doit jamais empêcher PATRICK de s'ouvrir
                 log(f"mise à jour : erreur inattendue : {exc}")
                 status = "error"
+            if status == "failed":           # la fenêtre d'erreur attend l'utilisateur : durée sans rapport avec PATRICK
+                timer.steps.pop("update", None)
             if status == "updated":
                 instance.release()
                 restart_launcher()
@@ -281,13 +367,20 @@ def run(rep: Reporter, *, skip_update: bool = False) -> int:
             log(f"assistant : erreur inattendue : {exc}")
         if not runtime.port_open(port):
             try:
-                step_sync_pull(rep)
+                with timer.step("sync"):
+                    step_sync_pull(rep)
             except Exception as exc:  # noqa: BLE001
                 log(f"synchronisation : erreur inattendue : {exc}")
-        if not start_and_wait_for_server(rep, port):
+        with timer.step("server"):
+            started = start_and_wait_for_server(rep, port)
+        if not started:
             return 1
         rep.hide()
-        if not runtime.open_window(url, app_window=prefs.get_bool(prefs.KEY_APP_WINDOW)):
+        with timer.step("window"):
+            tracked = runtime.open_window(url, app_window=prefs.get_bool(prefs.KEY_APP_WINDOW))
+        if cold:
+            timer.save(after_update=skip_update)
+        if not tracked:
             return 0                         # navigateur par défaut : fermeture non détectable
         if wait_window_closed():
             try:

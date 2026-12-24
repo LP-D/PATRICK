@@ -46,7 +46,10 @@ KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
     "kb_course_back": _s("Tous les cours", "All courses"),
     "kb_course_terms": _s("Notions de ce cours", "Entries in this course"),
     "kb_course_terms_hint": _s("Les définitions courtes du dictionnaire qui renvoient à un chapitre de ce cours.", "The short dictionary definitions that point to a chapter of this course."),
-    "kb_course_missing": _s("Cours inconnu.", "Unknown course."),
+    "kb_read_count": _s("{n} / {total} sections lues", "{n} / {total} sections read"),
+    "kb_read_mark": _s("lue", "read"),
+    "kb_read_resume": _s("Reprendre la lecture : {section}", "Resume reading: {section}"),
+    "kb_read_restart": _s("Effacer ma progression", "Clear my progress"),
 
     # --- dictionnaire
     "kb_dict_title": _s("Dictionnaire du quant", "Quant dictionary"),
@@ -66,7 +69,6 @@ KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
     "kb_formula": _s("Formule", "Formula"),
     "kb_permalink": _s("Lien vers cette notion", "Link to this entry"),
     "kb_also_called": _s("Aussi : {names}", "Also: {names}"),
-    "kb_from_bubbles": _s("Vient du lexique de l'application", "From the application lexicon"),
     "kb_legacy_page": _s("Le lexique compact de l'application (celui des bulles « ? ») est inclus dans ce dictionnaire.", "The application's compact lexicon (the one behind the '?' bubbles) is included in this dictionary."),
     "kb_open_full_dictionary": _s("Dictionnaire complet", "Full dictionary"),
 }

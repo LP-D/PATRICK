@@ -105,7 +105,7 @@
         });
     }
 
-    function onSelectionChange() { renderChips(); refreshAssetSelects(); }
+    function onSelectionChange() { cancelAll(); renderChips(); refreshAssetSelects(); }
 
     // ------------------------------------------------------------------ API
     function baseParams() {
@@ -117,10 +117,10 @@
         return p;
     }
 
-    function api(study, extra) {
+    function api(study, extra, signal) {
         var p = baseParams();
         Object.keys(extra || {}).forEach(function (k) { p.set(k, extra[k]); });
-        return fetch("/api/exploration/" + study + "?" + p.toString(), { headers: { Accept: "application/json" } })
+        return fetch("/api/exploration/" + study + "?" + p.toString(), { headers: { Accept: "application/json" }, signal: signal })
             .then(function (r) { return r.json().catch(function () { return { error: tr("exp_load_error") }; }).then(function (body) { return { ok: r.ok, body: body }; }); })
             .then(function (res) {
                 if (!res.ok) throw new Error((res.body && (res.body.error || res.body.detail)) || tr("exp_load_error"));
@@ -157,9 +157,35 @@
     // réponse arrivée en dernier ne doit pas écraser la dernière demande).
     function job(outId, study, extra, builder) {
         var out = $(outId), seq = (out._seq = (out._seq || 0) + 1), done = paint(out, builder), failed = fail(out);
-        return api(study, extra)
+        if (out._abort) out._abort.abort();
+        var abort = out._abort = new AbortController();
+        return api(study, extra, abort.signal)
             .then(function (result) { if (out._seq === seq) done(result); })
-            .catch(function (err) { if (out._seq === seq) failed(err); });
+            .catch(function (err) { if (out._seq === seq) failed(err); })
+            .then(function () { if (out._abort === abort) out._abort = null; });
+    }
+    // RA35 : un réglage changé rend inutiles les calculs en cours qui en dépendent. La requête est coupée (le serveur ne lance pas une étude
+    // que personne n'attend plus) et la zone le dit ; un résultat déjà affiché reste en place.
+    function cancel(outs) {
+        Array.prototype.forEach.call(outs, function (out) {
+            if (!out._abort) return;
+            out._seq += 1;
+            out._abort.abort();
+            out._abort = null;
+            out.replaceChildren(h("p", { class: "hint", "data-keep": "", role: "status", text: tr("exp_cancelled") }));
+            var panel = out.closest(".exp-panel");
+            if (panel) loaded[panel.id.replace("exp-panel-", "")] = undefined;       // rouvrir l'onglet relance le calcul
+        });
+    }
+    function cancelAll() { cancel(document.querySelectorAll(".exp-panel .exp-out")); }
+    // Zones de résultat qui dépendent d'un bloc de réglages : celles qui le suivent, jusqu'au bloc suivant.
+    function outputsOf(params) {
+        var outs = [], el = params.nextElementSibling;
+        while (el && !el.classList.contains("exp-params")) {
+            if (el.classList.contains("exp-out")) outs.push(el);
+            el = el.nextElementSibling;
+        }
+        return outs;
     }
     function pair(prefix) {
         var a = $(prefix + "-a"), b = $(prefix + "-b");
@@ -407,6 +433,36 @@
             note(res.note || "")]);
     }
 
+    // `caption` : nom du tableau pour les lecteurs d'écran
+    function named(node, caption) { node.querySelector("table").setAttribute("aria-label", caption); return node; }
+
+    function renderCopulas(res) {
+        var box = h("div", {});
+        var best = res.chosen, lam = best ? pct(best.lower_tail, 0) : null;
+        box.appendChild(h("p", { class: "exp-meta" }, [chip(fmtStr(tr("exp_cop_v_" + res.verdict), { l: lam }), res.verdict === "student" || res.verdict === "clayton" ? "warn" : "neutral")]));
+        box.appendChild(named(table([tr("exp_cop_family"), tr("exp_cop_params"), "BIC", tr("exp_cop_low"), tr("exp_cop_high"), fmtStr(tr("exp_cop_joint"), { q: pct(res.q, 0) })], res.rows.map(function (r) {
+            var name = tr("exp_cop_f_" + r.family);
+            if (r.bic === null) return [name, { cell: tr("exp_cop_na") }, "—", "—", "—", "—"];
+            var par = r.family === "clayton" ? "θ = " + num(r.params.theta, 2) : "ρ = " + num(r.params.rho, 2);
+            if (r.family === "student") par += r.nu_at_bound ? ", ν > " + num(100, 0) : ", ν = " + num(r.params.nu, 1);
+            return [name, { cell: par, cls: "num pk-mono" }, { cell: num(r.bic, 1), cls: "num pk-mono" }, { cell: pct(r.lower_tail, 0), cls: "num pk-mono" },
+                { cell: pct(r.upper_tail, 0), cls: "num pk-mono" }, { cell: pct(r.joint_tail, 0), cls: "num pk-mono" }];
+        })), tr("exp_cop_title")));
+        box.appendChild(h("p", { class: "exp-meta", text: [fmtStr(tr("exp_cop_seen"), { l: pct(res.observed_lower, 0), u: pct(res.observed_upper, 0), n: res.observed_lower_n, q: pct(res.q, 0) }),
+            "τ = " + num(res.kendall_tau, 2), fmtStr(tr("exp_obs"), { n: res.n_obs })].join(" · ") }));
+        return box;
+    }
+
+    function renderHill(res) {
+        return h("div", {}, [named(table([tr("exp_col_asset"), tr("exp_hill_side"), tr("exp_hill_alpha"), tr("exp_hill_ci"), tr("exp_hill_raw"), tr("exp_hill_k"), tr("exp_hill_read")], res.rows.map(function (r) {
+            var side = tr("exp_hill_" + r.side);
+            if (r.error) return [PN.label(r.symbol), side, { cell: r.error }, "", "", "", ""];
+            var top = r.unbounded ? "∞" : num(r.high, 1);
+            return [PN.label(r.symbol), side, { cell: r.alpha === null ? "∞" : num(r.alpha, 1), cls: "num pk-mono" }, { cell: r.low === null ? "—" : num(r.low, 1) + " – " + top, cls: "num pk-mono" },
+                { cell: num(r.hill, 1), cls: "num pk-mono" }, { cell: r.k, cls: "num pk-mono" }, { cell: chip(tr("exp_hill_v_" + r.verdict), r.verdict === "heavy" ? "warn" : "neutral") }];
+        })), tr("exp_hill_title")), h("p", { class: "exp-meta", text: fmtStr(tr("exp_obs"), { n: res.n_obs }) })]);
+    }
+
     function renderPca(res) {
         var box = h("div", {});
         var labels = res.explained.map(function (_, i) { return "PC" + (i + 1); });
@@ -569,6 +625,7 @@
             loadGrangerMatrix();
         } else if (key === "dist") {
             job("exp-dist-out", "describe", {}, renderDescribe);
+            job("exp-hill-out", "tail_index", {}, renderHill);
         } else if (key === "memory") {
             job("exp-stat-out", "stationarity", {}, renderStationarity);
             loadMemory();
@@ -609,7 +666,7 @@
     function loadLink() {
         var p = pair("exp-link");
         if (!p.a || !p.b || p.a === p.b) {
-            ["exp-xcorr-out", "exp-granger-out", "exp-dcor-out", "exp-mi-out", "exp-coint-out", "exp-tail-out"].forEach(function (id) { needPair(id, p); });
+            ["exp-xcorr-out", "exp-granger-out", "exp-dcor-out", "exp-mi-out", "exp-coint-out", "exp-tail-out", "exp-cop-out"].forEach(function (id) { needPair(id, p); });
             return;
         }
         var lags = $("exp-link-lags").value, basis = $("exp-link-basis").value;
@@ -621,6 +678,7 @@
         });
         job("exp-coint-out", "cointegration", { a: p.a, b: p.b }, renderCoint);
         job("exp-tail-out", "tail", { a: p.a, b: p.b, q: $("exp-link-q").value }, renderTail);
+        job("exp-cop-out", "copulas", { a: p.a, b: p.b }, renderCopulas);
     }
     function loadBeta() {
         var p = pair("exp-beta");
@@ -645,6 +703,7 @@
     function runAll() {
         var syms = selected();
         if (!syms.length) { $("exp-status").textContent = tr("exp_pick_one"); return; }
+        cancelAll();
         runId += 1; loaded = {}; lastMeta = null;
         $("exp-status").textContent = tr("exp_running");
         $("exp-warnings").replaceChildren();
@@ -653,6 +712,13 @@
     }
 
     // ------------------------------------------------------------------ câblage
+    // En phase de capture : l'annulation passe avant le relancement que certains réglages déclenchent eux-mêmes.
+    document.addEventListener("change", function (ev) {
+        if (ev.target.id === "exp-filter") return;
+        if (ev.target.closest(".exp-select")) { cancelAll(); return; }
+        var params = ev.target.closest(".exp-panel .exp-params");
+        if (params) cancel(outputsOf(params));
+    }, true);
     assets.addEventListener("change", onSelectionChange);
     $("exp-filter").addEventListener("input", function () {
         var q = this.value.trim().toLowerCase();
@@ -671,6 +737,7 @@
     });
     document.querySelectorAll(".exp-period-btns .range-btn").forEach(function (b) {
         b.addEventListener("click", function () {
+            cancelAll();
             document.querySelectorAll(".exp-period-btns .range-btn").forEach(function (x) { x.classList.toggle("active", x === b); });
             var years = parseInt(b.dataset.years, 10);
             if (!years) { $("exp-start").value = ""; return; }

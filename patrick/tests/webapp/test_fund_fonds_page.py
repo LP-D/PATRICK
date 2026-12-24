@@ -251,3 +251,33 @@ def test_the_page_opens_without_computing_the_strategies_which_arrive_as_a_fragm
     assert 'id="fund-panel"' in page and 'id="fund-rename-dialog"' in page
     monkeypatch.setattr(service, "overview", real)
     assert 'class="fund-row' in client.get("/fragments/fund-overview").text
+
+
+def test_panel_orders_can_be_filtered_copied_and_marked(client):
+    """AF3, AF4, IM2, QT1 et QT2 dans le panneau."""
+    sid = fs.make_strategy(client, category="lab")
+    fs.place(client, sid)
+    html = client.get(f"/api/fund/strategies/{sid}/panel").text
+    assert html.count("<tr data-order ") == 1 and 'data-side="long"' in html and 'data-result="open"' in html
+    assert re.search(r'href="/simulate\?copie=\d+"', html) and "data-order-filter" in html
+    assert fs.json_script(html, "fund-chart-data")["marks"] == [{"t": "2026-01-07", "buy": 1, "sell": 0}]
+    assert 'data-form="impact"' in html and "Taille limite" in html
+    url = f"/api/fund/strategies/{sid}"
+    assert client.patch(url, json={"impact_coef": 0.7}).status_code == 200
+    assert 'name="impact_coef" min="0" max="5" step="any" value="0.7"' in client.get(url + "/panel").text
+    assert client.patch(url, json={"impact_coef": 50}).status_code == 400
+    quant = fs.make_strategy(client, "Quant")
+    assert 'data-form="impact"' not in client.get(f"/api/fund/strategies/{quant}/panel").text
+
+
+def test_orders_can_be_imported_into_a_laboratory_fund(client):
+    """IM4 : le formulaire n'existe que pour un fonds du laboratoire ; l'aperçu n'écrit rien."""
+    lab, quant = fs.make_strategy(client, category="lab"), fs.make_strategy(client, "Quant")
+    assert 'data-form="csv"' in client.get(f"/api/fund/strategies/{lab}/panel").text
+    assert 'data-form="csv"' not in client.get(f"/api/fund/strategies/{quant}/panel").text
+    url, body = f"/api/fund/strategies/{lab}/orders/import", {"csv": "date;symbole;sens;quantité\n2026-01-08;MC.PA;achat;2\n"}
+    assert client.post(url, json=body).json()["to_write"] == 1
+    assert "data-order " not in client.get(f"/api/fund/strategies/{lab}/panel").text
+    assert client.post(url, json={**body, "commit": True}).json()["written"] == 1
+    assert client.get(f"/api/fund/strategies/{lab}/panel").text.count("<tr data-order ") == 1
+    assert client.post(url, json={}).status_code == 400

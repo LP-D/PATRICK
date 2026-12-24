@@ -31,11 +31,20 @@
 </section>
 {% endif %}
 
+{% set chart = earn_surprise(sheet.history, {'title': t('earn_t_surp_title'), 'surprise': t('earn_t_surp_eps'), 'reaction': t('earn_t_surp_car')}) %}
+{% if chart %}
+{% set same, known = earn_agreement(sheet.history) %}
+<section class="card"><h2>{{ t('earn_t_surp_title') }}</h2>
+{{ chart }}
+<p class="hint">{{ t('earn_t_surp_same', n=same, m=known) }}{% if known < cfg.min_events %} {{ t('earn_t_surp_few') }}{% endif %} {{ t('earn_t_surp_cut') }}</p>
+</section>
+{% endif %}
+
 {% if sheet.history %}
 <section class="card"><h2>{{ t('earn_t_hist') }}</h2>
-<div class="table-wrap"><table class="data-table">
-    <thead><tr><th>{{ t('earn_h_ann') }}</th><th>{{ t('earn_h_timing') }}</th><th class="num">{{ t('earn_h_car') }}</th><th class="num">{{ t('earn_h_raw') }}</th><th class="num">{{ t('earn_h_z') }}</th>
-        <th class="num">{{ t('earn_h_on') }}</th><th class="num">{{ t('earn_h_id') }}</th><th class="num">{{ t('earn_h_surprise') }}</th><th class="num">{{ t('earn_h_runup') }}</th><th class="num">{{ t('earn_h_vol') }}</th></tr></thead>
+<div class="table-wrap"><table class="data-table" aria-label="{{ t('earn_t_hist') }}">
+    <thead><tr><th scope="col">{{ t('earn_h_ann') }}</th><th scope="col">{{ t('earn_h_timing') }}</th><th scope="col" class="num">{{ t('earn_h_car') }}</th><th scope="col" class="num">{{ t('earn_h_raw') }}</th><th scope="col" class="num">{{ t('earn_h_z') }}</th>
+        <th scope="col" class="num">{{ t('earn_h_on') }}</th><th scope="col" class="num">{{ t('earn_h_id') }}</th><th scope="col" class="num">{{ t('earn_h_surprise') }}</th><th scope="col" class="num">{{ t('earn_h_runup') }}</th><th scope="col" class="num">{{ t('earn_h_vol') }}</th></tr></thead>
     <tbody>
     {% for h in sheet.history %}
     <tr><td><a href="/resultats/evenement?symbol={{ sheet.symbol | urlencode }}&amp;day={{ h.event_key }}">{{ h.ann_date }}</a></td>

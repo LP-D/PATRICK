@@ -132,8 +132,8 @@
 <section class="card span-8" data-home-block="models" data-home-label="{{ t('home_q_models') }}">
     <h2>{{ t('home_q_models') }}</h2>
     <div class="table-scroll">
-    <table class="data-table home-mini">
-        <thead><tr><th>{{ t('kind_col') }}</th><th class="num">{{ t('an_col_n_models') }}</th>{{ panel_th(m_labels) }}</tr></thead>
+    <table class="data-table home-mini" aria-label="{{ t('home_q_models') }}">
+        <thead><tr><th scope="col">{{ t('kind_col') }}</th><th scope="col" class="num">{{ t('an_col_n_models') }}</th>{{ panel_th(m_labels) }}</tr></thead>
         <tbody>
         <tr><td><span class="kind-badge kind-directional">{{ t('kind_directional') }}</span></td><td class="num pk-mono">{{ home.kinds.directional.n }}</td>{{ panel_td(home.kinds.directional.panel) }}</tr>
         <tr><td><span class="kind-badge kind-alpha">{{ t('kind_alpha') }}</span></td><td class="num pk-mono">{{ home.kinds.alpha.n }}</td>{{ panel_td(home.kinds.alpha.panel) }}</tr>
@@ -163,7 +163,7 @@
 {% set _ = crows.append(['<a href="' ~ c.url ~ '">' ~ t('nav_' ~ c.key) ~ '</a>', c.n_targets, c.n_trained, c.n_alpha, c.n_champions,
     (status_badge(c.n_short, 'warning') if c.n_short else '—')]) %}
 {% endfor %}
-{{ data_table([t('home_col_class'), t('cls_kpi_targets'), t('cls_kpi_trained'), t('cls_kpi_alpha'), t('cls_kpi_champions'), t('cls_kpi_short')], crows, num_cols=[1, 2, 3, 4]) }}
+{{ data_table([t('home_col_class'), t('cls_kpi_targets'), t('cls_kpi_trained'), t('cls_kpi_alpha'), t('cls_kpi_champions'), t('cls_kpi_short')], crows, num_cols=[1, 2, 3, 4], title=t('home_classes')) }}
 </section>
 
 <section class="card span-5" data-home-block="regime" data-home-label="{{ t('home_regime') }}">
@@ -180,7 +180,7 @@
 </div>
 
 </div>
-<script src="{{ asset('market_state.js') }}"></script>
+<script src="{{ asset('market_state.js') }}" defer></script>
 <script src="{{ asset('home_board.js') }}" defer></script>
 <script src="{{ asset('home_layout.js') }}" defer></script>
 {% endblock %}

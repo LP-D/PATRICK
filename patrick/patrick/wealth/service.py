@@ -16,11 +16,12 @@ def account_detail(conn: sqlite3.Connection, account_id: str, prices) -> dict | 
     account = ledger.get_account(conn, account_id)
     if account is None:
         return None
-    movements = ledger.list_movements(conn, account_id)
-    holdings = performance.holdings_table(movements, prices, account=account)
-    perf = performance.performance_summary(movements, prices, benchmark=account["benchmark"])
+    history = ledger.list_movements(conn, account_id)               # opérations sur titres comprises : ce que l'on rejoue
+    holdings = performance.holdings_table(history, prices, account=account)
+    perf = performance.performance_summary(history, prices, benchmark=account["benchmark"])
     risk = performance.ex_ante_risk(holdings, prices)
-    return {"account": account, "movements": movements, "holdings": holdings, "performance": perf, "risk": risk}
+    return {"account": account, "history": history, "movements": [m for m in history if m["movement_id"] is not None],
+            "actions": [m for m in history if m["movement_id"] is None], "holdings": holdings, "performance": perf, "risk": risk}
 
 
 def insights(accounts: list[tuple[dict, list[dict]]], rows: list[dict], total: float, prices) -> dict:
@@ -97,7 +98,7 @@ def overview(conn: sqlite3.Connection, prices) -> dict:
                          "excess": perf.get("excess_vs_benchmark"), "n_movements": len(detail["movements"]),
                          "volatility": detail["risk"]["volatility"]})
         if acc["mode"] == "real":
-            real.append((acc, detail["movements"]))
+            real.append((acc, detail["history"]))
             real_rows.extend(h["rows"])
             if len(perf["valuation"]):
                 histories.append((acc["kind"], perf["valuation"]["value"]))

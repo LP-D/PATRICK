@@ -96,10 +96,12 @@ def _clean(text: str | None) -> str:
     return _SPACE.sub(" ", html.unescape(_TAG.sub(" ", html.unescape(text or "")))).strip()
 
 
-def _utc_iso(value: str | None) -> str | None:
-    """Date d'un flux -> ISO UTC, ou `None` si absente/illisible (jamais devinée)."""
+def _stamp(value: str | None) -> tuple[str | None, bool]:
+    """Date d'un flux -> (ISO, fuseau absent ?). `None` si la date est absente ou illisible (jamais devinée). Une date sans heure
+    reste une date (`AAAA-MM-JJ`) : le magasin la lit à la fin de la journée. Une heure sans fuseau est rendue telle quelle avec le
+    drapeau levé (CO37) : elle peut être fausse de plusieurs heures, le magasin la met à part. « -0000 » est une heure UTC (RFC 5322)."""
     if not value or not value.strip():
-        return None
+        return None, False
     value = value.strip()
     try:
         ts = pd.Timestamp(parsedate_to_datetime(value))
@@ -107,11 +109,14 @@ def _utc_iso(value: str | None) -> str | None:
         try:
             ts = pd.Timestamp(value)
         except (ValueError, TypeError):
-            return None
-    if pd.isna(ts):
-        return None
-    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
-    return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+            return None, False
+    if not isinstance(ts, pd.Timestamp) or pd.isna(ts):
+        return None, False
+    if ts.tzinfo is None:
+        if ":" not in value and (ts.hour, ts.minute, ts.second) == (0, 0, 0):
+            return ts.strftime("%Y-%m-%d"), False
+        return ts.strftime("%Y-%m-%dT%H:%M:%SZ"), not value.endswith("-0000")
+    return ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"), False
 
 
 def _local(tag: str) -> str:
@@ -141,7 +146,9 @@ def parse_feed(xml_text: str, feed: Feed, fetched_at) -> ParsedFeed:
         title = _clean(_child_text(node, "title"))
         if not title:
             continue
-        published = _utc_iso(_child_text(node, "pubDate", "published", "date")) or _utc_iso(_child_text(node, "updated"))
+        published, tz_missing = _stamp(_child_text(node, "pubDate", "published", "date"))
+        if published is None:
+            published, tz_missing = _stamp(_child_text(node, "updated"))
         if published is None:
             out.skipped_without_date += 1
             continue
@@ -155,7 +162,7 @@ def parse_feed(xml_text: str, feed: Feed, fetched_at) -> ParsedFeed:
         summary = _clean(_child_text(node, "description", "summary", "content")) or None
         out.items.append(NewsItem(source=f"rss:{feed.name}", source_kind=feed.kind, external_id=ident,
                                   published_at=published, title=title, summary=summary, url=(link or "").strip() or None,
-                                  language=feed.language, first_seen_at=seen.strftime("%Y-%m-%dT%H:%M:%SZ")))
+                                  language=feed.language, first_seen_at=seen.strftime("%Y-%m-%dT%H:%M:%SZ"), tz_missing=tz_missing))
     return out
 
 
@@ -205,14 +212,14 @@ def parse_yahoo(symbol: str, raw: list[dict], fetched_at) -> ParsedFeed:
         title = _clean(r.get("title"))
         if not title:
             continue
-        published = _utc_iso(r.get("published"))
+        published, tz_missing = _stamp(r.get("published"))
         if published is None:
             out.skipped_without_date += 1
             continue
         ident = (r.get("link") or "").strip() or f"{symbol}:{title}"
         out.items.append(NewsItem(source="yahoo", source_kind="news", external_id=ident, published_at=published,
                                   title=title, url=(r.get("link") or "").strip() or None, language="en",
-                                  first_seen_at=seen.strftime("%Y-%m-%dT%H:%M:%SZ")))
+                                  first_seen_at=seen.strftime("%Y-%m-%dT%H:%M:%SZ"), tz_missing=tz_missing))
         out.hints.setdefault(ident, []).append(symbol)
     return out
 

@@ -4,6 +4,9 @@ repliés."""
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -148,3 +151,23 @@ def test_the_analyses_hub_marks_alerts_and_engines(conn):
     rows = {r["name"]: r for r in hub._rl_rows(conn)}
     assert rows["agent_v2"]["verdict"] == "worse" and rows["agent_v2"]["engine"] == 2
     assert rows["agent_fx"]["verdict"] == "leak" and rows["agent_fx"]["engine"] == 1
+
+
+def test_the_position_changes_are_listed_with_what_followed(conn, tmp_path):
+    path = _csv(tmp_path)
+    job = _add(conn, "agent_v2", _v2_result(path))
+    out = rl_sections.build(conn, job, "equity")
+    daily = pd.read_csv(path)
+    pos = daily["position"].to_numpy()
+    assert out["n_moves"] == int((np.abs(np.diff(np.r_[0.0, pos])) > 1e-9).sum()) and len(out["moves"]) == rl_sections.MAX_MOVES
+    last = out["moves"][0]
+    held = daily.iloc[-last["bars"]:]
+    assert last["date"] == held["date"].iloc[0][:10] and last["to"] == pos[-1] != last["from"]
+    assert last["net"] == pytest.approx((1 + held["net_return"]).prod() - 1) and last["asset"] == pytest.approx((1 + held["buy_hold_return"]).prod() - 1)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_the_position_blocks_under_the_price():
+    script = Path(__file__).resolve().parents[1] / "js" / "rl_analysis.test.js"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"

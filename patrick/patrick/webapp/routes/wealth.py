@@ -36,7 +36,15 @@ from jinja2 import pass_context
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.tracking import db as trackdb
-from patrick.wealth import entry, importer, ledger, reconcile, service, symbols
+from patrick.wealth import (
+    corporate,
+    entry,
+    importer,
+    ledger,
+    reconcile,
+    service,
+    symbols,
+)
 from patrick.wealth import prices as wealth_prices
 from patrick.wealth import trade as wealth_trade
 from patrick.webapp import numfmt
@@ -195,12 +203,12 @@ def register(app: FastAPI, templates, context) -> None:
             raise HTTPException(status_code=404, detail="Compte introuvable")
         held = detail["holdings"]
         return templates.TemplateResponse(request, "patrimoine_account.html", {
-            "insights": service.insights([(detail["account"], detail["movements"])], held["rows"], held["total"], prices),
+            "insights": service.insights([(detail["account"], detail["history"])], held["rows"], held["total"], prices),
             "known_prices": _to_refresh(prices), "prices_failed": _failed(prices),
             "detail": detail, "accounts": accounts, "chart": service.chart_payload(detail),
             "movement_kinds": ledger.MOVEMENT_KINDS, "strategies": strategies, "vs": vs, "vs_fund": vs_fund,
             "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),
-            "symbol_groups": symbol_groups(_held_symbols(detail["movements"])), **context(request)})
+            "symbol_groups": symbol_groups(_held_symbols([*detail["movements"], *({"symbol": a["new_symbol"]} for a in detail["actions"])])), **context(request)})
 
     @app.get("/mouvements")
     def movements_page(request: Request):
@@ -208,7 +216,7 @@ def register(app: FastAPI, templates, context) -> None:
         try:
             accounts = ledger.list_accounts(conn)
             by_id = {a["account_id"]: a for a in accounts}
-            movements = [m for m in ledger.list_movements(conn) if m["account_id"] in by_id]
+            movements = [m for m in ledger.list_movements(conn, actions=False) if m["account_id"] in by_id]
         finally:
             conn.close()
         movements.sort(key=lambda m: (m["ts"], m["movement_id"]), reverse=True)
@@ -253,7 +261,7 @@ def register(app: FastAPI, templates, context) -> None:
         """Mouvements déjà enregistrés identiques à celui qu'on saisit (AM33). Rien n'est écrit ; la page demande une confirmation."""
         b = _json_body(await request.body())
         return {"duplicates": _ledger_call(
-            lambda conn: entry.find_duplicates(ledger.list_movements(conn, account_id), ledger.normalize_movement(b)))}
+            lambda conn: entry.find_duplicates(ledger.list_movements(conn, account_id, actions=False), ledger.normalize_movement(b)))}
 
     @app.post("/api/wealth/accounts/{account_id}/trade")
     async def api_trade(request: Request, account_id: str):
@@ -261,6 +269,16 @@ def register(app: FastAPI, templates, context) -> None:
         returns the computed trade without writing anything."""
         b = _json_body(await request.body())
         return _ledger_call(wealth_trade.trade, account_id, b)
+
+    @app.post("/api/wealth/accounts/{account_id}/corporate-actions")
+    async def api_corporate_action(request: Request, account_id: str):
+        """IM30 : fusion, scission, changement de symbole ou division ; `preview: true` calcule l'effet sans rien écrire."""
+        return _ledger_call(corporate.record, account_id, _json_body(await request.body()))
+
+    @app.delete("/api/wealth/corporate-actions/{uid}")
+    def api_delete_corporate_action(uid: str):
+        _ledger_call(corporate.delete, uid)
+        return {"ok": True}
 
     @app.delete("/api/wealth/movements/{movement_id}")
     def api_delete_movement(movement_id: int):
@@ -306,16 +324,16 @@ def register(app: FastAPI, templates, context) -> None:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             if b.get("accounts") is None:
                 mapping = importer.suggest_mapping(parsed["rows"], accounts, account_id,
-                                                   {a["account_id"]: ledger.list_movements(conn, a["account_id"]) for a in accounts})
+                                                   {a["account_id"]: ledger.list_movements(conn, a["account_id"], actions=False) for a in accounts})
             targets = {account_id, *(v for v in mapping.values() if v)}
             plan = importer.plan_import(parsed["rows"], mapping, account_id,
-                                        {acc: ledger.list_movements(conn, acc) for acc in targets})
+                                        {acc: ledger.list_movements(conn, acc, actions=False) for acc in targets})
             compared = [] if b.get("commit") else [
                 {"account_id": acc, "name": next(a["name"] for a in accounts if a["account_id"] == acc),
                  **found} for acc in sorted(targets)
                 if (found := reconcile.reconcile([r for r in plan if r["target"] == acc and not importer.is_pocket_transfer(r)
                                                   and r["status"] not in ("virement interne", "doublon autre compte")],
-                                                 [m for m in ledger.list_movements(conn, acc) if not importer.is_pocket_transfer(m)]))]
+                                                 [m for m in ledger.list_movements(conn, acc, actions=False) if not importer.is_pocket_transfer(m)]))]
             written = 0
             if b.get("commit"):
                 for row in plan:

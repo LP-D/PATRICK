@@ -39,8 +39,8 @@
 
 {# D1 (2026-12-08) : le niveau de preuve en une ligne -- PBO et son intervalle, DM unilatéral du holdout, lectures du holdout ; le
    Sharpe déflaté et la place dans l'ensemble de confiance de modèles (MCS) arrivent après la page (calculs plus longs). #}
-<div class="evidence-banner" data-evidence>
-<span class="evidence-label">{{ t('ev_title') }}</span>
+<div class="evidence-banner" data-evidence role="group" aria-labelledby="evidence-label">
+<span class="evidence-label" id="evidence-label">{{ t('ev_title') }}</span>
 {% set rel = detail.pbo.reliability if detail.pbo else none %}
 {% if rel and rel.ok %}{% set pbo_state = 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral') %}{{ verdict(t('evv_pbo_' ~ pbo_state), pbo_state, t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high))) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
 {% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{% set dm_state = 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral') %}{{ verdict(t('evv_dm_' ~ dm_state), dm_state, t('ev_dm', p='%.3f' | format(detail.dm_result.p_value))) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
@@ -179,15 +179,17 @@
 {% else %}
 {{ metric(t('rd_holdout'), "—", t('rd_not_computed_run'), "disabled") }}
 {% endif %}
-{# I13 : intervalles à 95 % du holdout (bootstrap stationnaire par blocs) : la précision d'un holdout de quelques centaines de lignes. #}
+{# I13 : intervalles à 95 % du holdout (`metric_panel.holdout_intervals`) : la précision d'un holdout de quelques centaines de lignes. #}
 {% set ci = detail.holdout_ci %}
 {% if ci and not detail.is_cpcv and (ci.AUC_dir or ci.F1_dir) %}
 {% set main = ci.AUC_dir or ci.F1_dir %}
 {{ metric(t('rd_ci_title'), "[%.3f ; %.3f]" | format(main.lo, main.hi),
           t('rd_ci_rel', m='AUC' if ci.AUC_dir else 'F1',
             b=("[%.3f ; %.3f]" | format(ci.Brier_up.lo, ci.Brier_up.hi)) if ci.Brier_up else '—',
-            f=("[%.3f ; %.3f]" | format(ci.F1_dir.lo, ci.F1_dir.hi)) if ci.F1_dir else '—', n=main.n, k=main.block),
+            f=("[%.3f ; %.3f]" | format(ci.F1_dir.lo, ci.F1_dir.hi)) if ci.F1_dir else '—', n=main.n, h=detail.run.horizon | hlabel),
           "warning" if ci.AUC_dir and ci.AUC_dir.lo <= 0.5 else "neutral") }}
+{% elif ci is not none and not detail.is_cpcv and detail.sizes.get('holdout') %}
+{{ metric(t('rd_ci_title'), t('rd_ci_none'), t('rd_ci_none_rel', n=detail.sizes.holdout.n, h=detail.run.horizon | hlabel), "disabled") }}
 {% endif %}
 {# I38 : loi nulle par permutation des étiquettes en blocs (la persistance reste, le lien jour par jour disparaît). #}
 {% set pl = detail.holdout_placebo %}
@@ -265,8 +267,8 @@
 <div class="ha-strip" role="img" aria-label="{{ t('ha_title', n=ha.rows | length, a=ha.first[:10], b=ha.last[:10]) }}">
 {% for r in ha.rows %}<span class="ha-dot ha-{{ r.purpose }}{{ ' ha-this' if r.run_id == run.run_id else '' }}" style="left: {{ r.pos }}%" title="{{ r.accessed_at[:16] }} · {{ t('ha_p_' ~ r.purpose) }}{{ (' · ' ~ r.run_id) if r.run_id else '' }}"></span>{% endfor %}
 </div>
-<table class="data-table ha-table">
-<thead><tr><th>{{ t('ha_t_when') }}</th><th>{{ t('ha_t_purpose') }}</th><th>Run</th><th>{{ t('ha_t_window') }}</th><th class="num">{{ t('ha_t_rows') }}</th></tr></thead>
+<table class="data-table ha-table" aria-label="{{ t('ha_title', n=ha.rows | length, a=ha.first[:10], b=ha.last[:10]) }}">
+<thead><tr><th scope="col">{{ t('ha_t_when') }}</th><th scope="col">{{ t('ha_t_purpose') }}</th><th scope="col">Run</th><th scope="col">{{ t('ha_t_window') }}</th><th scope="col" class="num">{{ t('ha_t_rows') }}</th></tr></thead>
 <tbody>
 {% for r in ha.rows | reverse %}
 <tr{% if r.run_id == run.run_id %} class="ha-this-row"{% endif %}><td class="pk-mono">{{ r.accessed_at[:16] }}</td><td><span class="ha-key ha-{{ r.purpose }}"></span> {{ t('ha_p_' ~ r.purpose) }}</td>
@@ -299,7 +301,7 @@
 {% set _ = cb_rows.append([t('cb_down'), cb_cell(cb_test, 'true_down'), cb_cell(cb_test, 'pred_down', true), cb_cell(cb_ho, 'true_down'), cb_cell(cb_ho, 'pred_down', true)]) %}
 {% set _ = cb_rows.append([t('cb_up'), cb_cell(cb_test, 'true_up'), cb_cell(cb_test, 'pred_up', true), cb_cell(cb_ho, 'true_up'), cb_cell(cb_ho, 'pred_up', true)]) %}
 {{ data_table([t('cb_col_class'), t('cb_test_true'), t('cb_test_pred'), t('cb_ho_true'), t('cb_ho_pred')], cb_rows, num_cols=[1, 2, 3, 4],
-              footer=t('cb_foot', n_test=(cb_test.n if cb_test else '—'), n_holdout=(cb_ho.n if cb_ho else '—'))) }}
+              footer=t('cb_foot', n_test=(cb_test.n if cb_test else '—'), n_holdout=(cb_ho.n if cb_ho else '—')), title=t('cb_h')) }}
 </section>
 {% endif %}
 
@@ -334,14 +336,14 @@
 {% for r in kpi.by_algo %}
 {% set _ = algo_rows.append([r.rank, r.algo | algo_tag, r.n] + panel_cells(r, pk)) %}
 {% endfor %}
-{{ data_table([t('rd_c_rank'), t('rd_c_algo'), t('rd_c_cand')] + panel_heads(m_labels, pk), algo_rows, num_cols=[0, 2, 3, 4, 5, 6]) }}
+{{ data_table([t('rd_c_rank'), t('rd_c_algo'), t('rd_c_cand')] + panel_heads(m_labels, pk), algo_rows, num_cols=[0, 2, 3, 4, 5, 6], title=t('rd_by_algo')) }}
 
 <h3>{{ t('rd_by_n') }}</h3>
 {% set n_rows = [] %}
 {% for r in kpi.by_n_features %}
 {% set _ = n_rows.append([r.rank, r.n_features, r.n] + panel_cells(r, pk)) %}
 {% endfor %}
-{{ data_table([t('rd_c_rank'), t('rd_c_vars'), t('rd_c_cand')] + panel_heads(m_labels, pk), n_rows, num_cols=[0, 1, 2, 3, 4, 5, 6]) }}
+{{ data_table([t('rd_c_rank'), t('rd_c_vars'), t('rd_c_cand')] + panel_heads(m_labels, pk), n_rows, num_cols=[0, 1, 2, 3, 4, 5, 6], title=t('rd_by_n')) }}
 
 <h3>{{ t('rd_rank_h') }}</h3>
 {% set rank_rows = [] %}
@@ -350,7 +352,7 @@
 {% endfor %}
 {{ data_table([t('rd_c_rank'), t('rd_c_algo'), t('rd_c_vars'), "Sampler", t('rd_kpi_horizons2')] + panel_heads(m_labels, pk), rank_rows,
               num_cols=[0, 2, 4, 5, 6, 7, 8], collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less'),
-              footer=(t('rd_top15', n=kpi.ranking | length) if kpi.ranking | length > 15 else none)) }}
+              footer=(t('rd_top15', n=kpi.ranking | length) if kpi.ranking | length > 15 else none), title=t('rd_rank_h')) }}
 
 <h3>{{ t('rd_by_h') }}</h3>
 {% set h_rows = [] %}
@@ -366,7 +368,7 @@
 {{ data_table([t('rd_h_hday'), t('rd_h_best'), t('rd_hv_icwin'), t('rd_hv_icfull'), t('rd_hv_r2full'),
                t('rd_hv_icho'), t('rd_hv_r2ho'), t('rd_h_final'), t('rd_hv_panelfinal')], h_rows,
               num_cols=[0, 2, 3, 4, 5, 6, 8],
-              footer=t('rd_hv_foot')) }}
+              footer=t('rd_hv_foot'), title=t('rd_by_h')) }}
 {% else %}
 {% for r in kpi.by_horizon %}
 {% set _ = h_rows.append([r.horizon, r.algo ~ ' · N=' ~ r.n_features, r.window_panel.AUC_dir | pmfmt('AUC_dir'),
@@ -378,7 +380,7 @@
 {{ data_table([t('rd_h_hday'), t('rd_h_best'), t('rd_h_aucwin'), t('rd_h_aucfull'), t('rd_h_brierfull'),
                t('rd_h_aucho'), t('rd_h_brierho'), t('rd_h_final'), t('rd_h_panelfinal')], h_rows,
               num_cols=[0, 2, 3, 4, 5, 6, 8],
-              footer=t('rd_h_foot')) }}
+              footer=t('rd_h_foot'), title=t('rd_by_h')) }}
 {% endif %}
 </section>
 {% endif %}
@@ -404,7 +406,7 @@
                      ~ t('rd_ph_unacc')
                      ~ (detail.phase_breakdown.unaccounted_s ~ " s" if detail.phase_breakdown.unaccounted_s is not none else "—")
                      ~ t('rd_ph_fits') ~ detail.phase_breakdown.scan_model_fits
-                     ~ t('rd_ph_optuna') ~ detail.phase_breakdown.optuna_trials)) }}
+                     ~ t('rd_ph_optuna') ~ detail.phase_breakdown.optuna_trials), title=t('rd_time_h')) }}
 {# D48 (2026-12-08) : coût de calcul -- CPU de l'invocation, parallélisme moyen, mémoire de pointe du processus #}
 {% set pb = detail.phase_breakdown %}
 <p class="block-note">{% if pb.cpu_s is not none %}{{ t('rd_cost', cpu=(pb.cpu_s | round(0) | int), cores=(pb.cores if pb.cores is not none else '—'),
@@ -420,7 +422,7 @@
     t.tx(c.reason)]) %}
 {% endfor %}
 {{ data_table([t('rd_scr_regime'), "N", "Sampler", "Algo", t('rd_scr_f1'), t('rd_c_rank'), t('rd_scr_decision'), t('rd_scr_reason')],
-              screening_rows, num_cols=[1, 4, 5], collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less')) }}
+              screening_rows, num_cols=[1, 4, 5], collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less'), title=t('rd_scr_h')) }}
 {% endif %}
 </section>
 
@@ -489,10 +491,10 @@
 {% if pw and pw.folds | length > 1 %}
 <table class="jacc-map" aria-label="{{ t('rd_jacc_map') }}">
 <caption class="hint">{{ t('rd_jacc_map') }}</caption>
-<thead><tr><th></th>{% for f in pw.folds %}<th>{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}</tr></thead>
+<thead><tr><th scope="col"></th>{% for f in pw.folds %}<th scope="col">{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for row in pw.matrix %}{% set fa = pw.folds[loop.index0] %}
-<tr><th>{{ t('rd_jacc_fold', n=fa) }}</th>{% for v in row %}<td class="pk-mono" style="--j: {{ v }}" title="{{ t('rd_jacc_fold', n=fa) }} × {{ t('rd_jacc_fold', n=pw.folds[loop.index0]) }} : {{ '%.2f' | format(v) }}">{{ '%.2f' | format(v) }}</td>{% endfor %}</tr>
+<tr><th scope="row">{{ t('rd_jacc_fold', n=fa) }}</th>{% for v in row %}<td class="pk-mono" style="--j: {{ v }}" title="{{ t('rd_jacc_fold', n=fa) }} × {{ t('rd_jacc_fold', n=pw.folds[loop.index0]) }} : {{ '%.2f' | format(v) }}">{{ '%.2f' | format(v) }}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
 </table>
@@ -504,7 +506,7 @@
 <div class="table-scroll">
 <table class="fam-map" aria-label="{{ t('rd_fam_map') }}">
 <caption class="hint">{{ t('rd_fam_map') }}</caption>
-<thead><tr><th></th>{% for f in ff.folds %}<th>{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}<th>{{ t('rd_fam_mean') }}</th></tr></thead>
+<thead><tr><th scope="col"></th>{% for f in ff.folds %}<th scope="col">{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}<th scope="col">{{ t('rd_fam_mean') }}</th></tr></thead>
 <tbody>
 {% for fam in ff.families %}{% set fam_label = t('ra_fam_' ~ fam.family) %}
 <tr><th scope="row">{{ fam_label }}</th>{% for v in fam.shares %}<td class="pk-mono" style="--j: {{ (v / ff.max) | round(3) if ff.max else 0 }}" title="{{ t('rd_fam_cell', fam=fam_label, n=ff.folds[loop.index0], v=v | num(0, unit='%', scale=100), k=ff.n_features[loop.index0]) }}">{{ v | num(0, unit='%', scale=100) }}</td>{% endfor %}<td class="pk-mono fam-mean">{{ fam.mean | num(0, unit='%', scale=100) }}</td></tr>
@@ -537,7 +539,7 @@
 {% endfor %}
 {{ data_table(["#", t('rd_scr_regime'), "Algo", "Sampler", "N", t('rd_tr_selector'), t('rd_tr_perf'), ""], rows,
               row_classes=row_classes, num_cols=[0, 4, 6], collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less'),
-              footer=t('rd_tr_foot', n=detail.trials | length, c=detail.cumulative_trials, x=(t('rd_tr_cpcv') if detail.is_cpcv else t('rd_tr_wf')))) }}
+              footer=t('rd_tr_foot', n=detail.trials | length, c=detail.cumulative_trials, x=(t('rd_tr_cpcv') if detail.is_cpcv else t('rd_tr_wf'))), title=t('rd_tr_h')) }}
 
 <h2>{{ t('rd_bl_h') }}</h2>
 {% set brows = [] %}
@@ -545,7 +547,7 @@
 {% set _ = brows.append([b.baseline, b.metrics.items() | map('join', '=') | join(', ')]) %}
 {% endfor %}
 {{ data_table([t('rd_bl_col'), t('rd_bl_metrics')], brows, t('rd_bl_none'), collapse_after=5, more_label=t('rows_more'), less_label=t('rows_less'),
-              footer=t('rd_bl_foot', n=detail.baselines | length)) }}
+              footer=t('rd_bl_foot', n=detail.baselines | length), title=t('rd_bl_h')) }}
 </section>
 
 {# A27 : questions en langage naturel sur ce run (Claude, depuis les seuls chiffres enregistrés ; static/run_qa.js). Seulement avec une clé

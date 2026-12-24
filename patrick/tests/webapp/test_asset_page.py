@@ -87,7 +87,7 @@ def test_an_unknown_asset_is_a_404(conn):
 
 def test_the_asset_page_is_available_in_english(conn):
     _train_vix(conn)
-    html = FullPageClient(app).get("/targets/%5EVIX?lang=en").text
+    html = FullPageClient(app, cookies={"patrick_lang": "en"}).get("/targets/%5EVIX").text   # le cookie vaut aussi pour les fragments
     assert "Signals by horizon" in html and "Signaux par horizon" not in html and "In the funds" in html
     assert "Launch as machine learning" in html
 

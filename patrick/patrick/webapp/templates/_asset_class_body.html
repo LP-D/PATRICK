@@ -30,12 +30,12 @@
     <summary><h2>{{ group_labels.get(g.group, g.group) }}</h2> {{ status_badge(g.rows | length, 'neutral') }}
         {% set n_tr = g.rows | selectattr('n_dir', 'gt', 0) | list | length %}{% if n_tr %}{{ status_badge(t('cls_f_trained') ~ ' · ' ~ n_tr, 'ok') }}{% endif %}</summary>
     <div class="table-scroll cls-scroll">
-    <table class="data-table cls-table">
+    <table class="data-table cls-table" aria-label="{{ group_labels.get(g.group, g.group) }}">
         <thead><tr>
-            <th>{{ t('dq_col_target') }}</th><th>{{ t('cls_col_history') }}</th>
+            <th scope="col">{{ t('dq_col_target') }}</th><th scope="col">{{ t('cls_col_history') }}</th>
             {{ panel_th(m_labels, 'headline') }}
-            <th class="num">{{ t('kind_directional') }}</th><th class="num">{{ t('kind_alpha') }}</th>
-            <th>{{ t('cls_col_champion') }}</th><th title="{{ t('cls_signals_hint') }}">{{ t('cls_col_signals') }}</th><th>{{ t('cls_col_last') }}</th><th></th>
+            <th scope="col" class="num">{{ t('kind_directional') }}</th><th scope="col" class="num">{{ t('kind_alpha') }}</th>
+            <th scope="col">{{ t('cls_col_champion') }}</th><th scope="col" title="{{ t('cls_signals_hint') }}">{{ t('cls_col_signals') }}</th><th scope="col">{{ t('cls_col_last') }}</th><th scope="col"></th>
         </tr></thead>
         <tbody>
         {% for r in g.rows %}

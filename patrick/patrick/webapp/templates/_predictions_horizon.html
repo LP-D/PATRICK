@@ -42,10 +42,10 @@
 <section class="group-block" id="edge-matrix">
     <h2 class="group-title">{{ t('eh_matrix_h') }} {{ q(t('eh_rules')) }}</h2>
     <div class="table-scroll">
-    <table class="data-table edge-table">
+    <table class="data-table edge-table" aria-label="{{ t('eh_matrix_h') }}">
         <thead><tr>
-            <th>{{ t('eh_col_class') }}</th>
-            {% for h in horizons %}<th class="n">{{ h | hlabel }}</th>{% endfor %}
+            <th scope="col">{{ t('eh_col_class') }}</th>
+            {% for h in horizons %}<th scope="col" class="n">{{ h | hlabel }}</th>{% endfor %}
         </tr></thead>
         <tbody>
         {% for row in matrix_rows %}
@@ -70,9 +70,9 @@
             {% if c.stats and c.stats.n %}<span class="hint">{{ t('eh_class_line', p=((c.stats.hit_rate * 100) | round | int), e=c.stats.n_eff) }}</span>
             {{ edge_cell(c.stats) }}{% endif %}</h3>
         <div class="table-scroll">
-        <table class="data-table pred-table">
+        <table class="data-table pred-table" aria-label="{{ class_name(c.key) }}">
             <thead><tr>
-                <th>{{ t('mv_col_asset') }}</th><th>{{ t('eh_col_signal') }}</th><th class="n">{{ t('eh_col_hit') }}</th><th>{{ t('eh_col_vs') }}</th>
+                <th scope="col">{{ t('mv_col_asset') }}</th><th scope="col">{{ t('eh_col_signal') }}</th><th scope="col" class="n">{{ t('eh_col_hit') }}</th><th scope="col">{{ t('eh_col_vs') }}</th>
             </tr></thead>
             <tbody>
             {% for a in c.assets %}

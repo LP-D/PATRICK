@@ -63,6 +63,19 @@ def test_leak_audit_reads_the_target_and_the_mechanisms():
     assert leak_audit.classify("série ALFRED connue après la clôture")["alfred"]
 
 
+def test_leak_audit_says_which_imported_columns_could_not_be_checked(client):
+    from patrick.tracking import db as trackdb
+    conn = trackdb.connect()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    with conn:
+        conn.execute("INSERT INTO data_quality_issue (snapshot_id, series, reason, detail) VALUES ('2026-12-08__raw_X__b2', 'user_pmi__v', "
+                     "'alignement_temporel', 'non vérifiée : moins de 250 variations à comparer')")
+    assert leak_audit.overview(conn)["by_mechanism"]["unchecked"] == 1
+    conn.close()
+    page = client.get("/audit-fuite?target=X").text
+    assert "1 colonne importée varie trop rarement" in page and "<td>non vérifiée</td>" in page
+
+
 def test_leak_audit_keeps_only_the_latest_snapshot_of_each_target(client):
     from patrick.tracking import db as trackdb
     conn = trackdb.connect()

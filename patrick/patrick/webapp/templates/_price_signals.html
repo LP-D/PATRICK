@@ -1,6 +1,7 @@
 {# D31 (2026-12-08) : cours et signaux du champion (`/fragments/price-signals/{symbol}`, webapp/price_signals.py) #}
+{% from "_components.html" import empty_line %}
 {% if not chosen %}
-<p class="hint">{{ t('ps_no_champion') }}</p>
+{{ empty_line(t('ps_no_champion'), '#entrainements', t('es_see_runs')) }}
 {% elif not chart %}
 <p class="hint">{{ t('ps_no_data') }}</p>
 {% else %}

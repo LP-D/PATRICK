@@ -28,6 +28,8 @@
 {# Date seule : l'heure `00:00:00` d'un signal de clôture n'apporte rien. #}
 {% set ts = c.ts | string %}
 <dt>{{ _t('pb_last') }}</dt><dd>{{ ts[:10] }}{% if ts[11:16] and ts[11:16] != '00:00' %} {{ ts[11:16] }}{% endif %}</dd>
+{# AF30 : le signal de la séance précédente ; dit aussi quand un autre modèle le donnait (nouveau champion). #}
+{% if c.change %}<dt>{{ _t('pb_before') }}</dt><dd>{{ _t.tx(c.change.before[0]) }} · {{ c.change.date }}<br><span class="hint">{{ _t('pb_change_' ~ (c.change.kind or 'none')) }}{% if not c.change.same_model %} {{ _t('pb_change_model') }}{% endif %}</span></dd>{% endif %}
 {# Sur quel marché on est, et par rapport à quoi le mouvement prédit est mesuré : la clôture de la séance, ou un cours en séance. #}
 {% set m = c.market %}
 {% if m %}
@@ -90,8 +92,8 @@
 {% if t and t.n_four %}
 <span class="pop-track-title pop-track-sub">{{ _t('pred_matrix_title') }}</span>
 {{ glossary_terms(['four_moves', 'direction_vs_intensity'], _t) }}
-<table class="pop-track-table pop-track-4 pop-matrix">
-<thead><tr><th>{{ _t('pred_col_guess') }}</th>{% for col in t.columns %}<th class="n" title="{{ _t('pred_col_real_help', m=_t.tx(col.label)) }}">{{ col.arrow }}</th>{% endfor %}<th class="n">{{ _t('pred_col_success') }}</th></tr></thead>
+<table class="pop-track-table pop-track-4 pop-matrix" aria-label="{{ _t('pred_matrix_title') }}">
+<thead><tr><th scope="col">{{ _t('pred_col_guess') }}</th>{% for col in t.columns %}<th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t.tx(col.label)) }}">{{ col.arrow }}</th>{% endfor %}<th scope="col" class="n">{{ _t('pred_col_success') }}</th></tr></thead>
 {% for k in t.classes %}{% set ki = loop.index0 %}
 <tr><td>{{ k.arrow }} {{ _t.tx(k.label) }}</td>
 {% for v in k.cells %}<td class="n{% if loop.index0 == ki %} diag{% elif not v %} zero{% endif %}">{{ v }}</td>{% endfor %}
@@ -103,8 +105,8 @@
 {# Les deux directions seules : le même tableau, hausse contre baisse. #}
 {% if t %}
 <span class="pop-track-title pop-track-sub">{{ _t('pred_dir_title') }}</span>
-<table class="pop-track-table pop-matrix">
-<thead><tr><th>{{ _t('pred_col_guess') }}</th><th class="n" title="{{ _t('pred_col_real_help', m=_t('pred_up')) }}">▲</th><th class="n" title="{{ _t('pred_col_real_help', m=_t('pred_down')) }}">▼</th><th class="n">{{ _t('pred_col_success') }}</th></tr></thead>
+<table class="pop-track-table pop-matrix" aria-label="{{ _t('pred_dir_title') }}">
+<thead><tr><th scope="col">{{ _t('pred_col_guess') }}</th><th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t('pred_up')) }}">▲</th><th scope="col" class="n" title="{{ _t('pred_col_real_help', m=_t('pred_down')) }}">▼</th><th scope="col" class="n">{{ _t('pred_col_success') }}</th></tr></thead>
 {% for k in t.direction %}{% set ki = loop.index0 %}
 <tr><td>{{ _t.tx(k.label) }}</td>
 {% for v in k.cells %}<td class="n{% if loop.index0 == ki %} diag{% elif not v %} zero{% endif %}">{{ v }}</td>{% endfor %}
@@ -137,6 +139,7 @@
 {% elif s and c.no_opinion %}<span class="status-badge status-neutral" title="{{ _t('pb_no_opinion_title', m=_t.tx(s[0])) }}">{{ _t('pb_no_opinion') }}</span>
 {% elif s %}<span class="status-badge status-{{ s[2] }}"><span class="pred-arrows" aria-hidden="true">{{ s[1] }}</span> {{ _t.tx(s[0]) }}</span>{% else %}<span class="na"{% if c.no_signal %} title="{{ _t('why_' ~ c.no_signal) }}"{% endif %}>—</span>{% endif %}
 {% if s and not c.suspect and c.extrapolation is not none and c.extrapolation > 0.99 %}<span class="pred-extra" role="img" aria-label="{{ _t('pb_extrapolation_title') }}" title="{{ _t('pb_extrapolation_title') }}">⚠</span>{% endif %}
+{% if s and not c.suspect and not c.no_opinion and c.change and c.change.kind %}{% set moved = _t('pb_changed_title', d=c.change.date, m=_t.tx(c.change.before[0])) %}<span class="pred-extra pred-changed" role="img" aria-label="{{ moved }}" title="{{ moved }}">⇄</span>{% endif %}
 {% if not pop_url %}<span class="pop-content">{{ pred_pop_body(c, name, alpha, warn_thr, _t) }}</span>{% endif %}
 </span>
 {% endmacro %}

@@ -1,0 +1,29 @@
+{# Fragment `/fragments/news-topics` (IM38), demandé au clic : part de chaque thème par semaine, puis par actif. #}
+{% macro cell(count, n) %}{% set share = count / n if n else 0 %}<td class="num st-heat" style="--heat-col: var(--brand); --heat: {{ (share * 70) | round(0) | int }}%" title="{{ t('news_top_cell', n=count, m=n) }}">{% if count %}{{ (share * 100) | round(0) | int }} %{% else %}·{% endif %}</td>{% endmacro %}
+{% if map is none %}
+<p class="hint">{{ t('news_top_few', n=min_events) }}</p>
+{% else %}
+<h3>{{ t('news_top_weeks') }}</h3>
+<div class="table-scroll no-table-tools"><table class="data-table" aria-label="{{ t('news_top_weeks') }}">
+    <thead><tr><th scope="col">{{ t('news_top_topic') }}</th>{% for w in map.weeks %}<th scope="col" class="num">{{ w.monday }}{% if w.partial %} *{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for topic in map.topics %}{% set k = loop.index0 %}
+    <tr><th scope="row">{{ topic.words | join(', ') }}</th>{% for w in map.weeks %}{{ cell(w.counts[k], w.n) }}{% endfor %}</tr>
+    {% endfor %}
+    <tr><th scope="row">{{ t('news_top_events') }}</th>{% for w in map.weeks %}<td class="num">{{ w.n }}</td>{% endfor %}</tr>
+    </tbody>
+</table></div>
+{% if map.weeks and map.weeks[-1].partial %}<p class="hint">{{ t('news_top_partial') }}</p>{% endif %}
+{% if map.assets %}
+<h3>{{ t('news_top_assets') }}</h3>
+<div class="table-scroll no-table-tools"><table class="data-table" aria-label="{{ t('news_top_assets') }}">
+    <thead><tr><th scope="col">{{ t('news_col_asset') }}</th><th scope="col" class="num">{{ t('news_top_events') }}</th>{% for topic in map.topics %}<th scope="col" class="num">{{ topic.words[:2] | join(', ') }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for a in map.assets %}
+    <tr><th scope="row"><a href="/news?symbol={{ a.symbol | urlencode }}" title="{{ a.symbol }}">{{ a.symbol | iname }}</a></th><td class="num">{{ a.n }}</td>{% for c in a.counts %}{{ cell(c, a.n) }}{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+{% endif %}
+<p class="hint">{{ t('news_top_note') }}</p>
+{% endif %}

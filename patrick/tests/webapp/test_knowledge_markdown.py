@@ -121,3 +121,23 @@ def test_the_earnings_course_renders_cleanly_with_every_formula_typeset():
     assert html.count("<math") > 600 and "tex-unknown" not in html
     visible = re.sub(r"<math.*?</math>|<pre.*?</pre>|<code>.*?</code>", "", html, flags=re.DOTALL)
     assert "$" not in visible, re.findall(r".{30}\$.{30}", visible)[:3]
+
+
+# ---------------------------------------------------------------- corrigés masqués (IM41)
+def test_a_details_block_hides_its_content_behind_a_summary():
+    html, toc = M.render("<details>\n<summary>Voir le corrigé de **x**</summary>\n\n*Corrigé.* $a$ vaut 2.\n\n- un\n- deux\n\n</details>\n\nSuite.")
+    assert html.startswith('<details class="kb-answer"><summary>Voir le corrigé de <strong>x</strong></summary>')
+    assert "<em>Corrigé.</em>" in html and "<math" in html and "<li>un</li>" in html
+    assert html.endswith("</details>\n<p>Suite.</p>") and toc == []
+
+
+def test_a_details_block_opens_no_other_html():
+    html, _ = M.render("<details open onclick=x>\n<summary>a</summary>\nb\n</details>")
+    assert "<details" not in html
+    html, _ = M.render("<details>\n<summary><script>x</script></summary>\n<img src=x>\n</details>")
+    assert "<script" not in html and "<img" not in html and "&lt;img" in html
+
+
+def test_an_unclosed_details_block_never_swallows_the_document():
+    html, _ = M.render("<details>\n<summary>a</summary>\nb\n\n# Titre")
+    assert "<details" not in html and "<h1" in html

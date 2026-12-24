@@ -180,7 +180,8 @@ def _default_ml_config_dict() -> dict:
     }
 
 
-ALL_FEATURE_FAMILIES = ["technical", "interactions", "spike", "vol_models", "macro", "long_cycle"]
+ALL_FEATURE_FAMILIES = ["technical", "interactions", "spike", "vol_models", "macro", "long_cycle", "realized_moments", "jumps", "overnight", "amihud",
+                        "permutation_entropy", "dispersion", "variance_premium", "wavelets"]
 ALL_SAMPLERS = ["SMOTE", "BorderlineSMOTE", "ADASYN", "SMOTETomek", "SMOTEENN", "none"]
 ALL_ALGOS = list(D.ALL_ML_ALGOS) + list(D.LINEAR_ALGOS)      # I1 : la référence linéaire est proposée, jamais cochée par défaut
 ALL_DL_ALGOS = list(D.ALL_DL_ALGOS)

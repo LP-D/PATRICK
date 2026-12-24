@@ -205,6 +205,28 @@ def quality_issues(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
+KEPT_REASONS = ("contrat_continu_non_ajuste",)      # signalées mais gardées dans l'entraînement ; un décalage anti-fuite aussi, sauf « retirée »
+
+
+def exclusions(conn: sqlite3.Connection, days: int = 30) -> dict:
+    """AM20 : les séries qui ont manqué à des entraînements des `days` derniers jours, et dans quelle part d'entre eux :
+    `{"days", "n_runs", "rows": [{"series", "reason", "title", "detail", "n_runs", "share", "last"}]}`, les plus fréquentes d'abord. `detail` est celui
+    du dernier entraînement touché. Un entraînement = un run commencé dans la période (tous partagent les exclusions de leur instantané)."""
+    since = f"-{int(days)} days"
+    n_runs = conn.execute("SELECT COUNT(*) FROM run WHERE started_at >= datetime('now', ?)", (since,)).fetchone()[0]
+    marks = ",".join("?" for _ in KEPT_REASONS)
+    rows = conn.execute(
+        "WITH recent AS (SELECT snapshot_id, COUNT(*) AS n, MAX(started_at) AS last FROM run WHERE started_at >= datetime('now', ?) GROUP BY snapshot_id), "
+        "hit AS (SELECT d.series, d.reason, MAX(d.detail) AS detail, d.snapshot_id FROM recent JOIN data_quality_issue d USING (snapshot_id) "
+        f"WHERE d.reason NOT IN ({marks}) AND (d.reason != 'alignement_temporel' OR d.detail LIKE 'retirée%') "
+        "GROUP BY d.series, d.reason, d.snapshot_id) "
+        "SELECT hit.series, hit.reason, hit.detail, SUM(recent.n), MAX(recent.last) FROM hit JOIN recent USING (snapshot_id) "
+        "GROUP BY hit.series, hit.reason ORDER BY 4 DESC, 1", (since, *KEPT_REASONS)).fetchall()
+    return {"days": days, "n_runs": n_runs,
+            "rows": [{"series": series, "reason": reason, "title": REASON_INFO.get(reason, (reason,))[0], "detail": detail, "n_runs": n,
+                      "share": n / n_runs, "last": str(last)[:10]} for series, reason, detail, n, last in rows]}
+
+
 def excluded_symbols(conn: sqlite3.Connection) -> list[dict]:
     return trackdb.list_excluded_symbols(conn)
 
@@ -348,7 +370,7 @@ def overview(conn: sqlite3.Connection, groups: dict[str, list[tuple[str, str]]],
         "min_history_years": min_years,
         "runs": {"total": n_runs, "done": n_done, "failed": n_runs - n_done},
         "failures": fails, "failure_summary": failure_summary(fails),
-        "issues": issues,
+        "issues": issues, "exclusions": exclusions(conn),
         "n_issue_series": sum(len(g["series"]) for g in issues),
         "excluded": excluded_symbols(conn),
         "suspects": suspect_runs(conn),

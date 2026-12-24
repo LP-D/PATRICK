@@ -49,7 +49,7 @@ import pandas as pd
 
 from patrick.core.clock import utc_today
 from patrick.core.lazy import lazy_module
-from patrick.wealth import bonds
+from patrick.wealth import bonds, corporate
 from patrick.wealth.ledger import (
     EXTERNAL_FLOW_KINDS,
     LedgerState,
@@ -197,6 +197,7 @@ def valuation_series(movements: list[dict], prices: PriceProvider, start=None, e
     if not movements:
         return pd.DataFrame(columns=["cash", "holdings", "value", "flow", "new_pnl"])
     mvs = sorted(movements, key=lambda m: (m["ts"], m.get("movement_id") or 0))
+    prices = corporate.unadjusted(prices, mvs)
     first = pd.Timestamp(start or mvs[0]["ts"])
     last = pd.Timestamp(end or utc_today())
     days = pd.bdate_range(first, last)
@@ -413,6 +414,7 @@ def holdings_table(movements: list[dict], prices: PriceProvider, as_of=None, acc
     plus cash, total and the ledger's warnings."""
     day = pd.Timestamp(as_of or utc_today())
     state = replay(movements, as_of=day, account=account)
+    prices = corporate.unadjusted(prices, movements)
     rows = []
     for sym, pos in sorted(state.positions.items()):
         series = None if pos.is_term_deposit else prices(sym)

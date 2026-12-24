@@ -11,7 +11,7 @@ couverts par le plancher de 252 barres, pas au-delà. Le walk-forward n'est pas 
 from __future__ import annotations
 
 from patrick.config import defaults as D
-from patrick.features import guida, long_cycle, vol_models
+from patrick.features import guida, long_cycle, optional_families, vol_models
 from patrick.validation import cpcv as cpcv_module
 
 
@@ -27,4 +27,5 @@ def max_feature_lookback(config) -> int:
     if f.enable_guida_features:
         windows += [*D.GUIDA_LOOKBACKS, *guida.CROSS_SECTIONAL_MOMENTUM_WINDOWS,
                     *(long_ for _short, long_ in vol_models.GUIDA_VOL_PROXY_PAIRS)]
+    windows.append(optional_families.max_window(f.families))
     return int(max(windows))

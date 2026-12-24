@@ -204,6 +204,25 @@ def restore_run(conn: sqlite3.Connection, run_id: str, root: str | Path | None =
     return len(rows)
 
 
+def read_archived(conn: sqlite3.Connection, trial_id: int, columns: tuple[str, ...], root: str | Path | None = None) -> list[tuple]:
+    """OP24 : prédictions d'un essai sorties de la base, relues dans l'archive de son run sans rien y remettre ; `[]` si aucune. Une colonne que
+    l'archive n'a pas vaut None. Seul l'essai demandé est chargé (filtre à la lecture)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    row = conn.execute("SELECT run_id FROM trial WHERE trial_id = ?", (trial_id,)).fetchone()
+    path = archive_path(row[0], root) if row else None
+    if path is None or not path.exists():
+        return []
+    try:
+        known = set(pq.read_schema(path).names)
+        frame = pd.read_parquet(path, columns=[c for c in columns if c in known], filters=[("trial_id", "==", int(trial_id))])
+    except (OSError, ValueError, pa.ArrowException):
+        return []                                       # archive abîmée : la page montre ce que la base a gardé
+    frame = frame.reindex(columns=list(columns)).astype(object)
+    return list(frame.where(frame.notna(), None).itertuples(index=False, name=None))
+
+
 def archive_runs(conn: sqlite3.Connection, run_ids: list[str], *, top_k: int = DEFAULT_TOP_K, root: str | Path | None = None,
                  dry_run: bool = False, progress: Callable[[dict], None] | None = None) -> list[dict]:
     results = []

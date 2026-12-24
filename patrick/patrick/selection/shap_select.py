@@ -18,11 +18,15 @@ def shap_rank(X_tr: np.ndarray, y_tr: np.ndarray, pool_names: list[str], top_n: 
 
 
 def shap_order(X_tr: np.ndarray, y_tr: np.ndarray, prefilter: int, shap_sample: int = 500, seed: int = 42,
-               recent: bool = False) -> np.ndarray:
+               recent: bool = False, pre: dict | None = None) -> np.ndarray:
     """Classement COMPLET des variables du pool (indices, de la plus importante à la moins importante). Le modèle pilote et les valeurs
     SHAP ne dépendent pas de N : la sélection des N meilleures est exactement le début de ce classement (`rank_top` est un ordre total),
     donc une grille de N tailles se calcule avec UN seul pilote au lieu de N (docs/suivi-vitesse-2026-12-22.md : la sélection SHAP pesait 28 % du temps en
-    walk-forward, 48 % en CPCV)."""
+    walk-forward, 48 % en CPCV). `pre` : options de `selection/preselect.py`, appliquées d'abord ; les indices rendus restent ceux de `X_tr`."""
+    if pre:
+        from patrick.selection.preselect import kept_columns
+        first = kept_columns(X_tr, y_tr, prefilter, **pre)
+        return first[shap_order(X_tr[:, first], y_tr, prefilter, shap_sample=shap_sample, seed=seed, recent=recent)]
     keep = prefilter_pool(X_tr, y_tr, prefilter, seed)
     Xk = X_tr[:, keep]
     pilot = XGBClassifier(n_estimators=80, max_depth=4, learning_rate=0.1,

@@ -46,7 +46,7 @@
 {% endfor %}
 {{ data_table([t('pf_col_cat'), t('pf_col_bull'), t('pf_col_bear'), t('pf_col_none'), t('pf_col_pairs')], group_rows,
               num_cols=[1, 2, 3, 4],
-              footer=t('pf_footer', s=ns.signals, n=ns.total)) }}
+              footer=t('pf_footer', s=ns.signals, n=ns.total), title=t('portfolio_signals_title')) }}
 {% endif %}
 </section>
 
@@ -85,7 +85,7 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('pf_c_pair'), t('col_horizon'), t('pf_c_sa'), t('pf_c_sb'), t('pf_c_corr'), t('pf_c_why')], contradiction_rows,
-              footer=t('pf_c_footer', c=(overview.contradictions | length), g=(overview.groups | length))) }}
+              footer=t('pf_c_footer', c=(overview.contradictions | length), g=(overview.groups | length)), title=t('portfolio_contradictions_title')) }}
 {% endif %}
 </section>
 
@@ -100,7 +100,7 @@
 </h2>
 
 {% if not hrp.weights is defined or hrp.weights is none or hrp.n_assets == 0 %}
-{{ empty_state(t('pf_hrp_empty'), t('pf_hrp_empty_hint')) }}
+{{ empty_state(t('pf_hrp_empty'), t('pf_hrp_empty_hint'), '/ml?profile=quick', t('es_launch_quick')) }}
 {% else %}
 {% set hrp_rows = [] %}
 {% for symbol, weight in hrp.weights.items() %}
@@ -110,7 +110,7 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('mv_col_asset'), t('pf_hrp_w')], hrp_rows, num_cols=[1],
-              footer=t('pf_hrp_footer', n=hrp.n_assets) ~ (t('pf_hrp_skipped', n=(hrp.skipped | length)) if hrp.skipped else ".")) }}
+              footer=t('pf_hrp_footer', n=hrp.n_assets) ~ (t('pf_hrp_skipped', n=(hrp.skipped | length)) if hrp.skipped else "."), title=t('portfolio_hrp_title')) }}
 {% if hrp.covariance == 'ledoit_wolf' and hrp.shrinkage is not none %}
 <p class="hint">{{ t('pf_cov_word') }} <span class="tip" tabindex="0" data-tip="{{ t('pf_lw_tip') }}">Ledoit-Wolf</span>
    {{ t('pf_hrp_shrink', d='%.2f' | format(hrp.shrinkage), n=hrp.n_obs) }}</p>

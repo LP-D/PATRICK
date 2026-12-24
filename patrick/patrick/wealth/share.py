@@ -37,7 +37,8 @@ from patrick.core import paths
 from patrick.storage import attached_db
 from patrick.tracking import db as trackdb
 
-TABLES = ("wealth_account", "wealth_movement", "wealth_deleted")
+TABLES = ("wealth_account", "wealth_movement", "wealth_corporate_action", "wealth_deleted")
+ACTIONS = "wealth_corporate_action"               # 0075 : absente du fichier d'un PC pas encore à jour ; suppressions tracées sous « movement »
 MIN_SCHEMA = 62                                   # 0062 : `uid`, `updated_at`, `wealth_deleted`
 # Contenu qui fait d'un mouvement « le même » sur deux PC qui l'ont saisi chacun de leur côté (la note n'en fait pas partie).
 _SAME_MOVEMENT = ("account_id", "ts", "kind", "symbol", "quantity", "price", "amount", "fees", "rate", "maturity")
@@ -64,6 +65,12 @@ def ensure_identities(db_path: str) -> int:
         conn.close()
 
 
+def _present(conn: sqlite3.Connection, schema: str) -> tuple[str, ...]:
+    """Les `TABLES` qui existent dans ce schéma (celle des opérations sur titres manque avant la migration 0075)."""
+    names = {r[0] for r in conn.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type = 'table'")}
+    return tuple(t for t in TABLES if t in names)
+
+
 def has_wealth(db_path: str) -> bool:
     """Ce PC a-t-il un patrimoine (des comptes ou des traces de suppression) ? Lecture seule."""
     conn = sqlite3.connect(attached_db.uri(db_path, "ro"), uri=True)
@@ -82,6 +89,8 @@ def fingerprint(db_path: str) -> str:
                  conn.execute("SELECT COALESCE(uid, movement_id), account_id, COALESCE(updated_at, created_at) "
                               "FROM wealth_movement ORDER BY 1").fetchall(),
                  conn.execute("SELECT kind, uid, deleted_at FROM wealth_deleted ORDER BY 1, 2").fetchall()]
+        if ACTIONS in _present(conn, "main") and (rows := conn.execute(f"SELECT uid, updated_at FROM {ACTIONS} ORDER BY 1").fetchall()):
+            parts.append(rows)
     finally:
         conn.close()
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
@@ -95,7 +104,10 @@ def export_wealth(db_path: str, dest: str | Path) -> dict:
         raise WealthShareError(f"{dest} existe déjà")
     ensure_identities(db_path)
     trackdb.connect(str(dest)).close()                     # schéma à jour, vide
-    with attached_db.exported(db_path, dest, TABLES) as conn:
+    with sqlite3.connect(attached_db.uri(db_path, "ro"), uri=True) as probe:
+        tables = _present(probe, "main")
+    probe.close()
+    with attached_db.exported(db_path, dest, tables) as conn:
         out = {key: conn.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
                for key, table in (("accounts", "wealth_account"), ("movements", "wealth_movement"),
                                   ("deleted", "wealth_deleted"))}
@@ -247,6 +259,9 @@ def merge_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
             mov_cols = attached_db.shared_columns(conn, "wealth_movement", skip=("movement_id",))
             accounts, their_accounts = (_rows(conn, s, "wealth_account", acc_cols, "account_id") for s in ("main", "src"))
             movements, their_movements = (_rows(conn, s, "wealth_movement", mov_cols, "uid") for s in ("main", "src"))
+            act_cols = attached_db.shared_columns(conn, ACTIONS)
+            actions = _rows(conn, "main", ACTIONS, act_cols, "uid") if act_cols else {}
+            their_actions = _rows(conn, "src", ACTIONS, act_cols, "uid") if act_cols else {}
             deleted = {(k, u): d for k, u, d in conn.execute("SELECT kind, uid, deleted_at FROM main.wealth_deleted")}
             their_deleted = {(k, u): d for k, u, d in conn.execute("SELECT kind, uid, deleted_at FROM src.wealth_deleted")}
 
@@ -256,11 +271,13 @@ def merge_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
             for (kind, aid), when in sorted(their_deleted.items()):
                 if kind != "account":
                     continue
-                if aid in accounts and _activity(accounts[aid], movements) <= when:
-                    gone = [m for m in movements.values() if m["account_id"] == aid]
+                if aid in accounts and _activity(accounts[aid], {**movements, **actions}) <= when:
+                    gone = [m for m in (*movements.values(), *actions.values()) if m["account_id"] == aid]
                     lost.append({"why": "compte supprimé sur l'autre PC", "account": accounts.pop(aid), "movements": gone})
                     for m in gone:
-                        movements.pop(m["uid"])
+                        movements.pop(m["uid"], None)
+                        actions.pop(m["uid"], None)
+                    conn.execute(f"DELETE FROM main.{ACTIONS} WHERE account_id = ?", (aid,))
                     conn.execute("DELETE FROM main.wealth_movement WHERE account_id = ?", (aid,))
                     conn.execute("DELETE FROM main.wealth_account WHERE account_id = ?", (aid,))
                     out["accounts_deleted"] += 1
@@ -275,45 +292,45 @@ def merge_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
                         out["accounts_updated"] += 1
                 else:
                     if ("account", aid) in deleted:
-                        if _activity(row, their_movements) <= deleted[("account", aid)]:
+                        if _activity(row, {**their_movements, **their_actions}) <= deleted[("account", aid)]:
                             continue                       # supprimé ici après sa dernière modification là-bas
                         _forget_tombstone(conn, "account", aid, deleted)
                     _insert(conn, "wealth_account", row)
                     out["accounts_added"] += 1
                 accounts[aid] = row
 
-            # 2) mouvements : suppressions faites là-bas, puis leurs versions
-            for (kind, uid), when in sorted(their_deleted.items()):
-                if kind != "movement":
-                    continue
-                if uid in movements and (movements[uid].get("updated_at") or "") <= when:
-                    lost.append({"why": "mouvement supprimé sur l'autre PC", "movement": movements.pop(uid)})
-                    conn.execute("DELETE FROM main.wealth_movement WHERE uid = ?", (uid,))
-                    out["movements_deleted"] += 1
-                if uid not in movements:
-                    _set_tombstone(conn, "movement", uid, when, deleted)
-            for uid, row in sorted(their_movements.items()):
-                if row["account_id"] not in accounts:
-                    continue                               # son compte a été supprimé ici, et la suppression l'emporte
-                if uid in movements:
-                    if not _wins(row, movements[uid]):
+            # 2) mouvements, puis opérations sur titres : suppressions faites là-bas, puis leurs versions
+            for table, mine, theirs in (("wealth_movement", movements, their_movements), (ACTIONS, actions, their_actions)):
+                for (kind, uid), when in sorted(their_deleted.items()):
+                    if kind != "movement" or uid.startswith("ca_") != (table == ACTIONS):
                         continue
-                    if _apply(conn, "wealth_movement", "uid", row, movements[uid], lost,
-                              "mouvement modifié plus récemment sur l'autre PC", "movement"):
-                        out["movements_updated"] += 1
-                else:
-                    if ("movement", uid) in deleted:
-                        if (row.get("updated_at") or "") <= deleted[("movement", uid)]:
+                    if uid in mine and (mine[uid].get("updated_at") or "") <= when:
+                        lost.append({"why": "mouvement supprimé sur l'autre PC", "movement": mine.pop(uid)})
+                        conn.execute(f"DELETE FROM main.{table} WHERE uid = ?", (uid,))
+                        out["movements_deleted"] += 1
+                    if uid not in mine:
+                        _set_tombstone(conn, "movement", uid, when, deleted)
+                for uid, row in sorted(theirs.items()):
+                    if row["account_id"] not in accounts:
+                        continue                               # son compte a été supprimé ici, et la suppression l'emporte
+                    if uid in mine:
+                        if not _wins(row, mine[uid]):
                             continue
-                        _forget_tombstone(conn, "movement", uid, deleted)
-                    _insert(conn, "wealth_movement", row)
-                    out["movements_added"] += 1
-                movements[uid] = row
+                        if _apply(conn, table, "uid", row, mine[uid], lost, "mouvement modifié plus récemment sur l'autre PC", "movement"):
+                            out["movements_updated"] += 1
+                    else:
+                        if ("movement", uid) in deleted:
+                            if (row.get("updated_at") or "") <= deleted[("movement", uid)]:
+                                continue
+                            _forget_tombstone(conn, "movement", uid, deleted)
+                        _insert(conn, table, row)
+                        out["movements_added"] += 1
+                    mine[uid] = row
 
             # Un compte fictif cloné d'un compte supprimé ne garde pas un lien mort (ON DELETE SET NULL, comme partout ailleurs).
             conn.execute("UPDATE main.wealth_account SET source_account_id = NULL WHERE source_account_id IS NOT NULL "
                          "AND source_account_id NOT IN (SELECT account_id FROM main.wealth_account)")
-            orphans = conn.execute("PRAGMA main.foreign_key_check(wealth_movement)").fetchall()
+            orphans = [r for table in ("wealth_movement", ACTIONS) for r in conn.execute(f"PRAGMA main.foreign_key_check({table})")]
             if orphans:
                 raise WealthShareError(f"Patrimoine fusionné incohérent ({len(orphans)} mouvement(s) sans compte) : rien n'est écrit.")
             out["backup"] = _write_backup(lost, backup_dir, "fusion")
@@ -339,7 +356,7 @@ def adopt_wealth(db_path: str, incoming: str | Path, *, backup_dir: str | Path |
                               for r in conn.execute(f'SELECT * FROM main."{table}"')] for table in TABLES}
             for table in reversed(TABLES):
                 conn.execute(f'DELETE FROM main."{table}"')
-            attached_db.copy_tables(conn, TABLES)
+            attached_db.copy_tables(conn, _present(conn, "src"))
             if conn.execute("PRAGMA main.foreign_key_check(wealth_movement)").fetchall():
                 raise WealthShareError("Patrimoine du partage incohérent (mouvements sans compte) : rien n'est écrit.")
             backup = _write_backup([before] if any(before.values()) else [], backup_dir, "adoption")

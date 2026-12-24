@@ -120,6 +120,9 @@
 <section class="card exp-panel" role="tabpanel" id="exp-panel-dist" aria-labelledby="exp-tab-dist" data-study="describe" hidden>
     <p class="hint">{{ t('exp_dist_hint') }}</p>
     <div class="exp-out" id="exp-dist-out"></div>
+    <h3>{{ t('exp_hill_title') }}</h3>
+    <p class="hint">{{ t('exp_hill_hint') }}</p>
+    <div class="exp-out" id="exp-hill-out"></div>
 </section>
 
 {# ---- Mémoire et stationnarité ---- #}
@@ -221,6 +224,9 @@
     <h3>{{ t('exp_tail_title') }} <button type="button" class="info-icon" data-term="exp_tail" data-term-label="{{ t('exp_tail_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_tail_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_tail_hint') }}</p>
     <div class="exp-out" id="exp-tail-out"></div>
+    <h3>{{ t('exp_cop_title') }}</h3>
+    <p class="hint">{{ t('exp_cop_hint') }}</p>
+    <div class="exp-out" id="exp-cop-out"></div>
 </section>
 
 {# ---- Structure ---- #}
@@ -308,6 +314,6 @@
     <div class="exp-out" id="exp-dcc-out"></div>
 </section>
 
-<script src="{{ asset('charts.js') }}"></script>
-<script src="{{ asset('exploration.js') }}"></script>
+<script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('exploration.js') }}" defer></script>
 {% endblock %}

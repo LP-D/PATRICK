@@ -62,7 +62,7 @@
     {% set n_cached = g.rows | map(attribute='fresh') | selectattr('cached') | list | length %}
     {% set n_done = g.rows | selectattr('run') | selectattr('run.n_done', 'gt', 0) | list | length %}
     {{ data_table([t('un_col_instrument'), t('fr_col_period'), t('fr_col_last'), t('fr_col_fresh'), t('un_col_history'), t('un_col_last_run')], rows,
-                  footer=t('un_footer_all', n=(g.rows | length), c=n_cached, d=n_done)) }}
+                  footer=t('un_footer_all', n=(g.rows | length), c=n_cached, d=n_done), title=g.group) }}
 </div>
 {% endfor %}
 {% endblock %}

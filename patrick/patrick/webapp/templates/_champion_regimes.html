@@ -1,12 +1,13 @@
 {# D19 (2026-12-08) : carte de régimes de chaque champion (`/fragments/champion-regimes/{symbol}`). `maps` = [{horizon, run_id, algo,
    table: lignes de `sec_perf._group_table` par régime ou None, share: part du temps dans chaque régime, reason}]. #}
+{% from "_components.html" import empty_line %}
 {% if not maps %}
-<p class="hint">{{ t('cr_none') }}</p>
+{{ empty_line(t('cr_none'), '#entrainements', t('es_see_runs')) }}
 {% else %}
 <div class="table-scroll">
-<table class="data-table cr-table">
-<thead><tr><th>{{ t('col_horizon') }}</th><th>{{ t('as_col_champion') }}</th>
-{% for r in ['calme', 'normal', 'stress'] %}<th class="num">{{ t('cr_reg_' ~ r) }}</th>{% endfor %}</tr></thead>
+<table class="data-table cr-table" aria-label="{{ t('cr_title') }}">
+<thead><tr><th scope="col">{{ t('col_horizon') }}</th><th scope="col">{{ t('as_col_champion') }}</th>
+{% for r in ['calme', 'normal', 'stress'] %}<th scope="col" class="num">{{ t('cr_reg_' ~ r) }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for m in maps %}{% set by = {} %}{% for row in (m.table or []) %}{% set _ = by.update({row.key: row}) %}{% endfor %}
 <tr><td class="pk-mono">{{ m.horizon | hlabel }}</td><td><a href="/runs/{{ m.run_id | urlencode }}/analyse">{{ m.algo or m.run_id }}</a></td>

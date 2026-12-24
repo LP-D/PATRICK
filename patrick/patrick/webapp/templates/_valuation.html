@@ -30,8 +30,8 @@
 <div class="table-scroll">
 <table class="data-table">
 <caption class="hint">{{ t('val_grid') }}</caption>
-<thead><tr><th></th>{% for gg in d.grid_growths %}<th class="num pk-mono">{{ pc(gg, 0) }}</th>{% endfor %}</tr></thead>
-<tbody>{% for row in d.grid %}<tr><th class="pk-mono">{{ pc(d.grid_rates[loop.index0], 1) }}</th>{% for v in row %}<td class="num pk-mono">{{ num(v, 2) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+<thead><tr><th scope="col"></th>{% for gg in d.grid_growths %}<th scope="col" class="num pk-mono">{{ pc(gg, 0) }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in d.grid %}<tr><th scope="row" class="pk-mono">{{ pc(d.grid_rates[loop.index0], 1) }}</th>{% for v in row %}<td class="num pk-mono">{{ num(v, 2) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table>
 </div>
 {% else %}

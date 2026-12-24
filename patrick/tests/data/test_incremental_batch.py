@@ -80,3 +80,29 @@ def test_a_short_request_goes_straight_to_the_provider(yahoo):
     recent = str((pd.Timestamp.today() - pd.Timedelta(days=30)).date())
     yfs.download_batch(["SPY"], recent)
     assert yahoo.calls == [(["SPY"], recent)]
+
+
+@pytest.mark.parametrize("empty_cache", [False, True])
+def test_two_programs_asking_at_once_download_each_series_once(yahoo, monkeypatch, tmp_path, empty_cache):
+    """CO18 étendu aux lots : le second attend, puis relit ce que le premier vient d'écrire."""
+    import threading
+    import time
+
+    if empty_cache:
+        monkeypatch.setenv("PATRICK_CACHE_ROOT", str(tmp_path / "vide"))
+    started, answers = threading.Event(), {}
+
+    def slow(tickers, start):
+        started.set()
+        time.sleep(0.5)
+        return yahoo(tickers, start)
+
+    monkeypatch.setattr(yfs, "_yahoo", slow)
+    first = threading.Thread(target=lambda: answers.update(a=yfs.download_batch(TICKERS, START)))
+    first.start()
+    assert started.wait(10)
+    answers["b"] = yfs.download_batch([*TICKERS[:2]], START)
+    first.join(20)
+    assert len(yahoo.calls) == 1
+    columns = [yfs.clean_symbol(t) for t in sorted(TICKERS[:2])]
+    pd.testing.assert_frame_equal(answers["b"], answers["a"][columns].dropna(how="all"), check_freq=False, check_names=False)

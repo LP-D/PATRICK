@@ -45,8 +45,8 @@ def run(conn: sqlite3.Connection, folder: str, account_id: str, resolve=None, dr
         try:
             parsed = importer.parse_csv(path.read_bytes(), resolve=resolve)
             accounts = ledger.list_accounts(conn)
-            books = {a["account_id"]: ledger.list_movements(conn, a["account_id"]) for a in accounts}
-            books.setdefault(account_id, ledger.list_movements(conn, account_id))
+            books = {a["account_id"]: ledger.list_movements(conn, a["account_id"], actions=False) for a in accounts}
+            books.setdefault(account_id, ledger.list_movements(conn, account_id, actions=False))
             mapping = importer.suggest_mapping(parsed["rows"], accounts, account_id, books) if parsed["sources"] else {}
             targets = {account_id, *(v for v in mapping.values() if v)}
             plan = importer.plan_import(parsed["rows"], mapping, account_id, {acc: books[acc] for acc in targets})

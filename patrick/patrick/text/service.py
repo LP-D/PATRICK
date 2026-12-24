@@ -15,6 +15,7 @@ import pandas as pd
 from patrick.core import settings as machine_settings
 from patrick.text import (
     central_bank,
+    clusters,
     events,
     fulltext,
     lexicon,
@@ -61,7 +62,9 @@ def lexicon_coverage(conn: sqlite3.Connection, lex: lexicon.Lexicon) -> tuple[in
 
 
 def _text(row) -> str:
-    return f"{row['title']}. {row['summary'] or ''}".strip()
+    """Titre puis résumé. Un résumé absent revient de la base en NaN, qui est « vrai » en Python : `summary or ''` ajoutait le mot « nan » au texte noté."""
+    summary = row["summary"]
+    return f"{row['title']}. {summary if isinstance(summary, str) else ''}".strip()
 
 
 def score_pending(conn: sqlite3.Connection, linker: EntityLinker | None = None, settings: dict | None = None) -> int:
@@ -103,7 +106,8 @@ def score_pending(conn: sqlite3.Connection, linker: EntityLinker | None = None, 
         ctx = items[items["known_at"] >= floor]
         series = novelty.novelty_scores([_text(r) for _, r in ctx.iterrows()], ctx["known_at"],
                                         window_days=NOVELTY_WINDOW_DAYS, index=ctx["item_id"],
-                                        reference=(ctx["lag_hours"] <= MAX_LAG_HOURS).to_numpy())       # C47
+                                        reference=((ctx["lag_hours"] <= MAX_LAG_HOURS)                    # C47
+                                                   & ~ctx["item_id"].isin(store.set_aside_ids(conn))).to_numpy())        # CO37
         store.save_scores(conn, NOVELTY, NOVELTY_VERSION, {int(i): (float(series[i]), None) for i in pending_nov})
 
     links = []
@@ -190,22 +194,26 @@ MAX_LAG_HOURS = 72.0      # au-delà, une news n'est plus de l'actualité (flux 
 
 def asset_overview(conn: sqlite3.Connection, since, now=None) -> pd.DataFrame:
     """Par actif : nombre de news utilisables depuis `since`, note moyenne du lexique, part de notes positives, nouveauté
-    moyenne, dernière parution connue."""
+    moyenne, dernière parution connue ; `n_events` et `event_mean_score` ne comptent qu'une fois les dépêches presque identiques."""
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     items = store.load_items(conn, start=since, end=(now + pd.Timedelta(days=1)), max_lag_hours=MAX_LAG_HOURS)
-    items = items[items["known_at"] <= now]
+    items = clusters.with_events(items[items["known_at"] <= now])
     links = store.load_links(conn)
     score = store.load_scores(conn, LEXICON, lexicon_version())[["item_id", "score"]]
     nov = store.load_scores(conn, NOVELTY, NOVELTY_VERSION)[["item_id", "score"]].rename(columns={"score": "novelty"})
-    df = links.merge(items[["item_id", "known_at"]], on="item_id").merge(score, on="item_id", how="left") \
+    df = links.merge(items[["item_id", "known_at", "published_at", "event_id"]], on="item_id").merge(score, on="item_id", how="left") \
               .merge(nov, on="item_id", how="left")
-    cols = ["symbol", "n_items", "n_scored", "mean_score", "share_positive", "mean_novelty", "last_known_at"]
+    cols = ["symbol", "n_items", "n_scored", "mean_score", "share_positive", "mean_novelty", "last_known_at",
+            "n_events", "event_mean_score"]
     if df.empty:
         return pd.DataFrame(columns=cols)
     out = df.groupby("symbol").agg(
         n_items=("item_id", "count"), n_scored=("score", "count"), mean_score=("score", "mean"),
         share_positive=("score", lambda s: float((s.dropna() > 0).mean()) if s.notna().any() else float("nan")),
         mean_novelty=("novelty", "mean"), last_known_at=("known_at", "max")).reset_index()
+    first = df.sort_values(["known_at", "published_at", "item_id"]).drop_duplicates(["symbol", "event_id"])
+    out = out.merge(first.groupby("symbol").agg(n_events=("event_id", "count"), event_mean_score=("score", "mean")).reset_index(),
+                    on="symbol")
     return out.sort_values(["n_items", "symbol"], ascending=[False, True]).reset_index(drop=True)[cols]
 
 
@@ -220,10 +228,52 @@ def item_feed(conn: sqlite3.Connection, symbol: str | None = None, limit: int = 
         items = items[items["item_id"].map(lambda i: symbol in by_item.get(i, []))]
     if items.empty:                  # base sans actualités : pas de colonnes à trier
         return []
-    items = items.sort_values(["known_at", "item_id"], ascending=False).head(limit)
+    return _details(conn, items.sort_values(["known_at", "item_id"], ascending=False).head(limit))
+
+
+FEED_PAGE = 30
+
+
+def event_feed(conn: sqlite3.Connection, symbol: str | None = None, before: str | None = None, limit: int = FEED_PAGE) -> dict:
+    """Une page du fil, une entrée par événement (`text/clusters.py`), du plus récent au plus ancien (AF41, RA32).
+
+    Un événement est daté par sa PREMIÈRE dépêche : `before` (curseur « heure|identifiant ») désigne donc un endroit fixe du fil, qui ne
+    bouge pas quand des nouvelles arrivent entre deux pages. Le regroupement lit titres et heures de tout le magasin ; notes, résumés et
+    liens ne sont lus que pour les dépêches de la page. Renvoie `{"groups": [...], "next": curseur ou None}` ; chaque groupe est la
+    première dépêche (mêmes champs que `item_feed`) plus `n_items`, `n_sources` et `others` (les suivantes)."""
+    keys = clusters.with_events(store.usable_keys(conn, MAX_LAG_HOURS))
+    if symbol is not None:
+        linked = {r[0] for r in conn.execute("SELECT item_id FROM news_link WHERE symbol = ?", (symbol,))}
+        keys = keys[keys["event_id"].isin(set(keys.loc[keys["item_id"].isin(linked), "event_id"]))]
+    heads = keys[keys["item_id"] == keys["event_id"]].sort_values(["known_at", "item_id"], ascending=False)
+    if before is not None:
+        stamp, ident = before.split("|")
+        heads = heads[(heads["known_at"] < stamp) | ((heads["known_at"] == stamp) & (heads["item_id"] < int(ident)))]
+    page = heads.head(limit)
+    if page.empty:
+        return {"groups": [], "next": None}
+    members = keys[keys["event_id"].isin(page["item_id"])]
+    detail = {d["item_id"]: d for d in _details(conn, store.load_items(conn, item_ids=members["item_id"]))}
+    groups = []
+    for head in page["item_id"]:
+        items = [detail[i] for i in members.loc[members["event_id"] == head, "item_id"]]
+        first = detail[head]
+        groups.append({**first, "n_items": len(items), "n_sources": len({i["source"] for i in items}),
+                       "others": [i for i in items if i is not first],
+                       "symbols": sorted({s for i in items for s in i["symbols"]}),
+                       "events": sorted({e for i in items for e in i["events"]})})
+    last = page.iloc[-1]
+    return {"groups": groups, "next": f"{last['known_at']}|{last['item_id']}" if len(heads) > limit else None}
+
+
+def _details(conn: sqlite3.Connection, items: pd.DataFrame) -> list[dict]:
+    """Les dépêches de `items`, dans l'ordre reçu, avec notes, étiquettes d'événement et actifs rattachés."""
+    ids = items["item_id"].tolist()
+    links = store.load_links(conn, ids)
+    by_item = links.groupby("item_id")["symbol"].apply(list).to_dict() if not links.empty else {}
 
     def by_id(scorer, version):
-        df = store.load_scores(conn, scorer, version)
+        df = store.load_scores(conn, scorer, version, ids)
         return df.set_index("item_id") if not df.empty else df
 
     lex, tone, nov, ev = (by_id(LEXICON, lexicon_version()), by_id(TONE, TONE_VERSION), by_id(NOVELTY, NOVELTY_VERSION),
@@ -240,7 +290,8 @@ def item_feed(conn: sqlite3.Connection, symbol: str | None = None, limit: int = 
         i = int(r["item_id"])
         tags = val(ev, i, "detail_json")
         out.append({
-            "item_id": i, "title": r["title"], "source": r["source"], "kind": r["source_kind"], "url": r["url"],
+            "item_id": i, "title": r["title"], "source": r["source"], "kind": r["source_kind"],
+            "url": r["url"] if isinstance(r["url"], str) else None,
             "known_at": r["known_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             "published_at": r["published_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             "lag_hours": float(r["lag_hours"]),
@@ -254,13 +305,14 @@ def summary(conn: sqlite3.Connection, now=None) -> dict:
     """Chiffres de tête de /news (comptages SQL seulement : la page doit s'ouvrir tout de suite)."""
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     day_ago = (now - pd.Timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    n_items, n_sources, last = conn.execute(
-        "SELECT COUNT(*), COUNT(DISTINCT source), MAX(MAX(published_at, first_seen_at)) FROM news_item").fetchone()
-    n_24h = conn.execute("SELECT COUNT(*) FROM news_item WHERE MAX(published_at, first_seen_at) >= ?", (day_ago,)).fetchone()[0]
+    n_items, n_sources = conn.execute("SELECT COUNT(*), COUNT(DISTINCT source) FROM news_item").fetchone()
+    last, n_24h = conn.execute(
+        "SELECT MAX(MAX(published_at, first_seen_at)), COALESCE(SUM(MAX(published_at, first_seen_at) >= ?), 0) "
+        f"FROM news_item WHERE NOT {store.SET_ASIDE_SQL}", (day_ago,)).fetchone()
     n_linked, n_symbols = conn.execute("SELECT COUNT(DISTINCT item_id), COUNT(DISTINCT symbol) FROM news_link").fetchone()
     n_stale = conn.execute(f"SELECT COUNT(*) FROM news_item WHERE {store.LAG_SQL} > ?", (MAX_LAG_HOURS,)).fetchone()[0]
     return {"n_items": n_items, "n_24h": n_24h, "n_linked": n_linked, "n_symbols": n_symbols, "n_sources": n_sources,
-            "last_known_at": last, "n_stale": n_stale, "history": readiness.quick_counts(conn)}
+            "last_known_at": last, "n_stale": n_stale, "n_set_aside": sum(store.set_aside_counts(conn).values()), "history": readiness.quick_counts(conn)}
 
 
 def scored_items_for_symbol(conn: sqlite3.Connection, symbol: str) -> pd.DataFrame:

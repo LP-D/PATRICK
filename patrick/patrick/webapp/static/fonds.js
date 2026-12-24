@@ -14,6 +14,7 @@
     var flash = document.getElementById("fund-flash");
     var overview = document.getElementById("fund-overview");
     var current = null;
+    var sendKey = window.patrickSendKey();       // CO4 : un nouvel essai du même ordre porte la même clé
 
     function say(text, kind) {
         if (!flash) return;
@@ -42,6 +43,22 @@
     var renameDialog = document.getElementById("fund-rename-dialog");
     function confirmAction(message, label, danger) {
         return window.patrickDialog.confirm(message, label, danger);
+    }
+    function tr(key, params) {
+        return fill((window.I18N && window.I18N[key]) || key, params);
+    }
+    function euros(v) {
+        return new Intl.NumberFormat(document.documentElement.lang || "fr", { style: "currency", currency: "EUR" }).format(v);
+    }
+    /* AM3 : la question dit ce que devient la valeur du fonds. Le calcul informe sans bloquer : s'il échoue, la question simple reste. */
+    async function deletionMessage(btn) {
+        var plain = btn.getAttribute("data-confirm"), d;
+        try { d = await call("/api/fund/positions/" + encodeURIComponent(btn.getAttribute("data-position-id")) + "/deletion", "GET"); }
+        catch (e) { return plain; }
+        var out = plain + " " + tr("fund_delete_effect", { n: d.n_orders, a: euros(d.nav_before), b: euros(d.nav_after),
+            c: (d.nav_after >= d.nav_before ? "+" : "") + euros(d.nav_after - d.nav_before) });
+        if (d.new_problems.length) out += " " + tr("fund_delete_problems", { n: d.new_problems.length, m: d.new_problems[0] });
+        return out;
     }
     function askName(current) {
         var input = renameDialog ? renameDialog.querySelector('input[name="name"]') : null;
@@ -152,6 +169,12 @@
                 .concat(pts.length && pts[0].gross != null ? [{ name: labels.gross || "", values: pts.map(function (p) { return p.gross; }),
                                                                color: "--text-2", width: 1.5, dash: [4, 3] }] : []),
             hlines: [{ y: data.capital, color: "--text-3", dash: [5, 4], label: labels.capital }],
+            points: (data.marks || []).map(function (m) {                      // AF3 : achats et ventes, comptés par jour
+                var parts = [];
+                if (m.buy) parts.push(fill(labels.buys, { n: m.buy }));
+                if (m.sell) parts.push(fill(labels.sells, { n: m.sell }));
+                return { x: P.parseDate(m.t), up: m.buy > 0, down: m.sell > 0, text: parts.join(" · ") };
+            }),
             yFmt: function (v) { return eur.format(v); }, ranges: true, title: host.getAttribute("aria-label") || "", height: 260,
             sync: "fund-chart",
         });
@@ -182,6 +205,93 @@
         }
     }
 
+    /* AF4 : filtre des ordres, sur les lignes déjà là */
+    function filterOrders(box) {
+        var form = box.querySelector("[data-order-filter]"), count = box.querySelector("[data-order-count]");
+        var text = form.querySelector("[name=text]").value.trim().toLowerCase();
+        var side = form.querySelector("[name=side]").value, result = form.querySelector("[name=result]").value;
+        var all = box.querySelectorAll("tr[data-order]"), shown = 0;
+        all.forEach(function (tr) {
+            var cell = tr.cells[2], name = (cell.title + " " + cell.textContent).toLowerCase();
+            tr.hidden = (text && name.indexOf(text) === -1) || (side && tr.getAttribute("data-side") !== side)
+                || (result && tr.getAttribute("data-result") !== result) ? true : false;
+            if (!tr.hidden) shown++;
+        });
+        count.textContent = text || side || result ? fill(count.getAttribute("data-template"), { n: shown, total: all.length }) : "";
+    }
+    panel.addEventListener("input", function (e) {
+        if (e.target.closest("[data-order-filter]")) filterOrders(e.target.closest(".fund-orders"));
+    });
+
+    /* IM4 : aperçu d'un fichier d'ordres, puis écriture des lignes acceptées */
+    async function csvText(form) {
+        var bytes = await form.elements.file.files[0].arrayBuffer();
+        try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+        catch (e) { return new TextDecoder("windows-1252").decode(bytes); }          // CSV exporté par Excel en français
+    }
+    async function sendCsv(form, commit) {
+        return call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")) + "/orders/import", "POST",
+                    { csv: await csvText(form), commit: commit });
+    }
+    function resetCsv(form) {
+        form.querySelector('[data-act="csv-commit"]').hidden = true;
+        form.querySelector("[data-csv-rows]").textContent = "";
+        form.querySelector("[data-csv-status]").textContent = "";
+    }
+    async function previewCsv(form) {
+        resetCsv(form);
+        var data = await sendCsv(form, false), box = form.querySelector("[data-csv-rows]"), commit = form.querySelector('[data-act="csv-commit"]');
+        var table = document.createElement("table"), wrap = document.createElement("div");
+        table.className = "data-table"; wrap.className = "table-scroll";
+        table.setAttribute("aria-label", tr("fund_csv_title"));
+        var head = table.createTHead().insertRow(), body = table.createTBody();
+        ["fund_csv_line", "fund_field_date", "fund_pcol_instrument", "fund_pcol_side", "fund_pcol_qty", "fund_pcol_price", "fund_kpi_fees", "fund_csv_state"].forEach(function (k) {
+            var th = document.createElement("th"); th.scope = "col"; th.textContent = tr(k); head.appendChild(th);
+        });
+        var states = { ok: tr("fund_csv_ok"), already: tr("fund_csv_already"), refused: tr("fund_csv_refused") };
+        var sides = { buy: tr("fund_csv_buy"), sell: tr("fund_csv_sell") };
+        var shown = function (v) { return v === null || v === undefined ? "—" : new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 4 }).format(v); };
+        data.rows.forEach(function (r) {
+            var line = body.insertRow();
+            [r.line, r.date || "—", r.symbol || "—", sides[r.side] || "—", shown(r.quantity), shown(r.price), shown(r.fees),
+             states[r.status] + (r.reasons.length ? " : " + r.reasons.join(" ; ") : "")].forEach(function (v) { line.insertCell().textContent = v; });
+        });
+        wrap.appendChild(table); box.appendChild(wrap);
+        form.querySelector("[data-csv-status]").textContent = tr("fund_csv_count", { n: data.to_write, total: data.rows.length });
+        commit.textContent = tr("fund_csv_commit", { n: data.to_write });
+        commit.hidden = !data.to_write;
+    }
+
+    /* RA2 : survoler un fonds un quart de seconde prépare son panneau. Une seule réponse gardée, 30 s, et servie une seule fois : après une
+       modification le panneau est toujours redemandé. */
+    var HOVER_MS = 250, READY_MS = 30000, ready = null, hoverTimer = null;
+    function fetchPanel(id) {
+        return fetch("/api/fund/strategies/" + encodeURIComponent(id) + "/panel")
+            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); });
+    }
+    function takePanel(id) {
+        var kept = ready && ready.id === id && Date.now() - ready.at < READY_MS ? ready.html : null;
+        ready = null;
+        return kept || fetchPanel(id);
+    }
+    function preparePanel(id) {
+        if (id === current || (ready && ready.id === id && Date.now() - ready.at < READY_MS)) return;
+        ready = { id: id, at: Date.now(), html: fetchPanel(id) };
+        ready.html.catch(function () { if (ready && ready.id === id) ready = null; });       // en échec : redemandé au clic
+    }
+    if (overview) {
+        overview.addEventListener("pointerover", function (e) {
+            var r = rowOf(e);
+            if (e.pointerType !== "mouse" || !r) return;
+            window.clearTimeout(hoverTimer);
+            hoverTimer = window.setTimeout(function () { preparePanel(r.getAttribute("data-strategy-id")); }, HOVER_MS);
+        });
+        overview.addEventListener("pointerout", function (e) {
+            var r = rowOf(e);
+            if (r && !r.contains(e.relatedTarget)) window.clearTimeout(hoverTimer);
+        });
+    }
+
     /* ---- panneau ---- */
     function rows() { return Array.prototype.slice.call(document.querySelectorAll(".fund-row")); }
     function mark() {
@@ -196,8 +306,7 @@
         loading.className = "hint";
         loading.textContent = "…";
         panel.appendChild(loading);
-        fetch("/api/fund/strategies/" + encodeURIComponent(id) + "/panel")
-            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        takePanel(id)
             .then(function (html) {
                 if (current !== id) return;
                 panel.innerHTML = html;          // fragment rendu serveur, échappé par Jinja
@@ -373,6 +482,7 @@
         } else {
             req.spec = specOf(form);
         }
+        req.request_id = sendKey.of(req);
         await call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")) + "/orders", "POST", req);
     }
     async function submitCorrect(form) {
@@ -387,6 +497,7 @@
     panel.addEventListener("change", function (e) {
         var form = e.target.closest("form[data-form]");
         if (!form) return;
+        if (form.getAttribute("data-form") === "csv") { resetCsv(form); return; }
         if (form.getAttribute("data-form") === "rule") {
             if (e.target.name === "trial_id") applyModel(form); else syncRuleForm(form);
             return;
@@ -410,6 +521,9 @@
             var which = form.getAttribute("data-form");
             if (which === "adjust") await submitAdjust(form);
             else if (which === "rule") await submitRule(form);
+            else if (which === "impact") await call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")), "PATCH",
+                                                    { impact_coef: form.elements.impact_coef.value });
+            else if (which === "csv") { form.querySelector(".fund-form-error").hidden = true; await previewCsv(form); setBusy(send, false); return; }
             else await submitCorrect(form);
             reload(current);
         } catch (err) {
@@ -480,7 +594,7 @@
         classes.querySelectorAll("[data-split]").forEach(function (el) { el.hidden = el.getAttribute("data-split") !== mode; });
     }
     function applyFamily() {
-        var key = family.value, block = (key === "real" || key === "combo") ? key : "quant";
+        var key = family.value, block = (key === "real" || key === "combo" || key === "study") ? key : "quant";
         document.querySelectorAll("[data-create-block]").forEach(function (el) {
             el.hidden = el.getAttribute("data-create-block") !== block;
         });
@@ -564,6 +678,22 @@
         });
         return out;
     }
+    var studyForm = document.getElementById("fund-study-form");      // IM15 : suivre une étude du laboratoire
+    if (studyForm) {
+        studyForm.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            var btn = studyForm.querySelector("[type='submit']");
+            if (btn.disabled) return;
+            setBusy(btn, true);
+            try {
+                var made = await call("/api/fund/studies", "POST", { run_id: studyForm.elements.run_id.value, capital: Number(studyForm.elements.capital.value) });
+                window.location.href = "/fonds?categorie=lab&strategy=" + encodeURIComponent(made.strategy_id);
+            } catch (err) {
+                say((err.blocking || [err.message]).join(" · "), "error");
+                setBusy(btn, false);
+            }
+        });
+    }
     if (real) {
         real.addEventListener("click", async function (e) {
             var btn = e.target.closest("[data-act='real-create']");
@@ -639,6 +769,12 @@
         if (btn.disabled) return;
         try {
             if (act === "close-panel") { close(); return; }
+            if (act === "csv-commit") {
+                btn.disabled = true;
+                try { await sendCsv(btn.form, true); reload(current); }
+                catch (err) { btn.disabled = false; showError(btn.form, err.blocking || [err.message]); }
+                return;
+            }
             if (act === "toggle") {
                 var target = document.getElementById(btn.getAttribute("data-target"));
                 if (target) {
@@ -657,7 +793,7 @@
                 return;
             }
             if (btn.hasAttribute("data-confirm")
-                && !(await confirmAction(btn.getAttribute("data-confirm"), btn.textContent.trim(), act.indexOf("delete") === 0))) return;
+                && !(await confirmAction(act === "delete-position" ? await deletionMessage(btn) : btn.getAttribute("data-confirm"), btn.textContent.trim(), act.indexOf("delete") === 0))) return;
             setBusy(btn, true);
             if (act === "delete-position") {
                 await call("/api/fund/positions/" + encodeURIComponent(btn.getAttribute("data-position-id")), "DELETE");
@@ -677,6 +813,9 @@
                 await autoAct(btn, act);
             } else if (act === "delete-rule") {
                 await call("/api/fund/rules/" + encodeURIComponent(btn.getAttribute("data-rule-id")), "DELETE");
+                open(current);
+            } else if (act === "study-stop") {                 // IM15 : arrête le suivi, sans toucher aux ordres
+                await call("/api/fund/strategies/" + encodeURIComponent(btn.getAttribute("data-strategy-id")) + "/study", "DELETE");
                 open(current);
             } else if (act === "archive") {
                 await call("/api/fund/strategies/" + encodeURIComponent(btn.getAttribute("data-strategy-id")), "PATCH", { archived: true });

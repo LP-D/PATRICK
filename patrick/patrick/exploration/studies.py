@@ -12,6 +12,7 @@ Toutes les sorties sont des dict/listes JSON-compatibles (NaN et infinis devienn
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import warnings
@@ -30,6 +31,7 @@ from statsmodels.tsa.stattools import (
 )
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, SeriesTooShort, require
 from patrick.validation.fdr import benjamini_hochberg
 
 _scipy_spatial_distance = lazy_module("scipy.spatial.distance")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
@@ -135,8 +137,7 @@ def partial_correlation(returns: pd.DataFrame, cluster: bool = True) -> dict:
     n = len(returns)
     if k < 3:
         raise ValueError("La corrélation partielle demande au moins trois actifs (avec deux, c'est la corrélation simple).")
-    if n <= k + 2:
-        raise ValueError("Pas assez d'observations pour ce nombre d'actifs.")
+    require(n, k + 3, f"une corrélation partielle entre {k} actifs")
     cov = np.cov(returns.to_numpy(dtype=float).T)
     prec = np.linalg.pinv(cov)                          # pseudo-inverse : survit à des actifs presque colinéaires
     d = np.sqrt(np.clip(np.diag(prec), 1e-300, None))
@@ -196,8 +197,7 @@ def rolling_correlation(returns: pd.DataFrame, a: str, b: str, window: int = 60)
         raise ValueError("Choisis deux actifs différents.")
     if window < 10:
         raise ValueError("Fenêtre trop courte (minimum 10 observations).")
-    if len(returns) < window + 5:
-        raise ValueError(f"Fenêtre de {window} trop longue pour {len(returns)} observations.")
+    require(len(returns), window + 5, f"une fenêtre de {window}", "Allonge la période ou réduis la fenêtre.")
     roll = returns[a].rolling(window).corr(returns[b]).dropna()
     full = float(returns[a].corr(returns[b]))
     # écart-type attendu du seul hasard : une corrélation de fenêtre varie d'environ 1/sqrt(window) même si le vrai lien est fixe.
@@ -311,8 +311,7 @@ def memory(returns: pd.Series, nlags: int = 20) -> dict:
     r = returns.dropna()
     n = len(r)
     nlags = int(min(max(2, nlags), n // 3, 60))
-    if n < 30:
-        raise ValueError("Pas assez d'observations pour l'autocorrélation (minimum 30).")
+    require(n, MINIMUM["autocorrelation"], "l'autocorrélation")
     ac = acf(r, nlags=nlags, fft=True)[1:]
     pc = pacf(r, nlags=nlags, method="ywm")[1:]
     ac2 = acf(r**2, nlags=nlags, fft=True)[1:]
@@ -342,8 +341,7 @@ def variance_ratio(returns: pd.Series, horizons: tuple[int, ...] = (2, 4, 8, 16)
     Test d'ensemble de Chow-Denning : le plus grand |z*| parmi les horizons, p-value de Šidák."""
     r = returns.dropna().to_numpy(dtype=float)
     n = len(r)
-    if n < 60:
-        raise ValueError("Pas assez d'observations pour le ratio de variance (minimum 60).")
+    require(n, MINIMUM["variance_ratio"], "le ratio de variance")
     qs = [q for q in horizons if 2 <= q <= n // 5]
     if not qs:
         raise ValueError("Échantillon trop court pour les horizons demandés.")
@@ -647,6 +645,11 @@ def _conditional_gain(arr: np.ndarray, cause: int, effect: int, order: int) -> f
     return 1.0 - ssr_u / ssr_r if ssr_r > 0 else float("nan")
 
 
+def _conditional_maxlag(n: int, k: int, asked: int) -> int:
+    """Retards essayés avec `n` observations et `k` actifs : au plus un régresseur pour quatre observations."""
+    return int(max(1, min(asked, max(1, n // 20), 10, (n // 4 - 1) // k)))
+
+
 def granger_matrix(returns: pd.DataFrame, maxlag: int = 5, on: str = "returns", scope: str = "conditional") -> dict:
     """« Qui mène qui » : le test de Granger de chaque couple ordonné (cause → effet) de la sélection, p-values corrigées de
     Benjamini-Hochberg sur TOUS les sens testés (avec 10 actifs, 90 tests : des p brutes < 5 % y sont attendues par hasard).
@@ -666,13 +669,15 @@ def granger_matrix(returns: pd.DataFrame, maxlag: int = 5, on: str = "returns", 
                          f"({k * (k - 1)} tests demandés, {MAX_PAIR_TESTS} au maximum).")
     data = (returns.abs() if on == "abs" else returns).dropna()
     n = len(data)
-    maxlag = int(min(max(1, maxlag), max(1, n // 20), 10))
+    asked = maxlag
+    maxlag = int(min(max(1, asked), max(1, n // 20), 10))
     arr = data.to_numpy(dtype=float)
     info: dict[tuple[int, int], dict] = {}
     if scope == "conditional":
-        maxlag = int(max(1, min(maxlag, (n // 4 - 1) // k)))          # au plus un régresseur pour quatre observations
+        maxlag = _conditional_maxlag(n, k, asked)
         if k * maxlag + 1 >= n // 3:
-            raise ValueError("Pas assez d'observations pour ce nombre d'actifs : réduis la sélection ou allonge la période.")
+            needed = next(m for m in itertools.count(n + 1) if k * _conditional_maxlag(m, k, asked) + 1 < m // 3)
+            raise SeriesTooShort(f"une matrice de causalité entre {k} actifs", needed, n, "Réduis la sélection ou allonge la période.")
         order, info = _granger_conditional(arr, cols, maxlag)
     else:
         for i in range(k):
@@ -836,8 +841,7 @@ def tail_dependence(returns: pd.DataFrame, a: str, b: str, q: float = 0.05) -> d
 
 def seasonality(returns: pd.Series, freq: str = "D") -> dict:
     r = returns.dropna()
-    if len(r) < 60:
-        raise ValueError("Pas assez d'observations pour une saisonnalité (minimum 60).")
+    require(len(r), MINIMUM["seasonality"], "une saisonnalité")
     overall = float(r.mean())
     groups: dict[str, pd.Series] = {}
     out: dict = {"n_obs": len(r), "mean_all": overall}

@@ -19,6 +19,9 @@ EQUITY_PARTICIPATION_SLOPE = 100.0
 EQUITY_SIZE_CAP = 5.0
 DERIV_SIZE_REF = 1_000_000.0
 DERIV_SIZE_CAP = 2.0
+IMPACT_WINDOW = 20                # séances de la volatilité et du volume moyen de l'impact de marché
+IMPACT_REFERENCE = 1.0            # coefficient usuel de la loi en racine carrée (ordre de grandeur publié : 0,5 à 1)
+MAX_IMPACT = 5.0
 
 # Médiane du coût de spread, en points de base du notionnel.
 SPREAD_MEDIAN_BPS = {
@@ -40,6 +43,7 @@ class FeeContext:
     commission_per_contract_base: float = 0.0     # future : commission fixe par contrat, devise de base
     tick_bps: float = 0.0                          # future : demi-tick en points de base du notionnel
     flat_fee: float | None = None                  # fonds « réel » : € par ordre, tout compris (remplace commission, spread et change ; ADR 0026)
+    impact: float = 0.0                            # QT1 : coût d'impact déjà calculé par `market_impact` (0 : option éteinte)
 
 
 @dataclass(frozen=True)
@@ -47,10 +51,19 @@ class FeeBreakdown:
     commission: float
     spread: float
     fx: float
+    impact: float = 0.0
 
     @property
     def total(self) -> float:
-        return round(self.commission + self.spread + self.fx, 2)
+        return round(self.commission + self.spread + self.fx + self.impact, 2)
+
+
+def market_impact(notional: float, participation: float, daily_vol: float, coef: float) -> float:
+    """QT1 : coût d'impact d'un ordre, loi en racine carrée : `coef` × volatilité quotidienne × racine(quantité / volume quotidien) × montant.
+    Il croît donc plus vite que le montant : c'est lui qui finit par limiter la taille d'une stratégie (`kpis.capacity`)."""
+    if not (participation > 0 and daily_vol > 0):
+        return 0.0
+    return abs(notional) * coef * daily_vol * math.sqrt(participation)
 
 
 def make_seed(*parts) -> int:
@@ -88,4 +101,4 @@ def estimate_fees(ctx: FeeContext, seed: int) -> FeeBreakdown:
     # sans convertir le notionnel (frais de change nuls, sinon 1 contrat ES coûterait 0,1 % du notionnel).
     converted = ctx.kind in ("equity", "etf") and ctx.currency != ctx.base_currency
     fx = notional * FX_FEE_BPS / 1e4 if converted else 0.0
-    return FeeBreakdown(round(commission, 6), round(spread, 6), round(fx, 6))
+    return FeeBreakdown(round(commission, 6), round(spread, 6), round(fx, 6), round(ctx.impact, 6))

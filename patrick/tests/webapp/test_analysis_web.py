@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from analysis_support import seed_run
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.analysis import registry
 from patrick.webapp.app import app
@@ -87,7 +88,7 @@ def test_the_analyses_page_is_now_a_view_of_the_history(client):
     assert 'src="/static/analyses_hub.js' in page.text and 'history-table' not in page.text   # ni liste ni script de la liste
     # la page porte les deux onglets de vue, « Analyses » actif, et les textes du navigateur des pages d'analyse
     assert re.search(r'class="kind-tab active"[^>]*>\s*Analyses', page.text) or 'href="/runs?vue=analyses" class="kind-tab active"' in page.text
-    assert "ra_cls3" in page.text
+    assert "ra_cls3" in shared_data(c, page.text)["I18N"]
     # la barre latérale n'a plus d'entrée « Analyses » : Historique reste allumé, sur la vue comme sur l'analyse d'un run
     for path in ("/runs?vue=analyses", f"/runs/{info['run_id']}/analyse"):
         html = c.get(path).text

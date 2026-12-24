@@ -25,6 +25,7 @@ from patrick.fund import (
     real_funds,
     service,
     store,
+    study,
     systematic,
 )
 from patrick.tracking import db as trackdb
@@ -199,16 +200,19 @@ def register(app: FastAPI, templates, context) -> None:
     # -------------------------------------------------------------- pages
 
     @app.get("/simulate")
-    def simulate_page(request: Request, strategy: str | None = None, placed: int = 0):
+    def simulate_page(request: Request, strategy: str | None = None, placed: int = 0, copie: int | None = None):
+        """`?copie=<ordre>` : le ticket s'ouvre rempli comme cet ordre passé, à la date du jour (IM2) ; rien n'est envoyé."""
         today = service.current_date()
         data = _overview_snapshot()
         ctx = context(request)
         if data is None:
             return _preparing(request, ctx)
         models = _call(_cached_models)
+        prefill = _call(service.order_template, copie) if copie is not None else None
         return templates.TemplateResponse(request, "simulate.html", {
+            "prefill": prefill,
             "models": models, "model_options_html": _model_options(templates, models, ctx["t"], ctx["lang"]),
-            "strategies": data.value["strategies"], "selected_id": strategy, "placed": bool(placed),
+            "strategies": data.value["strategies"], "selected_id": prefill["strategy_id"] if prefill else strategy, "placed": bool(placed),
             "today": today.isoformat(), "futures": futures_payload(today),
             "cfd_classes": list(instruments.CFD_LEVERAGE_CAPS),
             "ticker_bank": ticker_bank(ctx.get("group_labels") or {}), **_view_ctx(data), **ctx})
@@ -238,7 +242,7 @@ def register(app: FastAPI, templates, context) -> None:
             "class_defaults": asset_classes.DEFAULTS, "category": _category(categorie), "categories": store.CATEGORIES,
             "real_existing": real_existing, "real_defaults": real_funds.DEFAULTS, "pea_groups": envelopes.PEA_GROUPS,
             "pea_cap": store.PEA_DEPOSIT_CAP_EUR, "combo_existing": combo_existing, "combo_defaults": combo.DEFAULTS,
-            "combo_variants": list(combo.VARIANTS), **context(request)})
+            "combo_variants": list(combo.VARIANTS), "studies": study.candidates(), "study_min": study.MIN_CAPITAL, **context(request)})
 
     @app.get("/fragments/fund-overview")
     def fund_overview_fragment(request: Request, strategy: str | None = None, categorie: str | None = None):
@@ -280,9 +284,10 @@ def register(app: FastAPI, templates, context) -> None:
         """Attribution, témoins et journal des remplacements du panneau. Une lecture en panne (cotation manquante pour un témoin)
         n'empêche jamais le panneau de s'afficher : le bloc concerné est simplement absent."""
         out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "replacements": [],
-               "replaced_total": None}
+               "replaced_total": None, "capacity": None, "results": insight.order_results(snap), "marks": insight.order_marks(snap["orders"])}
         for key, read in (("attribution", lambda: insight.attribution(conn, strategy_id, snap)),
                           ("witnesses", lambda: insight.witnesses(conn, snap["strategy"], snap, today)),
+                          ("capacity", lambda: insight.capacity(conn, snap["strategy"], snap)),
                           ("replacements", lambda: insight.replacements(conn, strategy_id)),
                           ("replaced_total", lambda: insight.replacement_totals(conn, strategy_id))):
             try:
@@ -301,11 +306,11 @@ def register(app: FastAPI, templates, context) -> None:
             snap = service.strategy_snapshot(conn, _require_strategy(conn, strategy_id), today)
             rules = systematic.rule_summaries(conn, strategy_id)
             return (snap, rules, autopilot.status(conn, strategy_id, rules), _insight(conn, strategy_id, snap, today),
-                    limit_orders.list_for(conn, strategy_id)[:20])
-        snap, rules, auto, seen, limits = _call(run)
+                    limit_orders.list_for(conn, strategy_id)[:20], store.get_study(conn, strategy_id))
+        snap, rules, auto, seen, limits, followed = _call(run)
         manual = [r for r in rules if not (r["config"].get("managed") or {}).get("by")]     # celles du pilote : dans son bloc
         return templates.TemplateResponse(request, "_fund_panel.html", {
-            "snap": snap, "rules": manual, "autopilot": auto, "insight": seen, "today": today.isoformat(), "limit_orders": limits,
+            "snap": snap, "study": followed, "rules": manual, "autopilot": auto, "insight": seen, "today": today.isoformat(), "limit_orders": limits,
             **context(request)})
 
     @app.get("/api/fund/strategies/{strategy_id}/vitrine.html")
@@ -375,6 +380,8 @@ def register(app: FastAPI, templates, context) -> None:
 
         def run(conn):
             _require_strategy(conn, strategy_id)
+            if "impact_coef" in b:                      # QT1 : option des fonds du laboratoire
+                store.set_impact(conn, strategy_id, b["impact_coef"])
             store.update_strategy(conn, strategy_id, **fields)
             return {"ok": True}
         return await run_in_threadpool(_call, run)
@@ -419,6 +426,14 @@ def register(app: FastAPI, templates, context) -> None:
             return await run_in_threadpool(_call, run)
         return await run_in_threadpool(_call, service.place_order, {**b, "strategy_id": strategy_id})
 
+    @app.post("/api/fund/strategies/{strategy_id}/orders/import")
+    async def api_import_orders(request: Request, strategy_id: str):
+        """IM4 : `{"csv": texte, "commit": false}` ; sans `commit`, un aperçu qui n'écrit rien."""
+        from patrick.fund import csv_import
+
+        b = await _json_body(request)
+        return await run_in_threadpool(_call, csv_import.run, strategy_id, b.get("csv"), b.get("commit") is True, service.current_date())
+
     @app.get("/api/fund/strategies/{strategy_id}/limit-orders")
     def api_limit_orders(strategy_id: str):
         from patrick.fund import limit_orders
@@ -436,6 +451,11 @@ def register(app: FastAPI, templates, context) -> None:
     @app.patch("/api/fund/orders/{order_id}")
     async def api_correct_order(request: Request, order_id: int):
         return await run_in_threadpool(_call, service.correct_order, order_id, await _json_body(request))
+
+    @app.get("/api/fund/positions/{position_id}/deletion")
+    def api_deletion_effect(position_id: str):
+        """AM3 : valeur du fonds avant et après la suppression de cette position ; rien n'est écrit."""
+        return _call(service.deletion_effect, position_id, service.current_date())
 
     @app.delete("/api/fund/positions/{position_id}")
     def api_delete_position(position_id: str):
@@ -741,6 +761,18 @@ def register(app: FastAPI, templates, context) -> None:
         return {"funds": [f for f in every if (f["proof"], f["band"]) == ("none", "all")], "range": every, "defaults": real_funds.DEFAULTS,
                 "pea": {"groups": list(envelopes.PEA_GROUPS), "euro_suffixes": list(envelopes.PEA_EURO_SUFFIXES),
                         "non_euro_suffixes": list(envelopes.PEA_NON_EURO_SUFFIXES)}}
+
+    @app.post("/api/fund/studies")
+    async def api_study_follow(request: Request):
+        """IM15 : crée le fonds de test qui suit une étude robuste du laboratoire de stratégies (`run_id`, `capital`)."""
+        b = await _json_body(request)
+        return {"strategy_id": await run_in_threadpool(_call, study.create, b.get("run_id"), b.get("capital"), service.current_date())}
+
+    @app.delete("/api/fund/strategies/{strategy_id}/study")
+    def api_study_stop(strategy_id: str):
+        """Arrête le suivi ; les ordres passés et les positions ouvertes restent."""
+        _call(study.stop, strategy_id)
+        return {"ok": True}
 
     @app.post("/api/fund/real")
     async def api_real_funds_create(request: Request):

@@ -15,7 +15,7 @@ import random
 import sqlite3
 
 from patrick.data.session_calendar import classify_asset_class
-from patrick.fund import engine, prices, service, store, systematic
+from patrick.fund import engine, kpis, prices, service, store, systematic
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +104,32 @@ def witnesses(conn: sqlite3.Connection, strategy: dict, snapshot: dict, today: d
         coins.append(nav({pid: rng.choice(("long", "short")) for pid in flippable}))
     return {"nav": snapshot["kpis"]["nav"], "always_long": always_long, "coin_flip": sum(coins) / len(coins),
             "n_positions": len(flippable), "n_seeds": COIN_SEEDS}
+
+
+def capacity(conn: sqlite3.Connection, strategy: dict, snapshot: dict) -> dict | None:
+    """QT2 : `kpis.capacity` sur les ordres du panneau."""
+    if not snapshot["orders"]:
+        return None
+    market, _ = prices.build_market(conn, snapshot["orders"], strategy["base_currency"], opened_on=strategy.get("opened_on"))
+    return kpis.capacity(strategy, snapshot["orders"], market, snapshot["kpis"]["pnl"])
+
+
+def order_results(snapshot: dict) -> dict[str, dict]:
+    """AF4 : `{position: {"pnl", "result"}}`, `result` valant `open` (position encore ouverte), `gain` ou `loss`."""
+    return {p["position_id"]: {"pnl": p["pnl"], "result": "open" if p["status"] == "open" else "gain" if p["pnl"] > 0 else "loss"}
+            for p in snapshot["positions"]}
+
+
+def order_marks(orders: list[dict]) -> list[dict]:
+    """AF3 : achats et ventes par jour, pour la courbe de valeur. Vendre à découvert est une vente, racheter un achat."""
+    days: dict[str, dict] = {}
+    for o in orders:
+        if o["action"] == "modify":
+            continue
+        buys = (o["side"] == "long") == (o["action"] in ("open", "increase"))
+        day = days.setdefault(o["ts"], {"t": o["ts"], "buy": 0, "sell": 0})
+        day["buy" if buys else "sell"] += 1
+    return [days[t] for t in sorted(days)]
 
 
 def rule_pnl(conn: sqlite3.Connection, strategy_id: str, rule_id: str, today: dt.date | None = None) -> float | None:

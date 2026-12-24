@@ -442,11 +442,15 @@
             }
         }
         m.appendChild(titled(T("ra_xt_e"), eBody, T("ra_xt_e_hint")));
+        var crpsKpis = function (r) {
+            return h("div", { class: "metric-grid ra-kpis" }, [
+                PK.kpi("CRPS", PK.spct(r.crps, 2).replace("+", ""), T("ra_xt_crps_n", { n: int(r.n) }), "neutral"),
+                PK.kpi(T("ra_xt_crps_ref"), PK.spct(r.crps_history, 2).replace("+", ""), T("ra_xt_crps_ref_sub"), "neutral"),
+                PK.kpi(T("ra_xt_crps_skill"), PK.spct(r.skill, 1), T("ra_xt_crps_skill_sub"), "neutral")]);
+        };
+        if (d.crps_holdout && d.crps_holdout.available) m.appendChild(titled(T("ra_xt_crps_hold"), crpsKpis(d.crps_holdout), T("ra_xt_crps_hint")));
         if (c.reason !== "not_value") {
-            var body = !c.available ? why(c) : (!c.measurable ? PK.info(T("ra_xt_crps_wait", { n: int(c.n), need: int(c.min_blocks * d.horizon) })) : h("div", { class: "metric-grid ra-kpis" }, [
-                PK.kpi("CRPS", PK.spct(c.crps, 2).replace("+", ""), T("ra_xt_crps_n", { n: int(c.n) }), "neutral"),
-                PK.kpi(T("ra_xt_crps_ref"), PK.spct(c.crps_history, 2).replace("+", ""), T("ra_xt_crps_ref_sub"), "neutral"),
-                PK.kpi(T("ra_xt_crps_skill"), PK.spct(c.skill, 1), T("ra_xt_crps_skill_sub"), "neutral")]));
+            var body = !c.available ? why(c) : (!c.measurable ? PK.info(T("ra_xt_crps_wait", { n: int(c.n), need: int(c.min_blocks * d.horizon) })) : crpsKpis(c));
             m.appendChild(titled(T("ra_xt_crps"), body, T("ra_xt_crps_hint")));
         }
     };

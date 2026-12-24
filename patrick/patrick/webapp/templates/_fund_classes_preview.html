@@ -1,9 +1,9 @@
 {# Aperçu de la création par classe d'actifs (fragment de /fonds, rendu serveur et échappé) : `rows` = fund.asset_classes.setup ou setup_tiers (dry_run). #}
 <p class="hint">{{ t('fund_cls_pv_total', n=rows | sum(attribute='candidates'), k=rows | length) }}</p>
 <div class="table-scroll">
-  <table class="data-table fund-cls-preview">
+  <table class="data-table fund-cls-preview" aria-label="{{ t('fund_cls_title') }}">
     <thead>
-      <tr><th>{{ t('fund_cls_col_class') }}</th><th>{{ t('fund_cls_col_strategy') }}</th><th class="num pk-mono">{{ t('fund_cls_col_candidates') }}</th></tr>
+      <tr><th scope="col">{{ t('fund_cls_col_class') }}</th><th scope="col">{{ t('fund_cls_col_strategy') }}</th><th scope="col" class="num pk-mono">{{ t('fund_cls_col_candidates') }}</th></tr>
     </thead>
     <tbody>
       {% for r in rows %}

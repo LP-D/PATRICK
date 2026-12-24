@@ -1,0 +1,20 @@
+{# Fragment `/fragments/news-sources` (AM39) : par flux, retard médian, dépêches déjà parues, périmées, mises à part. #}
+{% from "_components.html" import data_table, empty_state %}
+{% if not rows %}
+{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint')) }}
+{% else %}
+{% set out = [] %}
+{% for r in rows %}
+{% set _ = out.append([
+    r.source | e,
+    r.n_items,
+    r.lag_label if r.lag_label else '—',
+    r.repeat_share | num(0, unit='%', scale=100),
+    r.n_stale,
+    r.n_set_aside,
+]) %}
+{% endfor %}
+{{ data_table([t('news_col_source'), t('news_col_n'), t('news_src_lag'), t('news_src_repeat'), t('news_src_stale'), t('news_src_aside')],
+              out, num_cols=[1, 2, 3, 4, 5], title=t('news_src_title')) }}
+<p class="hint">{{ t('news_src_note') }}</p>
+{% endif %}

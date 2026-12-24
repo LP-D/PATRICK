@@ -8,6 +8,7 @@ import re
 
 import pytest
 from page_support import FullPageClient as TestClient
+from page_support import shared_data
 
 from patrick.tracking import db
 from patrick.webapp import nav_registry
@@ -115,10 +116,12 @@ def test_templates_keep_only_data_driven_inline_styles():
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
     # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
     # VI9 (20/12) : run_detail.html -- --j (poids d'une famille de variables dans un pli, rapporté au plus grand poids de la carte)
-    assert {k: v for k, v in inline.items() if v} == {"_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
+    # _news_topics.html : --heat (part des dépêches d'une semaine consacrées à un thème, IM38 du 23/12)
+    # _health_rows.html : --w (part occupée d'un disque, AF5) et --h (part des champions d'un marché à cet âge, AF6)
+    assert {k: v for k, v in inline.items() if v} == {"_news_topics.html": 1, "_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
                                                       "_fund_panel.html": 2, "run_detail.html": 5, "_fund_correlation.html": 3,
-                                                      "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1,
+                                                      "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1, "_health_rows.html": 2,
                                                       "patrimoine_account.html": 1, "_home_signals.html": 2}   # 26/11 : entonnoir, carte des marchés   # cascade d un fonds, frise des étapes (25/11) : largeur de barre --w
 
 
@@ -127,7 +130,7 @@ def test_shell_offers_pins_machine_chip_and_shortcut_help(client):
     assert 'id="pin-toggle"' in page and 'aria-pressed="false"' in page
     assert 'id="sidebar-pins"' in page and 'id="pins-list"' in page
     assert 'id="machine-chip"' in page and 'id="kbd-help"' in page
-    i18n = json.loads(re.search(r'<script id="i18n-data" type="application/json">(.*?)</script>', page, re.DOTALL).group(1))
+    i18n = shared_data(client, page)["I18N"]
     for key in ("pin_add", "pin_remove", "pins_title", "recent_title", "chip_queue", "dur_short_h"):
         assert i18n.get(key), key
     shell = (BASE_DIR / "static" / "shell.js").read_text(encoding="utf-8")

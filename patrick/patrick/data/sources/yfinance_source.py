@@ -65,15 +65,43 @@ def download_batch(tickers: list[str], start: str) -> pd.DataFrame:
     since = pd.Timestamp(utc_now().date()) - pd.Timedelta(days=OVERLAP_DAYS)
     if pd.Timestamp(start) > since - pd.Timedelta(days=365):
         return _full_batch(tickers, start)
-    cache, names = LocalCache(), sorted(set(tickers))
-    copies = {}
+    asked = utc_now()
+    with net.single_flight(f"batch_{start}"):                    # un seul lot à la fois, tous programmes confondus (CO18)
+        return _batch_by_overlap(sorted(set(tickers)), start, since, asked)
+
+
+RECENT_KEY = "batch_recent"                  # dernières barres redemandées, relues par le programme qui attendait
+
+
+def _recent_bars(cache: LocalCache, names: list[str], since: pd.Timestamp, asked) -> pd.DataFrame:
+    """Barres récentes de `names`. Celles qu'un autre programme a téléchargées pendant qu'on attendait (après `asked`) ne sont pas redemandées."""
+    key, day = f"{RECENT_KEY}_{since.date()}", str(since.date())
+    done = cache.load_dataframe(key, max_age_days=1) if _written_since(cache, key, asked) else None
+    missing = [t for t in names if done is None or _clean_col(t) not in done.columns]
+    fresh = _full_batch(missing, day)
+    if done is None:
+        table = fresh
+    elif fresh.empty:
+        return done
+    else:
+        table = pd.concat([done, fresh], axis=1).sort_index()
+    if len(table):
+        cache.save_dataframe(key, table, max_age_days=1)
+    return table
+
+
+def _batch_by_overlap(names: list[str], start: str, since: pd.Timestamp, asked) -> pd.DataFrame:
+    cache = LocalCache()
+    copies, out = {}, {}
     for t in names:
-        kept = cache.load_dataframe(f"batch_{_clean_col(t)}_{start}", max_age_days=COPY_MAX_AGE_DAYS)
-        if kept is not None:
+        key = f"batch_{_clean_col(t)}_{start}"
+        kept = cache.load_dataframe(key, max_age_days=COPY_MAX_AGE_DAYS)
+        if kept is not None and _written_since(cache, key, asked):
+            out[_clean_col(t)] = kept.iloc[:, 0]                 # historique entier que l'autre programme vient d'écrire
+        elif kept is not None:
             copies[t] = kept.iloc[:, 0]
     known = list(copies)
-    recent = _full_batch(known, str(since.date()))
-    out: dict[str, pd.Series] = {}
+    recent = _recent_bars(cache, known, since, asked)
     for t in known:
         col = _clean_col(t)
         bars = recent[col].dropna() if col in recent.columns else pd.Series(dtype=float)

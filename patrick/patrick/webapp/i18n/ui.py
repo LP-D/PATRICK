@@ -10,6 +10,25 @@ def _s(fr: str, en: str) -> dict[str, str]:
 
 UI_STRINGS: dict[str, dict[str, str]] = {
     # --- gabarits
+    # --- taille du texte (AF20), barre latérale (AF17), état d'un run lu à voix haute (AF19)
+    "pref_fontsize": _s("Taille du texte", "Text size"),
+    "pref_fontsize_normal": _s("Normale", "Normal"),
+    "pref_fontsize_large": _s("Grande (+12 %)", "Large (+12%)"),
+    "pref_fontsize_larger": _s("Très grande (+25 %)", "Very large (+25%)"),
+    "nav_sidebar": _s("Barre latérale", "Sidebar"),
+    "js_say_running": _s("{name} : {phase}", "{name}: {phase}"),
+    "js_say_paused": _s("{name} : en pause", "{name}: paused"),
+    "js_say_done": _s("{name} : terminé", "{name}: finished"),
+    "js_say_error": _s("{name} : arrêté par une erreur", "{name}: stopped by an error"),
+    "js_say_queued": _s("{name} : en file d'attente", "{name}: queued"),
+    # --- titres de tableau lus par les lecteurs d'écran (CO20)
+    "tbl_auto_selected": _s("Modèles retenus", "Selected models"),
+    "tbl_auto_excluded": _s("Modèles écartés", "Excluded models"),
+    "tbl_auto_retired": _s("Règles retirées", "Retired rules"),
+    "tbl_fund_strategies": _s("Fonds de la catégorie", "Funds in this category"),
+    "js_tbl_drift": _s("Dérive des variables", "Feature drift"),
+    "js_tbl_market": _s("État des marchés", "Market state"),
+    "js_tbl_import": _s("Lignes lues dans le fichier", "Rows read from the file"),
     "day_suffix": _s("j", "d"),
     # --- menu en blocs (barre du haut) et bouton retour en haut
     "nav_mega_trigger": _s("Parcourir", "Browse"),
@@ -54,10 +73,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "kbd_help": _s("Afficher cette aide", "Show this help"),
     "kbd_in_pages": _s("Dans les pages", "Within pages"),
     "kbd_enter": _s("Entrée", "Enter"),
-    "kbd_space": _s("Espace", "Space"),
-    "kbd_chart": _s("Graphique sélectionné (zoomable) : zoomer, dézoomer, se déplacer, revenir à la vue entière (aussi Origine ou Échap)", "Focused (zoomable) chart: zoom in, zoom out, pan, back to the full view (also Home or Esc)"),
+    "kbd_chart": _s("Graphique sélectionné (zoomable) : zoomer, dézoomer, lire un point ou se déplacer (Maj pour lire une fois zoomé), épingler avec Entrée, tout effacer (aussi Échap)", "Focused (zoomable) chart: zoom in, zoom out, read a point or pan (Shift to read once zoomed), pin with Enter, reset (also Esc)"),
     "kbd_tabs": _s("Onglets sélectionnés (Économétrie, Exploration) : onglet précédent ou suivant", "Focused tabs (Econometrics, Exploration): previous or next tab"),
-    "kbd_rows": _s("Ligne de tableau ou carte cliquable sélectionnée : l'ouvrir", "Focused clickable table row or card: open it"),
+    "kbd_rows": _s("Ligne de tableau cliquable sélectionnée : passer à une autre ligne, l'ouvrir", "Focused clickable table row: move to another row, open it"),
     "kbd_split": _s("Séparateur de volets sélectionné (Côte à côte) : le déplacer", "Focused pane divider (Side by side): move it"),
     "kbd_palette": _s("Palette de recherche ouverte : parcourir les résultats, ouvrir", "Search palette open: browse results, open"),
     "kbd_close": _s("Fermer", "Close"),
@@ -133,7 +151,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "js_w_col_account": _s("Compte", "Account"),
     "js_w_col_status": _s("Statut", "Status"),
     "js_w_line": _s("ligne {n} : {msg}", "row {n}: {msg}"),
-    "js_w_chart_aria": _s("Valeur du compte du {from} au {to} : de {a} à {b}.", "Account value from {from} to {to}: from {a} to {b}."),
     "js_w_to_save": _s("à enregistrer", "to save"),
 }
 

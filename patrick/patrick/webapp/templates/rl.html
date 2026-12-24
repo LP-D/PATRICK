@@ -202,7 +202,8 @@
             <p id="rl-run-name" class="run-name-line"></p>
             <div class="progress-bar"><div id="rl-progress-fill" class="progress-fill"></div></div>
             {% include "_run_controls.html" %}
-            <p id="rl-status-line" role="status" aria-live="polite" data-keep>…</p>
+            <p id="rl-status-line" data-keep>…</p>
+            <p id="rl-voice" class="visually-hidden" role="status"></p>
             <details class="log-raw">
                 <summary>{{ t('rlp_log_title') }}</summary>
                 <pre id="rl-log" class="log-tail"></pre>
@@ -230,6 +231,6 @@
 </div>
 
 <script id="rl-initial-runs" type="application/json">{{ recent_runs | tojson }}</script>
-<script src="{{ asset('charts.js') }}"></script>
-<script src="{{ asset('rl.js') }}"></script>
+<script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('rl.js') }}" defer></script>
 {% endblock %}

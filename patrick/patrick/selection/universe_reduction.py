@@ -62,6 +62,7 @@ from patrick.features.equity_context import context_dependencies
 from patrick.features.guida import multi_series_dependencies
 from patrick.features.interactions import INTERACTION_TYPES
 from patrick.features.macro_surprise import macro_surprise_dependencies
+from patrick.features.optional_families import optional_dependencies
 
 # Below this |corr| threshold, clusters start merging series that are only
 # moderately related -- flagged, never refused.
@@ -236,7 +237,7 @@ def feature_dependencies(feature: str, raw_columns: Sequence[str]) -> frozenset[
         return None if a is None or b is None else a | b
     group = None
     for resolver in (multi_series_dependencies, context_dependencies, crypto_context_dependencies, cross_market_dependencies,
-                     cross_section_dependencies, cot_dependencies, macro_surprise_dependencies):
+                     cross_section_dependencies, cot_dependencies, macro_surprise_dependencies, optional_dependencies):
         group = resolver(feature, raw_columns)
         if group is not None:
             break

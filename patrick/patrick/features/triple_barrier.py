@@ -66,12 +66,3 @@ def triple_barrier_labels(close: pd.Series, horizon: int, vol: pd.Series | None 
         rows.append((idx[i], label, float(path[k]), idx[i + 1 + k], barrier, float(s), k + 1))
     out = pd.DataFrame(rows, columns=["t0", "label", "ret", "t1", "barrier", "vol", "bars"]).set_index("t0")
     return out
-
-
-def label_balance(labels: pd.DataFrame) -> dict:
-    """Part de chaque étiquette et de chaque barrière touchée : à regarder avant d'entraîner (classes très déséquilibrées = barrières mal calibrées)."""
-    n = len(labels)
-    if not n:
-        return {"n": 0, "label": {}, "barrier": {}, "mean_bars": None}
-    return {"n": n, "label": {int(k): float(v) for k, v in (labels["label"].value_counts(normalize=True)).items()},
-            "barrier": {str(k): float(v) for k, v in (labels["barrier"].value_counts(normalize=True)).items()}, "mean_bars": float(labels["bars"].mean())}

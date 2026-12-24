@@ -2,7 +2,6 @@
 genre puis nom), la couverture du registre, l'échappement et le pendant navigateur (`static/names.js`, testé sous Node)."""
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import subprocess
@@ -10,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.config import defaults as D
 from patrick.config.instrument_names import INSTRUMENTS
@@ -130,12 +130,10 @@ def test_synthetic_targets_are_never_sent_to_yahoo(monkeypatch):
 # ---------------------------------------------------------------------------------------------------------------- pages
 def test_pages_ship_the_names_before_any_page_script():
     html = TestClient(app).get("/ml").text
-    block = re.search(r'<script id="instrument-names" type="application/json">(.*?)</script>', html, re.DOTALL)
-    assert block is not None
-    names = json.loads(block.group(1))
+    names = shared_data(TestClient(app), html)["PATRICK_NAMES"]
     assert names["^VIX"] == "Volatilité · VIX (S&P 500)" and names["AAPL"] == "Apple"
     # les récapitulatifs calculés au chargement de app.js ont besoin des noms déjà présents
-    assert block.start() < html.index("/static/app.js")
+    assert html.index("/api/ui-data/noms.js") < html.index("/static/names.js") < html.index("/static/app.js")
     assert html.index("/static/names.js") < html.index("/static/ticker.js")
 
 

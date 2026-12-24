@@ -3,6 +3,7 @@ from patrick.earnings.studies import (  # noqa: F401 -- l'import enregistre les 
     calendar_effects,
     core_a,
     cross,
+    liquidity_drift,
     news_analysts,
     probabilistic,
     robustness,

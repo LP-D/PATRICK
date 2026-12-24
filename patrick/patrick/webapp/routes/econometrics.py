@@ -5,7 +5,7 @@ Les séries viennent des mêmes sources que le reste de l'application (`explorat
 Chaque résultat est mis en cache sur disque (`econometrics_cache`) sous une clé qui contient l'empreinte des données : la même demande ne se recalcule pas.
 
 Les études s'appliquent à :
-- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean`, `arfima` (ARFIMA exact) ;
+- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean`, `arfima` (ARFIMA exact), `online_breaks` ;
 - les RENDEMENTS (log, ou différences si le niveau n'est pas toujours > 0) quelle que soit la transformation : `variance*`, `garch_m`, `har`,
   `regimes`, `forecast`.
 """
@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, SeriesTooShort, require
 from patrick.webapp import econometrics_cache as EC
 from patrick.webapp import forms
 from patrick.webapp.routes import exploration as E
@@ -37,13 +38,15 @@ SE = lazy_module("patrick.econometrics.serial")
 T = lazy_module("patrick.econometrics.transforms")
 U = lazy_module("patrick.econometrics.unitroot")
 V = lazy_module("patrick.econometrics.variance_models")
+OB = lazy_module("patrick.econometrics.online_breaks")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
 
 log = logging.getLogger(__name__)
 
-STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast")
-TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima")      # études sur la série transformée ; les autres sur les rendements
+STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast",
+           "online_breaks")
+TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima", "online_breaks")      # études sur la série transformée ; les autres sur les rendements
 PERIODS_PER_YEAR = {"daily": 252, "weekly": 52, "monthly": 12, "quarterly": 4}
 PROXIES = ("none", "r2", "parkinson", "garman_klass")
 RANGE_PROXIES = ("parkinson", "garman_klass")
@@ -178,7 +181,7 @@ def prepare(symbol: str, start: str | None, end: str | None, transform: str, d: 
     if end:
         levels = levels[levels.index <= pd.Timestamp(end)]
     if len(levels) < MIN_LEVELS:
-        raise ValueError(f"Seulement {len(levels)} observations sur la période demandée : minimum {MIN_LEVELS}.")
+        raise SeriesTooShort("cette page", MIN_LEVELS, len(levels), "Choisis une période plus longue.")
     periodicity = E.periodicity(symbol, source)
     ohlc = None
     if source == "yfinance" and (want_ohlc or transform in T.NEEDS_OHLC):
@@ -245,6 +248,8 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
             except ValueError as exc:
                 out[key] = {"error": str(exc)}
         return S.clean(out)
+    if study == "online_breaks":
+        return OB.online_breaks(x, p.int("mean_run", 250, 20, 5000), p.choice("scale", "robust", ("robust", "raw")))
     if study == "dependence":
         return SE.dependence_summary(x, p.int("nlags", 20, 5, 60))
     if study == "mean":
@@ -291,7 +296,10 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
         which = p.choice("proxy", "r2", PROXIES[1:])
         proxy = proxy_variance(prep, which)
         window = p.int("window", 0, 0, 5000) or None
-        return F.evaluate_forecasts(ret, proxy, specs, min_train=p.int("min_train", F.MIN_TRAIN, 250, 5000), refit_every=p.int("refit_every", F.REFIT_EVERY, 10, 500),
+        min_train = p.int("min_train", F.MIN_TRAIN, 250, 5000)
+        require(len(ret), min_train + 11, f"une prévision hors échantillon après {min_train} observations d'apprentissage",
+                "Allonge la période ou réduis l'apprentissage initial.")
+        return F.evaluate_forecasts(ret, proxy, specs, min_train=min_train, refit_every=p.int("refit_every", F.REFIT_EVERY, 10, 500),
                                     window=window, benchmark=p.q.get("benchmark") or None, mcs_reps=p.int("reps", 500, 100, 2000), proxy_label=which)
     raise ValueError("étude inconnue")
 
@@ -332,7 +340,8 @@ def register(app: FastAPI, templates, context) -> None:
     def econometrics_page(request: Request):
         ctx = context(request)
         return templates.TemplateResponse(request, "econometrics.html", {**ctx, "catalog": E.catalog(ctx["group_labels"]), "transforms": T.TRANSFORMS,
-                                                                       "models": V.MODELS, "dists": V.DISTS})
+                                                                       "models": V.MODELS, "dists": V.DISTS,
+                                                                       "minimum": {**MINIMUM, "forecast": F.MIN_TRAIN + 11}})
 
     @app.get("/api/econometrics/{study}")
     async def econometrics_study(study: str, request: Request):

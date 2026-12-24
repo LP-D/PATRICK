@@ -180,6 +180,83 @@
         return b;
     }
 
+    // ------------------------------------------------------------------ tableau équivalent d'un graphique
+    /* Chaque courbe, barre, nuage ou bande dessiné est noté dans `P.series` ; le bouton « Tableau » en fait des lignes lisibles au clavier et
+       par un lecteur d'écran (l'info-bulle ne répond qu'à la souris). Construit à l'ouverture seulement. */
+    var DATA_ROWS = 300;
+    function record(P, xs, columns, o) {
+        P.series.push({ name: (o && o.name) || null, color: !o || !o.color ? "var(--brand)" : typeof o.color === "string" ? o.color : null, xs: xs, columns: columns });
+        P.dataButton.hidden = false;                 // un graphique dessiné à la main (`PK.s`) n'a pas de série : pas de bouton
+    }
+    /* La légende du graphique : la plus proche dans la page, sans passer par-dessus un autre graphique. */
+    function nearestLegend(node) {
+        for (var el = node, level = 0; el && level < 4; el = el.parentElement, level++) {
+            for (var i = 0; i < 2; i++) {
+                for (var sib = i ? el.previousElementSibling : el.nextElementSibling; sib; sib = i ? sib.previousElementSibling : sib.nextElementSibling) {
+                    if (sib.matches(".ra-chart-wrap") || sib.querySelector(".ra-chart-wrap")) break;
+                    var found = sib.matches(".ra-legend") ? sib : sib.querySelector(".ra-legend");
+                    if (found) return found;
+                }
+            }
+        }
+        return null;
+    }
+    function seriesNames(P, o) {
+        var labels = {}, box = nearestLegend(P.node);
+        if (box) [].forEach.call(box.querySelectorAll(".ra-legend-item"), function (it) {
+            var color = it.querySelector(".ra-swatch").style.background;
+            if (color && labels[color] === undefined) labels[color] = it.textContent;
+        });
+        var used = {};
+        return P.series.map(function (one, i) {
+            var name = one.name || (one.color && labels[one.color]) || (P.series.length === 1 && (o.y.label || o.title)) || T("ra_data_series", { n: i + 1 });
+            used[name] = (used[name] || 0) + 1;
+            return used[name] > 1 ? name + " (" + used[name] + ")" : name;
+        });
+    }
+    /* { headers, rows, total } : une ligne par abscisse, une colonne par série (deux pour une bande) ; au plus DATA_ROWS lignes, régulièrement
+       espacées, la première et la dernière comprises. */
+    function chartRows(P, o) {
+        var names = seriesNames(P, o), headers = [o.x.label || T(o.x.type === "time" ? "ra_data_date" : "ra_data_x")], rows = {}, width = 0;
+        P.series.forEach(function (one, si) {
+            var seen = {};
+            one.columns.forEach(function (_c, k) { headers.push(names[si] + (one.columns.length > 1 ? " · " + T(k ? "ra_data_hi" : "ra_data_lo") : "")); });
+            for (var i = 0; i < one.xs.length; i++) {
+                if (!isNum(one.xs[i]) || !one.columns.some(function (c) { return isNum(c[i]); })) continue;
+                var nth = seen[one.xs[i]] = (seen[one.xs[i]] || 0) + 1, key = one.xs[i] + "#" + nth;      // un nuage a plusieurs points au même x
+                var row = rows[key] || (rows[key] = { x: one.xs[i], nth: nth, v: [] });
+                one.columns.forEach(function (c, k) { row.v[width + k] = c[i]; });
+            }
+            width += one.columns.length;
+        });
+        var all = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return a.x - b.x || a.nth - b.nth; });
+        var kept = all.length <= DATA_ROWS ? all : Array.from({ length: DATA_ROWS }, function (_, i) { return all[Math.round(i * (all.length - 1) / (DATA_ROWS - 1))]; });
+        var fx = o.x.type === "time" ? dateStr : (o.x.fmt || function (v) { return num(v, 2); }), fy = o.y.fmt || function (v) { return num(v, 2); };
+        return { headers: headers, total: all.length, rows: kept.map(function (r) {
+            var cells = [fx(r.x)];
+            for (var j = 0; j < width; j++) cells.push(isNum(r.v[j]) ? fy(r.v[j]) : "—");
+            return cells;
+        }) };
+    }
+    function dataButton(P, o) {
+        var title = o.title || "", b = h("button", { type: "button", class: "ra-png ra-data-btn", "aria-expanded": "false", hidden: true, title: T("ra_data_tip"), "aria-label": T("ra_data_tip") + (title ? " : " + title : ""), text: T("ra_data") });
+        var panel = null;
+        b.addEventListener("click", function () {
+            if (panel) { panel.remove(); panel = null; b.setAttribute("aria-expanded", "false"); return; }
+            var data = chartRows(P, o);
+            var box = table(data.headers, data.rows, { num: data.headers.map(function (_, i) { return i; }).slice(1) });
+            box.querySelector("table").setAttribute("aria-label", title || T("ra_data_tip"));
+            box.classList.add("no-table-tools");
+            box.tabIndex = 0;                                // défile au clavier
+            box.setAttribute("role", "region");
+            box.setAttribute("aria-label", title || T("ra_data_tip"));
+            panel = h("div", { class: "ra-data" }, [data.total > data.rows.length ? info(T("ra_data_thin", { n: data.rows.length, total: int(data.total) })) : null, box]);
+            P.node.appendChild(panel);
+            b.setAttribute("aria-expanded", "true");
+        });
+        return b;
+    }
+
     // ------------------------------------------------------------------ cadre d'un graphique
     /* o : { w, h, m:{l,r,t,b}, x:{type:'time'|'linear'|'band', domain:[a,b], fmt, ticks, label, bands:[…]}, y:{domain:[a,b], fmt, ticks, label, zero}, title } */
     function plot(o) {
@@ -207,9 +284,9 @@
         if (o.y.label) svg.appendChild(s("text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", class: "ra-axis ra-axis-label", transform: "rotate(-90 12 " + (m.t + H - m.b) / 2 + ")", text: o.y.label }));
         var layer = s("g", {});
         svg.appendChild(layer);
-        var P = { svg: svg, layer: layer, X: X, Y: Y, W: W, H: H, m: m, xDomain: xd, yDomain: yd };
+        var P = { svg: svg, layer: layer, X: X, Y: Y, W: W, H: H, m: m, xDomain: xd, yDomain: yd, series: [] };
         P.add = function (n) { if (n) layer.appendChild(n); return n; };
-        P.node = h("div", { class: "ra-chart-wrap" }, [svg, pngButton(svg)]);
+        P.node = h("div", { class: "ra-chart-wrap" }, [svg, pngButton(svg), P.dataButton = dataButton(P, o)]);
         return P;
     }
 
@@ -230,6 +307,7 @@
         o = o || {};
         var d = pathD(P, xs, ys, o.step);
         if (!d) return null;
+        record(P, xs, [ys], o);
         var g = s("g", {});
         if (o.area) {
             var base = P.Y(Math.max(P.yDomain[0], Math.min(P.yDomain[1], o.areaBase === undefined ? 0 : o.areaBase)));
@@ -250,10 +328,12 @@
             n++;
         }
         if (!n) return null;
+        record(P, xs, [lo, hi], o);
         return P.add(s("path", { d: up + dn + "Z", fill: o.color || "var(--brand)", "fill-opacity": o.opacity || 0.16, stroke: "none" }));
     }
     function points(P, xs, ys, o) {
         o = o || {};
+        record(P, xs, [ys], o);
         var g = s("g", {});
         for (var i = 0; i < xs.length; i++) {
             if (!isNum(xs[i]) || !isNum(ys[i])) continue;
@@ -264,6 +344,7 @@
     }
     function bars(P, xs, ys, o) {
         o = o || {};
+        record(P, xs, [ys], o);
         var g = s("g", {}), base = P.Y(Math.max(P.yDomain[0], Math.min(P.yDomain[1], o.base === undefined ? 0 : o.base)));
         var w = o.width || Math.max(2, Math.min(40, (P.W - P.m.l - P.m.r) / Math.max(1, xs.length) * 0.7));
         for (var i = 0; i < xs.length; i++) {
@@ -450,7 +531,7 @@
         inst: inst, instName: instName, instMatch: instMatch,
         T: T, num: num, signed: signed, pct: pct, spct: spct, int: int, pval: pval, isNum: isNum, dateMs: dateMs, dateStr: dateStr, shortDate: shortDate,
         h: h, s: s, showTip: showTip, hideTip: hideTip, hoverTip: hoverTip, linear: linear, niceTicks: niceTicks, timeTicks: timeTicks, extent: extent,
-        plot: plot, line: line, band: band, points: points, bars: bars, hline: hline, vline: vline, xband: xband, yband: yband, hover: hover, brush: brush,
+        plot: plot, chartRows: chartRows, line: line, band: band, points: points, bars: bars, hline: hline, vline: vline, xband: xband, yband: yband, hover: hover, brush: brush,
         kpi: kpi, legend: legend, table: table, heat: heat, note: note, info: info, empty: empty, chip: chip, select: select, segmented: segmented,
         fetchJSON: fetchJSON, qs: qs, clear: clear, noteText: noteText, exportPng: exportPng, CLASS_COLORS: CLASS_COLORS, CAT_COLORS: CAT_COLORS,
     };

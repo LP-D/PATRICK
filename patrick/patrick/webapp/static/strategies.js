@@ -74,8 +74,8 @@
     function toCsv(rows) { return rows.map(function (r) { return r.map(csvCell).join(";"); }).join("\r\n"); }
 
     function tradesCsv(trades) {
-        return toCsv([["symbol", "side", "entry", "entry_price", "exit", "exit_price", "days", "return", "pnl", "costs", "reason"]].concat(trades.map(function (x) {
-            return [x.symbol, x.side, x.entry, x.entry_price, x.exit || "", x.exit_price, x.days, x.return, x.pnl, x.costs, x.reason];
+        return toCsv([["symbol", "side", "entry", "entry_price", "exit", "exit_price", "days", "return", "mfe", "mae", "pnl", "costs", "reason"]].concat(trades.map(function (x) {
+            return [x.symbol, x.side, x.entry, x.entry_price, x.exit || "", x.exit_price, x.days, x.return, x.mfe, x.mae, x.pnl, x.costs, x.reason];
         })));
     }
 
@@ -92,9 +92,10 @@
     function specOf(f) {
         var spec = { name: f.name, symbols: f.symbols.slice(), benchmark: f.benchmark, start: f.start, end: f.end, oos_start: f.oos || null,
                      capital: f.capital, template: f.template, params: f.params, costs: f.costs, execution: f.execution, risk: f.risk,
-                     robustness: { random: f.robustness.random, bootstrap: f.robustness.bootstrap, neighbourhood: !!f.robustness.neighbourhood, grid: null }, allow_yahoo: f.allow_yahoo };
+                     robustness: { random: f.robustness.random, bootstrap: f.robustness.bootstrap, neighbourhood: !!f.robustness.neighbourhood, factors: !!f.robustness.factors, grid: null }, allow_yahoo: f.allow_yahoo };
         if (f.template === "fixed_mix") spec.weights = f.weights;
         if (f.events) spec.events = f.events;
+        if (f.membership && f.membership.length) spec.membership = f.membership;
         if (f.rules) spec.rules = f.rules;
         var sz = {};
         Object.keys(f.sizing || {}).forEach(function (k) { if (f.sizing[k] !== "" && f.sizing[k] !== null && f.sizing[k] !== undefined) sz[k] = f.sizing[k]; });
@@ -147,7 +148,35 @@
         }
         return b.since && b.until ? "between" : (b.since ? "since" : (b.until ? "until" : null));
     }
-    var api = { operandText: operandText, conditionText: conditionText, groupText: groupText, gridMatrix: gridMatrix, signedIntensity: signedIntensity,
+
+    // AF13 : nuage de points en SVG. `points` : {x, y, label, tone} en fractions ; les deux axes contiennent zéro.
+    function scatterSvg(points, o) {
+        var W = o.width || 640, H = o.height || 320, L = 52, R = 12, T = 12, B = 44;
+        var xs = points.map(function (p) { return p.x; }).concat([0]), ys = points.map(function (p) { return p.y; }).concat([0]);
+        var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+        var px = (x1 - x0 || 0.01) * 0.04, py = (y1 - y0 || 0.01) * 0.06;
+        x0 -= px; x1 += px; y0 -= py; y1 += py;
+        function X(v) { return (L + (v - x0) / (x1 - x0) * (W - L - R)).toFixed(1); }
+        function Y(v) { return (T + (y1 - v) / (y1 - y0) * (H - T - B)).toFixed(1); }
+        function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+        var out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + H + '" class="pl-scatter" role="img" aria-label="' + esc(o.title) + '">'];
+        for (var i = 0; i <= 4; i++) {
+            var xv = x0 + (x1 - x0) * i / 4, yv = y0 + (y1 - y0) * i / 4;
+            out.push('<line class="pl-sc-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(yv) + '" y2="' + Y(yv) + '"/>');
+            out.push('<text class="pl-sc-tick" x="' + (L - 6) + '" y="' + Y(yv) + '" text-anchor="end" dominant-baseline="middle">' + esc(o.fmt(yv)) + "</text>");
+            out.push('<text class="pl-sc-tick" x="' + X(xv) + '" y="' + (H - B + 16) + '" text-anchor="' + (i === 4 ? "end" : "middle") + '">' + esc(o.fmt(xv)) + "</text>");
+        }
+        out.push('<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="var(--text-3)"/>');
+        out.push('<text class="pl-sc-tick" x="' + (L + (W - L - R) / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(o.xLabel) + "</text>");
+        points.forEach(function (p) {
+            // forme et couleur : rond = gagnante, croix = perdante
+            var c = 'stroke="var(' + (p.y > 0 ? "--pos" : "--neg") + ')" ', x = parseFloat(X(p.x)), y = parseFloat(Y(p.y));
+            out.push(p.y > 0 ? '<circle ' + c + 'fill="none" stroke-width="1.5" cx="' + x + '" cy="' + y + '" r="3.5"><title>' + esc(p.label) + "</title></circle>"
+                : "<path " + c + 'stroke-width="1.5" d="M' + (x - 3) + " " + (y - 3) + "l6 6m0-6l-6 6\"><title>" + esc(p.label) + "</title></path>");
+        });
+        return out.join("") + "</svg>";
+    }
+    var api = { scatterSvg: scatterSvg, operandText: operandText, conditionText: conditionText, groupText: groupText, gridMatrix: gridMatrix, signedIntensity: signedIntensity,
                 toCsv: toCsv, tradesCsv: tradesCsv, parseSymbols: parseSymbols, specOf: specOf, verdictTone: verdictTone, checkTone: checkTone, rebase: rebase,
                 shown: shown, drawnShare: drawnShare, isOnGrid: isOnGrid, sameValue: sameValue, partialBenchmark: partialBenchmark };
     if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
@@ -182,6 +211,7 @@
 
     function h(tag, attrs, children) {
         var el = doc.createElement(tag);
+        if (tag === "th" && !(attrs && attrs.scope)) el.setAttribute("scope", "col");
         Object.keys(attrs || {}).forEach(function (k) {
             var v = attrs[k];
             if (v === null || v === undefined || v === false) return;
@@ -200,6 +230,10 @@
     function foldExplanations(pane) {
         if (root.PatrickHelp) Array.prototype.forEach.call(pane.querySelectorAll("[data-st-explain]"), function (el) { root.PatrickHelp.scan(el); });
     }
+    function table(title, head, rows, cls) {
+        return h("div", { class: "table-scroll" }, [h("table", { class: "data-table" + (cls ? " " + cls : ""), "aria-label": title }, [h("thead", {}, [head]), h("tbody", {}, rows)])]);
+    }
+    function cells(tag, list, firstNumeric) { return h("tr", {}, list.map(function (c, i) { return h(tag, { class: i >= firstNumeric ? "n" : "", text: c }); })); }
     function clear(el) { el.textContent = ""; return el; }
     function badge(text, tone) { return h("span", { class: "status-badge status-" + tone, text: text }); }
 
@@ -230,11 +264,11 @@
         return { name: t("st_default_name"), symbols: ["SPY"], benchmark: "", start: yearsAgo(20), end: today(), oos: yearsAgo(5), capital: 10000,
                  template: "sma_cross", params: {}, weights: {}, events: { source: "earnings", dates: "" }, risk: {}, sizing: {}, decision: "", rebalance: "",
                  costs: { commission: 0.10, min_fee: 1, fixed: 0, slippage: 5, borrow: 1, cash_rate: 2, financing_spread: 1 },
-                 execution: { lag: 1, at: "close" }, robustness: { random: true, bootstrap: true, neighbourhood: false, grid: { x: { param: "", min: "", max: "", steps: 6 }, y: { param: "", min: "", max: "", steps: 5 } } },
-                 allow_yahoo: true, rules: null };
+                 execution: { lag: 1, at: "close" }, robustness: { random: true, bootstrap: true, neighbourhood: false, factors: false, grid: { x: { param: "", min: "", max: "", steps: 6 }, y: { param: "", min: "", max: "", steps: 5 } } },
+                 allow_yahoo: true, membership: [], rules: null };
     }
 
-    var state = { catalog: null, assets: [], form: defaultForm(), pricesFile: null, eventsFile: null, inspect: null, runs: [], result: null, runId: null,
+    var state = { catalog: null, assets: [], form: defaultForm(), pricesFile: null, eventsFile: null, inspect: null, runs: [], library: [], membersNote: "", overlay: null, result: null, runId: null,
                   tab: "perf", compare: [], timer: null, logScale: false, tradeFilter: "", tradeSort: "entry", notice: "", rulesOpen: false };
     try {
         var saved = JSON.parse(root.localStorage.getItem(STORE_KEY) || "null");
@@ -314,11 +348,31 @@
             h("div", { class: "st-row" }, [input, h("button", { type: "button", class: "btn-secondary", text: t("st_add"), onclick: add })]), baskets,
             h("div", { class: "st-row st-file" }, [h("span", { class: "st-label", text: t("st_prices_file") }), file, fileStatus, yahoo]), hint(t("st_prices_hint")), inspectBox,
             h("div", { class: "st-row st-wrap" }, [dateInput("start", t("st_start")), dateInput("end", t("st_end")), dateInput("oos", t("st_oos")), quick]),
-            hint(t("st_oos_hint")),
+            hint(t("st_oos_hint")), membersRow(),
             h("div", { class: "st-row st-wrap" }, [
                 h("label", { class: "st-field" }, [h("span", { text: t("st_capital") }), h("input", { type: "number", class: "st-input st-narrow", min: "100", step: "1000", value: String(f.capital), onchange: function (e) { f.capital = parseFloat(e.target.value) || 10000; remember(); } })]),
                 h("label", { class: "st-field" }, [h("span", { text: t("st_benchmark") }), bench]),
                 bench.value === "__custom__" ? h("label", { class: "st-field" }, [h("span", { text: t("st_bench_symbol") }), benchInput]) : null])]);
+    }
+
+    // IM14 : composition datée (fichier symbole / entrée / sortie). Rien n'est deviné : sans fichier, l'univers est le même à toutes les dates.
+    function membersRow() {
+        var f = state.form, rows = f.membership || [];
+        var symbols = Array.from(new Set(rows.map(function (r) { return r.symbol; })));
+        var absent = symbols.filter(function (s) { return f.symbols.indexOf(s) < 0; });
+        var file = h("input", { type: "file", accept: ".csv,.txt,.tsv,.xlsx,.xls,.ods", "aria-label": t("st_members_file"), onchange: function (e) {
+            var fl = e.target.files[0]; if (!fl) return;
+            var body = new FormData(); body.append("members_file", fl, fl.name);
+            call("POST", "/api/strategies/members", body, true).then(function (res) { f.membership = res.rows; state.membersNote = ""; remember(); renderForm(); })
+                .catch(function (err) { state.membersNote = err.message; renderForm(); });
+        } });
+        return h("div", {}, [h("div", { class: "st-row st-file" }, [h("span", { class: "st-label", text: t("st_members_file") }), file,
+            rows.length ? h("span", { text: t("st_members_line", { n: symbols.length, r: rows.length }) }) : null,
+            absent.length ? h("button", { type: "button", class: "btn-secondary st-small", text: t("st_members_add", { n: Math.min(absent.length, 60) }), onclick: function () {
+                f.symbols = f.symbols.concat(absent.slice(0, 60)); remember(); renderForm();
+            } }) : null,
+            rows.length ? h("button", { type: "button", class: "btn-secondary st-small", text: t("st_members_clear"), onclick: function () { f.membership = []; remember(); renderForm(); } }) : null]),
+            state.membersNote ? h("p", { class: "st-error", text: state.membersNote }) : null, hint(t("st_members_hint"))]);
     }
 
     // ------------------------------------------------------------------ formulaire : modèle et paramètres
@@ -565,6 +619,7 @@
             h("div", { class: "st-row st-wrap" }, [
                 h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.random, onchange: function (e) { r.random = e.target.checked; remember(); } }), t("st_rob_random")]),
                 h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.bootstrap, onchange: function (e) { r.bootstrap = e.target.checked; remember(); } }), t("st_rob_bootstrap")]),
+                h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: !!r.factors, onchange: function (e) { r.factors = e.target.checked; remember(); } }), t("st_rob_factors")]),
                 numeric.length && !f.rules ? h("label", { class: "st-check" }, [h("input", { type: "checkbox", checked: r.neighbourhood, onchange: function (e) { r.neighbourhood = e.target.checked; remember(); } }), t("st_rob_neighbourhood")]) : null]),
             numeric.length && !f.rules ? axis("x") : hint(t("st_grid_unavailable")), numeric.length && !f.rules && r.grid.x.param ? axis("y") : null,
             hint(t("st_robust_hint"))]);
@@ -584,6 +639,11 @@
             call("POST", "/api/strategies/run", body, true).then(function (job) { poll(job.id, bar, status, button); })
                 .catch(function (e) { button.disabled = false; bar.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
         } });
+        var stop = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_stop"), hidden: true, onclick: function () {
+            stop.disabled = true; state.stopping = true; status.textContent = t("st_stopping");
+            call("DELETE", "/api/strategies/jobs/" + stop.getAttribute("data-job")).catch(function () { stop.disabled = false; state.stopping = false; });
+        } });
+        button.stButton = stop;
         var name = h("input", { type: "text", class: "st-input st-grow", value: state.form.name, "aria-label": t("st_name"), onchange: function (e) { state.form.name = e.target.value; remember(); } });
         var exportBtn = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_export_spec"), onclick: function () { download("strategie.json", JSON.stringify(specOf(state.form), null, 1), "application/json"); } });
         var importBtn = h("label", { class: "btn-secondary st-small st-file-btn" }, [t("st_import_spec"), h("input", { type: "file", accept: ".json", hidden: true, onchange: function (e) {
@@ -591,7 +651,54 @@
             fl.text().then(function (txt) { loadSpec(JSON.parse(txt)); }).catch(function () { status.textContent = t("st_bad_spec"); });
         } })]);
         return h("div", { class: "st-run" }, [h("div", { class: "st-row" }, [h("span", { class: "st-label", text: t("st_name") }), name, exportBtn, importBtn]),
-            h("div", { class: "st-row" }, [button, bar, status])]);
+            h("div", { class: "st-row" }, [button, stop, bar, status]), libraryBlock()]);
+    }
+
+    // IM13 : bibliothèque de stratégies nommées. Enregistrer sous un nom déjà pris ajoute une version.
+    function saveToLibrary(spec, runId, say) {
+        var name = root.prompt(t("st_lib_name"), spec.name || "");
+        if (!name) return;
+        call("POST", "/api/strategies/library", { name: name, spec: spec, run_id: runId || null })
+            .then(function (res) { return loadLibrary().then(function () { say(t(res.added ? "st_lib_saved" : "st_lib_same", { n: name, v: res.v })); }); })
+            .catch(function (e) { say(t("st_failed", { e: e.message })); });
+    }
+    function loadLibrary() {
+        return call("GET", "/api/strategies/library").then(function (list) { state.library = list; drawLibrary(); }).catch(function (e) { state.library = []; drawLibrary(e.message); });
+    }
+    function libraryBlock() {
+        var status = h("span", { class: "hint", role: "status", "aria-live": "polite" });
+        els.library = h("div", {});
+        root.setTimeout(drawLibrary, 0);
+        return h("details", { class: "st-more", open: state.libraryOpen ? "" : null, ontoggle: function (e) { state.libraryOpen = e.target.open; } }, [h("summary", { text: t("st_lib_h") }),
+            h("div", { class: "st-row" }, [h("button", { type: "button", class: "btn-secondary st-small", text: t("st_lib_save"), onclick: function () {
+                state.libraryOpen = true; saveToLibrary(specOf(state.form), null, function (m) { status.textContent = m; });
+            } }), status]), hint(t("st_lib_hint")), els.library]);
+    }
+    function drawLibrary(error) {
+        if (!els.library) return;
+        clear(els.library);
+        if (error) { els.library.appendChild(h("p", { class: "st-error", text: error })); return; }
+        if (!state.library.length) { els.library.appendChild(hint(t("st_lib_empty"))); return; }
+        els.library.appendChild(table(t("st_lib_h"), cells("th", [t("st_lib_col_name"), t("st_lib_col_version"), ""], 9), state.library.map(function (s) {
+            var pick = h("select", { class: "st-input", "aria-label": t("st_lib_col_version") + " " + s.name }, s.versions.slice().reverse().map(function (v) {
+                return h("option", { value: v.v, text: "v" + v.v + " · " + v.at.slice(0, 10) + (v.run_id ? " · " + t("st_lib_with_run") : "") });
+            }));
+            var runs = s.versions.filter(function (v) { return v.run_id && state.runs.some(function (x) { return x.id === v.run_id; }); }).slice(-3).map(function (v) { return v.run_id; });
+            return h("tr", {}, [h("th", { scope: "row", text: s.name }), h("td", {}, [pick]), h("td", { class: "st-actions" }, [
+                h("button", { type: "button", class: "btn-secondary st-small", text: t("st_lib_load"), onclick: function () {
+                    call("GET", "/api/strategies/library/" + s.id + "?v=" + pick.value).then(function (x) { loadSpec(Object.assign({}, x.spec, { name: s.name })); });
+                } }),
+                runs.length > 1 ? h("button", { type: "button", class: "btn-secondary st-small", text: t("st_lib_compare", { n: runs.length }), onclick: function () { overlay(runs); } }) : null,
+                h("button", { type: "button", class: "btn-secondary st-small", title: t("st_delete"), "aria-label": t("st_delete") + " " + s.name, text: "✕", onclick: function () {
+                    if (root.confirm(t("st_lib_delete_confirm", { n: s.name, v: s.versions.length }))) call("DELETE", "/api/strategies/library/" + s.id).then(loadLibrary);
+                } })])]);
+        })));
+    }
+    // AF14 : études superposées sur leurs dates communes, calculées par le serveur.
+    function overlay(ids) {
+        call("GET", "/api/strategies/compare?ids=" + ids.map(encodeURIComponent).join(",")).then(function (o) { state.overlay = o; }, function (e) { state.overlay = { error: e.message }; })
+            .then(function () { state.compare = ids.slice(); state.tab = "compare"; if (!state.result) return loadRun(ids[0], true); renderResult(); })
+            .then(function () { root.scrollTo({ top: els.result.offsetTop - 10, behavior: "smooth" }); });
     }
 
     function loadSpec(spec) {
@@ -599,12 +706,12 @@
             name: spec.name || t("st_default_name"), symbols: spec.symbols || [], benchmark: spec.benchmark && spec.benchmark !== (spec.symbols || [])[0] ? spec.benchmark : "",
             start: spec.start, end: spec.end, oos: spec.oos_start || "", capital: spec.capital || 10000, template: spec.template || "custom", params: spec.params || {},
             weights: spec.weights || {}, events: spec.events || { source: "earnings", dates: "" }, rules: spec.rules || null, decision: spec.decision || "", rebalance: spec.rebalance || "",
-            allow_yahoo: spec.allow_yahoo !== false });
+            allow_yahoo: spec.allow_yahoo !== false, membership: spec.membership || [] });
         if (spec.costs) f.costs = Object.assign(f.costs, spec.costs);
         if (spec.execution) f.execution = Object.assign(f.execution, spec.execution);
         if (spec.risk) Object.keys(spec.risk).forEach(function (k) { if (spec.risk[k] !== null) f.risk[k] = spec.risk[k]; });
         if (spec.sizing) f.sizing = Object.assign({}, spec.sizing);
-        if (spec.robustness) { f.robustness.random = spec.robustness.random !== false; f.robustness.bootstrap = spec.robustness.bootstrap !== false; f.robustness.neighbourhood = !!spec.robustness.neighbourhood; if (spec.robustness.grid) f.robustness.grid = Object.assign(f.robustness.grid, spec.robustness.grid); }
+        if (spec.robustness) { f.robustness.random = spec.robustness.random !== false; f.robustness.bootstrap = spec.robustness.bootstrap !== false; f.robustness.neighbourhood = !!spec.robustness.neighbourhood; f.robustness.factors = !!spec.robustness.factors; if (spec.robustness.grid) f.robustness.grid = Object.assign(f.robustness.grid, spec.robustness.grid); }
         if (!tplMeta(f.template)) f.template = "custom";
         state.form = f; remember(); renderForm();
         root.scrollTo({ top: appEl.offsetTop, behavior: "smooth" });
@@ -618,15 +725,18 @@
 
     function poll(jobId, bar, status, button) {
         root.clearTimeout(state.timer);
+        var stop = button.stButton;
+        if (stop.getAttribute("data-job") !== jobId) { stop.setAttribute("data-job", jobId); stop.hidden = false; stop.disabled = false; state.stopping = false; }
         call("GET", "/api/strategies/jobs/" + jobId).then(function (job) {
             bar.value = job.fraction || 0;
-            status.textContent = (job.message || t("st_running")) + " · " + Math.round(job.elapsed) + " s";
+            status.textContent = (state.stopping ? t("st_stopping") : (job.message || t("st_running"))) + " · " + Math.round(job.elapsed) + " s";
+            if (job.partial && job.status === "running" && state.partialOf !== jobId) { state.partialOf = jobId; loadPartial(jobId); }
             if (job.status === "running") { state.timer = root.setTimeout(function () { poll(jobId, bar, status, button); }, 800); return; }
-            button.disabled = false; bar.hidden = true;
-            if (job.status === "error") { status.textContent = t("st_failed", { e: job.error }); return; }
-            status.textContent = t("st_done", { s: Math.round(job.elapsed) });
-            return loadRun(job.run_id).then(loadRuns);
-        }).catch(function (e) { button.disabled = false; bar.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
+            button.disabled = false; bar.hidden = true; stop.hidden = true;
+            if (job.status === "error") { if (state.result && state.result.partial) { state.result.partial = "stopped"; renderResult(); } status.textContent = t("st_failed", { e: job.error }); return; }
+            status.textContent = t(job.reused ? "st_reused" : "st_done", { s: Math.round(job.elapsed) });
+            return loadRun(job.run_id, !!(state.result && state.result.partial)).then(loadRuns);
+        }).catch(function (e) { button.disabled = false; bar.hidden = true; stop.hidden = true; status.textContent = t("st_failed", { e: e.message }); });
     }
 
     function renderForm() {
@@ -649,8 +759,17 @@
             if (!quiet) root.scrollTo({ top: els.result.offsetTop - 10, behavior: "smooth" });
         });
     }
+    // RA7 : premiers résultats, avant les épreuves de robustesse. Une étude déjà finie répond 404 : le résultat complet arrive de toute façon.
+    function loadPartial(jobId) {
+        call("GET", "/api/strategies/jobs/" + jobId + "/partial").then(function (r) {
+            if (state.partialOf !== jobId || (state.result && state.result.fingerprint === r.fingerprint && !state.result.partial)) return;
+            state.result = r; state.runId = null;
+            if (state.tab === "compare") state.tab = "perf";
+            renderResult(); root.scrollTo({ top: els.result.offsetTop - 10, behavior: "smooth" });
+        }).catch(function () { /* étude déjà finie */ });
+    }
     function loadRuns() {
-        return call("GET", "/api/strategies/runs").then(function (list) { state.runs = list; renderHistory(); }).catch(function () { /* historique indisponible */ });
+        return call("GET", "/api/strategies/runs").then(function (list) { state.runs = list; renderHistory(); drawLibrary(); }).catch(function () { /* historique indisponible */ });
     }
 
     function kpi(label, value, sub, tone) {
@@ -659,6 +778,7 @@
 
     function verdictBlock(r) {
         var v = r.verdict;
+        if (r.partial) return h("p", { class: "st-row", role: "status" }, [badge(t("st_partial_badge"), "warning"), h("span", { text: t(r.partial === "stopped" ? "st_partial_stopped" : "st_partial_line") })]);
         return h("div", { class: "st-verdict st-verdict-" + verdictTone(v.state) }, [
             h("div", { class: "st-verdict-h" }, [badge(t("st_v_" + v.state), verdictTone(v.state)), h("span", { text: t("st_v_" + v.state + "_d") })]),
             h("ul", { class: "st-checks" }, v.checks.map(function (c) {
@@ -735,11 +855,54 @@
             h("div", { class: "st-pane-h" }, [h("h3", { text: t("st_equity_h") }), logToggle]), eqHost, hint(t("st_equity_hint", { c: money(cap) })),
             se.equity_gross ? hint(t("st_before_costs_line", { g: money(se.equity_gross[se.equity_gross.length - 1]), n: money(se.equity[se.equity.length - 1]),
                 c: money(se.equity_gross[se.equity_gross.length - 1] - se.equity[se.equity.length - 1]) })) : null,
-            h("h3", { text: t("st_dd_h") }), ddHost,
+            h("h3", { text: t("st_dd_h") }), ddHost].concat(decompositionParts(r), [
             h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_annual_h") }), annHost]), h("div", {}, [h("h3", { text: t("st_exposure_h") }), expHost])]),
             h("h3", { text: t("st_monthly_h") }), monthlyTable(r.periodic),
             rollHost ? h("h3", { text: t("st_rolling_h") }) : null, rollHost,
-            allocHost ? h("h3", { text: t("st_alloc_h") }) : null, allocHost, allocHost && al.other.some(function (v) { return v > 0.001; }) ? hint(t("st_alloc_other")) : null]);
+            allocHost ? h("h3", { text: t("st_alloc_h") }) : null, allocHost, allocHost && al.other.some(function (v) { return v > 0.001; }) ? hint(t("st_alloc_other")) : null]));
+    }
+
+    // QT14 : quatre termes dont la somme est le rendement moyen
+    function decompositionParts(r) {
+        var d = r.decomposition, out = [h("h3", { text: t("st_dec_h") }), explain(t("st_dec_hint"))];
+        if (!d) return out.concat([hint(t("st_not_computed"))]);
+        return out.concat([table(t("st_dec_h"), cells("th", [t("st_dec_col"), t("st_dec_col_v")], 1), ["market", "timing", "cash", "costs", "total"].map(function (k) {
+            return h("tr", {}, [h("th", { scope: "row", text: t("st_dec_" + k, { x: pct(d.exposure, 0) }) }), h("td", { class: "n" + (k === "total" ? " st-year-total" : ""), text: pct(d[k], 2) })]);
+        })), d.compounded === null ? null : hint(t("st_dec_line", { t: pct(d.total, 2), c: pct(d.compounded, 2), v: t("st_points", { v: fmt(d.compounding * 100, 2) }) }))]);
+    }
+
+    // AM12 : résultats par régime
+    function regimeParts(r) {
+        var g = r.regimes, out = [h("h3", { text: t("st_reg_h") }), explain(t("st_reg_hint"))];
+        if (!g) return out.concat([hint(t("st_not_computed"))]);
+        var few = t("st_reg_few", { n: g.min_days });
+        return out.concat([table(t("st_reg_h"), cells("th", [t("st_reg_col"), t("st_col_days"), t("st_reg_annual"), t("st_bench"), t("st_r_vol"), t("st_reg_sharpe"), t("st_reg_share")], 1), g.rows.map(function (x) {
+            var v = x.enough ? [pct(x.annual), pct(x.bench_annual), pct(x.vol), num(x.sharpe) + (x.se === null ? "" : " ± " + num(2 * x.se)), pct(x.share_of_return, 0)] : [few, "—", "—", "—", "—"];
+            return h("tr", {}, [h("th", { scope: "row", text: t("st_reg_" + x.key) }), h("td", { class: "n", text: fmt(x.days, 0) })].concat(v.map(function (c) { return h("td", { class: "n", text: c }); })));
+        })), hint(t("st_reg_line", { r: g.reference === "__EQUAL__" ? t("st_bench_equal") : g.reference, u: fmt(g.unknown, 0) }))]);
+    }
+
+    // QT12 : alpha et bêtas
+    function factorParts(r) {
+        var f = r.factors, out = [h("h3", { text: t("st_fac_h") }), explain(t("st_fac_hint"))];
+        if (!f) return out.concat([hint(t(f === undefined ? "st_not_computed" : "st_fac_off"))]);
+        if (!f.available) return out.concat([hint(t("st_fac_no_" + f.reason, { s: (f.missing || []).join(", "), n: f.n, m: f.needed }))]);
+        return out.concat([table(t("st_fac_h"), cells("th", ["", t("st_fac_value"), t("st_fac_ci"), t("st_fac_t")], 1), [f.alpha].concat(f.betas).map(function (x) {
+            var show = x.key === "alpha" ? pct : num;
+            return h("tr", {}, [h("th", { scope: "row", text: t("st_fac_" + (x.key === "value" ? "value_beta" : x.key)) }), h("td", { class: "n", text: show(x.value) }), h("td", { class: "n", text: show(x.low) + " ; " + show(x.high) }), h("td", { class: "n", text: num(x.t) })]);
+        })), hint(t(f.alpha.low > 0 || f.alpha.high < 0 ? "st_fac_yes" : "st_fac_no")), hint(t("st_fac_line", { r: pct(f.r2, 0), n: f.n, a: f.start, b: f.end }))]);
+    }
+
+    // IM12 et AF13 : pire moment et meilleur moment de chaque opération
+    function excursionParts(r) {
+        var done = r.trades.filter(function (x) { return x.exit && x.mae !== null && x.mae !== undefined && x.return !== null; }), e = r.excursions;
+        var out = [h("h3", { text: t("st_exc_h") }), explain(t("st_exc_hint"))];
+        if ((r.version || 0) < 6) return out.concat([hint(t("st_not_computed"))]);
+        if (!done.length) return out.concat([hint(t("st_exc_none"))]);
+        var host = h("div", { class: "pl-scatter-box" });
+        host.innerHTML = scatterSvg(done.map(function (x) { return { x: x.mae, y: x.return, label: x.symbol + " · " + x.entry + " → " + x.exit + " · " + pct(x.mae) + " / " + pct(x.return) }; }),
+            { width: Math.max(260, Math.min(720, els.resultBody.clientWidth - 8)), height: 300, title: t("st_exc_h"), xLabel: t("st_exc_x"), fmt: function (v) { return pct(v, 0); } });
+        return out.concat([hint(t("st_exc_axes")), host, e ? hint(t("st_exc_line", { w: pct(e.mae_winners), l: pct(e.mae_losers), g: pct(e.mfe_losers), k: pct(e.kept, 0) })) : null]);
     }
 
     function monthlyTable(p) {
@@ -749,12 +912,12 @@
         var lo = all.length ? Math.min.apply(null, all) : 0, hi = all.length ? Math.max.apply(null, all) : 0;
         var head = h("tr", {}, [h("th", { text: t("st_year") })].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (m) { return h("th", { class: "n", text: t("st_m" + m) }); })).concat([h("th", { class: "n", text: t("st_year_total") })]));
         var rows = years.map(function (y) {
-            return h("tr", {}, [h("th", { text: y })].concat(p.monthly[y].map(function (v) {
+            return h("tr", {}, [h("th", { scope: "row", text: y })].concat(p.monthly[y].map(function (v) {
                 var k = signedIntensity(v, lo, hi);
                 return h("td", { class: "n st-heat", style: "--heat:" + Math.round(Math.abs(k) * 70) + "%;--heat-col:var(" + (k >= 0 ? "--pos" : "--neg") + ")", text: v === null ? "" : fmt(v * 100, 1) });
             })).concat([h("td", { class: "n st-year-total", text: pct(p.annual[y]) })]));
         });
-        return h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-monthly" }, [h("thead", {}, [head]), h("tbody", {}, rows)])]);
+        return h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-monthly", "aria-label": t("st_monthly_h") }, [h("thead", {}, [head]), h("tbody", {}, rows)])]);
     }
 
     function tradesTab(r) {
@@ -795,13 +958,14 @@
             if (key === "entry") return va < vb ? 1 : -1;
             return (vb === null ? -Infinity : vb) - (va === null ? -Infinity : va);
         });
-        function th(k, label, cls) { return h("th", { class: (cls || "") + " st-sort" + (key === k ? " is-on" : ""), tabindex: "0", text: label, onclick: function () { state.tradeSort = k; renderResult(); } }); }
+        function th(k, label, cls) { return h("th", { class: (cls || "") + " st-sort" + (key === k ? " is-on" : ""), tabindex: "0", "aria-sort": key === k ? (k === "entry" || typeof (list[0] || {})[k] === "number" ? "descending" : "other") : null, text: label,
+            onclick: function () { state.tradeSort = k; renderResult(); }, onkeydown: function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.tradeSort = k; renderResult(); } } }); }
         var head = h("tr", {}, [th("symbol", t("st_col_symbol")), th("side", t("st_col_side")), th("entry", t("st_col_entry")), h("th", { text: t("st_col_exit") }),
-            th("days", t("st_col_days"), "n"), th("return", t("st_col_return"), "n"), th("pnl", t("st_col_pnl"), "n"), th("costs", t("st_col_costs"), "n"), h("th", { text: t("st_col_reason") })]);
+            th("days", t("st_col_days"), "n"), th("return", t("st_col_return"), "n"), th("mfe", t("st_col_mfe"), "n"), th("mae", t("st_col_mae"), "n"), th("pnl", t("st_col_pnl"), "n"), th("costs", t("st_col_costs"), "n"), h("th", { text: t("st_col_reason") })]);
         var rows = list.slice(0, 500).map(function (x) {
             return h("tr", {}, [h("td", { text: x.symbol }), h("td", { text: x.side > 0 ? t("st_long") : t("st_short") }), h("td", { text: x.entry + " · " + fmt(x.entry_price, 2) }),
                 h("td", { text: (x.exit || t("st_open")) + " · " + fmt(x.exit_price, 2) }), h("td", { class: "n", text: fmt(x.days, 0) }),
-                h("td", { class: "n " + (x.return >= 0 ? "pos" : "neg"), text: pct(x.return, 2) }), h("td", { class: "n " + (x.pnl >= 0 ? "pos" : "neg"), text: money(x.pnl) }),
+                h("td", { class: "n " + (x.return >= 0 ? "pos" : "neg"), text: pct(x.return, 2) }), h("td", { class: "n", text: pct(x.mfe) }), h("td", { class: "n", text: pct(x.mae) }), h("td", { class: "n " + (x.pnl >= 0 ? "pos" : "neg"), text: money(x.pnl) }),
                 h("td", { class: "n", text: money(x.costs) }), h("td", { text: x.reason })]);
         });
         var csv = h("button", { type: "button", class: "btn-secondary st-small", text: t("st_export_trades"), onclick: function () { download("operations.csv", tradesCsv(r.trades)); } });
@@ -811,13 +975,13 @@
             cHost ? h("h3", { text: t("st_contrib_h") }) : null, cHost,
             td ? h("div", { class: "st-two" }, [h("div", {}, [h("h3", { text: t("st_tdist_h") }), distHost]), h("div", {}, [h("h3", { text: t("st_qq_h") }), qqHost])]) : null,
             td ? hint(t("st_tdist_line", { n: fmt(td.n, 0), s: num(td.skew), k: num(td.excess_kurtosis), p: td.jarque_bera_p === null ? "—" : num(td.jarque_bera_p, 3),
-                q: pct(td.share_beyond_3sd, 1) })) : null,
+                q: pct(td.share_beyond_3sd, 1) })) : null].concat(excursionParts(r), [
             h("div", { class: "st-pane-h" }, [h("h3", { text: t("st_trades_h", { n: r.trades_total }) }), filter, csv]),
             r.trades_total > r.trades.length ? hint(t("st_trades_cut", { n: r.trades.length })) : null,
-            h("div", { class: "table-scroll st-trades" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, rows)])]),
+            h("div", { class: "table-scroll st-trades" }, [h("table", { class: "data-table", "aria-label": t("st_trades_h", { n: r.trades_total }) }, [h("thead", {}, [head]), h("tbody", {}, rows)])]),
             list.length > 500 ? hint(t("st_trades_more", { n: list.length - 500 })) : null,
             h("h3", { text: t("st_costs_year_h") }),
-            h("p", { class: "hint", text: Object.keys(byYear).map(function (y) { return y + " : " + money(byYear[y]); }).join(" · ") || "—" })]));
+            h("p", { class: "hint", text: Object.keys(byYear).map(function (y) { return y + " : " + money(byYear[y]); }).join(" · ") || "—" })])));
     }
 
     function riskTab(r) {
@@ -839,17 +1003,38 @@
             ["st_vs_te", pct(vs.tracking_error)], ["st_vs_ir", num(vs.information_ratio)], ["st_vs_up", pct(vs.up_capture, 0)], ["st_vs_down", pct(vs.down_capture, 0)]].reduce(function (acc, x) {
             return acc.concat([h("dt", { text: t(x[0]) }), h("dd", { text: x[1] })]);
         }, [])) : null;
-        var dd = h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [t("st_dd_start"), t("st_dd_trough"), t("st_dd_end"), t("st_dd_depth"), t("st_dd_days")].map(function (c, i) { return h("th", { class: i > 2 ? "n" : "", text: c }); }))]),
+        var dd = h("table", { class: "data-table", "aria-label": t("st_dd_table_h") }, [h("thead", {}, [h("tr", {}, [t("st_dd_start"), t("st_dd_trough"), t("st_dd_end"), t("st_dd_depth"), t("st_dd_days")].map(function (c, i) { return h("th", { class: i > 2 ? "n" : "", text: c }); }))]),
             h("tbody", {}, r.drawdowns.map(function (d) {
                 return h("tr", {}, [h("td", { text: d.start }), h("td", { text: d.trough }), h("td", { text: d.end || t("st_not_recovered") }), h("td", { class: "n neg", text: pct(d.depth) }), h("td", { class: "n", text: fmt(d.days_total, 0) })]);
             }))]);
-        var uni = h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [t("st_col_symbol"), t("st_col_first"), t("st_col_last"), t("st_col_source")].map(function (c) { return h("th", { text: c }); }))]),
+        var uni = h("table", { class: "data-table", "aria-label": t("st_universe_used") }, [h("thead", {}, [h("tr", {}, [t("st_col_symbol"), t("st_col_first"), t("st_col_last"), t("st_col_source")].map(function (c) { return h("th", { text: c }); }))]),
             h("tbody", {}, r.universe.map(function (u) { return h("tr", {}, [h("td", { text: u.symbol }), h("td", { text: u.first }), h("td", { text: u.last }), h("td", { text: u.source })]); }))]);
-        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_risk_h") }), explain(t("st_ulcer_hint")), h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [head]), h("tbody", {}, body)])]),
-            vsList ? h("h3", { text: t("st_vs_h") }) : null, vsList, vsList ? hint(t("st_vs_hint")) : null,
+        return h("div", { class: "st-pane" }, [h("h3", { text: t("st_risk_h") }), explain(t("st_ulcer_hint")), h("div", { class: "table-scroll" }, [h("table", { class: "data-table", "aria-label": t("st_risk_h") }, [h("thead", {}, [head]), h("tbody", {}, body)])]),
+            vsList ? h("h3", { text: t("st_vs_h") }) : null, vsList, vsList ? hint(t("st_vs_hint")) : null].concat(regimeParts(r), factorParts(r), [
             h("h3", { text: t("st_dd_table_h") }), h("div", { class: "table-scroll" }, [dd]),
-            h("h3", { text: t("st_universe_used") }), h("div", { class: "table-scroll" }, [uni]),
-            r.missing.length ? h("p", { class: "st-error", text: t("st_missing", { s: r.missing.join(", ") }) }) : null]);
+            h("h3", { text: t("st_universe_used") }), h("div", { class: "table-scroll" }, [uni]), compositionLine(r),
+            r.missing.length ? h("p", { class: "st-error", text: t("st_missing", { s: r.missing.join(", ") }) }) : null]));
+    }
+
+    function compositionLine(r) {
+        var c = r.composition;
+        if (!c) return null;
+        return h("div", {}, [hint(t("st_comp_line", { m: c.members, a: fmt(c.average, 0), u: pct(c.uncovered, 0) })),
+            compositionList("st_comp_unasked", c.not_requested), compositionList("st_comp_absent", c.without_prices)]);
+    }
+    function compositionList(key, list) {
+        return list.length ? hint(t(key, { n: list.length, s: list.slice(0, 20).join(", ") + (list.length > 20 ? "…" : "") })) : null;
+    }
+
+    // QT13 : mêmes poids, instruments tirés au hasard
+    function picksParts(r) {
+        var p = r.robustness.picks, out = [h("h3", { text: t("st_pick_h") }), explain(t("st_pick_hint"))];
+        if (!p) return out.concat([hint(t(p === undefined ? "st_not_computed" : (r.composition ? "st_pick_dated" : "st_pick_off")))]);
+        if (!p.available) return out.concat([hint(t("st_pick_no_" + p.reason, { n: p.n_instruments, m: p.needed }))]);
+        var centers = p.hist.edges.slice(0, -1).map(function (e, i) { return (e + p.hist.edges[i + 1]) / 2; });
+        return out.concat([paint(chartBox(t("st_pick_h")), { type: "bar", values: p.hist.counts, labels: centers.map(function (c) { return num(c); }), strong: centers.map(function (c) { return c >= p.actual; }), height: 180,
+            color: function () { return "--text-3"; }, yFmt: function (v) { return fmt(v, 0); }, tipFmt: function (v) { return fmt(v, 0); } }),
+            hint(t("st_pick_line", { a: num(p.actual), p: num(p.p_value, 3), m: num(p.percentiles["50"]), q: num(p.percentiles["95"]), n: p.n }))]);
     }
 
     // Carte de chaleur du Sharpe : la valeur est écrite dans chaque case (la couleur ne fait que la rappeler), le réglage de l'étude porte un ◆.
@@ -870,7 +1055,7 @@
         });
         // Les noms des axes sont au-dessus : dans le coin du tableau, ils repoussaient les valeurs hors d'un petit écran.
         return h("div", {}, [mx.y ? hint(t("st_heat_axes", { y: t("st_p_" + mx.y.param), x: t("st_p_" + mx.x.param) })) : null,
-            h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-grid" }, [h("thead", {}, [head]), h("tbody", {}, rows)])])]);
+            h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-grid", "aria-label": t("st_grid_h") }, [h("thead", {}, [head]), h("tbody", {}, rows)])])]);
     }
 
     function sharpeGapParts(r) {
@@ -893,7 +1078,7 @@
             var gap = x[key] - base[key];
             return f(x[key]) + " (" + (gap > 0 ? "+" : "") + (f === pct ? t("st_points", { v: fmt(gap * 100, 1) }) : f(gap)) + ")";
         }
-        return out.concat([h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [
+        return out.concat([h("div", { class: "table-scroll" }, [h("table", { class: "data-table", "aria-label": t("st_delay_h") }, [
             h("thead", {}, [h("tr", {}, [h("th", { text: t("st_delay_col") }), h("th", { class: "n", text: t("st_r_cagr") }), h("th", { class: "n", text: t("st_r_sharpe") }), h("th", { class: "n", text: t("st_r_mdd") })])]),
             h("tbody", {}, d.rows.map(function (x) {
                 return h("tr", {}, [h("td", { text: t("st_delay_" + x.extra, { n: x.lag }) }), h("td", { class: "n", text: cell(x, "cagr", pct) }), h("td", { class: "n", text: cell(x, "sharpe", num) }), h("td", { class: "n", text: cell(x, "max_dd", pct) })]);
@@ -923,12 +1108,13 @@
     }
 
     function robustTab(r) {
+        if (r.partial) return h("div", { class: "st-pane" }, [hint(t(r.partial === "stopped" ? "st_partial_stopped" : "st_partial_line"))]);
         var rb = r.robustness, parts = [];
         var sp = rb.split;
         if (sp && sp.in_sample) {
             var rows = [["st_r_cagr", "cagr", pct], ["st_r_sharpe", "sharpe", num], ["st_r_mdd", "max_dd", pct], ["st_r_vol", "vol", pct]];
             parts.push(h("h3", { text: t("st_split_h", { d: sp.oos_start }) }));
-            parts.push(h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, [h("th", {}), h("th", { class: "n", text: t("st_in_sample") }), h("th", { class: "n", text: t("st_out_sample") })])]),
+            parts.push(h("div", { class: "table-scroll" }, [h("table", { class: "data-table", "aria-label": t("st_split_h", { d: sp.oos_start }) }, [h("thead", {}, [h("tr", {}, [h("th", {}), h("th", { class: "n", text: t("st_in_sample") }), h("th", { class: "n", text: t("st_out_sample") })])]),
                 h("tbody", {}, rows.map(function (x) { return h("tr", {}, [h("td", { text: t(x[0]) }), h("td", { class: "n", text: x[2](sp.in_sample[x[1]]) }), h("td", { class: "n", text: x[2](sp.out_of_sample[x[1]]) })]); }))])]));
             parts.push(hint(t("st_split_hint")));
         } else if (sp && sp.error) parts.push(hint(sp.error));
@@ -943,6 +1129,7 @@
                 color: function () { return "--text-3"; }, yFmt: function (v) { return fmt(v, 0); }, tipFmt: function (v) { return fmt(v, 0); } }));
             parts.push(hint(t("st_random_line", { a: num(rd.actual), p: num(rd.p_value, 3), m: num(rd.percentiles["50"]), q: num(rd.percentiles["95"]), n: rd.n })));
         } else parts.push(hint(t("st_random_none")));
+        parts = parts.concat(picksParts(r));
         var cs = rb.costs;
         if (cs) {
             parts.push(h("h3", { text: t("st_costsens_h") }));
@@ -958,7 +1145,7 @@
         var bs = rb.bootstrap;
         if (bs && bs.available) {
             parts.push(h("h3", { text: t("st_boot_h") }));
-            parts.push(h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [h("thead", {}, [h("tr", {}, ["", "P5", "P50", "P95"].map(function (c, i) { return h("th", { class: i ? "n" : "", text: c }); }))]),
+            parts.push(h("div", { class: "table-scroll" }, [h("table", { class: "data-table", "aria-label": t("st_boot_h") }, [h("thead", {}, [h("tr", {}, ["", "P5", "P50", "P95"].map(function (c, i) { return h("th", { class: i ? "n" : "", text: c }); }))]),
                 h("tbody", {}, [["st_r_cagr", bs.cagr, pct], ["st_r_sharpe", bs.sharpe, num], ["st_r_mdd", bs.max_dd, pct]].map(function (x) {
                     return h("tr", {}, [h("td", { text: t(x[0]) }), h("td", { class: "n", text: x[2](x[1].p05) }), h("td", { class: "n", text: x[2](x[1].p50) }), h("td", { class: "n", text: x[2](x[1].p95) })]);
                 }))])]));
@@ -998,6 +1185,7 @@
         var all = {};
         chosen.forEach(function (x) { x.curve.dates.forEach(function (d) { all[d] = 1; }); });
         var dates = Object.keys(all).sort();
+        var ov = overlayParts();
         var series = chosen.map(function (x, i) {
             var map = {};
             x.curve.dates.forEach(function (d, j) { map[d] = x.curve.equity[j]; });
@@ -1028,7 +1216,26 @@
                         call("DELETE", "/api/strategies/runs/" + x.id).then(function () { state.compare = state.compare.filter(function (id) { return id !== x.id; }); return loadRuns(); }).then(renderResult);
                     } })])]);
         });
-        return h("div", { class: "st-pane" }, [chart, h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-compare" }, [h("thead", {}, [head]), h("tbody", {}, rows)])]), hint(t("st_compare_hint"))]);
+        return h("div", { class: "st-pane" }, [
+            h("div", { class: "st-row" }, [h("button", { type: "button", class: "btn-secondary st-small", disabled: chosen.length < 2 || chosen.length > 3, text: t("st_ov_button"), onclick: function () { overlay(chosen.map(function (x) { return x.id; })); } }),
+                hint(t("st_ov_pick"))])].concat(ov, [chart, h("div", { class: "table-scroll" }, [h("table", { class: "data-table st-compare", "aria-label": t("st_tab_compare") }, [h("thead", {}, [head]), h("tbody", {}, rows)])]), hint(t("st_compare_hint"))]));
+    }
+
+    function overlayParts() {
+        var o = state.overlay;
+        if (!o) return [];
+        if (o.error) return [h("p", { class: "st-error", text: o.error })];
+        var names = o.rows.map(function (x, i) { return (i + 1) + ". " + x.name; });
+        var dashes = [null, "6 4", "2 3"];
+        return [h("h3", { text: t("st_ov_h", { a: o.start, b: o.end }) }), explain(t("st_ov_hint")),
+            paint(chartBox(t("st_compare_h"), "st-chart-tall"), { type: "line", xKind: "time", xs: o.dates.map(function (d) { return Date.parse(d); }), height: 300, legend: true, markers: false, finance: false,
+                series: o.rows.map(function (x, i) { return { name: names[i], color: PALETTE[i], width: 1.8, dash: dashes[i] || undefined, values: x.values }; }), yFmt: function (v, d) { return fmt(v, d); }, tipFmt: function (v) { return fmt(v, 1); } }),
+            table(t("st_ov_h", { a: o.start, b: o.end }), cells("th", [""].concat(names), 1), [["st_r_total", "total_return"], ["st_r_cagr", "cagr"], ["st_ov_mdd", "max_dd"]].map(function (m) {
+                return h("tr", {}, [h("th", { scope: "row", text: t(m[0]) })].concat(o.rows.map(function (x) { return h("td", { class: "n", text: pct(x[m[1]]) }); })));
+            })),
+            h("h3", { text: t("st_ov_diff_h") }), o.differences.length ? table(t("st_ov_diff_h"), cells("th", [t("st_ov_setting")].concat(names), 9), o.differences.map(function (d) {
+                return h("tr", {}, [h("th", { scope: "row", text: d.key })].concat(d.values.map(function (v) { return h("td", { text: v === null ? "—" : (v.length > 120 ? v.slice(0, 120) + "…" : v) }); })));
+            })) : hint(t("st_ov_same"))];
     }
 
     function rulesSummary(r) {
@@ -1045,9 +1252,11 @@
         if (!r) { els.result.hidden = true; return; }
         els.result.hidden = false;
         var box = clear(els.resultBody);
+        var libStatus = h("span", { class: "hint", role: "status", "aria-live": "polite" });
         box.appendChild(h("div", { class: "st-result-h" }, [h("div", {}, [h("h2", { text: r.spec.name }),
             h("p", { class: "hint", text: t("st_result_line", { a: r.period.start, b: r.period.end, n: r.universe.length, tpl: t("st_tpl_" + r.spec.template) }) })]),
-            h("button", { type: "button", class: "btn-secondary st-small", text: t("st_reload_form"), onclick: function () { loadSpec(r.spec); } })]));
+            h("button", { type: "button", class: "btn-secondary st-small", text: t("st_reload_form"), onclick: function () { loadSpec(r.spec); } }),
+            r.partial ? null : h("button", { type: "button", class: "btn-secondary st-small", text: t("st_lib_save"), onclick: function () { saveToLibrary(r.spec, state.runId, function (m) { libStatus.textContent = m; }); } }), libStatus]));
         box.appendChild(rulesSummary(r));
         if (r.notes && r.notes.length) box.appendChild(h("ul", { class: "st-notes" }, r.notes.map(function (n) { return h("li", { text: n }); })));
         box.appendChild(verdictBlock(r));
@@ -1076,7 +1285,7 @@
     Promise.all([call("GET", "/api/strategies/catalog"), root.fetch("/api/asset-index").then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })])
         .then(function (res) {
             state.catalog = res[0]; state.assets = res[1] || [];
-            renderForm();
+            renderForm(); loadLibrary();
             return loadRuns().then(function () { if (state.runs.length) return loadRun(state.runs[0].id, true); });
         }).catch(function (e) { clear(els.form).appendChild(h("p", { class: "st-error", text: e.message })); });
 })(typeof window !== "undefined" ? window : globalThis);

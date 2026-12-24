@@ -7,9 +7,12 @@ robustesse et la grille de sensibilité. Tout est déterministe (graines fixes) 
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -18,15 +21,18 @@ import pandas as pd
 from patrick.strategylab import (
     backtest,
     data,
+    diagnostics,
     indicators,
     metrics,
     robustness,
     rules,
     templates,
+    universe,
 )
 
-VERSION = 5                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
-                            # 4 : référence qui commence tard comparée aux dates communes ; 5 : de même si elle s'arrête avant la fin
+VERSION = 6                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
+                            # 4 : référence qui commence tard comparée aux dates communes ; 5 : de même si elle s'arrête avant la fin;
+                            # 6 (24/12/2026) : décomposition, régimes, facteurs, excursions, instruments au hasard, empreinte
 BENCH_GAP = 5               # séances sans cours tolérées pour la référence, comme pour les instruments (`data.build_market`)
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
@@ -133,7 +139,8 @@ def normalise(spec: dict) -> dict:
     s["events"] = {"source": ev.get("source") or "earnings", "dates": str(ev.get("dates") or "")[:20_000], "quarters": int(ev.get("quarters") or 40)}
     rob = s.get("robustness") or {}
     s["robustness"] = {"random": bool(rob.get("random", True)), "bootstrap": bool(rob.get("bootstrap", True)), "grid": rob.get("grid") or None,
-                       "neighbourhood": bool(rob.get("neighbourhood", False))}
+                       "neighbourhood": bool(rob.get("neighbourhood", False)), "factors": bool(rob.get("factors", False))}
+    s["membership"] = universe.clean(s.get("membership"))
     s["allow_yahoo"] = bool(s.get("allow_yahoo", True))
     return s
 
@@ -208,7 +215,46 @@ def _benchmark(m: indicators.Market, s: dict, costs: backtest.Costs, start, end,
     return capital * px / px.iloc[0], bench
 
 
+def check_history(m: indicators.Market, s: dict, strat: backtest.Strategy) -> list[str]:
+    """CO14 : refuse la stratégie si un de ses indicateurs n'a de valeur pour aucun instrument avant la fin de l'étude : ses conditions seraient
+    toujours fausses et elle resterait en liquidités sans le dire. L'historique d'avant le début de l'étude compte, puisqu'il sert de chauffe.
+    Renvoie des remarques quand l'indicateur n'est calculable qu'en cours d'étude, ou pas pour tous les instruments."""
+    ops = [op for grp in (strat.long_entry, strat.long_exit, strat.short_entry, strat.short_exit) for op in rules.operands(grp)]
+    if strat.selection and isinstance(strat.selection.get("rank_by"), dict) and strat.selection["rank_by"].get("ind") in indicators.INDICATORS:
+        ops.append(strat.selection["rank_by"])
+    if strat.sizing.get("method") in ("inverse_vol", "vol_target"):
+        ops.append({"ind": "vol", "n": int(strat.sizing.get("n", 60) or 60)})
+    if strat.overlay:
+        ops.append({"ind": "vol", "n": int(strat.overlay.get("n", 60) or 60)})
+    start, end = pd.Timestamp(s["start"]), pd.Timestamp(s["end"])
+    index = m.index[m.index <= end]
+    notes: list[str] = []
+    seen: set[tuple] = set()
+    for op in ops:
+        if op.get("ind") not in indicators.INDICATORS:                      # opérande mal formé : le moteur le dit mieux
+            continue
+        name, need = indicators.label(op), indicators.sessions_needed(op)
+        symbol = str(op["symbol"]).upper() if op.get("symbol") else None
+        if (name, need, symbol) in seen or (symbol and symbol not in m.close.columns):
+            continue
+        seen.add((name, need, symbol))
+        since = {c: index[(index >= m.close[c].first_valid_index()) & (index <= m.close[c].last_valid_index())] for c in ([symbol] if symbol else m.traded)}
+        ready = {c: days[need - 1] for c, days in since.items() if len(days) >= need}
+        if not ready:
+            best = max(since, key=lambda c: len(since[c]))
+            raise StudyError(f"L'indicateur {name} demande {need} séances de cours, et {best} n'en a que {len(since[best])} jusqu'au "
+                             f"{end.date().isoformat()}. Raccourcissez l'indicateur ou choisissez une période plus longue.")
+        late = sorted(set(since) - set(ready))
+        if late:
+            notes.append(f"{name} : historique trop court pour {', '.join(late)}, jamais calculable")
+        first = min(ready.values())
+        if first > max(start, index[0]) and need > 1:
+            notes.append(f"{name} n'est calculable qu'à partir du {first.date().isoformat()}")
+    return notes
+
+
 def run_once(m: indicators.Market, s: dict, strat: backtest.Strategy, costs: backtest.Costs) -> backtest.Result:
+    check_history(m, s, strat)
     return backtest.run(m, strat, costs, pd.Timestamp(s["start"]), pd.Timestamp(s["end"]), s["capital"], lag=s["execution"]["lag"], at=s["execution"]["at"])
 
 
@@ -354,18 +400,75 @@ def run_delays(m: indicators.Market, s: dict, strat: backtest.Strategy, costs: b
     return {"rows": rows}
 
 
+def _code_digest() -> bytes:
+    """Empreinte du code du laboratoire et des mesures qu'il emprunte : une correction du moteur invalide d'elle-même les études gardées."""
+    h = hashlib.sha256()
+    here = Path(__file__).parent
+    for path in [*sorted(here.glob("*.py")), here.parent / "validation" / "dsr.py", here.parent / "validation" / "pbo.py"]:
+        h.update(path.name.encode() + path.read_bytes().replace(b"\r\n", b"\n"))
+    return h.digest()
+
+
+CODE = _code_digest()       # lu au chargement : le code qui tourne, même si une mise à jour réécrit les fichiers ensuite
+
+
+SIGN_CHUNK, SIGN_TOLERANCE = 32, 1e-4
+
+
+def price_signature(m: indicators.Market, extra: dict[str, pd.Series]) -> list[float]:
+    """Résumé des cours : somme des logarithmes par tranche de 32 séances. Deux téléchargements Yahoo du même titre diffèrent d'environ un
+    millionième sur la plupart des séances (mesuré le 24/12/2026 : 1,4e-6 au plus) ; une empreinte exacte, ou arrondie, ne se répéterait donc jamais.
+    On compare ces sommes à `SIGN_TOLERANCE` près : un seul cours changé de plus de 0,02 % est vu, le bruit (au plus 5e-5 par tranche) ne l'est pas."""
+    blocks = [np.log(getattr(m, f).to_numpy(dtype=float)) for f in ("open", "high", "low", "close")] + [np.log1p(m.volume.to_numpy(dtype=float))]
+    blocks += [np.log(px.to_numpy(dtype=float))[:, None] for _, px in sorted(extra.items())]
+    return [round(float(v), 6) for b in blocks if len(b) for v in np.add.reduceat(np.nan_to_num(b), np.arange(0, len(b), SIGN_CHUNK), axis=0).ravel()]
+
+
+def same_prices(a: list[float] | None, b: list[float]) -> bool:
+    return a is not None and len(a) == len(b) and bool(np.allclose(a, b, rtol=0, atol=SIGN_TOLERANCE))
+
+
+def fingerprint(m: indicators.Market, s: dict, extra: dict[str, pd.Series], source: dict[str, str]) -> str:
+    """RA8 : empreinte de ce qui détermine le résultat, sauf le niveau des cours (`price_signature`) : séances cotées, événements, réglages (sauf
+    le nom), version et code. La fin demandée est ramenée à la dernière séance connue : relancer le lendemain sans cours nouveau est la même étude."""
+    h = hashlib.sha256(CODE)
+    spec = {**{k: v for k, v in s.items() if k != "name"}, "end": min(s["end"], m.index[-1].date().isoformat())}
+    head = {"version": VERSION, "spec": spec, "columns": list(m.close.columns), "traded": m.traded, "source": dict(sorted(source.items())),
+            "events": {k: [str(d) for d in v] for k, v in sorted(m.events.items())}}
+    h.update(json.dumps(head, sort_keys=True, default=str).encode())
+    h.update(m.index.asi8.tobytes())
+    for f in data.FIELDS:
+        h.update(getattr(m, f).isna().to_numpy().tobytes())
+    for sym, px in sorted(extra.items()):
+        h.update(sym.encode() + px.index.asi8.tobytes() + px.isna().to_numpy().tobytes())
+    return h.hexdigest()[:32]
+
+
 def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None] | None = None, file_events: pd.DataFrame | None = None,
-        earnings_fetch: Callable | None = None) -> dict:
+        earnings_fetch: Callable | None = None, partial: Callable[[dict], None] | None = None, known: Callable[[str, list[float]], dict | None] | None = None) -> dict:
+    """`partial` (RA7) reçoit les résultats sans robustesse ni verdict dès qu'ils sont prêts. `known` (RA8) reçoit l'empreinte de l'étude et le résumé
+    de ses cours, et peut rendre le résultat déjà enregistré : il est alors renvoyé tel quel, sans calcul."""
     say = progress or (lambda _f, _m: None)
     s = normalise(spec)
     strat, readable = compile_strategy(s)
     costs = costs_of(s)
     aux = aux_symbols(strat, s["benchmark"])
-    needed = book.downloads_needed(list(dict.fromkeys(s["symbols"] + aux)))
+    extra = list(diagnostics.FACTOR_ETFS) if s["robustness"]["factors"] else []
+    needed = book.downloads_needed(list(dict.fromkeys(s["symbols"] + aux + extra)))
     if len(needed) > data.MAX_DOWNLOADS:
         raise StudyError(f"{len(needed)} instruments à télécharger, au plus {data.MAX_DOWNLOADS}.")
     m, missing, notes = data.build_market(s["symbols"], aux, book, end=pd.Timestamp(s["end"]), pair=readable["pair"],
                                           benchmark=None if s["benchmark"].startswith("__") else s["benchmark"], progress=say)
+    factor_closes = {}
+    for sym in extra:
+        say(0.31, f"Facteurs : {sym}")
+        frame = book.get(sym)
+        if frame is not None:
+            factor_closes[sym] = frame["close"].loc[:s["end"]]
+    composition = None
+    if s["membership"]:
+        composition, more = universe.attach(m, s["membership"], s["start"], missing)
+        notes += more
     if readable["events"]:
         say(0.32, "Événements")
         notes += data.attach_events(m, s["events"]["source"], m.traded, file_events, s["events"]["dates"], s["events"]["quarters"], fetch=earnings_fetch)
@@ -375,8 +478,13 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         s["start"] = first_price.date().isoformat()
         if s["oos_start"] and pd.Timestamp(s["oos_start"]) <= first_price:
             s["oos_start"] = None
+    mark, sign = fingerprint(m, s, factor_closes, book.source), price_signature(m, factor_closes)
+    if known is not None and (stored := known(mark, sign)) is not None:
+        say(1.0, "Terminé")
+        return stored
     say(0.36, "Backtest")
     try:
+        notes += check_history(m, s, strat)
         res = run_once(m, s, strat, costs)
     except (rules.RuleError, indicators.IndicatorError) as exc:
         raise StudyError(str(exc)) from exc
@@ -413,29 +521,10 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
             bench_eq = bench_eq * (daily["equity"].loc[first] / known.iloc[0])
         bench_core = metrics.core(bench_ret, known, cash)
         vs = metrics.versus(own_ret, bench_ret, cash)
-    say(0.46, "Robustesse")
-    split = robustness.split(daily["ret"], s["oos_start"], cash) if s["oos_start"] else None
     returns = m.returns()[m.traded]
-    timed = bool(strat.long_entry or strat.short_entry or strat.selection)      # toujours investi : le calendrier n'a rien à prouver
-    rand = robustness.random_timing(res.weights, returns, n=300) if s["robustness"]["random"] and timed else None
     cost_frac = (daily["costs"] / daily["equity"].shift(1).fillna(s["capital"]))
-    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None,
-                                            since=bench_since, until=bench_until)
-    boot = robustness.bootstrap(daily["ret"], n=500, cash_rate=cash) if s["robustness"]["bootstrap"] else None
-    ruin = robustness.ruin(daily["ret"]) if s["robustness"]["bootstrap"] else None
-    gap = robustness.sharpe_gap(daily["ret"], bench_known, cash)
-    delay = run_delays(m, s, strat, costs, core)
-    psr = robustness.psr(daily["ret"].to_numpy())
-    grid = None
-    dsr = None
-    axes = _grid_axes(s)
-    if axes:
-        grid = run_grid(m, s, costs, axes, say)
-        dsr = robustness.deflated(daily["ret"].to_numpy(), grid.pop("_daily_sharpes"))
-    around = run_neighbourhood(m, s, costs, core, len(res.trades), say) if s["robustness"]["neighbourhood"] else None
-    say(0.9, "Mise en forme")
-    judged = bench_core if common_core is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
-    verdict = robustness.verdict(core, judged, rand, split, cost_sens, dsr, trades_stats.get("count", 0), common=common_core)
+    diagnostics.excursions(res.trades, m, s["execution"]["at"])
+    ref, ref_label = diagnostics.reference_curve(m, s["benchmark"])
 
     eq = daily["equity"]
     dd = metrics.drawdown(eq)
@@ -477,9 +566,36 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         "rolling": metrics.rolling(daily["ret"], cash_rate=cash),
         "trades": res.trades[-MAX_TRADES_SHOWN:], "trades_total": len(res.trades), "contributions": contrib,
         "costs": {"total": res.costs_total, "by_year": {str(k): float(v) for k, v in by_year.items()}},
-        "robustness": {"split": split, "random": rand, "costs": cost_sens, "bootstrap": boot, "psr": psr, "grid": grid, "dsr": dsr, "sharpe_gap": gap,
-                       "delay": delay, "ruin": ruin, "neighbourhood": around},
-        "verdict": verdict,
+        "decomposition": diagnostics.decomposition(res.weights, returns, daily), "excursions": diagnostics.excursion_summary(res.trades),
+        "regimes": diagnostics.by_regime(daily["ret"], bench_known, ref, ref_label, cash), "composition": composition,
+        "fingerprint": mark, "price_signature": sign, "robustness": None, "verdict": None,
     }
+    if partial is not None:                                                  # RA7 : l'essentiel tout de suite, sans verdict
+        partial(_num({**result, "partial": True}))
+    say(0.46, "Robustesse")
+    split = robustness.split(daily["ret"], s["oos_start"], cash) if s["oos_start"] else None
+    timed = bool(strat.long_entry or strat.short_entry or strat.selection)      # toujours investi : le calendrier n'a rien à prouver
+    rand = robustness.random_timing(res.weights, returns, n=300) if s["robustness"]["random"] and timed else None
+    cost_sens = robustness.cost_sensitivity(daily["ret_gross"], cost_frac, cash, bench_core["cagr"] if bench_core else None,
+                                            since=bench_since, until=bench_until)
+    picks = diagnostics.random_picks(res.weights, returns, m.close) if s["robustness"]["random"] and m.members is None else None
+    boot = robustness.bootstrap(daily["ret"], n=500, cash_rate=cash) if s["robustness"]["bootstrap"] else None
+    ruin = robustness.ruin(daily["ret"]) if s["robustness"]["bootstrap"] else None
+    gap = robustness.sharpe_gap(daily["ret"], bench_known, cash)
+    delay = run_delays(m, s, strat, costs, core)
+    psr = robustness.psr(daily["ret"].to_numpy())
+    grid = None
+    dsr = None
+    axes = _grid_axes(s)
+    if axes:
+        grid = run_grid(m, s, costs, axes, say)
+        dsr = robustness.deflated(daily["ret"].to_numpy(), grid.pop("_daily_sharpes"))
+    around = run_neighbourhood(m, s, costs, core, len(res.trades), say) if s["robustness"]["neighbourhood"] else None
+    judged = bench_core if common_core is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
+    verdict = robustness.verdict(core, judged, rand, split, cost_sens, dsr, trades_stats.get("count", 0), common=common_core)
+    result["factors"] = diagnostics.factor_model(daily["ret"], factor_closes, cash) if s["robustness"]["factors"] else None
+    result["robustness"] = {"split": split, "random": rand, "picks": picks, "costs": cost_sens, "bootstrap": boot, "psr": psr, "grid": grid, "dsr": dsr, "sharpe_gap": gap,
+                            "delay": delay, "ruin": ruin, "neighbourhood": around}
+    result["verdict"] = verdict
     say(1.0, "Terminé")
     return _num(result)

@@ -6,6 +6,7 @@ contrôle en panne devient `unknown`, il n'empêche jamais les autres de s'affic
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import os
@@ -24,9 +25,17 @@ from patrick.config import defaults as D
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
+from patrick.data import alfred
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
 from patrick.data.store import DataStore
-from patrick.tracking import backup, live_rows, pooled_signal, relaunch_stats, usage
+from patrick.tracking import (
+    backup,
+    health_history,
+    live_rows,
+    pooled_signal,
+    relaunch_stats,
+    usage,
+)
 from patrick.tracking import jobs as jobs_db
 
 TASK_PREFIX = "Patrick"                 # tâches planifiées installées par `scripts/schtasks_*.ps1` et par l'installeur
@@ -38,12 +47,20 @@ SIGNAL_ERROR_SHARE = 0.25
 POOLED_WARN_DAYS = 10
 DRIFT_WARN_SHARE = 0.25
 LOST_MODELS_ERROR_SHARE = 0.01          # part des champions sans fichier de modèle au-delà de laquelle c'est « à corriger »
-FREE_WARN_GB, FREE_ERROR_GB = 50, 15
+PROVIDER_WARN_HOURS, PROVIDER_ERROR_HOURS = 48, 120      # la nuit télécharge tous les jours, week-end compris
+AGE_BUCKETS = (0, 1, 2, 5, 10)           # âge des signaux en séances manquées : 0, 1, 2, 3 à 5, 6 à 10, plus de 10 (AF6)
 HEARTBEAT_WARN_MINUTES = 15
 
 
-def _check(key: str, status: str, value=None, detail=None) -> dict:
-    return {"key": key, "status": status, "value": value, "detail": detail}
+# Où agir quand un contrôle est en défaut (AM5) ; la phrase est `hl_<key>_fix` dans `webapp/i18n/health.py`.
+REMEDIES = {"tasks": "/sante#nuit", "backup": "/reglages", "providers": "/data-quality", "signals": "/sante#nuit", "champion_models": "/modeles",
+            "live_failures": "/", "job_errors": "/data-quality", "worker": "/ml", "pooled": "/sante#nuit", "drift": "/derive",
+            "disk": "/reglages", "data_disk": "/reglages", "growth": "/reglages"}
+
+
+def _check(key: str, status: str, value=None, detail=None, **more) -> dict:
+    """`more` : `gauge` (place d'un disque), `ages` (âge des signaux), `sizes` (octets de la base et des caches)."""
+    return {"key": key, "status": status, "value": value, "detail": detail, **more}
 
 
 def _hours_since(stamp: str | None, now: datetime) -> float | None:
@@ -203,11 +220,15 @@ def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
     promoted = dict(conn.execute("SELECT trial_id, promoted_at FROM champion"))
     sessions = _SessionCount(now)
     late, never, new = [], 0, 0
+    ages: dict[str, list[int]] = {}
     for trial_id, target, horizon in followed:
         symbol = split_run_label(target)[0]
         if trial_id in latest:
             day = str(latest[trial_id])[:10]
-            if sessions.missed(symbol, date.fromisoformat(day)) > SIGNAL_LATE_SESSIONS:
+            missed = sessions.missed(symbol, date.fromisoformat(day))
+            bucket = next((i for i, top in enumerate(AGE_BUCKETS) if missed <= top), len(AGE_BUCKETS))
+            ages.setdefault(classify_asset_class(symbol), [0] * (len(AGE_BUCKETS) + 1))[bucket] += 1
+            if missed > SIGNAL_LATE_SESSIONS:
                 late.append({"series": target, "horizon": horizon, "day": day})
         elif sessions.missed(symbol, date.fromisoformat(str(promoted[trial_id])[:10])) > SIGNAL_LATE_SESSIONS:
             never += 1
@@ -217,7 +238,8 @@ def _signals(conn: sqlite3.Connection, now: datetime) -> dict:
     status = "ok" if not share else ("error" if share >= SIGNAL_ERROR_SHARE else "warning")
     late.sort(key=lambda c: (c["day"], c["series"], c["horizon"]))
     return _check("signals", status, max((str(ts)[:10] for ts in latest.values()), default=None),
-                  {"total": len(followed), "late": len(late), "never": never, "new": new, "examples": late[:5]})
+                  {"total": len(followed), "late": len(late), "never": never, "new": new, "examples": late[:5]},
+                  ages=[{"market": market, "counts": counts} for market, counts in sorted(ages.items(), key=lambda kv: -sum(kv[1]))])
 
 
 def _champion_models(conn: sqlite3.Connection) -> dict:
@@ -287,19 +309,63 @@ def _worker(conn: sqlite3.Connection, now: datetime) -> dict:
     return _check("worker", status, minutes, int(busy))
 
 
-def _free_space(key: str, folder: Path, detail) -> dict:
-    """Espace libre du disque de `folder`. Disque débranché ou qui redémarre : `error` sans valeur, jamais l'espace d'un autre disque."""
+def _alfred_last() -> datetime | None:
+    """Dernier téléchargement d'ALFRED : la date du fichier le plus récent de son cache."""
+    newest = 0.0
+    with contextlib.suppress(OSError), os.scandir(paths.cache_dir()) as entries:
+        for e in entries:
+            if e.name.startswith(alfred.CACHE_PREFIX) and not e.name.endswith((".meta.json", ".tmp")):
+                with contextlib.suppress(OSError):
+                    newest = max(newest, e.stat().st_mtime)
+    return datetime.fromtimestamp(newest, UTC) if newest else None
+
+
+def _providers(now: datetime) -> dict:
+    """IM5 : dernier téléchargement réussi de Yahoo, FRED et ALFRED. Le plus en retard décide ; un fournisseur jamais lu sur ce PC (pas de clé
+    d'API) est nommé sans alerter."""
+    if problem := paths.data_root_problem():
+        return _check("providers", "unknown", None, problem)
+    last: dict[str, str] = {}
+    for entry in DataStore()._read_series_index().values():
+        name, seen = entry.get("source"), entry.get("checked_at") or ""
+        last[name] = max(last.get(name, ""), seen)
+    alfred_at = _alfred_last()
+    stamps = {"Yahoo": last.get("yfinance"), "FRED": last.get("fred"), "ALFRED": alfred_at.isoformat() if alfred_at else None}
+    rows = [{"name": name, "hours": None if (h := _hours_since(stamp, now)) is None else max(0.0, round(h, 1))} for name, stamp in stamps.items()]
+    known = [r["hours"] for r in rows if r["hours"] is not None]
+    if not known:
+        return _check("providers", "unknown", None, rows)
+    return _check("providers", _graded(max(known), PROVIDER_WARN_HOURS, PROVIDER_ERROR_HOURS), max(known), rows)
+
+
+def _growth(db_file: str | None) -> dict:
+    """IM6 : la base ou un cache grossit-il beaucoup plus vite que d'habitude ?"""
+    sizes = health_history.sizes(db_file)
+    rows = health_history.growth(sizes, db_file)
+    abnormal = sum(r["abnormal"] for r in rows)
+    status = "warning" if abnormal else ("ok" if any(r["usual"] is not None for r in rows) else "unknown")
+    return _check("growth", status, abnormal, rows, sizes=sizes)
+
+
+def _free_space(key: str, folder: Path, detail, holds: tuple[str, ...], db_file: str | None) -> dict:
+    """Espace libre du disque de `folder`. Disque débranché ou qui redémarre : `error` sans valeur, jamais l'espace d'un autre disque.
+    Les seuils sont réglables (`health_history.thresholds`), en Go et en jours restants au rythme des dernières semaines."""
     try:
-        free_gb = shutil.disk_usage(folder).free / 1e9
+        usage_ = shutil.disk_usage(folder)
     except OSError:
         return _check(key, "error", None, detail)
-    status = "ok" if free_gb >= FREE_WARN_GB else ("warning" if free_gb >= FREE_ERROR_GB else "error")
-    return _check(key, status, round(free_gb, 1), detail)
+    free_gb, limits = usage_.free / 1e9, health_history.thresholds()
+    days = health_history.days_left(key, free_gb, db_file)
+    status = ("error" if free_gb < limits[health_history.KEY_ERROR_GB] else
+              "warning" if free_gb < limits[health_history.KEY_WARN_GB] or (days is not None and days < limits[health_history.KEY_WARN_DAYS]) else "ok")
+    return _check(key, status, round(free_gb, 1), detail,
+                  gauge={"free": round(free_gb, 1), "total": round(usage_.total / 1e9, 1), "days": days, "holds": list(holds)})
 
 
 def _disk(db_file: str | None) -> dict:
     db = Path(db_file or paths.db_path())
-    return _free_space("disk", db.parent, round(db.stat().st_size / 1e9, 1) if db.exists() else 0.0)
+    holds = ("db",) if _own_data_disk(db_file) else ("db", "data")
+    return _free_space("disk", db.parent, round(db.stat().st_size / 1e9, 1) if db.exists() else 0.0, holds, db_file)
 
 
 def _volume(path: Path) -> int | None:
@@ -310,30 +376,41 @@ def _volume(path: Path) -> int | None:
         return None
 
 
+def _own_data_disk(db_file: str | None) -> bool:
+    """Les données ont-elles leur propre disque ? Vrai aussi quand la racine de données manque : ce n'est pas le disque de la base."""
+    try:
+        volume = _volume(paths.data_root())
+    except paths.DataRootUnavailable:
+        return True
+    return volume is None or volume != _volume(Path(db_file or paths.db_path()).parent)
+
+
 def _data_disk(db_file: str | None) -> dict | None:
     """Disque de la racine de données ; `None` quand c'est celui de la base, déjà mesuré par `_disk`."""
     try:
         root = paths.data_root()
     except paths.DataRootUnavailable:
         return _check("data_disk", "error", None, paths.data_root_missing())
-    volume = _volume(root)
-    if volume is not None and volume == _volume(Path(db_file or paths.db_path()).parent):
-        return None
-    return _free_space("data_disk", root, str(root))
+    return _free_space("data_disk", root, str(root), ("data",), db_file) if _own_data_disk(db_file) else None
 
 
-def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_file: str | None = None) -> list[dict]:
-    """Tous les contrôles, dans un ordre fixe (la page met les défauts en tête). `data_disk` n'y est que si les données ont leur propre disque."""
+KEYS = ("tasks", "backup", "providers", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift", "disk", "data_disk",
+        "growth")
+
+
+def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_file: str | None = None, only: tuple[str, ...] = KEYS) -> list[dict]:
+    """Les contrôles `only` (tous par défaut), dans l'ordre de `KEYS` (la page met les défauts en tête). `data_disk` n'y est que si les données
+    ont leur propre disque."""
     now = now or datetime.now(UTC)
-    readers = (("tasks", lambda: _tasks(run)), ("backup", lambda: _backup(now)), ("signals", lambda: _signals(conn, now)),
-               ("champion_models", lambda: _champion_models(conn)),
-               ("live_failures", lambda: _live_failures(conn)), ("job_errors", lambda: _job_errors(conn)),
-               ("worker", lambda: _worker(conn, now)), ("pooled", lambda: _pooled(conn, now)), ("drift", lambda: _drift(conn)),
-               ("disk", lambda: _disk(db_file)), ("data_disk", lambda: _data_disk(db_file)))
+    readers = {"tasks": lambda: _tasks(run), "backup": lambda: _backup(now), "providers": lambda: _providers(now),
+               "signals": lambda: _signals(conn, now), "champion_models": lambda: _champion_models(conn),
+               "live_failures": lambda: _live_failures(conn), "job_errors": lambda: _job_errors(conn),
+               "worker": lambda: _worker(conn, now), "pooled": lambda: _pooled(conn, now), "drift": lambda: _drift(conn),
+               "disk": lambda: _disk(db_file), "data_disk": lambda: _data_disk(db_file), "growth": lambda: _growth(db_file)}
     out = []
-    for key, read in readers:
+    for key in (k for k in KEYS if k in only):
         try:
-            if (item := read()) is not None:
+            if (item := readers[key]()) is not None:
                 out.append(item)
         except Exception as exc:  # noqa: BLE001 -- un contrôle en panne ne masque jamais les autres
             out.append(_check(key, "unknown", None, f"{type(exc).__name__}: {exc}"))

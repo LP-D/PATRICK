@@ -16,7 +16,7 @@
     ('%.3f' | format(g.p_bmp)) if g.p_bmp is not none else '<span class="na">—</span>',
 ]) %}
 {% endfor %}
-{{ data_table(['', t('news_col_n'), t('news_es_caar'), t('news_es_p')], out, num_cols=[1, 2, 3]) }}
+{{ data_table(['', t('news_col_n'), t('news_es_caar'), t('news_es_p')], out, num_cols=[1, 2, 3], title=t('news_es_title')) }}
 {% if groups | selectattr('few') | list %}<p class="hint">{{ t('news_es_warn_few') }}</p>{% endif %}
 {% for g in groups if g.overlaps %}<p class="hint">{{ t('news_es_warn_overlap', n=g.overlaps) }}</p>{% endfor %}
 {% endif %}

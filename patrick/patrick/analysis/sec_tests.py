@@ -94,7 +94,7 @@ def _value_model(path: str | None):
 def _crps(ctx: Ctx) -> dict:
     """CRPS des prévisions de valeur exacte faites en réel, contre la loi des rendements passés (« climatologie »).
 
-    Seul le réel stocke la valeur prévue (`y_value`) : le contrôle final n'en garde que les probabilités, son CRPS ne se calcule pas."""
+    Au contrôle final, le CRPS est mesuré pendant le run (`_crps_holdout`) : le modèle enregistré, refait sur tout l'historique, l'a vu."""
     from patrick.analysis.frames import forward_and_daily, load_levels
     from patrick.validation.metrics import crps_sample
 
@@ -133,6 +133,19 @@ def _crps(ctx: Ctx) -> dict:
     ref = float(np.mean(crps_sample(real[ok], np.zeros(n), history))) if len(history) >= 100 else None
     return {**out, "crps": own, "crps_history": ref, "mae": float(np.mean(np.abs(real[ok] - point[ok]))),
             "skill": 1 - own / ref if ref else None}
+
+
+def _crps_holdout(ctx: Ctx) -> dict:
+    """CRPS du contrôle final, écrit par le run (`models/value.holdout_crps`) avec les erreurs du modèle ajusté avant ce contrôle. Absent des
+    runs d'avant le 23/12/2026, qui ne gardaient pas la valeur prévue."""
+    trial_id = ctx.fr.trial["trial_id"]
+    found = dict(ctx.conn.execute("SELECT metric, value FROM fold_metric WHERE trial_id = ? AND split = 'holdout' AND metric IN ('CRPS', 'CRPS_ref')",
+                                  (trial_id,)).fetchall())
+    if "CRPS" not in found or not found.get("CRPS_ref"):
+        return {"available": False}
+    n = ctx.conn.execute("SELECT COUNT(*) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? AND split = 'holdout' "
+                         "AND y_value IS NOT NULL", (trial_id,)).fetchone()[0]
+    return {"available": True, "n": n, "crps": found["CRPS"], "crps_history": found["CRPS_ref"], "skill": 1 - found["CRPS"] / found["CRPS_ref"]}
 
 
 VOL_WINDOW = 20
@@ -193,5 +206,5 @@ def _e_value(ctx: Ctx) -> dict:
 
 
 def extra_tests(ctx: Ctx) -> dict:
-    return {"available": True, "horizon": max(1, ctx.fr.horizon), "pair": _pair(ctx), "crps": _crps(ctx),
+    return {"available": True, "horizon": max(1, ctx.fr.horizon), "pair": _pair(ctx), "crps": _crps(ctx), "crps_holdout": _crps_holdout(ctx),
             "volatility": _volatility(ctx), "shift": _shift(ctx), "e_value": _e_value(ctx)}

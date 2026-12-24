@@ -34,8 +34,9 @@ import numpy as np
 from sklearn.base import BaseEstimator
 
 from patrick.core.lazy import lazy_module
+from patrick.models import additive, registry
 from patrick.models import calibration as calibration_lib
-from patrick.models import registry
+from patrick.models.fit_options import apply_options, native
 
 _scipy_stats = lazy_module("scipy.stats")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
@@ -46,16 +47,27 @@ PSEUDO_COUNT = 0.5            # lissage : aucune classe à probabilité exacteme
 VALUE_METRICS = ("IC", "R2_oos", "MAE", "RMSE", "Hit_sign", "Cov80", "MAE_skill", "MZ_slope", "Gain_sign")
 INTERVAL_COVERAGE = 0.80      # intervalle de prévision dont `Cov80` mesure la couverture réelle
 
-_DROP_FOR_REGRESSION = ("sampler", "gap", "class_weight", "auto_class_weights", "eval_metric", "objective", "loss_function", "stack")
+_DROP_FOR_REGRESSION = ("sampler", "gap", "class_weight", "auto_class_weights", "eval_metric", "objective", "loss_function", "stack", "cost_weight")
 
 
 def get_regressor(algo: str, seed: int = 42, **overrides):
     """Régresseur de l'algorithme `algo`, mêmes hyperparamètres par défaut que le classifieur du même nom (`models/registry.py`)."""
     deep = overrides.pop("deep", None)
     overrides = {k: v for k, v in overrides.items() if k not in _DROP_FOR_REGRESSION}
+    options = overrides.pop("options", None) or {}
     if algo in registry.DL_ALGOS:
         from patrick.models.deep import build_deep_regressor
-        return build_deep_regressor(algo, seed=seed, **{**registry._DEEP_ACTIVE, **(deep or {}), **overrides})
+        gap = {"val_gap": int(options["gap"])} if options.get("deep_purged_validation") else {}
+        return build_deep_regressor(algo, seed=seed, **{**registry._DEEP_ACTIVE, **(deep or {}), **gap, **overrides})
+    if options:
+        from patrick.models.monotone import constraint_params
+        options = {k: v for k, v in options.items() if k != "cost_loss"}              # QT37 : une perte de classes
+        params = {**constraint_params(algo, options.get("monotone")), **registry._with_model_params(algo, options, overrides)}
+        return apply_options(algo, _plain_regressor(algo, seed, params), options)
+    return _plain_regressor(algo, seed, overrides)
+
+
+def _plain_regressor(algo: str, seed: int, overrides: dict):
     n_jobs = registry.MODEL_N_JOBS
     if algo == "XGBoost":
         from xgboost import XGBRegressor
@@ -96,6 +108,8 @@ def get_regressor(algo: str, seed: int = 42, **overrides):
         # I2 : en « valeur exacte » il n'y a plus de classes à ordonner : régression ridge (même C).
         from sklearn.linear_model import Ridge
         return Ridge(alpha=1.0 / max(float(overrides.get("C", 1.0)), 1e-12), random_state=seed)
+    if algo in (additive.ADDITIVE_ALGO, additive.GP_ALGO):              # QT34, QT35
+        return additive.build(algo, seed=seed, regressor=True, **overrides)
     raise ValueError(f"Algorithme sans version « valeur exacte » : '{algo}'")
 
 
@@ -119,7 +133,9 @@ def get_quantile_regressor(algo: str, tau: float, seed: int = 42, **overrides):
     """Régresseur du quantile `tau` (LightGBM, perte « pinball »), mêmes hyperparamètres que le régresseur du même nom."""
     if algo not in QUANTILE_ALGOS:
         raise ValueError(f"pas de régression quantile pour '{algo}' ({QUANTILE_ALGOS})")
-    model = get_regressor(algo, seed=seed, **overrides)
+    # options de temps retirées (la perte de la sonde n'est pas celle du quantile) ; `subsample_freq`, paramètre du modèle, reste
+    kept = {k: v for k, v in (overrides.pop("options", None) or {}).items() if k == "lgbm_subsample_freq"}
+    model = get_regressor(algo, seed=seed, **overrides, **({"options": kept} if kept else {}))
     model.set_params(objective="quantile", alpha=float(tau))
     return model
 
@@ -217,7 +233,7 @@ class ValueModel(BaseEstimator):
             residuals = r[split.cal_start:] - np.asarray(probe.predict(X[split.cal_start:])).ravel()
             self.residuals_in_sample_ = False
         self.model_ = get_regressor(self.algo, seed=self.seed, **params)
-        _fit(self.model_, X, r, sample_weight)
+        self.model_ = native(_fit(self.model_, X, r, sample_weight))
         if split is None:                      # entraînement trop court pour un découpage : erreurs en échantillon (optimistes), signalé
             residuals = r - np.asarray(self.model_.predict(X)).ravel()
             self.residuals_in_sample_ = True
@@ -267,6 +283,26 @@ class ValueModel(BaseEstimator):
             return r_hat, low, high
         lo, hi = np.quantile(self.residuals_, [a, 1 - a]) if len(self.residuals_) else (0.0, 0.0)
         return r_hat, r_hat + lo, r_hat + hi
+
+
+MIN_CRPS_HISTORY = 100
+
+
+def holdout_crps(r_true, r_hat, residuals, r_train) -> dict:
+    """QT15 au contrôle final : `CRPS` de la prévision (rendement prévu + erreurs hors échantillon du modèle ajusté AVANT ce contrôle) et
+    `CRPS_ref`, celui de la loi des rendements d'entraînement (« climatologie »). Le modèle exporté ne peut pas servir ici : il est refait sur
+    tout l'historique, contrôle compris. Plus bas = mieux ; `{}` quand trop peu de lignes."""
+    from patrick.validation.metrics import crps_sample
+
+    r_true, r_hat = np.asarray(r_true, dtype=float).ravel(), np.asarray(r_hat, dtype=float).ravel()
+    ok = np.isfinite(r_true) & np.isfinite(r_hat)
+    res = np.asarray(residuals, dtype=float)
+    history = np.asarray(r_train, dtype=float).ravel()
+    history = history[np.isfinite(history)][-MAX_RESIDUALS:]
+    if not ok.any() or len(res) < 10 or len(history) < MIN_CRPS_HISTORY:
+        return {}
+    return {"CRPS": float(np.mean(crps_sample(r_true[ok], r_hat[ok], res))),
+            "CRPS_ref": float(np.mean(crps_sample(r_true[ok], np.zeros(int(ok.sum())), history)))}
 
 
 def value_metrics(r_true, r_hat, residuals=None) -> dict:

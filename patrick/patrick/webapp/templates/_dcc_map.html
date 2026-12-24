@@ -15,11 +15,11 @@
     <input id="dcc-slider" class="dcc-slider" type="range" min="0" max="{{ last }}" step="1" value="{{ last }}" aria-valuetext="{{ dm.dates[last] }}">
     <output class="dcc-date pk-mono" for="dcc-slider">{{ dm.dates[last] }}</output>
   </div>
-  <table class="data-table dcc-table">
-    <thead><tr><th></th>{% for s in dm.symbols %}<th class="pk-mono">{{ s }}</th>{% endfor %}</tr></thead>
+  <table class="data-table dcc-table" aria-label="{{ t('dcc_title') }}">
+    <thead><tr><th scope="col"></th>{% for s in dm.symbols %}<th scope="col" class="pk-mono">{{ s }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for row in dm.matrices[last] %}{% set i = loop.index0 %}
-    <tr><th class="pk-mono">{{ dm.symbols[i] }}</th>{% for v in row %}<td class="num pk-mono dcc-cell {{ dm.classes[last][i][loop.index0] }}" data-i="{{ i }}" data-j="{{ loop.index0 }}">{{ (v | num(2)) }}</td>{% endfor %}</tr>
+    <tr><th scope="row" class="pk-mono">{{ dm.symbols[i] }}</th>{% for v in row %}<td class="num pk-mono dcc-cell {{ dm.classes[last][i][loop.index0] }}" data-i="{{ i }}" data-j="{{ loop.index0 }}">{{ (v | num(2)) }}</td>{% endfor %}</tr>
     {% endfor %}
     </tbody>
   </table>

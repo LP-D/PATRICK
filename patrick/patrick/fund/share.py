@@ -89,12 +89,15 @@ def _backup(conn: sqlite3.Connection, strategy_id: str, backup_dir: str | Path, 
 
 
 def _piloted_here(conn: sqlite3.Connection, strategy_id: str) -> bool:
-    """Le pilote automatique de cette stratégie est-il activé sur ce PC ?"""
-    row = conn.execute("SELECT autopilot_json FROM main.fund_strategy WHERE strategy_id = ?", (strategy_id,)).fetchone()
-    try:
-        return bool(row and row[0] and json.loads(row[0]).get("enabled"))
-    except (ValueError, AttributeError):
-        return False
+    """Ce PC passe-t-il lui-même les ordres de cette stratégie : pilote automatique activé, ou étude du laboratoire suivie (IM15) ?"""
+    row = conn.execute("SELECT autopilot_json, study_json FROM main.fund_strategy WHERE strategy_id = ?", (strategy_id,)).fetchone()
+    for raw in row or ():
+        try:
+            if raw and json.loads(raw).get("enabled"):
+                return True
+        except (ValueError, AttributeError):
+            continue
+    return False
 
 
 def _drop_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:

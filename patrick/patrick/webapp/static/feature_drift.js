@@ -34,7 +34,8 @@
             wrap.className = "table-scroll";
             var table = document.createElement("table");
             table.className = "data-table";
-            table.innerHTML = "<thead><tr><th>Feature</th><th class='num'>PSI</th><th>Statut</th></tr></thead>";
+            table.setAttribute("aria-label", (window.I18N || {}).js_tbl_drift || "Feature drift");
+            table.innerHTML = "<thead><tr><th scope='col'>Feature</th><th scope='col' class='num'>PSI</th><th scope='col'>Statut</th></tr></thead>";
             var tbody = document.createElement("tbody");
             data.features.forEach(function (f) {
                 var tr = document.createElement("tr");

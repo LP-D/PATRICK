@@ -22,7 +22,9 @@ import numpy as np
 import pandas as pd
 
 from patrick.rl import data as rl_data
+from patrick.rl import journal as rl_journal
 from patrick.rl import metrics as rl_metrics
+from patrick.rl import references as rl_references
 from patrick.rl.config import RLRunConfig, RLSettings
 from patrick.rl.core import TradingCore, rollout
 from patrick.simulate import metrics as sim_metrics
@@ -119,12 +121,32 @@ def delay_test(positions: np.ndarray, asset_returns: np.ndarray) -> dict:
     return {"gross_sharpe": gross, "lagged_sharpe": lagged, "suspect": suspect}
 
 
+def _so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, vol_pos, fee_out, controlled, fold_rows, n_folds: int) -> dict:
+    """Mesures des seuls plis terminés, pour un run arrêté avant la fin : mêmes calculs que le résultat complet, sans test ni verdict."""
+    dates = pd.DatetimeIndex(out_dates)
+    net, pos, costs, _ = rl_metrics.apply_ruin(np.concatenate(net_all), np.concatenate(pos_all), np.concatenate(cost_all))
+    bh, tpos = np.concatenate(bh_net), np.concatenate(trend_pos)
+    vpos, fees = np.concatenate(vol_pos), np.concatenate(fee_out)
+    trend, trend_costs = _net_from_positions(tpos, bh, fees)
+    vol, vol_costs = _net_from_positions(vpos, bh, fees)
+    strategy = rl_metrics.summarize(net, pos, costs, dates)
+    strategy["agent_share"] = float(np.concatenate(controlled).mean())
+    idx = np.unique(np.linspace(0, len(net) - 1, min(len(net), MAX_CURVE_POINTS)).astype(int))
+    return {"folds_done": len(fold_rows), "n_folds": n_folds, "folds": list(fold_rows), "strategy": strategy,
+            "baselines": {"buy_hold": rl_metrics.summarize(bh, np.ones(len(bh)), np.zeros(len(bh)), dates),
+                          "trend": rl_metrics.summarize(trend, tpos, trend_costs, dates),
+                          "vol_target": rl_metrics.summarize(vol, vpos, vol_costs, dates)},
+            "curves": {"dates": [f"{dates[i]:%Y-%m-%d}" for i in idx], "position": pos[idx].tolist(),
+                       **{k: rl_metrics.equity_curve(v)[idx].tolist() for k, v in (("strategy", net), ("buy_hold", bh), ("trend", trend))}}}
+
+
 def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Callable, policy_from_model: Callable,
                     ensemble_policy: Callable, progress: Callable[[str], None] = print, n_trials: int = 1,
-                    on_model: Callable[[int, int, object], None] | None = None) -> dict:
+                    on_model: Callable[[int, int, object], None] | None = None,
+                    on_fold: Callable[[dict], None] | None = None) -> dict:
     """Entraîne et évalue tous les plis. `train_agent(core, settings, seed, start, end, on_progress[, validate=])`, `policy_from_model` et
     `ensemble_policy` sont injectés (`rl/agents.py`) : les tests de la logique de plis n'ont besoin ni de PyTorch ni de SB3. `validate` n'est
-    passé que si le pli a une validation."""
+    passé que si le pli a une validation. `on_fold` reçoit après chaque pli, sauf le dernier, ce qui est mesuré jusque-là (`_so_far`)."""
     s = config.rl
     folds = make_folds(data.n, s)
     fee = (s.cost_bps + s.slippage_bps) / 1e4
@@ -150,6 +172,8 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     mom_net: list[np.ndarray] = []
     mom_pos: list[np.ndarray] = []
     trend_pos: list[np.ndarray] = []
+    vol_pos: list[np.ndarray] = []
+    journal: list[pd.DataFrame] = []
     seed_net: dict[int, list[np.ndarray]] = {i: [] for i in range(n_seeds)}
     fold_rows: list[dict] = []
     mom_prev = 0.0
@@ -175,8 +199,12 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         x_fit, x_all = rl_data.scale_fold(fit_frame, data.features.iloc[rows_all], cols)
         sd = float(np.std(fwd_fit))
         reward_scale = 1.0 / sd if sd > 0 else 1.0
-        core_train = TradingCore(x_fit, fwd_fit, s, reward_scale, fee_mult=float(s.train_cost_mult),
-                                 fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_fit])
+        fee_fit = None if fee_bps_rows is None else fee_bps_rows[rows_fit]
+        learn = np.arange(n_fit)
+        if s.train_scenarios == "blocks":             # QT45 : seules les lignes apprises sont remélangées ; validation et test restent l'histoire
+            learn = rl_data.block_scenarios(n_fit, int(s.scenario_block), int(s.scenario_paths), base_seed + 100 * fold.index)
+        core_train = TradingCore(x_fit[learn], fwd_fit[learn], s, reward_scale, fee_mult=float(s.train_cost_mult),
+                                 fee_bps_rows=None if fee_fit is None else fee_fit[learn])
         core_eval = TradingCore(x_all, fwd_all, s, reward_scale, fee_bps_rows=None if fee_bps_rows is None else fee_bps_rows[rows_all])
         lo, hi = fold.test_lo - fold.train_lo, fold.test_hi - fold.train_lo
         val_lo, val_hi = n_fit + 1, n_train
@@ -196,9 +224,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
             seed = base_seed + 100 * fold.index + si
             t_fit = time.time()
             if has_val:
-                model = train_agent(core_train, s, seed, 0, n_fit, None, validate=score)
+                model = train_agent(core_train, s, seed, 0, len(learn), None, validate=score)
             else:
-                model = train_agent(core_train, s, seed, 0, n_fit, None)
+                model = train_agent(core_train, s, seed, 0, len(learn), None)
             policy = policy_from_model(model, s)
             policies.append(policy)
             info = getattr(model, "patrick_validation", None)
@@ -221,16 +249,20 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         ens = rollout(core_eval, (lambda obs: bench) if gated else agent, lo, hi, carry[0], every)
         # L'agent sans repli : la même trajectoire quand il garde la main et part de la même position, sinon rejoué à part.
         raw = ens if not gated and carry[1] == carry[0] else rollout(core_eval, agent, lo, hi, carry[1], every)
+        test_rows = np.arange(fold.test_lo, fold.test_hi)
+        fwd_test = data.fwd_ret[test_rows]
+        fee_test = np.full(len(test_rows), fee) if fee_bps_rows is None else fee_bps_rows[test_rows] / 1e4
+        for actor, played, prev in (("strategy", ens, carry[0]), ("agent", raw, carry[1])):
+            journal.append(rl_journal.episode(fold.index + 1, actor, data.dates[test_rows], played, fwd_test, fee_test, reward_scale, prev))
         carry[0] = float(ens["positions"][-1])
         carry[1] = float(raw["positions"][-1])
         for si, policy in enumerate(policies):
             one = rollout(core_eval, policy, lo, hi, carry[si + 2], every)
+            journal.append(rl_journal.episode(fold.index + 1, f"seed{si + 1}", data.dates[test_rows], one, fwd_test, fee_test, reward_scale,
+                                              carry[si + 2]))
             carry[si + 2] = float(one["positions"][-1])
             seed_net[si].append(one["net_returns"])
-        test_rows = np.arange(fold.test_lo, fold.test_hi)
-        fwd_test = data.fwd_ret[test_rows]
         mpos = momentum_positions(price_by_row, test_rows, s)
-        fee_test = np.full(len(test_rows), fee) if fee_bps_rows is None else fee_bps_rows[test_rows] / 1e4
         fee_out.append(fee_test)
         mnet, _mc = _net_from_positions(mpos, fwd_test, fee_test, mom_prev)
         mom_prev = float(mpos[-1])
@@ -246,6 +278,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         mom_net.append(mnet)
         mom_pos.append(mpos)
         trend_pos.append(trend_positions(price_by_row, test_rows, s))
+        vol_pos.append(rl_references.vol_target_positions(price_by_row, test_rows, s))
         dates_fold = pd.DatetimeIndex(data.dates[test_rows])
         fold_rows.append({
             "fold": fold.index + 1, "train_start": f"{data.dates[fold.train_lo]:%Y-%m-%d}", "train_end": f"{data.dates[fold.train_hi - 1]:%Y-%m-%d}",
@@ -258,6 +291,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
             "agent": rl_metrics.summarize(raw["net_returns"], raw["positions"], raw["costs"], dates_fold),
             "buy_hold": rl_metrics.summarize(fwd_test, np.ones(len(fwd_test)), np.zeros(len(fwd_test)), dates_fold),
         })
+
+        if on_fold is not None and fold is not folds[-1]:
+            on_fold(_so_far(out_dates, net_all, pos_all, cost_all, bh_net, trend_pos, vol_pos, fee_out, controlled, fold_rows, len(folds)))
 
     dates = pd.DatetimeIndex(out_dates)
     pos = np.concatenate(pos_all)
@@ -276,6 +312,9 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
     mom_costs = np.abs(np.diff(np.concatenate([[0.0], mpos]))) * fee_all
     mom, mpos, mom_costs, _ = rl_metrics.apply_ruin(mom, mpos, mom_costs)
     trend, trend_costs = _net_from_positions(tpos, bh, fee_all)
+    vpos = np.concatenate(vol_pos)
+    vnet, vol_costs = _net_from_positions(vpos, bh, fee_all)
+    vnet, vpos, vol_costs, _ = rl_metrics.apply_ruin(vnet, vpos, vol_costs)
     strategy = rl_metrics.summarize(net, pos, costs, dates)
     control = np.concatenate(controlled)
     strategy["agent_share"] = float(control.mean()) if len(control) else float("nan")
@@ -283,6 +322,7 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         "buy_hold": rl_metrics.summarize(bh, np.ones(len(bh)), np.zeros(len(bh)), dates),
         "momentum": rl_metrics.summarize(mom, mpos, mom_costs, dates),
         "trend": rl_metrics.summarize(trend, tpos, trend_costs, dates),
+        "vol_target": rl_metrics.summarize(vnet, vpos, vol_costs, dates),
         "flat": rl_metrics.summarize(flat, flat, flat, dates),
     }
     seeds = []
@@ -297,6 +337,8 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
         "vs_buy_hold": rl_metrics.bootstrap_sharpe_diff(net, bh, int(s.bootstrap_samples), seed=base_seed),
         "vs_momentum": rl_metrics.bootstrap_sharpe_diff(net, mom, int(s.bootstrap_samples), seed=base_seed + 1),
         "vs_trend": rl_metrics.bootstrap_sharpe_diff(net, trend, int(s.bootstrap_samples), seed=base_seed + 2),
+        "vs_vol_target": rl_metrics.bootstrap_sharpe_diff(net, vnet, int(s.bootstrap_samples), seed=base_seed + 3),
+        "vs_random": rl_references.random_timing(pos, bh, fee_all, strategy["sharpe"], seed=base_seed),
         "psr": rl_metrics.probabilistic_sharpe(net),
         "dsr": deflated_sharpe_ratio(net, max(int(n_trials), 1)),
         "n_trials": int(n_trials),
@@ -324,4 +366,5 @@ def run_walkforward(data: rl_data.RLData, config: RLRunConfig, train_agent: Call
             "baselines": baselines, "seeds": seeds, "stats": stats, "curves": curves, "diagnostics": diagnostics,
             "oos": {"dates": dates, "position": pos, "net": net, "cost": costs, "buy_hold": bh, "momentum": mom, "trend": trend,
                     "agent_position": a_pos, "agent_net": a_net, "agent_controls": control},
+            "journal": pd.concat(journal, ignore_index=True),
             "feature_usage": sorted(feature_usage.items(), key=lambda kv: -kv[1])[:30], "elapsed_s": time.time() - t0, "n_folds": len(folds)}

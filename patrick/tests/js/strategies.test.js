@@ -30,7 +30,7 @@ assert.equal(S.signedIntensity(null, 0, 1), 0);
 
 // ---- CSV des opérations (séparateur ;, guillemets échappés)
 const csv = S.tradesCsv([{ symbol: "A;B", side: 1, entry: "2020-01-02", entry_price: 10, exit: null, exit_price: 11, days: 3, return: 0.1, pnl: 100, costs: 1, reason: "fin \"de\" période" }]);
-assert.equal(csv.split("\r\n")[1], "\"A;B\";1;2020-01-02;10;;11;3;0.1;100;1;\"fin \"\"de\"\" période\"");
+assert.equal(csv.split("\r\n")[1], "\"A;B\";1;2020-01-02;10;;11;3;0.1;;;100;1;\"fin \"\"de\"\" période\"");
 
 // ---- symboles saisis
 assert.deepEqual(S.parseSymbols("spy, ^fchi ; btc-usd spy bad$"), ["SPY", "^FCHI", "BTC-USD"]);
@@ -89,3 +89,14 @@ assert.equal(S.checkTone(null), "disabled");
 assert.deepEqual(S.rebase([null, 50, 75, null]), [null, 100, 150, null]);
 
 console.log("strategies.test.js : ok");
+
+// ---- AF13 : nuage de points, axes contenant zéro, libellés échappés
+const svg = S.scatterSvg([{ x: -0.1, y: 0.2, label: "<A>" }, { x: -0.3, y: -0.1, label: "B" }], { title: "t", xLabel: "x", fmt: (v) => v.toFixed(2) });
+assert.equal((svg.match(/<circle/g) || []).length, 1);
+assert.equal((svg.match(/<path/g) || []).length, 1);
+assert.ok(svg.includes("&lt;A&gt;") && !svg.includes("NaN"));
+assert.ok(!S.scatterSvg([{ x: 0, y: 0, label: "" }], { title: "t", xLabel: "x", fmt: String }).includes("NaN"));
+// ---- composition datée et facteurs dans la description envoyée
+const base = { name: "n", symbols: ["A"], robustness: { grid: null, factors: true } };
+assert.equal(S.specOf(Object.assign({ membership: [{ symbol: "A" }] }, base)).membership.length, 1);
+assert.ok(!("membership" in S.specOf(Object.assign({ membership: [] }, base))) && S.specOf(base).robustness.factors === true);

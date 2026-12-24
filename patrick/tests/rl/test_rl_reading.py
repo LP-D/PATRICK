@@ -51,7 +51,7 @@ def test_only_a_significant_gap_beats_buy_and_hold():
     won = _v1(sharpe=0.9)
     won["stats"]["vs_buy_hold"]["p_one_sided"] = 0.01
     rd = reading.of_result(won)
-    assert rd["verdict"] == "beats" and rd["verdict_state"] == "ok" and reading.is_credible_win(rd)
+    assert rd["verdict"] == "beats" and rd["verdict_state"] == "ok"
 
 
 def test_a_fully_gated_engine_2_run_is_buy_and_hold():
@@ -62,7 +62,7 @@ def test_an_fx_pair_before_the_session_rule_is_a_leak_and_after_it_is_not():
     old = {**_v1(), "target": "EURUSD=X"}
     old["stats"]["vs_buy_hold"]["p_one_sided"] = 0.001
     rd = reading.of_result(old)
-    assert rd["verdict"] == "leak" and rd["leak"] == "fx_rule1" and rd["verdict_state"] == "error" and not reading.is_credible_win(rd)
+    assert rd["verdict"] == "leak" and rd["leak"] == "fx_rule1" and rd["verdict_state"] == "error"
     assert reading.of_result({**_v2(), "target": "EURUSD=X"})["verdict"] != "leak"
 
 

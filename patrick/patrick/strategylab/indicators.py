@@ -61,6 +61,7 @@ class Market:
     aux: list[str] = field(default_factory=list)
     events: dict[str, list[pd.Timestamp]] = field(default_factory=dict)
     benchmark: str | None = None
+    members: pd.DataFrame | None = None         # composition datée (`universe`) : vrai les séances où l'instrument fait partie de l'univers
     cache: dict = field(default_factory=dict)
 
     @property
@@ -95,6 +96,22 @@ def _float(spec: dict, name: str, default: float) -> float:
     if not lo <= value <= hi:
         raise IndicatorError(f"{spec['ind']} : {name} doit être compris entre {lo} et {hi}.")
     return value
+
+
+def label(spec: dict) -> str:
+    """Nom court d'un opérande : « sma(200) »."""
+    args = [str(spec.get(k, d)) for k, d in INDICATORS[spec["ind"]]["params"].items()]
+    return spec["ind"] + (f"({', '.join(args)})" if args else "")
+
+
+def sessions_needed(spec: dict) -> int:
+    """CO14 : nombre de séances cotées avant la première valeur de l'opérande (1 : dès la première séance), `shift` compris."""
+    kind = spec["ind"]
+    n = _int(spec, "n", INDICATORS[kind]["params"]["n"]) if "n" in INDICATORS[kind]["params"] else 0
+    if kind == "drawdown":
+        n = 0                                                              # une valeur dès la première séance, quelle que soit la fenêtre
+    one_more = kind in ("ret", "mom", "rel_ret", "rsi", "high", "low")          # une variation, ou un canal qui exclut la séance du jour
+    return max(n, 1) + int(one_more) + int(spec.get("shift", 0) or 0)
 
 
 def _rsi(close: pd.DataFrame, n: int) -> pd.DataFrame:

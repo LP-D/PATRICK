@@ -2,7 +2,7 @@
 
 Appelé par `worker.py` pour un job dont la configuration porte `"kind": "rl"` ; la sortie standard (marqueurs `[RL-DATA]`, `[RL-TRAIN]`,
 `[RL-EVAL]`, `[RL-PROGRESS] fait/total`, `[RL-SAVE]`) alimente la barre d'avancement du job. Écrit dans `config.output.dir` :
-`rl_result.json` (tout le résultat), `rl_oos.csv` (une ligne par date hors échantillon) et les modèles du dernier pli (`models/`).
+`rl_result.json` (tout le résultat), `rl_oos.csv` (une ligne par date hors échantillon), `rl_journal.csv.gz` (`rl.journal`) et les modèles du dernier pli (`models/`).
 """
 from __future__ import annotations
 
@@ -18,16 +18,26 @@ from patrick.data.ingest import ensure_launchable_target, ingest
 from patrick.data.session_calendar import CURRENT_SESSION_RULE
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
+from patrick.rl import costs as rl_costs
 from patrick.rl import data as rl_data
+from patrick.rl import partial as rl_partial
 from patrick.rl import reading as rl_reading
 from patrick.rl import walkforward
 from patrick.rl.config import RLRunConfig
 
 
+def _config_dict(text: str | None) -> dict:
+    try:
+        out = json.loads(text or "")
+    except ValueError:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
 def count_prior_rl_runs(db_path: str | None, target: str, exclude_job: str | None = None) -> int:
     """Nombre de runs RL TERMINÉS sur cette cible (hors le job courant) : chacun est un essai de plus dans le Sharpe déflaté, pour la
     même raison que les configurations Optuna comptent dans celui du ML (un Sharpe choisi parmi N tentatives est gonflé). Un run en
-    échec n'a produit aucun Sharpe : il ne compte pas."""
+    échec n'a produit aucun Sharpe et ne compte pas, sauf s'il a laissé un résultat partiel (`rl.partial`) : ce Sharpe-là a été vu."""
     if not db_path or not os.path.exists(db_path):
         return 0
     try:
@@ -36,11 +46,15 @@ def count_prior_rl_runs(db_path: str | None, target: str, exclude_job: str | Non
             row = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'done' AND job_id != ? "
                                "AND config_json LIKE '%\"kind\":\"rl\"%' AND config_json LIKE ?",
                                (exclude_job or "", f'%"target_symbol":"{target}"%')).fetchone()
+            stopped = conn.execute("SELECT job_id, phase, config_json FROM job WHERE status = 'error' AND job_id != ? "
+                                   "AND config_json LIKE '%\"kind\":\"rl\"%' AND config_json LIKE ?",
+                                   (exclude_job or "", f'%"target_symbol":"{target}"%')).fetchall()
         finally:
             conn.close()
     except sqlite3.Error:
         return 0
-    return int(row[0] or 0)
+    seen = sum(1 for job_id, phase, config in stopped if phase == "deleted" or rl_partial.find(_config_dict(config), job_id))
+    return int(row[0] or 0) + seen
 
 
 def _native(obj):
@@ -118,9 +132,17 @@ def run_rl(config: RLRunConfig, store: DataStore | None = None, db_path: str | N
         model.save(path)
         saved.append(path)
 
+    head = {"kind": "rl", "name": config.name, "target": config.objective.target_symbol, "algo": config.rl.algo,
+            "engine_version": int(config.rl.engine_version), "session_rule": int(config.objective.session_rule), "n_rows": data.n,
+            "start": f"{data.dates[0]:%Y-%m-%d}", "end": f"{data.dates[-1]:%Y-%m-%d}", "n_features_pool": int(data.features.shape[1])}
+
+    def on_fold(so_far: dict) -> None:
+        rl_partial.save(out_dir, job_id, _native({**head, **so_far, "warnings": data.warnings, "config": json.loads(config.model_dump_json()),
+                                                  "elapsed_s": time.time() - t0}))
+
     result = walkforward.run_walkforward(
         data, config, agents.train_agent, agents.policy_from_model, agents.ensemble_policy, progress=progress,
-        n_trials=n_trials, on_model=on_model)
+        n_trials=n_trials, on_model=on_model, on_fold=on_fold)
     oos = result.pop("oos")
     progress(f"[RL-SAVE] écriture des résultats dans {out_dir}")
     csv_path = os.path.join(out_dir, "rl_oos.csv")
@@ -128,20 +150,22 @@ def run_rl(config: RLRunConfig, store: DataStore | None = None, db_path: str | N
                   "buy_hold_return": oos["buy_hold"], "momentum_return": oos["momentum"], "trend_return": oos["trend"],
                   "agent_position": oos["agent_position"], "agent_net_return": oos["agent_net"],
                   "agent_controls": oos["agent_controls"].astype(int)}).to_csv(csv_path, index=False)
+    journal_path = os.path.join(out_dir, "rl_journal.csv.gz")
+    result.pop("journal").to_csv(journal_path, index=False)
     diagnostics = result.pop("diagnostics", [])
     payload = {
-        "kind": "rl", "name": config.name, "target": config.objective.target_symbol, "algo": config.rl.algo,
-        "engine_version": int(config.rl.engine_version), "session_rule": int(config.objective.session_rule),
-        "start": f"{data.dates[0]:%Y-%m-%d}", "end": f"{data.dates[-1]:%Y-%m-%d}", "n_rows": data.n,
-        "n_features_pool": int(data.features.shape[1]),
-        "warnings": [*data.warnings, *diagnostics, *filter(None, [ruin_warning(result, float(config.rl.max_leverage))])], **result,
+        **head,
+        "warnings": [*data.warnings, *diagnostics, *filter(None, [
+            ruin_warning(result, float(config.rl.max_leverage)),
+            rl_costs.cost_warning(config.objective.target_symbol, config.rl.cost_bps, config.rl.slippage_bps)])], **result,
         "elapsed_s": time.time() - t0, "config": json.loads(config.model_dump_json()),
-        "artifacts": {"result_json": os.path.join(out_dir, "rl_result.json"), "oos_csv": csv_path,
+        "artifacts": {"result_json": os.path.join(out_dir, "rl_result.json"), "oos_csv": csv_path, "journal_csv": journal_path,
                       **{f"model_seed{i + 1}": p for i, p in enumerate(saved)}},
     }
     payload = _native(payload)
     with open(os.path.join(out_dir, "rl_result.json"), "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, allow_nan=False)
+    rl_partial.discard(out_dir, job_id)
     progress(f"[RL-SAVE] terminé en {payload['elapsed_s']:.0f} s")
     progress(f"[RL-RESULT] {rl_reading.log_line(payload)}")
     return payload

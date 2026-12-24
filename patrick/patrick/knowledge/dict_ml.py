@@ -88,7 +88,7 @@ TERMS = [
     d(T, "desequilibre_classes", "Déséquilibre de classes", "Class imbalance", 2,
       "Quand une classe est bien plus fréquente qu'une autre (peu de grosses baisses), un modèle peut avoir une bonne exactitude en prédisant toujours la classe majoritaire. On rééquilibre (pondération, SMOTE) et on juge par des métriques adaptées (F1, balanced accuracy).",
       "When one class is far more frequent than another (few large drops), a model can score high accuracy by always predicting the majority class. One rebalances (weighting, SMOTE) and judges with suitable metrics (F1, balanced accuracy).",
-      see="SMOTE balanced_accuracy f1"),
+      see="SMOTE balanced_accuracy f1", course="lire-un-run#5-comparer-a-la-bonne-reference"),
     d(T, "apprentissage_ensemble", "Apprentissage d'ensemble", "Ensemble learning", 3,
       "Combiner plusieurs modèles différents (moyenne, vote, empilement) : leurs erreurs se compensent en partie, donc l'ensemble est souvent meilleur et plus stable que chacun. Le gain est d'autant plus grand que les modèles sont diversifiés.",
       "Combining several different models (average, vote, stacking): their errors partly offset, so the ensemble is often better and more stable than each. The gain is larger the more diverse the models.",

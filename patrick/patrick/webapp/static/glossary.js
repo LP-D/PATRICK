@@ -3,12 +3,13 @@
 
     var dataEl = document.getElementById("glossary-data");
     var I18N = window.I18N || {};
-    var GLOSSARY = {};
+    var shared = window.PATRICK_GLOSSARY || {};                       // `/api/ui-data/ui.js` (webapp/page_assets.py)
+    var GLOSSARY = shared.definitions || {};
     if (dataEl) {
         try { GLOSSARY = JSON.parse(dataEl.textContent || "{}"); } catch (e) { GLOSSARY = {}; }
     }
     var labelsEl = document.getElementById("glossary-labels");
-    var LABELS = {};
+    var LABELS = shared.labels || {};
     if (labelsEl) {
         try { LABELS = JSON.parse(labelsEl.textContent || "{}"); } catch (e) { LABELS = {}; }
     }

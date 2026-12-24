@@ -2,16 +2,16 @@
 <p class="hint">{{ t('fund_auto_pv_title', n=plan.selected | length, cells=plan.n_cells, gross=(plan.gross * 100) | round(0) | int, capital=plan.capital | eur(0)) }}</p>
 {% if plan.selected %}
 <div class="table-scroll">
-  <table class="data-table fund-auto-selected">
+  <table class="data-table fund-auto-selected" aria-label="{{ t('tbl_auto_selected') }}">
     <thead>
       <tr>
-        <th>{{ t('fund_auto_col_model') }}</th>
-        {% if plan.settings.rank == 'score' %}<th class="num pk-mono">{{ t('fund_auto_col_score') }}</th>{% endif %}
-        {% if plan.settings.tier == 'auc' %}<th class="num pk-mono">{{ t('fund_auto_col_auc') }}</th><th>{{ t('fund_auto_col_evidence') }}</th>{% endif %}
-        <th class="num pk-mono">{{ t('fund_auto_col_dm') }}</th><th class="num pk-mono">{{ t('fund_auto_col_bh') }}</th>
-        <th>{{ t('fund_auto_col_signal') }}</th><th class="num pk-mono">{{ t('fund_auto_col_hit') }}</th>
-        <th>{{ t('fund_auto_col_instr') }}</th><th class="num pk-mono">{{ t('fund_auto_col_weight') }}</th>
-        <th class="num pk-mono">{{ t('fund_auto_col_amount') }}</th>
+        <th scope="col">{{ t('fund_auto_col_model') }}</th>
+        {% if plan.settings.rank == 'score' %}<th scope="col" class="num pk-mono">{{ t('fund_auto_col_score') }}</th>{% endif %}
+        {% if plan.settings.tier == 'auc' %}<th scope="col" class="num pk-mono">{{ t('fund_auto_col_auc') }}</th><th scope="col">{{ t('fund_auto_col_evidence') }}</th>{% endif %}
+        <th scope="col" class="num pk-mono">{{ t('fund_auto_col_dm') }}</th><th scope="col" class="num pk-mono">{{ t('fund_auto_col_bh') }}</th>
+        <th scope="col">{{ t('fund_auto_col_signal') }}</th><th scope="col" class="num pk-mono">{{ t('fund_auto_col_hit') }}</th>
+        <th scope="col">{{ t('fund_auto_col_instr') }}</th><th scope="col" class="num pk-mono">{{ t('fund_auto_col_weight') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_auto_col_amount') }}</th>
       </tr>
     </thead>
     <tbody>
@@ -41,8 +41,8 @@
   <summary>{{ t('fund_auto_excluded', n=plan.excluded | length) }} :
     {% for e in plan.excluded_summary %}{{ t('fund_auto_code_' ~ e.code) }} {{ e.n }}{% if not loop.last %} · {% endif %}{% endfor %}</summary>
   <div class="table-scroll">
-    <table class="data-table">
-      <thead><tr><th>{{ t('fund_auto_col_model') }}</th><th>{{ t('fund_auto_col_reason') }}</th></tr></thead>
+    <table class="data-table" aria-label="{{ t('tbl_auto_excluded') }}">
+      <thead><tr><th scope="col">{{ t('fund_auto_col_model') }}</th><th scope="col">{{ t('fund_auto_col_reason') }}</th></tr></thead>
       <tbody>
         {% for e in plan.excluded[:150] %}
         <tr data-excluded="{{ e.target }} {{ e.horizon }}"><td class="pk-mono"><span title="{{ e.target }}">{{ e.target | iname }}</span> h{{ e.horizon }}</td><td>{{ t('fund_auto_code_' ~ e.code) }}<span class="hint"> · {{ e.detail }}</span></td></tr>

@@ -77,7 +77,7 @@ def quick_counts(conn: sqlite3.Connection) -> dict:
     known = "MAX(published_at, first_seen_at)"
     n_days, first, last = conn.execute(
         f"SELECT COUNT(DISTINCT substr({known}, 1, 10)), MIN(substr({known}, 1, 10)), MAX(substr({known}, 1, 10)) "
-        f"FROM news_item WHERE {store.LAG_SQL} <= ?", (MAX_LAG_HOURS,)).fetchone()
+        f"FROM news_item WHERE {store.LAG_SQL} <= ? AND NOT {store.SET_ASIDE_SQL}", (MAX_LAG_HOURS,)).fetchone()
     span = int(np.busday_count(first, last)) + 1 if first else 0
     return {"news_days": n_days, "span_sessions": span, "required_sessions": MIN_SPAN_SESSIONS,
             "ready": span >= MIN_SPAN_SESSIONS and n_days >= MIN_NEWS_DAYS}

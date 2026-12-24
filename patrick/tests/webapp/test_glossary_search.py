@@ -1,11 +1,10 @@
 """Integration guard for the glossary search controls and client-side lookup."""
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.webapp.app import app
 
@@ -28,19 +27,8 @@ def test_glossary_popover_renders_localized_terms_and_labels(tmp_path, monkeypat
     response = TestClient(app).get("/")
 
     assert response.status_code == 200
-    glossary_match = re.search(
-        r'<script id="glossary-data" type="application/json">(.*?)</script>',
-        response.text,
-        re.DOTALL,
-    )
-    labels_match = re.search(
-        r'<script id="glossary-labels" type="application/json">(.*?)</script>',
-        response.text,
-        re.DOTALL,
-    )
-    assert glossary_match and labels_match
-    glossary = json.loads(glossary_match.group(1))
-    labels = json.loads(labels_match.group(1))
+    shared = shared_data(TestClient(app), response.text)["PATRICK_GLOSSARY"]
+    glossary, labels = shared["definitions"], shared["labels"]
     assert glossary["technical"]
     assert labels["data_quality_enabled"]
 

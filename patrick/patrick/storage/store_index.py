@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from patrick.data.store import DataStore, frame_span, update_json
+from patrick.data.store import DataStore, frame_span, snapshot_rel, update_json
 
 _FILE_RE = re.compile(r"(?P<safe_key>.+)__(?P<hash>[0-9a-f]+)\.parquet")
 
@@ -141,3 +141,40 @@ def _insert(index: dict, found: list[tuple[str, dict]], out: Repair) -> None:
             out.before_last.append(entry["snapshot_id"])
         entries.insert(_place(entries, entry), entry)
         out.added.append(entry["snapshot_id"])
+
+
+UNREAD_DAYS = 90
+
+
+def access_dates_kept() -> bool | None:
+    """Windows note-t-il la date de lecture des fichiers ? None : inconnu (autre système, réglage absent)."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+            value = winreg.QueryValueEx(key, "NtfsDisableLastAccessUpdate")[0]
+    except (ImportError, OSError):
+        return None
+    return not value & 1                                         # 0 et 2 : dates tenues ; 1 et 3 : coupées (bit haut : réglé par le système)
+
+
+def unread(store: DataStore, days: int = UNREAD_DAYS, now: datetime | None = None) -> list[dict]:
+    """OP26 : versions de cours ni écrites ni lues depuis `days` jours, par série : `[{"key", "files", "bytes", "last_read"}]`, les plus lourdes
+    d'abord. La date de lecture est celle de Windows : une sauvegarde, un antivirus ou l'envoi au partage qui ouvre le fichier compte aussi,
+    donc la liste oublie des fichiers mais n'en accuse aucun à tort. Rien n'est supprimé ni même ouvert."""
+    limit = (now or datetime.now(UTC)).timestamp() - days * 86400
+    out: dict[str, dict] = {}
+    for key, value in store.info().items():
+        for entry in value.get("snapshots", []):
+            try:
+                st = Path(store.root, snapshot_rel(entry["snapshot_id"])).stat()
+            except OSError:
+                continue
+            read = max(st.st_atime, st.st_mtime)
+            if read >= limit:
+                continue
+            row = out.setdefault(key, {"key": key, "files": 0, "bytes": 0, "last_read": read})
+            row["files"] += 1
+            row["bytes"] += st.st_size
+            row["last_read"] = max(row["last_read"], read)
+    return sorted(out.values(), key=lambda r: (-r["bytes"], r["key"]))

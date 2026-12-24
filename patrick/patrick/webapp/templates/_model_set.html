@@ -1,6 +1,7 @@
 {# FO1/FO2 (25/11, validation/model_set.py) : par horizon à champion, modèles indiscernables du meilleur (MCS) et test SPA contre le pile ou face. #}
+{% from "_components.html" import empty_line %}
 {% if not results %}
-<p class="hint">{{ t('ms_none') }}</p>
+{{ empty_line(t('ms_none'), '#entrainements', t('es_see_runs')) }}
 {% else %}
 {% for r in results %}
 <h3 class="ch-h">{{ r.horizon | hlabel }} <span class="hint">· {{ t('ms_n', m=r.n_models, n=r.n_obs) }}</span></h3>
@@ -13,8 +14,8 @@
 {% if r.spa.p_consistent < 0.05 %}<span class="tag">{{ t('ms_spa_yes') }}</span>{% else %}<span class="tag tag-suspect">{{ t('ms_spa_no') }}</span>{% endif %}</p>
 {# D6 (2026-12-08) : tous les modèles, triés par perte moyenne ; la barre est la p-value MCS (au-delà du seuil, le modèle reste
    indiscernable du meilleur). #}
-<table class="data-table ms-table">
-<thead><tr><th>{{ t('ms_t_run') }}</th><th class="num">Brier</th><th class="num">{{ t('ms_t_p') }}</th><th>{{ t('ms_t_verdict') }}</th></tr></thead>
+<table class="data-table ms-table" aria-label="{{ t('ms_title') ~ ' · ' ~ (r.horizon | hlabel) }}">
+<thead><tr><th scope="col">{{ t('ms_t_run') }}</th><th scope="col" class="num">Brier</th><th scope="col" class="num">{{ t('ms_t_p') }}</th><th scope="col">{{ t('ms_t_verdict') }}</th></tr></thead>
 <tbody>
 {% for run_id, loss in r.mcs.mean_loss | dictsort(by='value') %}
 {% set p = r.mcs.pvalues.get(run_id) %}{% set kept = run_id in r.mcs.included %}

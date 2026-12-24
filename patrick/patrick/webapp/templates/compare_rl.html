@@ -23,18 +23,18 @@
 {% endif %}
 
 <div class="compare-runs-table-wrap">
-<table class="data-table compare-runs-table compare-rl-table">
+<table class="data-table compare-runs-table compare-rl-table" aria-label="{{ t('cmp_h1') }}">
     <thead>
-        <tr><th>{{ t('cmp_measure') }}</th>{% for r in comparison.runs %}<th><span class="cmp-swatch cmp-s{{ loop.index0 }}"></span> <a href="/rl?open={{ r.run_id }}">{{ r.name }}</a></th>{% endfor %}</tr>
+        <tr><th scope="col">{{ t('cmp_measure') }}</th>{% for r in comparison.runs %}<th scope="col"><span class="cmp-swatch cmp-s{{ loop.index0 }}"></span> <a href="/rl?open={{ r.run_id }}">{{ r.name }}</a></th>{% endfor %}</tr>
     </thead>
     <tbody>
     {% set ns = namespace(group='') %}
     {% for row in comparison.rows %}
         {% if row.group != ns.group %}{% set ns.group = row.group %}
-        <tr class="cmp-group"><th colspan="{{ comparison.runs | length + 1 }}">{{ t(row.group) }}</th></tr>
+        <tr class="cmp-group"><th scope="rowgroup" colspan="{{ comparison.runs | length + 1 }}">{{ t(row.group) }}</th></tr>
         {% endif %}
         <tr{% if row.differs %} class="cmp-diff"{% endif %}>
-            <th>{{ t(row.label) }}</th>
+            <th scope="row">{{ t(row.label) }}</th>
             {% for cell in row.cells %}<td class="{{ 'num pk-mono' if cell.text[:1] in '+-0123456789[' else '' }}{{ ' best' if cell.best else '' }}">{{ cell.text }}</td>{% endfor %}
         </tr>
     {% endfor %}
@@ -44,7 +44,7 @@
 <p class="hint">{{ t('cmp_rl_diff_hint') }}</p>
 <p><a class="btn-secondary" href="/runs?family=rl">{{ t('cmp_back') }}</a></p>
 {% if comparison.chart %}
-<script src="{{ asset('charts.js') }}"></script>
-<script src="{{ asset('rl_compare.js') }}"></script>
+<script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('rl_compare.js') }}" defer></script>
 {% endif %}
 {% endblock %}

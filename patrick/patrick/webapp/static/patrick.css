@@ -186,16 +186,17 @@
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
+  --fs-scale: 1;               /* taille du texte choisie sur /reglages (AF20) : 1, 1,12 ou 1,25 ; les hauteurs de ligne suivent */
   /* échelle typographique (base 14 px) : toute taille de texte passe par ces jetons ; jamais sous 11 px */
-  --fs-xs: 12px;               /* en-têtes de tableau, métadonnées, pastilles */
-  --fs-sm: 13px;               /* aides, libellés de chiffre clé */
-  --fs-base: 14px;             /* corps, champs, cellules */
-  --fs-md: 17px;               /* titre de tuile */
-  --fs-lg: 20px;               /* titre de groupe */
-  --fs-xl: 22px;               /* chiffre d'une tuile imbriquée */
-  --fs-2xl: 28px;              /* chiffre clé */
-  --fs-title: 30px;            /* titre de page */
-  --fs-hero: 44px;             /* le chiffre de la grande tuile, un par page */
+  --fs-xs: calc(12px * var(--fs-scale));               /* en-têtes de tableau, métadonnées, pastilles */
+  --fs-sm: calc(13px * var(--fs-scale));               /* aides, libellés de chiffre clé */
+  --fs-base: calc(14px * var(--fs-scale));             /* corps, champs, cellules */
+  --fs-md: calc(17px * var(--fs-scale));               /* titre de tuile */
+  --fs-lg: calc(20px * var(--fs-scale));               /* titre de groupe */
+  --fs-xl: calc(22px * var(--fs-scale));               /* chiffre d'une tuile imbriquée */
+  --fs-2xl: calc(28px * var(--fs-scale));              /* chiffre clé */
+  --fs-title: calc(30px * var(--fs-scale));            /* titre de page */
+  --fs-hero: calc(44px * var(--fs-scale));             /* le chiffre de la grande tuile, un par page */
 
   --space-2xs: 2px;
   --space-xs: 4px;
@@ -414,7 +415,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   font-family: inherit;
   font-size: var(--fs-base);
   font-weight: 400;
-  line-height: 20px;                                     /* 20 px : les jambages (g, p) tiennent dans la ligne */
+  line-height: calc(20px * var(--fs-scale));                                     /* 20 px : les jambages (g, p) tiennent dans la ligne */
   text-align: left;
   white-space: nowrap;
   color: var(--text-2);
@@ -488,7 +489,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   border-radius: var(--radius-sm);
   color: var(--text-3);
   font-size: var(--fs-sm);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
 }
 .sidebar-lang a.active { color: var(--text); font-weight: 500; }
 .sidebar-lang a:hover { color: var(--text); }
@@ -532,9 +533,9 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   padding: 8px;
   border-radius: var(--radius-sm);
   color: var(--text-3);
-  font-size: 16px;
+  font-size: calc(16px * var(--fs-scale));
   font-weight: 600;
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
   letter-spacing: -0.01em;
   white-space: nowrap;
   transition: color 120ms var(--ease-out);
@@ -554,7 +555,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   min-width: 0;
   margin: 0 0 4px;
   font-size: var(--fs-sm);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -630,7 +631,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   background: var(--surface-3);
   color: var(--text-2);
   font-family: var(--sans);
-  font-size: 11px;
+  font-size: calc(11px * var(--fs-scale));
   font-weight: 500;
 }
 
@@ -757,7 +758,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   margin: 0 0 4px;
   font-size: var(--fs-title);
   font-weight: 600;
-  line-height: 36px;
+  line-height: calc(36px * var(--fs-scale));
   letter-spacing: -0.022em;
   color: var(--text);
 }
@@ -828,17 +829,17 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   font-size: var(--fs-sm);
   font-weight: 400;
   color: var(--text-2);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
 }
 .metric-value {
   font-size: var(--fs-2xl);
   font-weight: 500;
-  line-height: 32px;
+  line-height: calc(32px * var(--fs-scale));
   letter-spacing: -0.02em;
   color: var(--text);
   overflow-wrap: anywhere;
 }
-:is(.card, .dash-panel) .metric-value { font-size: var(--fs-xl); line-height: 28px; }
+:is(.card, .dash-panel) .metric-value { font-size: var(--fs-xl); line-height: calc(28px * var(--fs-scale)); }
 .metric-value.status-pending, .metric-value.status-disabled { color: var(--text-3); }
 /* « Bon » se lit au point vert posé devant le libellé, pas à un chiffre vert : un simple compte n'est ni un gain ni une perte. */
 .metric:has(> .metric-value.status-ok) .metric-label::before,
@@ -855,7 +856,7 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 }
 .metric:has(> .metric-value.status-warning) .metric-label::before { background: var(--warn); }
 .metric:has(> .metric-value.status-error) .metric-label::before { background: var(--neg); }
-.metric-reliability, .metric-reliability.hint { margin-top: 4px; font-size: var(--fs-xs); line-height: 16px; color: var(--text-3); }
+.metric-reliability, .metric-reliability.hint { margin-top: 4px; font-size: var(--fs-xs); line-height: calc(16px * var(--fs-scale)); color: var(--text-3); }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(6px); }
@@ -884,11 +885,11 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
   margin: 0 0 12px;
   font-size: var(--fs-md);
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--fs-scale));
   letter-spacing: -0.01em;
   color: var(--text);
 }
-.card h3 { margin: 20px 0 8px; font-size: var(--fs-base); font-weight: 600; line-height: 20px; color: var(--text); }
+.card h3 { margin: 20px 0 8px; font-size: var(--fs-base); font-weight: 600; line-height: calc(20px * var(--fs-scale)); color: var(--text); }
 .card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
 .card-head :is(h2, h3) { margin: 0; }
 .card > h3:first-child { margin-top: 0; }
@@ -898,7 +899,7 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
 /* Tuile dans une tuile : même forme, un ton plus clair, rayon plus petit. */
 .card .card, .tile-in { padding: 16px; border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: none; }
 
-.hint { margin: var(--space-sm) 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 20px; }
+.hint { margin: var(--space-sm) 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: calc(20px * var(--fs-scale)); }
 .na { color: var(--text-3); }
 
 /* ============ Tables ============ */
@@ -968,7 +969,7 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
   gap: 8px;
   font-size: var(--fs-sm);
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
   white-space: nowrap;
   color: var(--text-2);
 }
@@ -1026,7 +1027,7 @@ a.card:hover, .card.is-link:hover { background: var(--surface-2); }
   border-radius: var(--radius-lg);
   background: var(--surface);
   font-size: var(--fs-base);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
   color: var(--text);
   overflow-wrap: anywhere;   /* un chemin, une URL ou un identifiant sans espace passe à la ligne : à 320 px, il élargissait la page */
 }
@@ -1159,7 +1160,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   color: var(--text);
   font: inherit;
   font-size: var(--fs-base);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
   font-variant-numeric: tabular-nums;
   transition: background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
 }
@@ -1188,7 +1189,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   color: var(--text);
   font: inherit;
   font-size: var(--fs-base);
-  line-height: 20px;
+  line-height: calc(20px * var(--fs-scale));
 }
 .main-content select:not([multiple], [size]) {
   appearance: none;
@@ -1219,7 +1220,7 @@ input[type="file"]::file-selector-button {
   font-weight: 500;
   cursor: pointer;
 }
-:where(.card, .filter-bar, .dash-panel) textarea { font-family: var(--mono); font-size: var(--fs-sm); line-height: 20px; max-width: 100%; }
+:where(.card, .filter-bar, .dash-panel) textarea { font-family: var(--mono); font-size: var(--fs-sm); line-height: calc(20px * var(--fs-scale)); max-width: 100%; }
 /* focus d'un champ : anneau orange plein de 2 px, lisible au clavier comme à la souris */
 :where(.card, .filter-bar, .dash-panel) :where(textarea, select, input):focus {
   outline: none;
@@ -1395,7 +1396,7 @@ legend {
   cursor: pointer;
   transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out), background 120ms var(--ease-out);
 }
-.info-icon::before, .help-q::before { content: "?"; font-size: 11px; font-weight: 500; }
+.info-icon::before, .help-q::before { content: "?"; font-size: calc(11px * var(--fs-scale)); font-weight: 500; }
 .info-icon:hover, .info-icon:focus-visible, .help-q:hover, .help-q:focus-visible, .help-q[aria-expanded="true"] { color: var(--text); background: var(--surface-3); }
 .info-icon::after, .help-q::after { content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; transform: translate(-50%, -50%); }
 
@@ -1482,7 +1483,7 @@ legend {
   border-radius: var(--radius);
   background: none;
   color: var(--text-3);
-  font-size: 18px;
+  font-size: calc(18px * var(--fs-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -1530,8 +1531,10 @@ legend {
 
 /* VI27 (25/11) : tableaux denses (réglage de /reglages) */
 :root[data-density="dense"] .data-table th, :root[data-density="dense"] .data-table td { padding-top: 4px; padding-bottom: 4px; line-height: 1.3; }
-:root[data-density="dense"] .data-table { font-size: 12px; }
+:root[data-density="dense"] .data-table { font-size: calc(12px * var(--fs-scale)); }
 /* VI28 (25/11) : haute lisibilité : corps plus grand, texte secondaire assombri ou éclairci, bordures plus nettes, focus épais */
+:root[data-fontsize="large"], :root[data-contrast="high"] { --fs-scale: 1.12; }
+:root[data-fontsize="larger"] { --fs-scale: 1.25; }
 :root[data-contrast="high"] { font-size: 112%; --text-2: var(--text); --text-3: var(--text); --line: var(--line-strong); }
 :root[data-contrast="high"] :focus-visible { outline: 3px solid var(--brand) !important; outline-offset: 2px; }
 :root[data-contrast="high"] .hint, :root[data-contrast="high"] .na { color: var(--text) !important; opacity: 1 !important; }
@@ -1561,3 +1564,28 @@ legend {
 }
 /* « ? » d'un titre de page : centré sur la hauteur des capitales, pas posé sur la ligne de base. */
 .page-title > :is(.help-q, .info-icon) { margin-left: 8px; vertical-align: 5px; }
+
+/* ============ Contraste élevé de Windows (CO23) ============
+   Windows remplace les couleurs de texte, de fond et de bordure. Ici : les jetons suivent les couleurs du système (les graphiques les lisent
+   aussi, chart_kit.js), chaque tuile et menu retrouve un bord, l'élément choisi prend la couleur de sélection, et les aplats qui portent
+   une donnée (pastilles, jauges, cartes de chaleur) gardent la leur. */
+@media (forced-colors: active) {
+  :root:root:root {
+    --bg: Canvas; --surface: Canvas; --surface-2: Canvas; --surface-3: Canvas; --chart-bg: Canvas;
+    --text: CanvasText; --text-2: CanvasText; --text-3: CanvasText; --line: CanvasText; --line-strong: CanvasText; --chart-grid: GrayText;
+    --focus: Highlight;
+  }
+  :is(.card, .dash-panel, .metric, .nav-card, .mega-panel, .topbar-more.is-open, .cmdk-panel, .kbd-help-panel, .glossary-popover, .help-pop, .pred-pop,
+      .chart-tooltip, .run-toast, .stats-bar-panel, .status-badge, .tag, .banner, .segmented, .progress-bar) { border: 1px solid CanvasText; }
+  :is(.btn, .btn-secondary, .btn-danger, .icon-btn, .vocab-chip, .range-btn, button[type="submit"]) { border: 1px solid ButtonText; }
+  :is(button, .btn, input, select):disabled { border-color: GrayText; color: GrayText; }
+  :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px; }
+  .nav-ink { display: none; }
+  :is(a[aria-current]:not([aria-current="false"]), [aria-selected="true"], button[aria-pressed="true"]:not(.pp-legend-item), .range-btn.active, .vocab-chip.active, tr.is-selected) {
+    forced-color-adjust: none; background: Highlight !important; color: HighlightText !important;
+  }
+  :is(.pp-dot, .cmp-swatch, .ng-swatch, .pl-swatch, .ha-dot, .mc-dot, .rl-dot, .sc-dot, .range-dot, .progress-fill, .refresh-bar-fill, .an-bar-fill, .ms-bar,
+      .pbo-hist-bar, .risk-seg, .phase-seg, .pl-stack-seg, .sh-bar, .nq-bar, .funnel-bar, .corr-grid td, .ph-grid td, .dcc-table td, .fund-tree > div, .ha-key) { forced-color-adjust: none; }
+  /* pastilles d'état : peintes par un fond, que ce mode efface */
+  :is(.status-badge, .kind-badge, .exp-chip, .run-toast, .home-action > a, .algo-tag, .tag)::before { forced-color-adjust: none; }
+}

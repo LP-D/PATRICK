@@ -60,6 +60,37 @@ CALENDARS: tuple[ExchangeCalendar, ...] = (
                      _days("2027-01-01", "2027-02-08", "2027-02-09", "2027-03-26", "2027-03-29", "2027-04-05", "2027-05-13", "2027-06-09",
                            "2027-07-01", "2027-09-16", "2027-10-01", "2027-10-08", "2027-12-27"),
                      _days("2027-02-05", "2027-12-24", "2027-12-31"), time(12, 0)),
+    # Lus le 24/12/2026. Tokyo, Toronto, Sydney, São Paulo : 2026 couvert à partir de cette lecture, les jours passés sont sans effet.
+    # Tokyo ferme les jours fériés nationaux, du 1er au 3 janvier et le 31 décembre (règlement de la place, règle 8).
+    ExchangeCalendar("Tokyo", ("t",), (2026, 2027), "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html et https://www.jpx.co.jp/english/corporate/about-jpx/calendar/",
+                     _days("2026-12-31",
+                           "2027-01-01", "2027-01-11", "2027-02-11", "2027-02-23", "2027-03-22", "2027-04-29", "2027-05-03", "2027-05-04", "2027-05-05",
+                           "2027-07-19", "2027-08-11", "2027-09-20", "2027-09-23", "2027-10-11", "2027-11-03", "2027-11-23", "2027-12-31")),
+    # Les deux places chinoises publient l'année suivante fin décembre : 2027 n'y était pas encore.
+    ExchangeCalendar("Shanghai et Shenzhen", ("ss", "sz"), (2026,), "https://www.sse.com.cn/disclosure/dealinstruc/closed/",
+                     _days("2026-01-01", "2026-01-02", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-23", "2026-04-06",
+                           "2026-05-01", "2026-05-04", "2026-05-05", "2026-06-19", "2026-09-25", "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06",
+                           "2026-10-07")),
+    ExchangeCalendar("Taipei", ("tw",), (2027,), "https://www.twse.com.tw/en/trading/holiday.html",
+                     _days("2027-01-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10", "2027-03-01",
+                           "2027-04-05", "2027-04-06", "2027-04-30", "2027-06-09", "2027-09-15", "2027-09-28", "2027-10-11", "2027-10-25", "2027-12-24",
+                           "2027-12-31")),
+    ExchangeCalendar("Zurich", ("sw",), (2026, 2027), "SIX, Trading Guide, calendriers 2026 et 2027 (page 38)",
+                     _days("2026-01-01", "2026-01-02", "2026-04-03", "2026-04-06", "2026-05-01", "2026-05-14", "2026-05-25", "2026-12-24", "2026-12-25",
+                           "2026-12-31", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-06", "2027-05-17", "2027-12-24", "2027-12-31")),
+    ExchangeCalendar("Toronto", ("to",), (2026, 2027), "https://www.tsx.com/en/trading/calendars-and-trading-hours/calendar",
+                     _days("2026-12-25", "2026-12-28",
+                           "2027-01-01", "2027-02-15", "2027-03-26", "2027-05-24", "2027-07-01", "2027-08-02", "2027-09-06", "2027-10-11", "2027-12-27",
+                           "2027-12-28"),
+                     _days("2026-12-24", "2027-12-24"), time(13, 0)),
+    ExchangeCalendar("Sydney", ("ax",), (2026, 2027),
+                     "https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar",
+                     _days("2026-12-25", "2026-12-28",
+                           "2027-01-01", "2027-01-26", "2027-03-26", "2027-03-29", "2027-06-14", "2027-12-27", "2027-12-28"),
+                     _days("2026-12-24", "2026-12-31", "2027-12-24", "2027-12-31"), time(14, 10)),
+    ExchangeCalendar("São Paulo", ("sa",), (2026,),
+                     "https://www.b3.com.br/en_us/solutions/platforms/puma-trading-system/for-members-and-traders/trading-calendar/holidays/",
+                     _days("2026-12-24", "2026-12-25", "2026-12-31")),
 )
 
 _BY_VENUE = {venue: calendar for calendar in CALENDARS for venue in calendar.venues}

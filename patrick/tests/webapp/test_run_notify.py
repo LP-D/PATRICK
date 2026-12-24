@@ -1,12 +1,12 @@
 """Notification de fin de run : bouton cloche sur toutes les pages, chaînes livrées en FR et EN, script chargé une fois."""
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.webapp.app import app
 from patrick.webapp.i18n.notify import NOTIFY_STRINGS
@@ -19,7 +19,7 @@ def client(tmp_path, monkeypatch):
 
 
 def _i18n(html: str) -> dict:
-    return json.loads(re.search(r'<script id="i18n-data" type="application/json">(.*?)</script>', html, re.DOTALL).group(1))
+    return shared_data(TestClient(app), html)["I18N"]
 
 
 @pytest.mark.parametrize("path", ["/", "/runs", "/diagnostics", "/risque", "/donnees"])

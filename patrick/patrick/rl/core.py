@@ -122,13 +122,17 @@ def rollout(core: TradingCore, policy, start: int, end: int, prev_pos: float = 0
     """Rejoue `policy(obs) -> position cible` du début à la fin (déterministe, séquentiel) : positions, rendements nets, coûts. La politique
     n'est consultée qu'une barre sur `rebalance_every` (la première comprise) ; entre deux décisions la position est tenue, sans frais."""
     obs = core.reset(start, end, prev_pos)
-    positions, net, costs = [], [], []
+    positions, net, costs, targets, rewards, decisions = [], [], [], [], [], []
     done = False
     every = max(1, int(rebalance_every))
     while not done:
-        target = float(policy(obs)) if len(net) % every == 0 else core.pos
-        _reward, cost, ret, done = core.step(target)
+        decided = len(net) % every == 0
+        target = float(policy(obs)) if decided else core.pos
+        reward, cost, ret, done = core.step(target)
         positions.append(core.pos)
+        targets.append(target)
+        rewards.append(reward)
+        decisions.append(decided)
         net.append(ret)
         costs.append(cost)
         if not done:
@@ -139,4 +143,8 @@ def rollout(core: TradingCore, policy, start: int, end: int, prev_pos: float = 0
         positions += [0.0] * remaining
         net += [0.0] * remaining
         costs += [0.0] * remaining
-    return {"positions": np.asarray(positions), "net_returns": np.asarray(net), "costs": np.asarray(costs), "ruined_at": ruined_at}
+        targets += [0.0] * remaining
+        rewards += [0.0] * remaining
+        decisions += [False] * remaining
+    return {"positions": np.asarray(positions), "net_returns": np.asarray(net), "costs": np.asarray(costs), "ruined_at": ruined_at,
+            "targets": np.asarray(targets, dtype=float), "rewards": np.asarray(rewards, dtype=float), "decisions": np.asarray(decisions, dtype=bool)}

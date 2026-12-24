@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric %}
+{% from "_components.html" import metric, empty_line %}
 {% block title %}PATRICK — {{ t('la_title') }}{% endblock %}
 
 {# D34 (200 idées, 2026-12-08) : ce que la garde anti-fuite (`data/alignment.py`) a retardé ou retiré, d'après les décisions écrites à chaque
@@ -25,12 +25,12 @@
 <section class="card" aria-labelledby="la-tgt">
 <h2 id="la-tgt" class="flush-top">{{ t('la_target_title', t=target | iname) }} <a class="hint" href="/targets/{{ target | urlencode }}">{{ target }}</a></h2>
 {% if target_rows %}
-<table class="data-table">
-<thead><tr><th>{{ t('la_col_series') }}</th><th>{{ t('la_col_mech') }}</th><th class="num">{{ t('la_col_corr') }}</th><th>{{ t('la_col_detail') }}</th></tr></thead>
+<table class="data-table" aria-label="{{ t('la_target_title', t=target | iname) }}">
+<thead><tr><th scope="col">{{ t('la_col_series') }}</th><th scope="col">{{ t('la_col_mech') }}</th><th scope="col" class="num">{{ t('la_col_corr') }}</th><th scope="col">{{ t('la_col_detail') }}</th></tr></thead>
 <tbody>
 {% for r in target_rows %}
 <tr><td class="pk-mono">{{ r.series }}</td>
-<td>{% if r.dropped %}<span class="neg">{{ t('la_m_dropped') }}</span>{% elif r.audit %}{{ t('la_m_audit') }}{% elif r.alfred %}{{ t('la_m_alfred') }}{% elif r.publication %}{{ t('la_m_publication') }}{% endif %}</td>
+<td>{% if r.dropped %}<span class="neg">{{ t('la_m_dropped') }}</span>{% elif r.audit %}{{ t('la_m_audit') }}{% elif r.alfred %}{{ t('la_m_alfred') }}{% elif r.publication %}{{ t('la_m_publication') }}{% elif r.unchecked %}{{ t('la_m_unchecked') }}{% endif %}</td>
 <td class="num pk-mono">{{ (r.max_abs_corr | num(2)) }}</td>
 <td class="hint">{{ r.detail }}</td></tr>
 {% endfor %}
@@ -42,9 +42,10 @@
 <section class="card" aria-labelledby="la-series">
 <h2 id="la-series" class="flush-top">{{ t('la_series_title') }}</h2>
 <p class="hint">{{ t('la_series_hint') }}</p>
+{% if la.by_mechanism.unchecked %}<p>{{ t('la_unchecked', n=la.by_mechanism.unchecked) }}</p>{% endif %}
 {% if la.series %}
-<table class="data-table">
-<thead><tr><th>{{ t('la_col_series') }}</th><th class="num">{{ t('la_col_targets') }}</th><th class="num">{{ t('la_m_audit') }}</th><th class="num">{{ t('la_col_corr') }}</th><th class="num">{{ t('la_m_alfred') }}</th><th class="num">{{ t('la_m_publication') }}</th><th class="num">{{ t('la_m_dropped') }}</th><th>{{ t('la_col_examples') }}</th></tr></thead>
+<table class="data-table" aria-label="{{ t('la_series_title') }}">
+<thead><tr><th scope="col">{{ t('la_col_series') }}</th><th scope="col" class="num">{{ t('la_col_targets') }}</th><th scope="col" class="num">{{ t('la_m_audit') }}</th><th scope="col" class="num">{{ t('la_col_corr') }}</th><th scope="col" class="num">{{ t('la_m_alfred') }}</th><th scope="col" class="num">{{ t('la_m_publication') }}</th><th scope="col" class="num">{{ t('la_m_dropped') }}</th><th scope="col">{{ t('la_col_examples') }}</th></tr></thead>
 <tbody>
 {% for s in la.series %}
 <tr><td class="pk-mono">{{ s.series }}</td><td class="num pk-mono">{{ s.n_targets }}</td><td class="num pk-mono">{{ s.n_audit or '' }}</td>
@@ -53,7 +54,9 @@
 <td>{% for tg in s.targets[:4] %}<a href="/audit-fuite?target={{ tg | urlencode }}">{{ tg }}</a>{{ ', ' if not loop.last else '' }}{% endfor %}{% if s.targets | length > 4 %} …{% endif %}</td></tr>
 {% endfor %}
 </tbody></table>
-{% else %}<p class="hint">{{ t('la_empty') }}</p>{% endif %}
+{% else %}
+{{ empty_line(t('la_empty'), '/ml?profile=quick', t('es_launch_quick')) }}
+{% endif %}
 </section>
 <details class="card"><summary>{{ t('la_method_title') }}</summary><p>{{ t('la_method') }}</p></details>
 {% endblock %}
