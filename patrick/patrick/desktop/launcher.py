@@ -142,7 +142,8 @@ def compare_launches(history: list[dict]) -> dict | None:
     (now, n_now), (before, n_before) = medians(current), medians(previous)
     slower = [k for k in LAUNCH_STEPS if k in now and k in before and min(n_now[k], n_before[k]) >= COMPARE_MIN
               and now[k] > before[k] * SLOWER_RATIO and now[k] - before[k] > SLOWER_S]
-    return {"current": current, "previous": previous, "now": now, "before": before, "slower": slower}
+    return {"current": current, "previous": previous, "now": now, "before": before, "slower": slower,
+            "enough": min(sum(r["version"] == v for r in history) for v in (current, previous)) >= COMPARE_MIN}
 
 
 def slower_text(comparison: dict | None) -> str:
@@ -339,9 +340,9 @@ def run(rep: Reporter, *, skip_update: bool = False) -> int:
     instance = SingleInstance()
     if not instance.acquire():
         return _second_click(rep, port, url)
-    timer = LaunchTimer()
-    cold = not runtime.port_open(port)       # serveur déjà en marche : rien à mesurer
     try:
+        timer = LaunchTimer()
+        cold = not runtime.port_open(port)   # serveur déjà en marche : rien à mesurer
         problem = paths.data_root_problem()
         if problem:                          # disque de données débranché : rien ne démarre, on l'explique
             log(f"démarrage annulé : {problem}")
@@ -354,6 +355,8 @@ def run(rep: Reporter, *, skip_update: bool = False) -> int:
             except Exception as exc:  # noqa: BLE001 -- une mise à jour ne doit jamais empêcher PATRICK de s'ouvrir
                 log(f"mise à jour : erreur inattendue : {exc}")
                 status = "error"
+            if status == "failed":           # la fenêtre d'erreur attend l'utilisateur : durée sans rapport avec PATRICK
+                timer.steps.pop("update", None)
             if status == "updated":
                 instance.release()
                 restart_launcher()

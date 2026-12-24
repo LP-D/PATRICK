@@ -169,7 +169,9 @@ def launch_items() -> list[dict]:
         return out
     both = [k for k in launcher.LAUNCH_STEPS if k in comparison["now"] and k in comparison["before"]]
     detail = ", ".join(f"{launcher.LAUNCH_STEPS[k]} {comparison['before'][k]:.1f} à {comparison['now'][k]:.1f} s" for k in both)
-    out.append(_item(WARNING if comparison["slower"] else OK, f"Médianes, version {comparison['previous']} à {comparison['current']}", detail))
+    if not comparison["enough"]:
+        detail += f" ; pas assez d'ouvertures pour juger ({launcher.COMPARE_MIN} par version)"
+    out.append(_item(WARNING if comparison["slower"] else OK if comparison["enough"] else INFO, f"Médianes, version {comparison['previous']} à {comparison['current']}", detail))
     return out
 
 

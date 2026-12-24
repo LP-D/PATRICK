@@ -560,6 +560,13 @@ def test_the_assistant_and_a_server_already_up_are_not_measured(env, tmp_path, m
     assert set(timer.steps) <= {"loading"}
 
 
+def test_a_failed_update_waits_for_the_user_and_is_not_timed(env, tmp_path):
+    configure(tmp_path)
+    env.update_result = {"status": "failed", "message": "réseau"}
+    launcher.run(FakeReporter())
+    assert "update" not in launcher.launch_history()[-1]["steps"]
+
+
 def test_a_measure_that_fails_never_prevents_startup(env, tmp_path, monkeypatch):
     configure(tmp_path)
     monkeypatch.setattr(update, "installed_commit", lambda repo=None: 1 / 0)
@@ -571,10 +578,11 @@ def test_a_measure_that_fails_never_prevents_startup(env, tmp_path, monkeypatch)
 def test_a_slower_step_is_named_only_with_enough_launches():
     _launches(*[("v1", {"server": 5.0, "sync": 2.0})] * 3, *[("v2", {"server": 9.0, "sync": 2.1})] * 2)
     assert launcher.compare_launches(launcher.launch_history())["slower"] == []
+    from patrick.system import doctor
+    assert [i["status"] for i in doctor.launch_items()] == ["info", "info"]
     _launches(*[("v1", {"server": 5.0, "sync": 2.0})] * 3, *[("v2", {"server": 9.0, "sync": 2.1})] * 3)
     comparison = launcher.compare_launches(launcher.launch_history())
     assert comparison["slower"] == ["server"] and "serveur 5.0 à 9.0 s" in launcher.slower_text(comparison)
-    from patrick.system import doctor
     assert [i["status"] for i in doctor.launch_items()] == ["info", "warning"]
 
 

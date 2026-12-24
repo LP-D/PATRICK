@@ -99,7 +99,7 @@ def select(changed: list[str], project: Path = PROJECT, *, near: bool = False) -
         return None, f"suite entière : {whole[0]} change l'environnement de tous les tests"
     targets: set[str] = set()
     tests: set[Path] = set()
-    scripts: list[str] = []
+    scripts: list[str] = []                        # textes à chercher dans les tests
     web = False
     for c in changed:
         path = project.parent / c
@@ -108,6 +108,8 @@ def select(changed: list[str], project: Path = PROJECT, *, near: bool = False) -
                 tests |= {path} if path.is_file() else set()
             elif path.suffix == ".js":
                 tests |= {p for p in (project / "tests").rglob("test_*.py") if path.name in p.read_text(encoding="utf-8")}
+        elif c.startswith("docs/cours/"):          # affichés par /connaissances
+            scripts += ["docs/cours", "knowledge"]
         elif WEB_FILES.match(c):
             web = True
         elif c.startswith("patrick/patrick/") and path.suffix == ".py":

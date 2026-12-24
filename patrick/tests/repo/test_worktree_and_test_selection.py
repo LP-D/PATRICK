@@ -113,6 +113,8 @@ def test_users_are_followed_through_functions_relative_and_lazy_imports(project)
 def test_other_files_select_their_own_tests_or_everything(project):
     assert _selected(project, "patrick/patrick/webapp/static/x.js") == {"test_page.py", "test_hygiene.py"}
     assert _selected(project, "patrick/tests/js/split.test.js") == {"test_js.py", "test_hygiene.py"}
+    (project / "tests" / "test_knowledge.py").write_text("from patrick import d  # knowledge", encoding="utf-8")
+    assert _selected(project, "docs/cours/x.md") == {"test_knowledge.py", "test_hygiene.py"}
     assert _selected(project, "docs/index.md") == {"test_hygiene.py"}
     for name in ("patrick/pyproject.toml", "patrick/tests/conftest.py", "patrick/tests/page_support.py", "patrick/patrick/tracking/migrations/0001.sql", "patrick/x.bin"):
         assert _selected(project, name) is None, name
