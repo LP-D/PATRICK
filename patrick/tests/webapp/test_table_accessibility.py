@@ -11,7 +11,7 @@ import pytest
 _TEMPLATES = Path(__file__).parents[2] / "patrick" / "webapp" / "templates"
 
 # Gabarits modifiés par d'autres branches le 2026-12-23 : à retirer d'ici une fois ces branches fusionnées et les tableaux complétés.
-_TEMPORARY = ("simulate.html", "_run_evidence.html")
+_TEMPORARY: tuple[str, ...] = ()
 
 _ALL = sorted(p for p in _TEMPLATES.rglob("*.html"))
 _CHECKED = [p for p in _ALL if not any(fnmatch(p.name, pattern) for pattern in _TEMPORARY)]
