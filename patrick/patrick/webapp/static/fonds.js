@@ -223,6 +223,45 @@
         if (e.target.closest("[data-order-filter]")) filterOrders(e.target.closest(".fund-orders"));
     });
 
+    /* IM4 : aperçu d'un fichier d'ordres, puis écriture des lignes acceptées */
+    async function csvText(form) {
+        var bytes = await form.elements.file.files[0].arrayBuffer();
+        try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+        catch (e) { return new TextDecoder("windows-1252").decode(bytes); }          // CSV exporté par Excel en français
+    }
+    async function sendCsv(form, commit) {
+        return call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")) + "/orders/import", "POST",
+                    { csv: await csvText(form), commit: commit });
+    }
+    function resetCsv(form) {
+        form.querySelector('[data-act="csv-commit"]').hidden = true;
+        form.querySelector("[data-csv-rows]").textContent = "";
+        form.querySelector("[data-csv-status]").textContent = "";
+    }
+    async function previewCsv(form) {
+        resetCsv(form);
+        var data = await sendCsv(form, false), box = form.querySelector("[data-csv-rows]"), commit = form.querySelector('[data-act="csv-commit"]');
+        var table = document.createElement("table"), wrap = document.createElement("div");
+        table.className = "data-table"; wrap.className = "table-scroll";
+        table.setAttribute("aria-label", tr("fund_csv_title"));
+        var head = table.createTHead().insertRow(), body = table.createTBody();
+        ["fund_csv_line", "fund_field_date", "fund_pcol_instrument", "fund_pcol_side", "fund_pcol_qty", "fund_pcol_price", "fund_kpi_fees", "fund_csv_state"].forEach(function (k) {
+            var th = document.createElement("th"); th.scope = "col"; th.textContent = tr(k); head.appendChild(th);
+        });
+        var states = { ok: tr("fund_csv_ok"), already: tr("fund_csv_already"), refused: tr("fund_csv_refused") };
+        var sides = { buy: tr("fund_csv_buy"), sell: tr("fund_csv_sell") };
+        var shown = function (v) { return v === null || v === undefined ? "—" : new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 4 }).format(v); };
+        data.rows.forEach(function (r) {
+            var line = body.insertRow();
+            [r.line, r.date || "—", r.symbol || "—", sides[r.side] || "—", shown(r.quantity), shown(r.price), shown(r.fees),
+             states[r.status] + (r.reasons.length ? " : " + r.reasons.join(" ; ") : "")].forEach(function (v) { line.insertCell().textContent = v; });
+        });
+        wrap.appendChild(table); box.appendChild(wrap);
+        form.querySelector("[data-csv-status]").textContent = tr("fund_csv_count", { n: data.to_write, total: data.rows.length });
+        commit.textContent = tr("fund_csv_commit", { n: data.to_write });
+        commit.hidden = !data.to_write;
+    }
+
     /* RA2 : survoler un fonds un quart de seconde prépare son panneau. Une seule réponse gardée, 30 s, et servie une seule fois : après une
        modification le panneau est toujours redemandé. */
     var HOVER_MS = 250, READY_MS = 30000, ready = null, hoverTimer = null;
@@ -458,6 +497,7 @@
     panel.addEventListener("change", function (e) {
         var form = e.target.closest("form[data-form]");
         if (!form) return;
+        if (form.getAttribute("data-form") === "csv") { resetCsv(form); return; }
         if (form.getAttribute("data-form") === "rule") {
             if (e.target.name === "trial_id") applyModel(form); else syncRuleForm(form);
             return;
@@ -483,6 +523,7 @@
             else if (which === "rule") await submitRule(form);
             else if (which === "impact") await call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")), "PATCH",
                                                     { impact_coef: form.elements.impact_coef.value });
+            else if (which === "csv") { form.querySelector(".fund-form-error").hidden = true; await previewCsv(form); setBusy(send, false); return; }
             else await submitCorrect(form);
             reload(current);
         } catch (err) {
@@ -712,6 +753,12 @@
         if (btn.disabled) return;
         try {
             if (act === "close-panel") { close(); return; }
+            if (act === "csv-commit") {
+                btn.disabled = true;
+                try { await sendCsv(btn.form, true); reload(current); }
+                catch (err) { btn.disabled = false; showError(btn.form, err.blocking || [err.message]); }
+                return;
+            }
             if (act === "toggle") {
                 var target = document.getElementById(btn.getAttribute("data-target"));
                 if (target) {

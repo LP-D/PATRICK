@@ -251,6 +251,14 @@ def insert_order(conn: sqlite3.Connection, raw: dict, also=None) -> int:
     return order_id
 
 
+def insert_orders(conn: sqlite3.Connection, raws: list[dict]) -> None:
+    """Plusieurs ordres d'un même fonds en UNE transaction : tous écrits, ou aucun."""
+    with conn:
+        for r in map(_order_row, raws):
+            conn.execute(f"INSERT INTO fund_order ({', '.join(r)}) VALUES ({', '.join('?' for _ in r)})", tuple(r.values()))
+        touch_strategy(conn, raws[0]["strategy_id"])
+
+
 def update_order(conn: sqlite3.Connection, order_id: int, raw: dict) -> None:
     r = _order_row(raw)
     sets = ", ".join(f"{c} = ?" for c in r)

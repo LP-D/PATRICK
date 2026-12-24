@@ -488,6 +488,22 @@
   <div data-rule-form-url="/api/fund/strategies/{{ s.strategy_id }}/rule-form"><p class="hint">{{ t('sb_loading') }}</p></div>
 </details>
 
+{# IM4 : import d'ordres, fonds du laboratoire ; l'aperçu n'écrit rien #}
+{% if s.category == 'lab' %}
+<details class="fund-csv">
+  <summary>{{ t('fund_csv_title') }}</summary>
+  <form class="form" data-form="csv" data-strategy-id="{{ s.strategy_id }}">
+    <label>{{ t('fund_csv_file') }} <input type="file" name="file" accept=".csv,.txt,text/csv" required aria-describedby="csv-hint-{{ s.strategy_id }}"></label>
+    <p class="hint" id="csv-hint-{{ s.strategy_id }}" data-keep>{{ t('fund_csv_hint') }}</p>
+    <div class="row"><button type="submit" class="btn-secondary">{{ t('fund_csv_preview') }}</button>
+      <button type="button" class="btn" data-act="csv-commit" hidden></button></div>
+    <p class="fund-form-error banner banner-error" hidden></p>
+    <p class="hint" role="status" data-csv-status></p>
+    <div data-csv-rows></div>
+  </form>
+</details>
+{% endif %}
+
 <details class="fund-orders">
   <summary>{{ t('fund_orders_title') }} ({{ snap.orders | length }})</summary>
   {# AF4 : filtre sur la page, sans nouvelle requête #}

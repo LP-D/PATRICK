@@ -268,3 +268,16 @@ def test_panel_orders_can_be_filtered_copied_and_marked(client):
     assert client.patch(url, json={"impact_coef": 50}).status_code == 400
     quant = fs.make_strategy(client, "Quant")
     assert 'data-form="impact"' not in client.get(f"/api/fund/strategies/{quant}/panel").text
+
+
+def test_orders_can_be_imported_into_a_laboratory_fund(client):
+    """IM4 : le formulaire n'existe que pour un fonds du laboratoire ; l'aperçu n'écrit rien."""
+    lab, quant = fs.make_strategy(client, category="lab"), fs.make_strategy(client, "Quant")
+    assert 'data-form="csv"' in client.get(f"/api/fund/strategies/{lab}/panel").text
+    assert 'data-form="csv"' not in client.get(f"/api/fund/strategies/{quant}/panel").text
+    url, body = f"/api/fund/strategies/{lab}/orders/import", {"csv": "date;symbole;sens;quantité\n2026-01-08;MC.PA;achat;2\n"}
+    assert client.post(url, json=body).json()["to_write"] == 1
+    assert "data-order " not in client.get(f"/api/fund/strategies/{lab}/panel").text
+    assert client.post(url, json={**body, "commit": True}).json()["written"] == 1
+    assert client.get(f"/api/fund/strategies/{lab}/panel").text.count("<tr data-order ") == 1
+    assert client.post(url, json={}).status_code == 400

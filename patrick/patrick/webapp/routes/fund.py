@@ -425,6 +425,14 @@ def register(app: FastAPI, templates, context) -> None:
             return await run_in_threadpool(_call, run)
         return await run_in_threadpool(_call, service.place_order, {**b, "strategy_id": strategy_id})
 
+    @app.post("/api/fund/strategies/{strategy_id}/orders/import")
+    async def api_import_orders(request: Request, strategy_id: str):
+        """IM4 : `{"csv": texte, "commit": false}` ; sans `commit`, un aperçu qui n'écrit rien."""
+        from patrick.fund import csv_import
+
+        b = await _json_body(request)
+        return await run_in_threadpool(_call, csv_import.run, strategy_id, b.get("csv"), b.get("commit") is True, service.current_date())
+
     @app.get("/api/fund/strategies/{strategy_id}/limit-orders")
     def api_limit_orders(strategy_id: str):
         from patrick.fund import limit_orders

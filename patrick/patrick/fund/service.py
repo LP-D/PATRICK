@@ -153,13 +153,15 @@ def _size_from_loss(max_loss: float, unit_loss: float, fees_for, whole: bool) ->
     return 0.0
 
 
-def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None) -> dict:
+def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None,
+             orders: list[dict] | None = None) -> dict:
+    """`orders` : ordres du fonds à prendre en compte à la place de ceux de la base (import CSV : ceux des lignes précédentes en plus)."""
     req = _clean(req)
     strategy = store.get_strategy(conn, req.get("strategy_id") or "")
     if strategy is None:
         raise store.FundError("stratégie introuvable")
     base = strategy["base_currency"]
-    orders = store.list_orders(conn, strategy["strategy_id"])
+    orders = store.list_orders(conn, strategy["strategy_id"]) if orders is None else orders
     action = req.get("action") or "open"
     if action not in store.ACTIONS:
         raise store.FundError(f"action inconnue : {action!r}")
