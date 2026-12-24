@@ -23,6 +23,8 @@ from patrick.rl import partial as rl_partial
 
 RL_JOB_FILTER = '%"kind":"rl"%'
 DELETED_PHASE = "deleted"
+# Les mêmes conditions en toutes lettres : un paramètre lié (`LIKE ?`) empêcherait SQLite de prendre l'index partiel `idx_job_rl` (0076).
+RL_JOB_SQL = f"config_json LIKE '{RL_JOB_FILTER}' AND phase != '{DELETED_PHASE}'"
 
 
 def is_live_rl_job(conn: sqlite3.Connection, job_id: str) -> bool:

@@ -103,11 +103,14 @@
   background: var(--surface-2);
   font-size: var(--fs-base);
 }
-.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* Passe à la ligne quand la carte est étroite : à 320 px, « Vider la file » sortait de l'écran et le résumé de la file n'avait plus de place. */
+.queue-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.queue-hold { min-width: 0; }
+.queue-hold input { max-width: 100%; }
 #clear-queue-btn { flex: none; white-space: nowrap; }
 .queue-toggle {
   display: inline-flex;
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
   align-items: center;
   gap: 8px;
@@ -179,6 +182,7 @@
 .history-model-actions form { display: flex; align-items: center; gap: var(--space-xs); }
 .history-model-actions input { min-width: 0; width: 8rem; }
 .queue-action.danger { background: var(--neg-soft); color: var(--neg); }
+.queue-action[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .queue-action[hidden] { display: none; }
 .run-controls { display: flex; gap: 8px; margin: 8px 0; }
 
@@ -1068,7 +1072,7 @@ a.visually-hidden[href="#main"]:focus {
 .hc-name-line > .tag { flex: none; }
 /* Tableau ML et DL : largeurs par classe de colonne, jamais par rang (une colonne ajoutée décalait toutes les suivantes). Le run et la
    cible se partagent la place restante. */
-.history-table-cls .hc-actions { width: 108px; text-overflow: clip; }
+.history-table-cls .hc-actions { width: 144px; text-overflow: clip; }
 .history-table-cls .hc-kind { width: 112px; }
 .history-table-cls .hc-horizon { width: 76px; }
 .history-table-cls .hc-state { width: 100px; }
@@ -1112,6 +1116,25 @@ a.visually-hidden[href="#main"]:focus {
 
 .history-dialog { border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); color: var(--text); padding: 20px; width: min(420px, 92vw); box-shadow: var(--shadow-xl); }
 .history-dialog::backdrop { background: var(--overlay); }
+.history-group { border-top: 1px solid var(--line-strong); }
+.history-table .history-group th { background: none; text-align: left; padding: 4px 8px; overflow: visible; white-space: nowrap; }
+.history-group-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.history-group-toggle[aria-expanded="true"] svg { rotate: 90deg; }
+.history-group-solo { padding: 4px; }
+.history-group a { margin-left: 12px; font-weight: 400; }
+.history-row.is-best td.hc-name { font-weight: 600; }
+.history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.history-tools[hidden], .history-saved[hidden], .history-tools [hidden] { display: none; }
+.history-saved { display: flex; flex-wrap: wrap; gap: 8px; }
+.history-saved-item { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.history-saved-item a { padding: 4px 8px; overflow-wrap: anywhere; }
+.history-saved-item a[aria-current] { font-weight: 600; }
+.history-saved-item button { min-width: 28px; min-height: 28px; border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.history-columns summary { cursor: pointer; padding: 4px 8px; }
+.history-columns-list { display: flex; flex-wrap: wrap; gap: 12px; }
+.history-columns-list fieldset { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.history-table :is(th, td)[hidden] { display: none; }
+.tag-user { text-decoration: none; }
 .history-dialog form { display: grid; gap: 12px; }
 .history-dialog input { width: 100%; }
 .history-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -1171,6 +1194,7 @@ a.visually-hidden[href="#main"]:focus {
 .pred .status-badge { white-space: nowrap; }
 .pred-arrows { letter-spacing: -1px; font-size: var(--fs-xs); }
 /* D12 : signal calculé sur un jour hors du domaine d'entraînement (extrapolation). */
+.pred-extra.pred-changed { color: var(--text-2); }
 .pred-extra { margin-left: 4px; font-size: var(--fs-xs); color: var(--warn); cursor: help; }
 .pred-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: var(--space-sm, 8px) 0; }
 .refresh-line { margin: 4px 0; }

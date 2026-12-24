@@ -1,4 +1,4 @@
-"""Paquet 9 des 200 idées : Giacomini-White (I6), intervalles du holdout par bootstrap stationnaire (I13), placebo par permutation des
+"""Paquet 9 des 200 idées : Giacomini-White (I6), intervalles du holdout (I13), placebo par permutation des
 étiquettes en blocs (I38), longueur minimale de backtest (I39), et leur passage par la base et la page d'un run."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from patrick.validation.history_length import (
     expected_max_normal,
     minimum_backtest_length,
 )
-from patrick.validation.metric_panel import bootstrap_intervals
+from patrick.validation.metric_panel import holdout_intervals
 from patrick.validation.placebo import block_permutation
 
 
@@ -66,7 +66,7 @@ def test_gw_at_a_longer_horizon_uses_non_overlapping_rows():
     assert giacomini_white(a, b, h=5)["n_obs"] < 1000 // 5
 
 
-# --- I13 : intervalles par bootstrap stationnaire --------------------------------------------------------------------------------------
+# --- I13 : intervalles du holdout ------------------------------------------------------------------------------------------------------
 
 
 def _holdout(rng, n, skill=0.3):
@@ -79,26 +79,56 @@ def _holdout(rng, n, skill=0.3):
 
 def test_intervals_surround_the_holdout_values():
     y_true, y_pred, p_up = _holdout(np.random.default_rng(5), 400)
-    out = bootstrap_intervals(y_true, y_pred, p_up, horizon=5, n_boot=400)
+    out = holdout_intervals(y_true, y_pred, p_up, horizon=5)
     up = (y_true >= 2).astype(float)
     assert out["AUC_dir"]["value"] == pytest.approx(roc_auc_score(up, p_up), abs=1e-4)
     assert out["Brier_up"]["value"] == pytest.approx(np.mean((p_up - up) ** 2), abs=1e-4)
     for key in ("AUC_dir", "Brier_up", "F1_dir"):
         ci = out[key]
-        assert ci["lo"] <= ci["value"] <= ci["hi"] and ci["n"] == 400 and ci["block"] == 5
+        assert ci["lo"] <= ci["value"] <= ci["hi"] and ci["n"] == 400
 
 
 def test_intervals_narrow_with_more_rows_and_need_enough_of_them():
     rng = np.random.default_rng(6)
-    small = bootstrap_intervals(*_holdout(rng, 100), n_boot=300)["AUC_dir"]
-    large = bootstrap_intervals(*_holdout(rng, 1600), n_boot=300)["AUC_dir"]
+    small = holdout_intervals(*_holdout(rng, 100))["AUC_dir"]
+    large = holdout_intervals(*_holdout(rng, 1600))["AUC_dir"]
     assert large["hi"] - large["lo"] < small["hi"] - small["lo"]
-    assert bootstrap_intervals(*_holdout(rng, 20)) == {}
+    assert holdout_intervals(*_holdout(rng, 20)) == {}
+
+
+def test_too_few_independent_blocks_means_no_interval():
+    y_true, y_pred, p_up = _holdout(np.random.default_rng(8), 260)
+    assert holdout_intervals(y_true, y_pred, p_up, horizon=17) and holdout_intervals(y_true, y_pred, p_up, horizon=20) == {}
+
+
+def _interval_coverage(h: int, skill: float, reps: int) -> dict[str, float]:
+    """Part des holdouts simulés (260 séances, probabilités persistantes, rendements à h jours) dont l'intervalle contient la vraie mesure."""
+    from judge_support import world
+
+    def draw(rng, n):
+        w = world(rng, n=n, h=h, b1=skill, mu=0.0)
+        up = w["y"] > 0
+        p = w["p1"] if skill else np.clip(0.5 + 0.12 * w["s2"], 0.01, 0.99)
+        return np.where(up, 2, 1), np.where(p >= 0.5, 2, 1), p
+
+    rng = np.random.default_rng(int(100 * skill) + h)
+    truth = [holdout_intervals(*draw(rng, 40_000)) for _ in range(8)]
+    truth = {k: np.mean([t[k]["value"] for t in truth]) for k in truth[0]}
+    found = [holdout_intervals(*draw(rng, 260), horizon=h) for _ in range(reps)]
+    return {k: float(np.mean([f[k]["lo"] <= v <= f[k]["hi"] for f in found])) for k, v in truth.items()}
+
+
+@pytest.mark.parametrize("h", [1, 5, 17])
+@pytest.mark.parametrize("skill", [0.0, 0.2])
+def test_a_95_percent_interval_covers_about_95_percent(h, skill):
+    """Le bootstrap par blocs d'avant couvrait 84 à 90 % : l'intervalle affiché sur la page d'un run ne doit plus promettre plus qu'il ne tient."""
+    covered = _interval_coverage(h, skill, 600)
+    assert min(covered.values()) >= 0.92, covered
 
 
 def test_without_probabilities_only_the_f1_interval_remains():
     y_true, y_pred, _ = _holdout(np.random.default_rng(7), 200)
-    assert set(bootstrap_intervals(y_true, y_pred, None, n_boot=200)) == {"F1_dir"}
+    assert set(holdout_intervals(y_true, y_pred, None)) == {"F1_dir"}
 
 
 # --- I38 : placebo par permutation en blocs --------------------------------------------------------------------------------------------
@@ -180,4 +210,9 @@ def test_the_run_page_shows_the_packet_9_measures(tmp_path, monkeypatch):
     for label in ("Giacomini-White", "p = 0.0040", "Holdout : intervalle à 95 %", "Holdout : placebo par permutation",
                   "Historique minimal (MinBTL)"):
         assert label in html, label
+    conn = trackdb.connect(db_path)
+    conn.execute("UPDATE run SET horizon = 60")                        # 300 séances = 5 périodes indépendantes : on le dit, sans chiffre
+    conn.commit()
+    conn.close()
+    assert "non mesurable" in TestClient(app).get("/runs/p9/detail").text
     assert "dépend de l&#39;état" in html                              # GW significatif : l'avantage dépend de l'état

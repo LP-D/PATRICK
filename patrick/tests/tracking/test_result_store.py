@@ -29,8 +29,8 @@ def _trial(conn, run_id):
 
 def test_the_holdout_bootstrap_runs_once_and_again_when_a_prediction_changes(app_db, monkeypatch):
     conn, info = app_db
-    trial, calls, real = _trial(conn, info["run_id"]), [], metric_panel.bootstrap_intervals
-    monkeypatch.setattr(metric_panel, "bootstrap_intervals", lambda *a, **k: calls.append(1) or real(*a, **k))
+    trial, calls, real = _trial(conn, info["run_id"]), [], metric_panel.holdout_intervals
+    monkeypatch.setattr(metric_panel, "holdout_intervals", lambda *a, **k: calls.append(1) or real(*a, **k))
     first = history.holdout_statistics(conn, trial, 1)
     assert history.holdout_statistics(conn, trial, 1) == first and len(calls) == 1
     conn.execute("UPDATE prediction SET p_up = 0.123 WHERE trial_id = ? AND split = 'holdout' AND ts = (SELECT MIN(ts) FROM prediction "

@@ -224,7 +224,7 @@ def min_backtest_for_run(conn: sqlite3.Connection, trial_id: int, target: str, h
 
 def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) -> dict[str, dict]:
     """I13 et I38 sur les prédictions du holdout (chemin principal) de l'essai, dans l'ordre du temps : `{"holdout_ci":
-    metric_panel.bootstrap_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
+    metric_panel.holdout_intervals(...), "holdout_placebo": placebo.block_permutation(...)}` (dictionnaires vides sans holdout)."""
     from patrick.tracking import result_store
     from patrick.validation import metric_panel, placebo
 
@@ -238,7 +238,7 @@ def holdout_statistics(conn: sqlite3.Connection, trial_id: int, horizon: int) ->
     p_up = None if all(r[2] is None for r in rows) else [np.nan if r[2] is None else r[2] for r in rows]
     # OP28 : mêmes prédictions, même graine -> mêmes nombres ; relus du disque tant que ni les prédictions ni le code n'ont bougé
     return result_store.cached(conn, "holdout-statistics", result_store.fingerprint([list(r) for r in rows], int(horizon)), lambda: {
-        "holdout_ci": metric_panel.bootstrap_intervals(y_true, y_pred, p_up, horizon=horizon),
+        "holdout_ci": metric_panel.holdout_intervals(y_true, y_pred, p_up, horizon=horizon),
         "holdout_placebo": placebo.block_permutation(y_true, y_pred, p_up, horizon=horizon)})
 
 
@@ -614,7 +614,7 @@ def run_detail(conn: sqlite3.Connection, run_id: str, fdr_alpha: float = 0.10, w
         "min_backtest": None if lite or not best_trial else min_backtest_for_run(conn, best_trial["trial_id"], run["target"], run["horizon"], run_id),
         "pbo_label": "chemins CPCV" if is_cpcv else "blocs walk-forward",
         "dm_result": dm_result,
-        # I13 : intervalles à 95 % (bootstrap stationnaire) de l'AUC, du Brier et du F1 du holdout du meilleur essai ;
+        # I13 : intervalles à 95 % de l'AUC, du Brier et du F1 du holdout du meilleur essai ;
         # I38 : placebo par permutation des étiquettes en blocs (loi nulle de l'AUC et du F1)
         **({"holdout_ci": None, "holdout_placebo": None} if lite or not best_trial
            else holdout_statistics(conn, best_trial["trial_id"], int(run["horizon"] or 1))),
@@ -1032,6 +1032,34 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
     for cell in out.values():
         cell["reliability"] = skill.get(cell["trial_id"])          # D2 : fiabilité de P(hausse), à côté de la confiance
     return out
+
+
+PREVIOUS_SIGNAL_DAYS = 10            # au-delà, le signal d'avant n'est plus celui de « la séance précédente »
+
+
+def previous_signals(conn: sqlite3.Connection, latest: dict[tuple[str, int], dict]) -> dict[tuple[str, int], dict]:
+    """AF30 : pour chaque case de `latest_predictions_by_target_and_horizon` tenue par un signal réel, celui de la séance d'avant : la dernière
+    date plus ancienne qui a un signal, pas la veille du calendrier (week-end, jour férié). `{(cible, horizon): {date, direction, amplitude,
+    same_model}}` ; `same_model` faux = un autre modèle tenait la case (nouveau champion). Le même modèle l'emporte s'il a un signal ce jour-là.
+    UNE requête, bornée par la date (index des lignes live)."""
+    live = {pair: p for pair, p in latest.items() if p["split"] == "live"}
+    if not live:
+        return {}
+    newest = max(str(p["ts"])[:10] for p in live.values())
+    since = (date.fromisoformat(newest) - timedelta(days=PREVIOUS_SIGNAL_DAYS)).isoformat()
+    found: dict[tuple[str, int], tuple] = {}
+    for target, horizon, trial_id, ts, y_pred in conn.execute(
+            "SELECT run.target, run.horizon, p.trial_id, p.ts, p.y_pred FROM prediction p "
+            "JOIN trial ON trial.trial_id = p.trial_id AND trial.is_best = 1 JOIN run ON run.run_id = trial.run_id "
+            "WHERE p.split = 'live' AND p.ts >= ?", (since,)):
+        now = live.get((target, horizon))
+        if now is None or str(ts)[:10] >= str(now["ts"])[:10]:
+            continue
+        rank = (str(ts)[:10], trial_id == now["trial_id"], str(ts), trial_id, y_pred)
+        if rank > found.get((target, horizon), ("",)):
+            found[(target, horizon)] = rank
+    return {pair: {"date": day, "direction": _CLASS_DIRECTION.get(round(y_pred), "?"), "amplitude": _CLASS_AMPLITUDE.get(round(y_pred), "?"),
+                   "same_model": same} for pair, (day, same, _ts, _trial, y_pred) in found.items()}
 
 
 RELIABILITY_MIN_ROWS = 30

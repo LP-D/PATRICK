@@ -342,7 +342,7 @@
     // --- suivi détaillé d'un run (progression/logs/résultats) ---
 
     function startTracking(runId) {
-        if (runId === trackedRunId && (detailPollTimer || detailStream)) return;
+        if (runId === trackedRunId && (detailPollTimer || detailStream || (document.hidden && !runFinished))) return;
         // La file passe au run suivant dans la seconde : la fin du précédent n'a pas toujours été vue, son résultat est demandé ici.
         if (trackedRunId && trackedRunId !== runId && !runFinished) refreshResults();
         trackedRunId = runId;
@@ -354,13 +354,36 @@
         statusLine.textContent = "…";
         stopTracking();
         detailPoll();
-        if (!openDetailStream(runId)) detailPollTimer = setInterval(detailPoll, 1500);
+        if (!openDetailStream(runId)) startDetailPolling();
+    }
+
+    // RA26 : l'interrogation de secours part à 1,5 s et s'espace jusqu'à 10 s tant que rien ne bouge ; elle revient à 1,5 s dès que l'état
+    // change, qu'une action est faite ou que l'on revient sur l'onglet.
+    const POLL_FAST_MS = 1500, POLL_SLOW_MS = 10000;
+    let detailPollDelay = POLL_FAST_MS;
+    let detailPollSeen = null;
+    function startDetailPolling() {
+        clearTimeout(detailPollTimer);
+        detailPollDelay = POLL_FAST_MS;
+        detailPollTimer = setTimeout(async function tick() {
+            const mine = detailPollTimer;
+            await detailPoll();
+            if (mine === detailPollTimer) detailPollTimer = setTimeout(tick, detailPollDelay);       // sinon : arrêté ou relancé entre-temps
+        }, detailPollDelay);
+    }
+    function pacePolling(data) {
+        const seen = JSON.stringify([data.id, data.status, data.phase, data.progress, data.queue_position, (data.log_tail || []).slice(-1)]);
+        detailPollDelay = seen === detailPollSeen ? Math.min(POLL_SLOW_MS, detailPollDelay * 1.5) : POLL_FAST_MS;
+        detailPollSeen = seen;
     }
 
     // A18 (200 idées) : l'état du run poussé par le serveur (Server-Sent Events), seulement quand il change. Sans `EventSource`,
-    // ou si le flux tombe avant la fin du run, on revient à l'interrogation toutes les 1,5 s.
+    // ou si le flux tombe avant la fin du run, on revient à l'interrogation (`startDetailPolling`).
+    // RA25 : seul l'onglet visible tient un flux. Un navigateur n'ouvre que six connexions à la fois vers un même serveur : six onglets
+    // laissés sur un run en cours bloquaient toutes les pages de l'application.
     function openDetailStream(runId) {
         if (typeof window.EventSource !== "function") return false;
+        if (document.hidden) return true;                    // ouvert au retour sur l'onglet (`visibilitychange`)
         let stream;
         try {
             stream = new EventSource(`/api/runs/${encodeURIComponent(runId)}/status/stream`);
@@ -380,14 +403,14 @@
             detailStream = null;
             if (runId === trackedRunId && !runFinished && !detailPollTimer) {
                 detailPoll();
-                detailPollTimer = setInterval(detailPoll, 1500);
+                startDetailPolling();
             }
         };
         return true;
     }
 
     function stopTracking() {
-        if (detailPollTimer) clearInterval(detailPollTimer);
+        if (detailPollTimer) clearTimeout(detailPollTimer);
         detailPollTimer = null;
         if (detailStream) detailStream.close();
         detailStream = null;
@@ -422,10 +445,17 @@
     const progressStallThresholdMs = 10 * 60 * 1000;
     let progressWatch = { runId: null, done: null, phase: null, status: null, since: 0, warned: false };
 
-    // Un onglet caché n'interroge pas le serveur (chaque appel ouvre une connexion à la base) ; il se remet à jour dès
+    // Un onglet caché n'interroge pas le serveur (chaque appel ouvre une connexion à la base) et ferme son flux ; il se remet à jour dès
     // qu'on y revient.
     document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && trackedRunId && detailPollTimer && !detailStream) detailPoll();
+        if (!trackedRunId || runFinished) return;
+        if (document.hidden) {
+            if (detailStream) { detailStream.close(); detailStream = null; }
+            return;
+        }
+        detailPoll();
+        if (detailPollTimer) startDetailPolling();
+        else if (!detailStream && !openDetailStream(trackedRunId)) startDetailPolling();
     });
 
     async function detailPoll() {
@@ -438,6 +468,7 @@
             statusLine.textContent = tr("status_connection_lost", "Connection to server lost — retrying…");
             return;
         }
+        pacePolling(data);
         renderStatus(data);
     }
 
@@ -599,7 +630,11 @@
             // Le run actif côté serveur a changé (ex : la file a avancé toute seule) : le suivi bascule dessus sans recharger la page.
             if (state.active && state.active.id !== trackedRunId) startTracking(state.active.id);
         });
-        window.PatrickMachine.onAction(function () { if (trackedRunId) detailPoll(); });
+        window.PatrickMachine.onAction(function () {
+            if (!trackedRunId) return;
+            detailPoll();
+            if (detailPollTimer) startDetailPolling();
+        });
     }
 
     // --- soumission du formulaire settings, sans rechargement de page ---

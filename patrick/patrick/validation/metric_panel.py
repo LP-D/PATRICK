@@ -256,84 +256,86 @@ def value_rank_key(p: dict | None) -> tuple:
 
 
 # ---------------------------------------------------------------------------------------------------- I13 : intervalles du holdout
-BOOTSTRAP_SAMPLES = 1000
-BOOTSTRAP_LEVEL = 0.95
-BOOTSTRAP_MIN_ROWS = 30
+INTERVAL_LEVEL = 0.95
+INTERVAL_COSINES = 8
+INTERVAL_MIN_ROWS = 30
 
 
-def bootstrap_intervals(y_true, y_pred, p_up, horizon: int = 1, n_boot: int = BOOTSTRAP_SAMPLES, level: float = BOOTSTRAP_LEVEL,
-                        seed: int = 0) -> dict[str, dict]:
-    """I13 (200 idées, 2026-12-08) : intervalles de confiance par bootstrap stationnaire (Politis et Romano,
-    `strategylab.robustness.stationary_bootstrap`) de l'AUC de direction, du Brier de P(hausse) et du F1 de direction d'un holdout.
+def holdout_intervals(y_true, y_pred, p_up, horizon: int = 1, level: float = INTERVAL_LEVEL) -> dict[str, dict]:
+    """Intervalles de confiance de l'AUC de direction, du Brier de P(hausse) et du F1 de direction d'un holdout (I13, refait le 23/12/2026).
 
-    Les lignes d'un holdout ne sont pas indépendantes (rendements à `horizon` jours qui se chevauchent, régimes) : des blocs de longueur
-    moyenne `max(horizon, 5)` gardent cette dépendance ; un bootstrap ligne à ligne donnerait des intervalles trop étroits.
-    `{"AUC_dir" | "Brier_up" | "F1_dir": {"value", "lo", "hi", "n", "block"}}` ; une mesure incalculable (pas de P(hausse), une seule
-    direction réalisée, moins de `BOOTSTRAP_MIN_ROWS` lignes) est absente. Percentiles ; un tirage sans les deux directions est ignoré
-    pour l'AUC."""
+    Le bootstrap par blocs d'avant annonçait 95 % et en couvrait 84 à 90 % (260 lignes, probabilités persistantes, horizons 1, 5 et 17). Chaque
+    mesure est ici linéarisée (`_influences` : la part de chaque séance dans l'écart) et l'on garde la PLUS LARGE de deux largeurs :
+
+    - celle d'AM25 (`simultaneous_auc_intervals` pour un seul modèle) : variance des séances multipliée par l'horizon, Student à
+      `n / horizon - 1` degrés de liberté. Seule, elle ne couvre que 86 à 90 % à un jour dès que le modèle a un peu de signal ;
+    - une variance de long terme par `INTERVAL_COSINES` cosinus (Lazarus, Lewis, Stock et Watson, 2018), qui voit la persistance des
+      probabilités d'une séance à l'autre. Seule, elle est trop étroite aux horizons longs.
+
+    Couverture simulée : 94 à 99 % pour un modèle sans signal ou à signal faible (trop large aux horizons longs, jamais nettement trop étroit),
+    88 à 95 % à un jour pour un modèle à signal fort et très persistant (`tests/validation/test_packet9_validation.py`).
+
+    `{"AUC_dir" | "Brier_up" | "F1_dir": {"value", "lo", "hi", "n"}}` ; vide sous `INTERVAL_MIN_ROWS` lignes ou `MIN_BLOCKS` blocs indépendants, et sans la mesure incalculable
+    (pas de P(hausse), une seule direction réalisée)."""
     import numpy as np
-    from scipy.stats import rankdata
+    from scipy.stats import t as student
 
-    from patrick.strategylab.robustness import stationary_bootstrap
+    from patrick.validation.forecast_tests import MIN_BLOCKS
 
-    yt = np.asarray(y_true, dtype=float).ravel()
-    yp = np.asarray(y_pred, dtype=float).ravel()
-    ok = np.isfinite(yt) & np.isfinite(yp)
+    yt, yp = np.asarray(y_true, dtype=float).ravel(), np.asarray(y_pred, dtype=float).ravel()
     p = None if p_up is None else np.asarray(p_up, dtype=float).ravel()
+    ok = np.isfinite(yt) & np.isfinite(yp)
     if p is not None and len(p) == len(yt):
         ok &= np.isfinite(p)
+        p = p[ok]
     else:
         p = None
-    yt, yp = yt[ok], yp[ok]
-    p = None if p is None else p[ok]
-    T = len(yt)
-    out: dict[str, dict] = {}
-    if T < BOOTSTRAP_MIN_ROWS:
-        return out
-    up = (yt >= 2).astype(float)
-    pred_up = (yp >= 2).astype(float)
-    block = max(int(horizon), 5)
-    idx = stationary_bootstrap(up, int(n_boot), block, seed)
-    alpha = (1 - level) / 2
-
-    def record(key, point, draws):
-        draws = draws[np.isfinite(draws)]
-        if len(draws) < n_boot // 2 or point is None or not np.isfinite(point):
-            return
-        out[key] = {"value": round(float(point), 4), "lo": round(float(np.quantile(draws, alpha)), 4),
-                    "hi": round(float(np.quantile(draws, 1 - alpha)), 4), "n": T, "block": block}
-
-    U = up[idx]
-    if p is not None:
-        S = p[idx]
-        n1 = U.sum(axis=1)
-        n0 = T - n1
-        ranks = rankdata(S, axis=1)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            auc = ((ranks * U).sum(axis=1) - n1 * (n1 + 1) / 2) / (n1 * n0)
-        auc[(n1 == 0) | (n0 == 0)] = np.nan
-        if 0 < up.sum() < T:
-            r = rankdata(p)
-            n1p = up.sum()
-            record("AUC_dir", ((r * up).sum() - n1p * (n1p + 1) / 2) / (n1p * (T - n1p)), auc)
-        record("Brier_up", float(np.mean((p - up) ** 2)), np.mean((S - U) ** 2, axis=1))
-    P = pred_up[idx]
-
-    def f1_macro(y, q, axis=None):
-        scores = []
-        for cls in (1.0, 0.0):
-            tp = ((q == cls) & (y == cls)).sum(axis=axis)
-            fp = ((q == cls) & (y != cls)).sum(axis=axis)
-            fn = ((q != cls) & (y == cls)).sum(axis=axis)
-            denom = 2 * tp + fp + fn
-            scores.append(np.where(denom > 0, 2 * tp / np.where(denom > 0, denom, 1), 0.0))
-        return (scores[0] + scores[1]) / 2
-
-    record("F1_dir", float(f1_macro(up, pred_up)), f1_macro(U, P, axis=1))
+    n, h = int(ok.sum()), max(int(horizon), 1)
+    if n < INTERVAL_MIN_ROWS or n / h < MIN_BLOCKS:
+        return {}
+    grid = (np.arange(n) + 0.5) / n
+    cosines = np.sqrt(2 / n) * np.cos(np.pi * np.outer(np.arange(1, INTERVAL_COSINES + 1), grid))
+    tail = 0.5 + level / 2
+    out = {}
+    for key, (value, part) in _influences((yt[ok] >= 2).astype(float), (yp[ok] >= 2).astype(float), p).items():
+        overlap = student.ppf(tail, n / h - 1) * np.sqrt(part.var(ddof=1) * h / n)
+        long_run = student.ppf(tail, INTERVAL_COSINES) * np.sqrt(np.mean((cosines @ part) ** 2) / n)
+        half = float(max(overlap, long_run))
+        if half > 0:
+            out[key] = {"value": round(value, 4), "lo": round(max(0.0, value - half), 4), "hi": round(min(1.0, value + half), 4), "n": n}
     return out
 
 
-def simultaneous_auc_intervals(y_up, scores: dict[str, object], horizon: int = 1, level: float = BOOTSTRAP_LEVEL, n_draws: int = 20_000,
+def _influences(up, pred_up, p) -> dict[str, tuple]:
+    """`{mesure: (valeur, part de chaque séance)}` : la part, de moyenne nulle, dit de combien une séance tire la mesure (méthode delta)."""
+    import numpy as np
+    from scipy.stats import rankdata
+
+    n, out = len(up), {}
+    pos = up > 0
+    n1 = int(pos.sum())
+    n0 = n - n1
+    if p is not None:
+        if min(n1, n0) >= 2:
+            ranks = rankdata(p)
+            placed = np.empty(n)                      # DeLong : part des lignes de l'autre sens que celle-ci range du bon côté
+            placed[pos] = (ranks[pos] - rankdata(p[pos])) / n0
+            placed[~pos] = 1 - (ranks[~pos] - rankdata(p[~pos])) / n1
+            auc = float(placed[pos].mean())
+            out["AUC_dir"] = auc, np.where(pos, (placed - auc) * n / n1, (placed - auc) * n / n0)
+        loss = (p - up) ** 2
+        out["Brier_up"] = float(loss.mean()), loss - loss.mean()
+    f1, part = 0.0, np.zeros(n)
+    for y, q in ((up, pred_up), (1 - up, 1 - pred_up)):       # F1 macro : moyenne de 2·VP / (réels + prédits) des deux sens
+        size, hit = y.mean() + q.mean(), (y * q).mean()
+        if size > 0:
+            f1 += hit / size
+            part += (y * q - hit) / size - hit * (y + q - size) / size ** 2
+    out["F1_dir"] = float(f1), part
+    return out
+
+
+def simultaneous_auc_intervals(y_up, scores: dict[str, object], horizon: int = 1, level: float = INTERVAL_LEVEL, n_draws: int = 20_000,
                                seed: int = 0) -> dict[str, dict]:
     """AM25 (lot J, 2026-12-23) : intervalles de l'AUC de plusieurs modèles, valables TOUS ENSEMBLE à `level`.
 

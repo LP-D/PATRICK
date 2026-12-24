@@ -39,8 +39,8 @@
 
 {# D1 (2026-12-08) : le niveau de preuve en une ligne -- PBO et son intervalle, DM unilatéral du holdout, lectures du holdout ; le
    Sharpe déflaté et la place dans l'ensemble de confiance de modèles (MCS) arrivent après la page (calculs plus longs). #}
-<div class="evidence-banner" data-evidence>
-<span class="evidence-label">{{ t('ev_title') }}</span>
+<div class="evidence-banner" data-evidence role="group" aria-labelledby="evidence-label">
+<span class="evidence-label" id="evidence-label">{{ t('ev_title') }}</span>
 {% set rel = detail.pbo.reliability if detail.pbo else none %}
 {% if rel and rel.ok %}{% set pbo_state = 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral') %}{{ verdict(t('evv_pbo_' ~ pbo_state), pbo_state, t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high))) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
 {% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{% set dm_state = 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral') %}{{ verdict(t('evv_dm_' ~ dm_state), dm_state, t('ev_dm', p='%.3f' | format(detail.dm_result.p_value))) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
@@ -179,15 +179,17 @@
 {% else %}
 {{ metric(t('rd_holdout'), "—", t('rd_not_computed_run'), "disabled") }}
 {% endif %}
-{# I13 : intervalles à 95 % du holdout (bootstrap stationnaire par blocs) : la précision d'un holdout de quelques centaines de lignes. #}
+{# I13 : intervalles à 95 % du holdout (`metric_panel.holdout_intervals`) : la précision d'un holdout de quelques centaines de lignes. #}
 {% set ci = detail.holdout_ci %}
 {% if ci and not detail.is_cpcv and (ci.AUC_dir or ci.F1_dir) %}
 {% set main = ci.AUC_dir or ci.F1_dir %}
 {{ metric(t('rd_ci_title'), "[%.3f ; %.3f]" | format(main.lo, main.hi),
           t('rd_ci_rel', m='AUC' if ci.AUC_dir else 'F1',
             b=("[%.3f ; %.3f]" | format(ci.Brier_up.lo, ci.Brier_up.hi)) if ci.Brier_up else '—',
-            f=("[%.3f ; %.3f]" | format(ci.F1_dir.lo, ci.F1_dir.hi)) if ci.F1_dir else '—', n=main.n, k=main.block),
+            f=("[%.3f ; %.3f]" | format(ci.F1_dir.lo, ci.F1_dir.hi)) if ci.F1_dir else '—', n=main.n, h=detail.run.horizon | hlabel),
           "warning" if ci.AUC_dir and ci.AUC_dir.lo <= 0.5 else "neutral") }}
+{% elif ci is not none and not detail.is_cpcv and detail.sizes.get('holdout') %}
+{{ metric(t('rd_ci_title'), t('rd_ci_none'), t('rd_ci_none_rel', n=detail.sizes.holdout.n, h=detail.run.horizon | hlabel), "disabled") }}
 {% endif %}
 {# I38 : loi nulle par permutation des étiquettes en blocs (la persistance reste, le lien jour par jour disparaît). #}
 {% set pl = detail.holdout_placebo %}

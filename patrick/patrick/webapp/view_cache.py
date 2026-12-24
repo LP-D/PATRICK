@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from patrick.core import request_timing
 from patrick.core.clock import utc_now
 from patrick.tracking import db as trackdb
 
@@ -251,7 +252,8 @@ class CachedView:
         _active.progress = progress
         try:
             soft, hard = self.markers(db_path)          # lus AVANT le calcul : un changement pendant le calcul déclenchera un autre tour
-            value = self.compute(db_path, key, progress)
+            with request_timing.measured(f"vue {self.name}"):          # RA21 : la vue, et non la page, porte ses requêtes lentes
+                value = self.compute(db_path, key, progress)
             progress.finish()
             duration = time.monotonic() - started
             snap = Snapshot(value, utc_now(), soft, hard, dict(progress.timings), duration)

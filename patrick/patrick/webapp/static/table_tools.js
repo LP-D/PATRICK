@@ -96,11 +96,14 @@
         input.addEventListener("input", render);
         if (toggle) toggle.addEventListener("click", function () { window.setTimeout(render, 0); });
         csv.addEventListener("click", function () {
-            var lines = [Array.prototype.map.call(table.tHead.rows[0].cells, function (h) { return csvEscape(text(h)); }).join(";")];
+            function line(cells) {                                           // une colonne masquée par l'utilisateur n'est pas exportée
+                return Array.prototype.filter.call(cells, function (c) { return !c.hidden; }).map(function (c) { return csvEscape(text(c)); }).join(";");
+            }
+            var lines = [line(table.tHead.rows[0].cells)];
             var q = input.value.trim().toLowerCase();
             Array.prototype.forEach.call(body.rows, function (tr) {
                 if (q && tr.hidden) return;
-                lines.push(Array.prototype.map.call(tr.cells, function (c) { return csvEscape(text(c)); }).join(";"));
+                lines.push(line(tr.cells));
             });
             var blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
             var a = document.createElement("a");
