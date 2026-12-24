@@ -83,6 +83,9 @@ _COLUMN_REPAIRS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                                       "UPDATE fund_strategy SET updated_at = created_at WHERE updated_at IS NULL")),
     ("fund_strategy", "category", ("ALTER TABLE fund_strategy ADD COLUMN category TEXT NOT NULL DEFAULT 'quant'",)),
     ("fund_strategy", "fee_flat", ("ALTER TABLE fund_strategy ADD COLUMN fee_flat REAL",)),
+    # Migration 0075 : jouée après une 0076 ou une 0077 (six branches ouvertes le 23/12/2026), elle serait sautée sans bruit.
+    ("fund_strategy", "impact_coef", ("ALTER TABLE fund_strategy ADD COLUMN impact_coef REAL",)),
+    ("fund_strategy", "study_json", ("ALTER TABLE fund_strategy ADD COLUMN study_json TEXT",)),
 )
 # Tables de la même migration 0033 (`fund_share`), absentes de la même façon (constaté le 14/11/2026 sur le 2e PC, version 51) : le 14/10 deux migrations
 # portaient le numéro 0033 (`live_ref_price` est passée en 0034), et une base qui avait noté « 33 » pour l'ancienne n'a jamais joué `fund_share`.
@@ -91,6 +94,17 @@ _COLUMN_REPAIRS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 _TABLE_REPAIRS: tuple[tuple[str, str, str], ...] = (
     ("fund_deleted", "fund_strategy", ("CREATE TABLE IF NOT EXISTS fund_deleted ("
                                         "strategy_id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL)")),
+    ("fund_request", "fund_strategy", (                                                     # migration 0075, même raison que ci-dessus
+        "CREATE TABLE IF NOT EXISTS fund_request (strategy_id TEXT NOT NULL REFERENCES fund_strategy(strategy_id) ON DELETE CASCADE, "
+        "request_key TEXT NOT NULL, digest TEXT NOT NULL, response_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), "
+        "PRIMARY KEY (strategy_id, request_key))")),
+    ("wealth_corporate_action", "wealth_account", (
+        "CREATE TABLE IF NOT EXISTS wealth_corporate_action (uid TEXT PRIMARY KEY, "
+        "account_id TEXT NOT NULL REFERENCES wealth_account(account_id) ON DELETE CASCADE, ts TEXT NOT NULL, "
+        "kind TEXT NOT NULL CHECK (kind IN ('rename', 'merger', 'spinoff', 'split')), symbol TEXT NOT NULL, new_symbol TEXT, "
+        "ratio REAL NOT NULL DEFAULT 1 CHECK (ratio > 0), cost_share REAL NOT NULL DEFAULT 0 CHECK (cost_share >= 0 AND cost_share <= 1), "
+        "cash_per_share REAL NOT NULL DEFAULT 0 CHECK (cash_per_share >= 0), note TEXT, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL)")),
 )
 _DRIFT_CHECKED: set[str] = set()
 

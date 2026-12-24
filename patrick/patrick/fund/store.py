@@ -22,7 +22,7 @@ MAX_FLAT_FEE = 100.0                  # € par ordre : au-delà, c'est une faut
 ACTIONS = ("open", "increase", "reduce", "close", "modify")
 INSTRUMENT_KINDS = ("equity", "etf", "future", "cfd")
 _STRATEGY_COLUMNS = ("strategy_id", "name", "wrapper", "base_currency", "initial_capital", "opened_on",
-                     "archived", "created_at", "category", "fee_flat")
+                     "archived", "created_at", "category", "fee_flat", "impact_coef")
 _ORDER_COLUMNS = ("order_id", "strategy_id", "position_id", "ts", "action", "instrument_kind", "symbol", "side",
                   "quantity", "price", "price_source", "currency", "fx_rate", "fees", "fees_source", "fee_seed",
                   "spec_json", "note")
@@ -120,6 +120,26 @@ def _check_capital(initial_capital, wrapper: str) -> float:
         raise FundError(f"PEA : capital {capital:,.0f} € > plafond de versements {PEA_DEPOSIT_CAP_EUR:,.0f} €"
                         .replace(",", " "))
     return capital
+
+
+def set_impact(conn: sqlite3.Connection, strategy_id: str, coef) -> None:
+    """QT1 : coefficient d'impact de marché d'un fonds du laboratoire (vide ou 0 : éteint). Il compte dans les ordres suivants ; les frais
+    des ordres déjà passés ne sont jamais refaits."""
+    from patrick.fund import fees
+
+    strategy = get_strategy(conn, strategy_id)
+    if strategy is None:
+        raise FundError("stratégie introuvable")
+    value = None if coef in (None, "") else finite_number(coef, "coefficient d'impact")
+    if value is not None and not 0 <= value <= fees.MAX_IMPACT:
+        raise FundError(f"coefficient d'impact hors bornes (0 à {fees.MAX_IMPACT:g})")
+    if value and strategy["category"] != "lab":
+        raise FundError("l'impact de marché ne se règle que sur un fonds du laboratoire")
+    if value and strategy["fee_flat"] is not None:
+        raise FundError("ce fonds a des frais forfaitaires, tout compris : l'impact ne s'y ajoute pas")
+    with conn:
+        conn.execute("UPDATE fund_strategy SET impact_coef = ? WHERE strategy_id = ?", (value or None, strategy_id))
+        touch_strategy(conn, strategy_id)
 
 
 def set_terms(conn: sqlite3.Connection, strategy_id: str, *, category: str, fee_flat, initial_capital) -> bool:

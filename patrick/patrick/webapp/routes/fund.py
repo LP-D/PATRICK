@@ -283,9 +283,10 @@ def register(app: FastAPI, templates, context) -> None:
         """Attribution, témoins et journal des remplacements du panneau. Une lecture en panne (cotation manquante pour un témoin)
         n'empêche jamais le panneau de s'afficher : le bloc concerné est simplement absent."""
         out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "replacements": [],
-               "replaced_total": None}
+               "replaced_total": None, "capacity": None, "results": insight.order_results(snap), "marks": insight.order_marks(snap["orders"])}
         for key, read in (("attribution", lambda: insight.attribution(conn, strategy_id, snap)),
                           ("witnesses", lambda: insight.witnesses(conn, snap["strategy"], snap, today)),
+                          ("capacity", lambda: insight.capacity(conn, snap["strategy"], snap)),
                           ("replacements", lambda: insight.replacements(conn, strategy_id)),
                           ("replaced_total", lambda: insight.replacement_totals(conn, strategy_id))):
             try:
@@ -378,6 +379,8 @@ def register(app: FastAPI, templates, context) -> None:
 
         def run(conn):
             _require_strategy(conn, strategy_id)
+            if "impact_coef" in b:                      # QT1 : option des fonds du laboratoire
+                store.set_impact(conn, strategy_id, b["impact_coef"])
             store.update_strategy(conn, strategy_id, **fields)
             return {"ok": True}
         return await run_in_threadpool(_call, run)

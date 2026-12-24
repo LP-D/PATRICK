@@ -284,6 +284,7 @@
                 detail.className = "hint";
                 detail.textContent = tr("fund_pv_fees_detail", "", { c: money(p.fees.commission), s: money(p.fees.spread), x: money(p.fees.fx) });
                 box.appendChild(detail);
+                if (p.fees.impact) detail.textContent += " · " + tr("fund_pv_impact", "", { i: money(p.fees.impact) });
             }
             if (p.leverage_cap) {
                 levInput.max = p.leverage_cap;

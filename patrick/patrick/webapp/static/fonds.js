@@ -169,6 +169,12 @@
                 .concat(pts.length && pts[0].gross != null ? [{ name: labels.gross || "", values: pts.map(function (p) { return p.gross; }),
                                                                color: "--text-2", width: 1.5, dash: [4, 3] }] : []),
             hlines: [{ y: data.capital, color: "--text-3", dash: [5, 4], label: labels.capital }],
+            points: (data.marks || []).map(function (m) {                      // AF3 : achats et ventes, comptés par jour
+                var parts = [];
+                if (m.buy) parts.push(fill(labels.buys, { n: m.buy }));
+                if (m.sell) parts.push(fill(labels.sells, { n: m.sell }));
+                return { x: P.parseDate(m.t), up: m.buy > 0, down: m.sell > 0, text: parts.join(" · ") };
+            }),
             yFmt: function (v) { return eur.format(v); }, ranges: true, title: host.getAttribute("aria-label") || "", height: 260,
             sync: "fund-chart",
         });
@@ -199,6 +205,54 @@
         }
     }
 
+    /* AF4 : filtre des ordres, sur les lignes déjà là */
+    function filterOrders(box) {
+        var form = box.querySelector("[data-order-filter]"), count = box.querySelector("[data-order-count]");
+        var text = form.querySelector("[name=text]").value.trim().toLowerCase();
+        var side = form.querySelector("[name=side]").value, result = form.querySelector("[name=result]").value;
+        var all = box.querySelectorAll("tr[data-order]"), shown = 0;
+        all.forEach(function (tr) {
+            var cell = tr.cells[2], name = (cell.title + " " + cell.textContent).toLowerCase();
+            tr.hidden = (text && name.indexOf(text) === -1) || (side && tr.getAttribute("data-side") !== side)
+                || (result && tr.getAttribute("data-result") !== result) ? true : false;
+            if (!tr.hidden) shown++;
+        });
+        count.textContent = text || side || result ? fill(count.getAttribute("data-template"), { n: shown, total: all.length }) : "";
+    }
+    panel.addEventListener("input", function (e) {
+        if (e.target.closest("[data-order-filter]")) filterOrders(e.target.closest(".fund-orders"));
+    });
+
+    /* RA2 : survoler un fonds un quart de seconde prépare son panneau. Une seule réponse gardée, 30 s, et servie une seule fois : après une
+       modification le panneau est toujours redemandé. */
+    var HOVER_MS = 250, READY_MS = 30000, ready = null, hoverTimer = null;
+    function fetchPanel(id) {
+        return fetch("/api/fund/strategies/" + encodeURIComponent(id) + "/panel")
+            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); });
+    }
+    function takePanel(id) {
+        var kept = ready && ready.id === id && Date.now() - ready.at < READY_MS ? ready.html : null;
+        ready = null;
+        return kept || fetchPanel(id);
+    }
+    function preparePanel(id) {
+        if (id === current || (ready && ready.id === id && Date.now() - ready.at < READY_MS)) return;
+        ready = { id: id, at: Date.now(), html: fetchPanel(id) };
+        ready.html.catch(function () { if (ready && ready.id === id) ready = null; });       // en échec : redemandé au clic
+    }
+    if (overview) {
+        overview.addEventListener("pointerover", function (e) {
+            var r = rowOf(e);
+            if (e.pointerType !== "mouse" || !r) return;
+            window.clearTimeout(hoverTimer);
+            hoverTimer = window.setTimeout(function () { preparePanel(r.getAttribute("data-strategy-id")); }, HOVER_MS);
+        });
+        overview.addEventListener("pointerout", function (e) {
+            var r = rowOf(e);
+            if (r && !r.contains(e.relatedTarget)) window.clearTimeout(hoverTimer);
+        });
+    }
+
     /* ---- panneau ---- */
     function rows() { return Array.prototype.slice.call(document.querySelectorAll(".fund-row")); }
     function mark() {
@@ -213,8 +267,7 @@
         loading.className = "hint";
         loading.textContent = "…";
         panel.appendChild(loading);
-        fetch("/api/fund/strategies/" + encodeURIComponent(id) + "/panel")
-            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        takePanel(id)
             .then(function (html) {
                 if (current !== id) return;
                 panel.innerHTML = html;          // fragment rendu serveur, échappé par Jinja
@@ -428,6 +481,8 @@
             var which = form.getAttribute("data-form");
             if (which === "adjust") await submitAdjust(form);
             else if (which === "rule") await submitRule(form);
+            else if (which === "impact") await call("/api/fund/strategies/" + encodeURIComponent(form.getAttribute("data-strategy-id")), "PATCH",
+                                                    { impact_coef: form.elements.impact_coef.value });
             else await submitCorrect(form);
             reload(current);
         } catch (err) {

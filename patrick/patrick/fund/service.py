@@ -295,6 +295,17 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
     if kind in engine.EQUITY_KINDS and vol and not math.isnan(vol):
         adv = float(vol) * price * fx
 
+    # QT1 : impact de marché, seulement pour un fonds du laboratoire qui l'a demandé, et sur ce que l'on savait à la date de l'ordre
+    impact_coef = strategy.get("impact_coef") if strategy.get("category") == "lab" and kind in engine.EQUITY_KINDS else None
+    past = bars.df[bars.df.index <= exec_day].tail(fees_mod.IMPACT_WINDOW + 1) if impact_coef else None
+    day_volume = float(past["volume"].tail(fees_mod.IMPACT_WINDOW).mean()) if impact_coef else 0.0
+    day_vol = float(past["close"].pct_change().std()) if impact_coef and len(past) > 2 else 0.0
+
+    def impact_of(qty: float) -> float:
+        if not impact_coef or not day_volume > 0:
+            return 0.0
+        return fees_mod.market_impact(qty * mult * price * fx, qty / day_volume, day_vol, float(impact_coef))
+
     def fees_for(qty: float):
         """(frais, origine, détail) d'un ordre de `qty` ; frais saisis, nuls (modification) ou estimés."""
         if action == "modify":
@@ -306,7 +317,7 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
             return typed, "manual", None
         ctx = fees_mod.FeeContext(kind=kind, notional_base=qty * mult * price * fx, quantity=qty,
                                   currency=currency, base_currency=base, adv_notional_base=adv,
-                                  flat_fee=strategy.get("fee_flat"), **fee_ctx)
+                                  flat_fee=strategy.get("fee_flat"), impact=impact_of(qty), **fee_ctx)
         breakdown = fees_mod.estimate_fees(ctx, fee_seed)
         return breakdown.total, "estimated", breakdown
 
@@ -435,7 +446,7 @@ def _preview(prep: dict, check: rules.Check, result: engine.SimResult, notes: li
             "notional_local": notional_local, "notional_base": notional_base, "margin_required": margin,
             "fees": {"total": c["fees"], "source": c["fees_source"], "seed": c["fee_seed"],
                      "commission": b.commission if b else None, "spread": b.spread if b else None,
-                     "fx": b.fx if b else None},
+                     "fx": b.fx if b else None, "impact": b.impact if b else None},
             "planned_loss": prep["planned_loss"],
             "allocation": _allocation(result, c["position_id"]) if c["action"] == "open" else None,
             "buying_power_after": None if row is None else float(row["buying_power"]),

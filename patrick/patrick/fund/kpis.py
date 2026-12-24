@@ -12,7 +12,8 @@ import math
 import numpy as np
 import pandas as pd
 
-from patrick.fund.engine import SimResult
+from patrick.fund import fees as fees_mod
+from patrick.fund.engine import EQUITY_KINDS, MarketData, SimResult, _split_adjusted
 from patrick.simulate import metrics as simmetrics
 
 
@@ -128,6 +129,47 @@ def compute(strategy: dict, result: SimResult) -> dict:
         "n_open_positions": len(open_positions),
         "tail": tail_risk(returns),
     }
+
+
+CAPACITY_MIN_COVERAGE = 0.9
+
+
+def capacity(strategy: dict, orders: list[dict], market: MarketData, net_pnl: float) -> dict | None:
+    """QT2 : taille du fonds à partir de laquelle le coût d'impact annulerait le gain, tous ses ordres multipliés par le même facteur.
+
+    Le gain net et les frais déjà comptés croissent comme la taille, l'impact (`fees.market_impact`, coefficient usuel de 1) comme sa puissance
+    3/2 : le facteur limite est (gain hors impact / impact à la taille actuelle)². Ordre de grandeur : un ordre exécuté en une séance, sur le
+    volume moyen des 20 précédentes. `{"reason": …}` quand il n'y a rien à calculer : `no_gain` (déjà aucun gain net) ou `no_volume` (moins
+    de 90 % des montants ont un volume d'échange connu : futures, CFD, indices). None sans ordre."""
+    traded = covered = impact = 0.0
+    history: dict[str, tuple[pd.Series, pd.Series]] = {}
+    for raw in orders:
+        if not raw.get("price") or not raw.get("quantity"):
+            continue
+        o = _split_adjusted(raw, market)
+        notional = abs(float(o["quantity"]) * float(o["price"]) * float(o["fx_rate"]) * float((o.get("spec") or {}).get("multiplier", 1.0)))
+        traded += notional
+        bars = market.bars.get(o["symbol"])
+        if o["instrument_kind"] not in EQUITY_KINDS or bars is None:
+            continue
+        if o["symbol"] not in history:
+            window = fees_mod.IMPACT_WINDOW
+            history[o["symbol"]] = (bars["volume"].rolling(window, min_periods=5).mean(), bars["close"].pct_change().rolling(window, min_periods=5).std())
+        volume, vol = (float(s.asof(pd.Timestamp(o["ts"]))) for s in history[o["symbol"]])
+        if not (volume > 0 and vol > 0):
+            continue
+        covered += notional
+        impact += fees_mod.market_impact(notional, float(o["quantity"]) / volume, vol, fees_mod.IMPACT_REFERENCE)
+    if not traded:
+        return None
+    if covered / traded < CAPACITY_MIN_COVERAGE or impact <= 0:
+        return {"reason": "no_volume", "coverage": covered / traded}
+    gain = net_pnl + impact * float(strategy.get("impact_coef") or 0.0) / fees_mod.IMPACT_REFERENCE      # l'impact déjà payé ne compte pas deux fois
+    if gain <= 0:
+        return {"reason": "no_gain", "coverage": covered / traded}
+    multiple = (gain / impact) ** 2
+    return {"reason": None, "multiple": multiple, "capital": multiple * float(strategy["initial_capital"]), "impact_now": impact,
+            "coverage": covered / traded}
 
 
 def deflation_trials(n_strategies: int, n_classes_compared: int = 0) -> int:

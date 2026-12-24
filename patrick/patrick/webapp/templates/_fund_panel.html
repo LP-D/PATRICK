@@ -74,7 +74,24 @@
   {{ metric(t('fund_kpi_margin'), k.margin_used | eur, t('fund_hint_margin'), "neutral") }}
   {{ metric(t('fund_kpi_power'), k.buying_power | eur, t('fund_hint_power'), "neutral") }}
   {{ metric(t('fund_kpi_cash'), k.cash | eur, t('fund_hint_cash'), "neutral") }}
+  {# QT2 : taille limite, ou la raison pour laquelle elle ne se calcule pas #}
+  {% if insight.capacity %}{% set c = insight.capacity %}
+  {{ metric(t('fund_kpi_capacity'), (c.capital | eur(0)) if not c.reason else '—',
+            t('fund_hint_capacity', x=(c.multiple | qty), i=(c.impact_now | eur)) if not c.reason else t('fund_capacity_' ~ c.reason), "neutral") }}
+  {% endif %}
 </div>
+{# QT1 : impact de marché, réglage d'un fonds du laboratoire ; éteint par défaut #}
+{% if s.category == 'lab' and s.fee_flat is none %}
+<form class="form fund-inline-form" data-form="impact" data-strategy-id="{{ s.strategy_id }}">
+  <div class="subgrid">
+    <label>{{ t('fund_impact_field') }} <input type="number" name="impact_coef" min="0" max="5" step="any" value="{{ s.impact_coef if s.impact_coef else '' }}"
+           placeholder="{{ t('fund_impact_off') }}" aria-describedby="impact-hint-{{ s.strategy_id }}"></label>
+    <div class="row"><button type="submit" class="btn-secondary">{{ t('fund_impact_save') }}</button></div>
+  </div>
+  <p class="hint" id="impact-hint-{{ s.strategy_id }}">{{ t('fund_impact_hint') }}</p>
+  <p class="fund-form-error banner banner-error" hidden></p>
+</form>
+{% endif %}
 
 <h3>{{ t('fund_chart_title') }} <a class="hint" href="/api/fund/strategies/{{ snap.strategy.strategy_id | urlencode }}/vitrine.html" download>{{ t('fund_showcase') }}</a></h3>
 {# D22 : superposer un autre fonds, les deux en base 100 au premier jour commun ; la liste est remplie par fonds.js depuis le tableau. #}
@@ -85,7 +102,7 @@
 <div id="fund-chart-dd" class="chart-wrap" aria-label="{{ t('fund_chart_drawdown') }}"></div>
 {# VI5 (25/11) : rendements quotidiens des 12 derniers mois en calendrier (une case par séance, couleur et intensité selon le gain) #}
 <div id="fund-calendar" class="ret-calendar" role="img" aria-label="{{ t('fund_cal_title') }}" data-label-legend="{{ t('fund_cal_legend') }}"></div>
-<script id="fund-chart-data" type="application/json">{{ {"series": snap.series, "capital": k.capital, "labels": {"nav": t('fund_chart_nav'), "gross": t('fund_chart_gross'), "capital": t('fund_chart_capital'), "drawdown": t('fund_chart_drawdown'), "rebased": t('fund_chart_rebased')}} | tojson }}</script>
+<script id="fund-chart-data" type="application/json">{{ {"series": snap.series, "marks": insight.marks, "capital": k.capital, "labels": {"nav": t('fund_chart_nav'), "gross": t('fund_chart_gross'), "capital": t('fund_chart_capital'), "drawdown": t('fund_chart_drawdown'), "rebased": t('fund_chart_rebased'), "buys": t('fund_mark_buys'), "sells": t('fund_mark_sells')}} | tojson }}</script>
 
 <h3>{{ t('fund_pos_title') }} <span class="hint">({{ open_positions | length }})</span></h3>
 {# VI2 (26/11) : treemap des positions ouvertes : surface = exposition, couleur = sens du P&L, intensité = son ampleur #}
@@ -473,6 +490,13 @@
 
 <details class="fund-orders">
   <summary>{{ t('fund_orders_title') }} ({{ snap.orders | length }})</summary>
+  {# AF4 : filtre sur la page, sans nouvelle requête #}
+  <div class="subgrid fund-order-filter" data-order-filter>
+    <label>{{ t('fund_pcol_instrument') }} <input type="search" name="text" autocomplete="off"></label>
+    <label>{{ t('fund_pcol_side') }} <select name="side"><option value="">{{ t('fund_filter_all') }}</option><option value="long">{{ t('fund_side_long') }}</option><option value="short">{{ t('fund_side_short') }}</option></select></label>
+    <label>{{ t('fund_ocol_result') }} <select name="result"><option value="">{{ t('fund_filter_all') }}</option>{% for r in ('gain', 'loss', 'open') %}<option value="{{ r }}">{{ t('fund_result_' ~ r) }}</option>{% endfor %}</select></label>
+  </div>
+  <p class="hint" role="status" data-order-count data-template="{{ t('fund_filter_count', n='{n}', total='{total}') }}"></p>
   <div class="table-scroll">
     <table class="data-table" aria-label="{{ t('fund_orders_title') }}">
       <thead>
@@ -480,16 +504,20 @@
           <th scope="col">{{ t('fund_field_date') }}</th><th scope="col">{{ t('fund_pcol_action') }}</th><th scope="col">{{ t('fund_pcol_instrument') }}</th>
           <th scope="col">{{ t('fund_pcol_side') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_qty') }}</th>
           <th scope="col" class="num pk-mono">{{ t('fund_pcol_price') }}</th><th scope="col" class="num pk-mono">{{ t('fund_kpi_fees') }}</th>
+          <th scope="col">{{ t('fund_ocol_result') }}</th><th scope="col"><span class="visually-hidden">{{ t('fund_act_duplicate') }}</span></th>
         </tr>
       </thead>
       <tbody>
-        {% for o in snap.orders | reverse %}
-        <tr>
+        {% for o in snap.orders | reverse %}{% set res = insight.results.get(o.position_id) %}
+        <tr data-order data-side="{{ o.side }}" data-result="{{ res.result if res else '' }}">
           <td class="pk-mono">{{ o.ts }}</td><td>{{ t('fund_action_' ~ o.action) }}</td>
           <td title="{{ o.symbol }}">{{ o.symbol | iname(none, o.instrument_kind) }}</td><td>{{ t('fund_side_' ~ o.side) }}</td>
           <td class="num pk-mono">{{ o.quantity | qty }}</td>
           <td class="num pk-mono">{{ o.price | qty }}{% if o.price_source == 'manual' %} *{% endif %}</td>
           <td class="num pk-mono">{{ o.fees | eur }}{% if o.fees_source == 'manual' %} *{% endif %}</td>
+          <td>{% if res %}{{ t('fund_result_' ~ res.result) }}{% else %}—{% endif %}</td>
+          {# IM2 : ouvre le ticket rempli ; rien n'est envoyé #}
+          <td>{% if o.action in ('open', 'increase') %}<a class="btn-ghost" href="/simulate?copie={{ o.order_id }}">{{ t('fund_act_duplicate') }}</a>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
