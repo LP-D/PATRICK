@@ -11,7 +11,7 @@ import pytest
 _TEMPLATES = Path(__file__).parents[2] / "patrick" / "webapp" / "templates"
 
 # Gabarits modifiés par d'autres branches le 2026-12-23 : à retirer d'ici une fois ces branches fusionnées et les tableaux complétés.
-_TEMPORARY = ("simulate.html", "risque.html", "_run_evidence.html")
+_TEMPORARY = ("simulate.html", "_run_evidence.html")
 
 _ALL = sorted(p for p in _TEMPLATES.rglob("*.html"))
 _CHECKED = [p for p in _ALL if not any(fnmatch(p.name, pattern) for pattern in _TEMPORARY)]
@@ -61,7 +61,7 @@ def test_temporary_exceptions_still_exist():
             assert any(p.name == pattern for p in _ALL), pattern
 
 
-@pytest.mark.parametrize("script", ["feature_drift.js", "market_state.js", "wealth.js"])
+@pytest.mark.parametrize("script", ["feature_drift.js", "market_state.js", "wealth.js", "risque.js", "strategies.js"])
 def test_tables_built_by_scripts_follow_the_same_rule(script):
     source = (_TEMPLATES.parent / "static" / script).read_text(encoding="utf-8")
     assert "scope" in source and "aria-label" in source

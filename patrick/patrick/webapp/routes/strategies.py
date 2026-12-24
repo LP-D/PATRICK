@@ -23,9 +23,11 @@ from patrick.strategylab import (
     events,
     indicators,
     jobs,
+    library,
     rules,
     service,
     templates,
+    universe,
 )
 from patrick.tabular import detect, reader
 from patrick.webapp.i18n import core as i18n
@@ -87,7 +89,7 @@ def prepare(spec_raw: str, prices_file: tuple[str, bytes] | None, events_file: t
         file_events = events.parse_events_any(events_file[0], events_file[1])
 
     def runner(progress: Callable[[float, str], None]) -> dict:
-        return service.run(spec, book, progress, file_events=file_events)
+        return service.run(spec, book, progress, file_events=file_events, partial=jobs.publish, known=jobs.find)
     return runner
 
 
@@ -145,6 +147,68 @@ def register(app: FastAPI, templates_: Jinja2Templates, i18n_ctx: Callable[[Requ
         if job is None:
             raise HTTPException(status_code=404, detail="Étude inconnue (le serveur a redémarré ?).")
         return jobs.snapshot(job)
+
+    @app.get("/api/strategies/jobs/{job_id}/partial")
+    def job_partial(job_id: str):
+        """Premiers résultats d'une étude en cours (sans robustesse ni verdict) ; 404 avant qu'ils soient prêts et une fois l'étude finie."""
+        result = jobs.partial_result(job_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Pas de premiers résultats pour cette étude.")
+        return JSONResponse(result)
+
+    @app.delete("/api/strategies/jobs/{job_id}")
+    def job_cancel(job_id: str):
+        """Arrêt demandé : l'étude s'interrompt à son prochain point de contrôle et n'est pas enregistrée."""
+        return {"stopping": jobs.cancel(job_id)}
+
+    @app.post("/api/strategies/members")
+    async def members(members_file: Annotated[UploadFile, File()]):
+        """Composition datée lue dans un fichier (symbole, entrée, sortie)."""
+        raw = await _read(members_file)
+
+        @_guard
+        def work():
+            if raw is None:
+                raise service.StudyError("Fichier vide.")
+            rows = universe.parse_file(members_file.filename, raw)
+            return {"rows": rows, "symbols": sorted({r["symbol"] for r in rows})}
+        return await run_in_threadpool(work)
+
+    @app.get("/api/strategies/compare")
+    @_guard
+    def compare(ids: str):
+        """Études superposées sur leurs dates communes (`ids` séparés par des virgules)."""
+        wanted = list(dict.fromkeys(x for x in ids.split(",") if x))[:library.MAX_COMPARED + 1]
+        found = [jobs.load_run(x) for x in wanted]
+        if any(r is None for r in found):
+            raise HTTPException(status_code=404, detail="Une des études n'existe plus.")
+        return service._num({**library.compare(found), "ids": wanted})
+
+    @app.get("/api/strategies/library")
+    @_guard
+    def library_list():
+        return library.listing()
+
+    @app.post("/api/strategies/library")
+    @_guard
+    def library_save(body: dict):
+        if not isinstance(body.get("spec"), dict):
+            raise service.StudyError("Description de l'étude illisible.")
+        return library.save(body.get("name"), body["spec"], body.get("note") or "", body.get("run_id"))
+
+    @app.get("/api/strategies/library/{strategy_id}")
+    @_guard
+    def library_load(strategy_id: str, v: int | None = None):
+        found = library.load(strategy_id, v)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Stratégie introuvable.")
+        return found
+
+    @app.delete("/api/strategies/library/{strategy_id}")
+    @_guard
+    def library_delete(strategy_id: str):
+        library.delete(strategy_id)
+        return {"ok": True}
 
     @app.get("/api/strategies/runs")
     @_guard

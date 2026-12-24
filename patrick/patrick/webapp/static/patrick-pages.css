@@ -2319,6 +2319,8 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 /* ---- Laboratoire de stratégies (/strategies) ------------------------------------------------------------------------ */
 #st-app { display: flex; flex-direction: column; gap: var(--space-lg); }
 .st-head-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+#st-history-body { min-width: 0; max-width: 100%; }
+#st-history-body .st-input { max-width: 100%; }
 .st-block { border-radius: var(--radius-md, 10px); padding: 16px 16px 12px; margin: 0 0 16px; min-width: 0; }
 .st-block > legend { padding: 0 8px; font-weight: 600; font-size: var(--fs-md); }
 .st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 8px 0; min-width: 0; }
