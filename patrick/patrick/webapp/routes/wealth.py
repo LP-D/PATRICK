@@ -297,13 +297,15 @@ def register(app: FastAPI, templates, context) -> None:
         status is empty (errors, skipped sources, internal transfers and
         duplicates are returned again, never silently dropped). `accounts`
         maps the values of the file's account column (Trade Republic:
-        DEFAULT / PEA) onto accounts, "" skipping one; unmapped -> this
-        account."""
+        DEFAULT / PEA, bonds and crypto split out of DEFAULT) onto accounts,
+        "" skipping one; absent -> `importer.suggest_mapping`, returned as
+        `mapping`."""
         b = _json_body(await request.body())
         text = b.get("csv")
         if not isinstance(text, str):
             raise HTTPException(status_code=400, detail="champ csv (texte) manquant")
-        mapping = b.get("accounts") or {}
+        mapping = b.get("accounts")
+        mapping = {} if mapping is None else mapping
         if not isinstance(mapping, dict):
             raise HTTPException(status_code=400, detail="accounts : objet {source: compte} attendu")
         conn = trackdb.connect()
@@ -320,14 +322,18 @@ def register(app: FastAPI, templates, context) -> None:
                 parsed = importer.parse_csv(text.encode("utf-8"), resolve=symbol_resolver(target["currency"]))
             except ledger.LedgerError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if b.get("accounts") is None:
+                mapping = importer.suggest_mapping(parsed["rows"], accounts, account_id,
+                                                   {a["account_id"]: ledger.list_movements(conn, a["account_id"], actions=False) for a in accounts})
             targets = {account_id, *(v for v in mapping.values() if v)}
             plan = importer.plan_import(parsed["rows"], mapping, account_id,
                                         {acc: ledger.list_movements(conn, acc, actions=False) for acc in targets})
             compared = [] if b.get("commit") else [
                 {"account_id": acc, "name": next(a["name"] for a in accounts if a["account_id"] == acc),
                  **found} for acc in sorted(targets)
-                if (found := reconcile.reconcile([r for r in plan if r["target"] == acc and r["status"] != "virement interne"],
-                                                 ledger.list_movements(conn, acc, actions=False)))]
+                if (found := reconcile.reconcile([r for r in plan if r["target"] == acc and not importer.is_pocket_transfer(r)
+                                                  and r["status"] not in ("virement interne", "doublon autre compte")],
+                                                 [m for m in ledger.list_movements(conn, acc, actions=False) if not importer.is_pocket_transfer(m)]))]
             written = 0
             if b.get("commit"):
                 for row in plan:
@@ -339,7 +345,7 @@ def register(app: FastAPI, templates, context) -> None:
         return JSONResponse({
             "rows": plan,
             "errors": parsed["errors"], "warnings": parsed["warnings"], "columns": parsed["columns"],
-            "sources": parsed["sources"], "reconciliation": compared,
+            "sources": parsed["sources"], "mapping": mapping, "reconciliation": compared,
             "accounts": [{"account_id": a["account_id"], "name": a["name"], "kind": a["kind"], "mode": a["mode"]}
                          for a in accounts],
             "to_write": sum(1 for row in plan if row["status"] == ""), "written": written})

@@ -374,7 +374,7 @@
         try {
             var data = await call("/api/wealth/accounts/" + encodeURIComponent(accountId) + "/import", "POST",
                                   { csv: text, commit: false });
-            if (box) renderPreview(box, accountId, text, data, {});
+            if (box) renderPreview(box, accountId, text, data, data.mapping || {});
         } catch (e) {
             say(String(e.message || e), "error");
         }

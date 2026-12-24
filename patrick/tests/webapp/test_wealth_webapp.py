@@ -99,7 +99,10 @@ def test_csv_import_maps_the_account_column_onto_accounts(client):
     url = f"/api/wealth/accounts/{cto}/import"
     preview = client.post(url, json={"csv": csv_text}).json()
     assert preview["sources"] == {"DEFAULT": 2, "PEA": 2}
-    assert [r["status"] for r in preview["rows"]] == ["", "virement interne", "virement interne", ""]
+    assert preview["mapping"] == {"DEFAULT": cto, "PEA": ""}      # a PEA held elsewhere is never guessed
+    assert [r["status"] for r in preview["rows"]] == ["", "", "ignoré", "ignoré"]
+    merged = client.post(url, json={"csv": csv_text, "accounts": {"PEA": cto}}).json()
+    assert [r["status"] for r in merged["rows"]] == ["", "virement interne", "virement interne", ""]
     assert {a["account_id"] for a in preview["accounts"]} == {cto, pea}
 
     done = client.post(url, json={"csv": csv_text, "commit": True, "accounts": {"PEA": pea}}).json()
