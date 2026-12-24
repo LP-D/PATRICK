@@ -12,6 +12,7 @@ import hashlib
 import html
 import json
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode, urlparse
 
+import jinja2
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exception_handlers import (
     http_exception_handler as default_http_exception_handler,
@@ -52,7 +54,7 @@ from patrick.config.targets import (
     non_target_reason,
     withdrawn_note,
 )
-from patrick.core import paths
+from patrick.core import paths, request_timing
 from patrick.core import settings as settings_store
 from patrick.core.clock import utc_now, utc_today
 from patrick.core.lazy import lazy_module
@@ -230,6 +232,8 @@ app.add_middleware(i18n.LangMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=2000)
 # Chaque page demandée est notée : la passe live de l'app (des heures de calcul) attend qu'on ait fini de naviguer (`priority.wait_for_idle`).
 app.add_middleware(priority.NavigationActivity)
+# En-tête `Server-Timing` (base, rendu, calcul) et requêtes SQL lentes au journal, avec leur route.
+app.add_middleware(request_timing.TimingMiddleware)
 
 
 class _RevalidatedStaticFiles(StaticFiles):
@@ -301,7 +305,14 @@ def ui_data(name: str, lang: str = i18n.DEFAULT_LANG, page: str = "", v: str = "
 
 
 app.mount("/static", _RevalidatedStaticFiles(directory=str(BASE_DIR / "static")), name="static")
+class _TimedTemplate(jinja2.Template):
+    def render(self, *args, **kwargs):
+        with request_timing.rendering():
+            return super().render(*args, **kwargs)
+
+
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.template_class = _TimedTemplate
 # feature/nav-categories-registry: sidebar built from the registry only
 # (base_v2.html iterates `nav_sections(request.url.path)`).
 templates.env.globals["nav_sections"] = nav_registry.nav_sections
@@ -1672,7 +1683,7 @@ def _history_scores(conn, runs: list[dict], family: str, mesure: str) -> dict[st
         headline = trackdb.batch_best_metrics(conn, ids, best_trial_by_run=best)
         split, key = HISTORY_MEASURES[mesure]
         scores = {run_id: (headline.get(run_id, {}).get(split) or {}).get(key) for run_id in ids}
-    return {run_id: v for run_id, v in scores.items() if isinstance(v, (int, float)) and v == v}
+    return {run_id: v for run_id, v in scores.items() if isinstance(v, (int, float)) and not math.isnan(v)}
 
 
 HISTORY_GROUPS_PER_PAGE = 15

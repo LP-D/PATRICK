@@ -22,7 +22,7 @@ import zlib
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 
-from patrick.core import paths
+from patrick.core import paths, request_timing
 from patrick.core.numeric import finite_or_none, is_nan
 from patrick.tracking.manifest import launch_manifest
 from patrick.validation.diebold_mariano import one_sided_better_p
@@ -56,7 +56,7 @@ _TRACKED_LIBS = (
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or default_db_path()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30.0)
+    conn = sqlite3.connect(path, timeout=30.0, factory=request_timing.connection_class())
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     # 30s, not 5s: a writer holding the lock a few seconds (a second worker,
