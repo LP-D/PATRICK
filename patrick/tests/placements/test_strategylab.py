@@ -321,6 +321,28 @@ def _price_file() -> bytes:
     return out.getvalue().encode()
 
 
+def test_library_members_and_compare_routes(client):
+    spec = {"symbols": ["AAA", "BBB"], "start": "2014-01-02", "end": "2019-12-31", "template": "buy_hold", "allow_yahoo": False, "robustness": {"random": False, "bootstrap": False}}
+    ids = []
+    for start in ("2014-01-02", "2015-01-02"):
+        job = client.post("/api/strategies/run", data={"spec": json.dumps({**spec, "start": start})}, files={"prices_file": ("p.csv", _price_file(), "text/csv")}).json()
+        ids.append(_wait(client, job["id"])["run_id"])
+        assert client.get(f"/api/strategies/jobs/{job['id']}/partial").status_code == 404
+        assert client.post("/api/strategies/library", json={"name": "Ma règle", "spec": {**spec, "start": start}, "run_id": ids[-1]}).json()["added"]
+    entry = client.get("/api/strategies/library").json()[0]
+    assert [v["run_id"] for v in entry["versions"]] == ids
+    assert client.get(f"/api/strategies/library/{entry['id']}?v=1").json()["spec"]["start"] == "2014-01-02"
+    assert client.get("/api/strategies/library/rien").status_code == 404
+    both = client.get("/api/strategies/compare?ids=" + ",".join(ids)).json()
+    assert both["start"] == "2015-01-02" and len(both["rows"]) == 2 and [d["key"] for d in both["differences"]] == ["start"]
+    assert client.get(f"/api/strategies/compare?ids={ids[0]}").status_code == 400
+    assert client.get(f"/api/strategies/compare?ids={ids[0]},rien").status_code == 404
+    assert client.delete(f"/api/strategies/library/{entry['id']}").json() == {"ok": True} and client.get("/api/strategies/library").json() == []
+    members = client.post("/api/strategies/members", files={"members_file": ("m.csv", b"symbole;entree;sortie\nAAA;01/02/2014;\n", "text/csv")}).json()
+    assert members == {"rows": [{"symbol": "AAA", "start": "2014-02-01", "end": None}], "symbols": ["AAA"]}
+    assert client.post("/api/strategies/members", files={"members_file": ("m.csv", b"a;b\n1;2\n", "text/csv")}).status_code == 400
+
+
 def _wait(client, job_id):
     for _ in range(240):
         status = client.get(f"/api/strategies/jobs/{job_id}").json()

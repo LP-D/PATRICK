@@ -61,6 +61,7 @@ class Market:
     aux: list[str] = field(default_factory=list)
     events: dict[str, list[pd.Timestamp]] = field(default_factory=dict)
     benchmark: str | None = None
+    members: pd.DataFrame | None = None         # composition datée (`universe`) : vrai les séances où l'instrument fait partie de l'univers
     cache: dict = field(default_factory=dict)
 
     @property

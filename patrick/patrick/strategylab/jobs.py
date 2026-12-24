@@ -32,7 +32,7 @@ from patrick.strategylab import (
     templates,
 )
 
-__all__ = ["Job", "cancel", "delete_run", "get", "list_runs", "load_run", "runs_dir", "save_run", "snapshot", "start", "update_run"]
+__all__ = ["Job", "cancel", "delete_run", "find", "get", "list_runs", "load_run", "partial_result", "publish", "runs_dir", "save_run", "snapshot", "start", "update_run"]
 KEEP_RUNS = 40
 TIME_LIMIT_S = 20 * 60          # la plus grande grille permise (144 réglages) sur 60 instruments tient dessous
 RUN_ID = re.compile(r"^[a-f0-9]{12}$")
@@ -43,6 +43,8 @@ USER_ERRORS = (service.StudyError, data.DataError, events.EventsError, backtest.
 @dataclass
 class Job(background.Job):
     run_id: str | None = None
+    partial: bool = False          # RA7 : premiers résultats prêts (`partial_result`)
+    reused: bool = False           # RA8 : étude identique déjà faite, resservie
 
     def progress(self, fraction: float, message: str) -> None:
         limits.checkpoint()
@@ -53,6 +55,20 @@ _board = background.JobBoard("strategylab", Job, user_errors=USER_ERRORS)
 get = _board.get
 _index_lock = threading.Lock()
 _stops: dict[str, threading.Event] = {}          # arrêt demandé, par tâche en cours
+_partials: dict[str, dict] = {}                  # premiers résultats de la tâche en cours ; jamais écrits sur disque
+_current = threading.local()
+
+
+def publish(result: dict) -> None:
+    """RA7 : rend visibles les premiers résultats de l'étude du fil courant, avant les épreuves de robustesse."""
+    job = getattr(_current, "job", None)
+    if job is not None:
+        _partials[job.id] = result
+        job.partial = True
+
+
+def partial_result(job_id: str) -> dict | None:
+    return _partials.get(job_id)
 
 
 def runs_dir() -> Path:
@@ -83,7 +99,7 @@ def _summary(run_id: str, result: dict) -> dict:
     return {"id": run_id, "name": spec["name"], "created": result["generated_at"], "template": spec["template"], "symbols": spec["symbols"][:8],
             "n_symbols": len(spec["symbols"]), "start": result["period"]["start"], "end": result["period"]["end"], "pinned": False,
             "cagr": s.get("cagr"), "sharpe": s.get("sharpe"), "max_dd": s.get("max_dd"), "vol": s.get("vol"), "pnl": s.get("pnl"),
-            "verdict": result["verdict"]["state"], "trades": result["trade_stats"].get("count", 0),
+            "verdict": result["verdict"]["state"], "fingerprint": result.get("fingerprint"), "trades": result["trade_stats"].get("count", 0),
             "curve": {"dates": series["dates"][::step], "equity": [v / series["equity"][0] if v is not None and series["equity"][0] else None for v in series["equity"][::step]]}}
 
 
@@ -103,6 +119,14 @@ def save_run(result: dict) -> str:
 
 def list_runs() -> list[dict]:
     return _read_index()
+
+
+def find(fingerprint: str) -> dict | None:
+    """RA8 : étude enregistrée de même empreinte (mêmes cours, mêmes réglages, même code), avec son identifiant sous `stored_id`."""
+    for row in _read_index():
+        if row.get("fingerprint") == fingerprint and (result := load_run(row["id"])) is not None:
+            return {**result, "stored_id": row["id"]}
+    return None
 
 
 def load_run(run_id: str) -> dict | None:
@@ -146,12 +170,17 @@ def start(runner: Callable[[Callable[[float, str], None]], dict]) -> Job:
     """Lance l'étude (ou renvoie celle qui tourne déjà)."""
     def work(job: Job) -> None:
         stop = _stops.setdefault(job.id, threading.Event())
+        _current.job = job
         try:
             with limits.guard(time.monotonic() + TIME_LIMIT_S, stop, f"Étude arrêtée : limite de {TIME_LIMIT_S / 60:g} minutes dépassée. Réduisez la grille ou le nombre d'instruments."):
                 result = runner(job.progress)
                 limits.checkpoint()
-            job.run_id = save_run(result)
+            job.run_id, job.reused = result.get("stored_id"), "stored_id" in result
+            if not job.reused:
+                job.run_id = save_run(result)
         finally:
+            _current.job = None
+            _partials.pop(job.id, None)
             _stops.pop(job.id, None)
 
     return _board.start(work)

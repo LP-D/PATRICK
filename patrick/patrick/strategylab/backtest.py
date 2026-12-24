@@ -31,7 +31,8 @@ from patrick.strategylab import indicators, limits, rules
 
 FREQS = ("daily", "weekly", "monthly", "quarterly", "annual", "never")
 SIZING = ("equal", "inverse_vol", "vol_target", "fixed")
-REASONS = ("", "signal", "stop", "objectif", "stop suiveur", "durée max", "sélection", "fin des cours", "fin de période")
+REASONS = ("", "signal", "stop", "objectif", "stop suiveur", "durée max", "sélection", "fin des cours", "fin de période", "sortie de l'univers")
+R_UNIVERSE = 9
 R_NONE, R_SIGNAL, R_STOP, R_TP, R_TRAIL, R_DAYS, R_SELECTION, R_DATA = range(8)
 
 
@@ -265,13 +266,15 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
             continue
         a, b = idx.get_loc(first[c]), idx.get_loc(last[c])
         valid[:, k] = (pos_idx >= a) & (pos_idx <= b) & np.isfinite(close[:, k])
+    # composition datée : hors de l'univers, un instrument n'est ni achetable ni compté dans les parts, mais ses cours restent valables pour vendre
+    tradable = valid if m.members is None else valid & m.members[cols].reindex(idx).to_numpy(dtype=bool)
     R = close_ff.pct_change(fill_method=None).fillna(0.0).to_numpy(dtype=float, copy=True)
     R[~valid] = 0.0
 
     decide = _calendar_mask(idx, strat.decision)
     L_in, L_out = rules.to_array(rules.group(m, strat.long_entry), cols), rules.to_array(rules.group(m, strat.long_exit), cols)
     S_in, S_out = rules.to_array(rules.group(m, strat.short_entry), cols), rules.to_array(rules.group(m, strat.short_exit), cols)
-    elig = eligibility(L_in, L_out, S_in, S_out, valid, decide)
+    elig = eligibility(L_in, L_out, S_in, S_out, tradable, decide)
     n_slots = None
     if strat.selection:
         top, bottom = int(strat.selection.get("top", 0) or 0), int(strat.selection.get("bottom", 0) or 0)
@@ -286,6 +289,8 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
     else:
         sel = elig
     final, reason = apply_risk(sel, close, strat.risk or {})
+    if m.members is not None:
+        reason = np.where((reason == R_SIGNAL) & valid & ~tradable, R_UNIVERSE, reason)
     # sortie forcée quand les cours d'un instrument s'arrêtent (titre radié, fin du fichier)
     for k, c in enumerate(cols):
         if last[c] is not None and not pd.isna(last[c]):
@@ -328,7 +333,7 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
     def weights_at(s: int) -> np.ndarray:
         if s in W_cache:
             return W_cache[s]
-        w = target_weights(final[s], valid[s], sizing, None if vol is None else vol[s], n_slots)
+        w = target_weights(final[s], tradable[s], sizing, None if vol is None else vol[s], n_slots)
         if overlay and np.abs(w).sum() > 0 and s >= ov_n:
             window = R[s - ov_n + 1:s + 1]
             cov = np.cov(window, rowvar=False) if K > 1 else np.array([[np.var(window, ddof=1)]])
