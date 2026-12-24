@@ -111,7 +111,7 @@ def _flat(spec: dict, prefix: str = "") -> dict[str, str]:
         if isinstance(v, dict) and k != "rules":
             out.update(_flat(v, f"{prefix}{k}."))
         elif k == "membership":
-            out[k] = f"{len(v or [])} lignes"
+            out[k] = str(len(v or []))
         else:
             out[prefix + k] = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
     return out

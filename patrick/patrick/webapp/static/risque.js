@@ -476,9 +476,12 @@
     // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
     var LATE = ["rk-models", "rk-factors", "rk-liq", "rk-bt", "rk-gaps"];
     function loadLate() {
-        loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
-        loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
-        loadBlock("liq", "/api/risque/liquidity", { source: st.source }, ["rk-liq"], renderLiquidity);
+        if (st.report && st.report.available === false) ["rk-models", "rk-cov", "rk-factors", "rk-liq"].forEach(box);      // rien à analyser : dit une seule fois, en haut
+        else {
+            loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
+            loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
+            loadBlock("liq", "/api/risque/liquidity", { source: st.source }, ["rk-liq"], renderLiquidity);
+        }
         loadBacktest(); loadGaps();
     }
     function reload() {

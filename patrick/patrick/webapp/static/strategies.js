@@ -901,7 +901,7 @@
         if (!done.length) return out.concat([hint(t("st_exc_none"))]);
         var host = h("div", { class: "pl-scatter-box" });
         host.innerHTML = scatterSvg(done.map(function (x) { return { x: x.mae, y: x.return, label: x.symbol + " · " + x.entry + " → " + x.exit + " · " + pct(x.mae) + " / " + pct(x.return) }; }),
-            { title: t("st_exc_h"), xLabel: t("st_exc_x"), fmt: function (v) { return pct(v, 0); } });
+            { width: Math.max(260, Math.min(720, els.resultBody.clientWidth - 8)), height: 300, title: t("st_exc_h"), xLabel: t("st_exc_x"), fmt: function (v) { return pct(v, 0); } });
         return out.concat([hint(t("st_exc_axes")), host, e ? hint(t("st_exc_line", { w: pct(e.mae_winners), l: pct(e.mae_losers), g: pct(e.mfe_losers), k: pct(e.kept, 0) })) : null]);
     }
 
@@ -1031,7 +1031,7 @@
         var centers = p.hist.edges.slice(0, -1).map(function (e, i) { return (e + p.hist.edges[i + 1]) / 2; });
         return out.concat([paint(chartBox(t("st_pick_h")), { type: "bar", values: p.hist.counts, labels: centers.map(function (c) { return num(c); }), strong: centers.map(function (c) { return c >= p.actual; }), height: 180,
             color: function () { return "--text-3"; }, yFmt: function (v) { return fmt(v, 0); }, tipFmt: function (v) { return fmt(v, 0); } }),
-            hint(t("st_random_line", { a: num(p.actual), p: num(p.p_value, 3), m: num(p.percentiles["50"]), q: num(p.percentiles["95"]), n: p.n }))]);
+            hint(t("st_pick_line", { a: num(p.actual), p: num(p.p_value, 3), m: num(p.percentiles["50"]), q: num(p.percentiles["95"]), n: p.n }))]);
     }
 
     // Carte de chaleur du Sharpe : la valeur est écrite dans chaque case (la couleur ne fait que la rappeler), le réglage de l'étude porte un ◆.
@@ -1227,7 +1227,7 @@
         return [h("h3", { text: t("st_ov_h", { a: o.start, b: o.end }) }), explain(t("st_ov_hint")),
             paint(chartBox(t("st_compare_h"), "st-chart-tall"), { type: "line", xKind: "time", xs: o.dates.map(function (d) { return Date.parse(d); }), height: 300, legend: true, markers: false, finance: false,
                 series: o.rows.map(function (x, i) { return { name: names[i], color: PALETTE[i], width: 1.8, dash: dashes[i] || undefined, values: x.values }; }), yFmt: function (v, d) { return fmt(v, d); }, tipFmt: function (v) { return fmt(v, 1); } }),
-            table(t("st_ov_h", { a: o.start, b: o.end }), cells("th", [""].concat(names), 1), [["st_r_total", "total_return"], ["st_r_cagr", "cagr"], ["st_r_mdd", "max_dd"]].map(function (m) {
+            table(t("st_ov_h", { a: o.start, b: o.end }), cells("th", [""].concat(names), 1), [["st_r_total", "total_return"], ["st_r_cagr", "cagr"], ["st_ov_mdd", "max_dd"]].map(function (m) {
                 return h("tr", {}, [h("th", { scope: "row", text: t(m[0]) })].concat(o.rows.map(function (x) { return h("td", { class: "n", text: pct(x[m[1]]) }); })));
             })),
             h("h3", { text: t("st_ov_diff_h") }), o.differences.length ? table(t("st_ov_diff_h"), cells("th", [t("st_ov_setting")].concat(names), 9), o.differences.map(function (d) {
