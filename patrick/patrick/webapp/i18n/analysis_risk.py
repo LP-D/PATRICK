@@ -13,6 +13,7 @@ RISK_STRINGS: dict[str, dict[str, str]] = {
     "rk_f_source": _s("Portefeuille", "Portfolio"), "rk_src_real": _s("Patrimoine réel (tous les comptes)", "Real wealth (all accounts)"), "rk_src_fictive": _s("Comptes fictifs (tous)", "Fictive accounts (all)"),
     "rk_f_lookback": _s("Fenêtre d'historique", "History window"), "rk_lb_n": _s("{n} jours", "{n} days"), "rk_lb_all": _s("tout l'historique commun", "full common history"),
     "rk_load": _s("Calcul en cours…", "Computing…"), "rk_error": _s("Calcul impossible :", "Computation failed:"),
+    "rk_stale": _s("Résultat calculé le {d} ; mise à jour en cours…", "Result computed on {d}; updating…"), "rk_stale_error": _s("La mise à jour a échoué, l'ancien résultat reste affiché :", "The update failed, the previous result stays on screen:"),
     "rk_empty": _s("Aucune position cotée à analyser dans ce portefeuille. Ajoutez des comptes et des mouvements dans Patrimoine.", "No listed position to analyse in this portfolio. Add accounts and movements in Wealth."),
     "rk_unavailable": _s("Pas assez d'historique commun pour calculer le risque (60 rendements au minimum).", "Not enough common history to compute risk (60 returns minimum)."),
     "rk_excluded": _s("Lignes exclues faute de cours exploitables :", "Positions excluded for lack of usable prices:"),

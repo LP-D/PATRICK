@@ -273,12 +273,26 @@
     function renderShocks(r) {
         box("rk-shocks").appendChild(table(T("rk_s_shocks"), [T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));
     }
+    var REPORT = ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"];
+    // RA6 : l'ancien résultat s'affiche tout de suite avec son heure, le nouveau le remplace dès qu'il est prêt.
     function loadReport() {
-        var n = ++seq.report;
-        box("rk-status"); box("rk-summary"); box("rk-kpis");
-        ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(loading);
-        return PK.fetchJSON("/api/risque/report?" + PK.qs({ source: st.source, lookback: st.lookback })).then(function (r) { if (n === seq.report) renderReport(r); })
-            .catch(function (e) { if (n === seq.report) { ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(function (id) { fail(id, e); }); } });
+        var n = ++seq.report, q = PK.qs({ source: st.source, lookback: st.lookback }), shown = false;
+        ["rk-status", "rk-summary", "rk-kpis"].forEach(box);
+        REPORT.forEach(loading);
+        var last = PK.fetchJSON("/api/risque/report/last?" + q).then(function (d) {
+            if (n !== seq.report || shown || !d.result || d.fresh) return;
+            shown = true;
+            renderReport(d.result);
+            document.getElementById("rk-status").appendChild(PK.info(T("rk_stale", { d: new Date(d.computed_at).toLocaleString(document.documentElement.lang) })));
+        }).catch(function () { /* facultatif : le calcul en cours fera foi */ });
+        return PK.fetchJSON("/api/risque/report?" + q).then(function (r) { if (n === seq.report) { shown = true; renderReport(r); } })
+            .catch(function (e) {
+                return last.then(function () {
+                    if (n !== seq.report) return;
+                    if (shown) document.getElementById("rk-status").appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("rk_stale_error") + " " + e.message }));
+                    else REPORT.forEach(function (id) { fail(id, e); });
+                });
+            });
     }
 
     // ------------------------------------------------------------------------------- blocs lents, après le rapport

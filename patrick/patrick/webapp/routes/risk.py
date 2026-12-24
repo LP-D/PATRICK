@@ -3,6 +3,7 @@ viennent du fournisseur de prix du patrimoine (`wealth.prices`), les positions d
 `patrick/analysis/portfolio_risk.py`."""
 from __future__ import annotations
 
+import datetime as dt
 import threading
 import time
 from concurrent.futures import Future
@@ -22,6 +23,7 @@ from patrick.wealth import prices as wealth_prices
 CACHE_TTL_S = 90.0
 CACHE_MAX = 64
 _cache: dict[tuple, tuple[float, dict]] = {}          # du plus ancien au plus récent (ordre d'insertion)
+_computed_at: dict[tuple, str] = {}                  # heure de chaque résultat gardé (RA6), effacée avec lui
 _inflight: dict[tuple, Future] = {}                   # calculs en cours : une clé demandée deux fois en même temps n'est calculée qu'une fois
 _lock = threading.Lock()
 
@@ -48,11 +50,20 @@ def _cached(key: tuple, fn) -> dict:
     with _lock:
         _cache.pop(key, None)                         # recalculée : elle redevient la plus récente
         _cache[key] = (time.monotonic(), value)
+        _computed_at[key] = dt.datetime.now().astimezone().isoformat(timespec="minutes")
         while len(_cache) > CACHE_MAX:
-            del _cache[next(iter(_cache))]
+            _computed_at.pop(oldest := next(iter(_cache)), None)
+            del _cache[oldest]
         del _inflight[key]
     mine.set_result(value)
     return value
+
+
+def _last(key: tuple) -> dict:
+    """RA6 : dernier résultat gardé, même périmé, et son heure, sans rien calculer. En mémoire seulement : aucun montant n'est écrit sur disque."""
+    with _lock:
+        hit = _cache.get(key)
+        return {"result": hit[1] if hit else None, "computed_at": _computed_at.get(key), "fresh": bool(hit) and time.monotonic() - hit[0] < CACHE_TTL_S}
 
 
 PROVIDER_TTL_S = 300.0
@@ -108,6 +119,10 @@ def register(app: FastAPI, templates, context) -> None:
     async def risk_report(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504):
         key = ("report", source, lookback)
         return JSONResponse(await run_in_threadpool(_cached, key, lambda: _with_holdings(source, lambda h, p: pr.risk_report(h, p, lookback or 100_000))))
+
+    @app.get("/api/risque/report/last")
+    async def risk_report_last(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504):
+        return JSONResponse(_last(("report", source, lookback)))
 
     @app.get("/api/risque/models")
     async def risk_models_api(source: str = "real"):
