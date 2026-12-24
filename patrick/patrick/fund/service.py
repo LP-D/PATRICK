@@ -142,15 +142,22 @@ def _size_from_loss(max_loss: float, unit_loss: float, fees_for, whole: bool) ->
     autant que l'entrée), tient dans `max_loss`. Entière si `whole`, sinon à quatre chiffres. 0 : même la plus petite taille perd davantage."""
     rough = max_loss / unit_loss
     step = 1.0 if whole else 10.0 ** (math.floor(math.log10(rough)) - 3)
-    n = math.floor(rough / step + 1e-9)
+    top = n = math.floor(rough / step + 1e-9)
     for _ in range(200):
         if n < 1:
-            return 0.0
+            n = 0
+            break
         fee = fees_for(n * step)
         if n * step * unit_loss + 2 * fee <= max_loss + 1e-9:
-            return n * step if whole else round(n * step, 10)
-        n = min(n - 1, math.floor((max_loss - 2 * fee) / unit_loss / step))
-    return 0.0
+            break
+        top = n - 1
+        n = min(top, math.floor((max_loss - 2 * fee) / unit_loss / step))
+    else:
+        return 0.0
+    # le saut retire les frais de la taille refusée, plus élevés que ceux de la bonne : il peut descendre trop bas
+    while n < top and (n + 1) * step * unit_loss + 2 * fees_for((n + 1) * step) <= max_loss + 1e-9:
+        n += 1
+    return n * step if whole else round(n * step, 10)
 
 
 def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None,
