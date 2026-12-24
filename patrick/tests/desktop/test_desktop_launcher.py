@@ -532,3 +532,52 @@ def test_run_sync_captures_output_and_exit_code(monkeypatch):
 def test_run_sync_reports_a_missing_interpreter(monkeypatch):
     monkeypatch.setattr(launcher, "_sync_args", lambda mode: ["programme-inexistant-xyz"])
     assert launcher.run_sync("pull")["code"] == -1
+
+
+# --- durée du démarrage (RA34) ---------------------------------------------------------------------------------------
+
+def _launches(*rows):
+    launcher._write_json(launcher.LAUNCH_TIMES, {"launches": [{"at": "2026-12-24T08:00:00+00:00", "version": v, "after_update": False, "steps": s} for v, s in rows]})
+
+
+def test_each_step_of_a_cold_start_is_timed_and_kept_with_its_version(env, tmp_path, monkeypatch):
+    configure(tmp_path)
+    monkeypatch.setattr(update, "installed_commit", lambda repo=None: "abcdef0123")
+    launcher.run(FakeReporter())
+    row = launcher.launch_history()[-1]
+    assert row["version"] == "abcdef01" and {"update", "sync", "server", "window"} <= set(row["steps"]) and row["after_update"] is False
+    launcher.run(FakeReporter(), skip_update=True)
+    last = launcher.launch_history()[-1]
+    assert len(launcher.launch_history()) == 2 and last["after_update"] is True and "update" not in last["steps"]
+
+
+def test_the_assistant_and_a_server_already_up_are_not_measured(env, tmp_path, monkeypatch):
+    env.server_up = True
+    configure(tmp_path)
+    launcher.run(FakeReporter())
+    assert launcher.launch_history() == []
+    timer = launcher.LaunchTimer()
+    assert set(timer.steps) <= {"loading"}
+
+
+def test_a_measure_that_fails_never_prevents_startup(env, tmp_path, monkeypatch):
+    configure(tmp_path)
+    monkeypatch.setattr(update, "installed_commit", lambda repo=None: 1 / 0)
+    assert launcher.run(FakeReporter()) == 0 and "open_window:app" in env.events
+    (tmp_path / "pc" / ".patrick" / launcher.LAUNCH_TIMES).write_text('{"launches": "abîmé"}', encoding="utf-8")
+    assert launcher.launch_history() == []
+
+
+def test_a_slower_step_is_named_only_with_enough_launches():
+    _launches(*[("v1", {"server": 5.0, "sync": 2.0})] * 3, *[("v2", {"server": 9.0, "sync": 2.1})] * 2)
+    assert launcher.compare_launches(launcher.launch_history())["slower"] == []
+    _launches(*[("v1", {"server": 5.0, "sync": 2.0})] * 3, *[("v2", {"server": 9.0, "sync": 2.1})] * 3)
+    comparison = launcher.compare_launches(launcher.launch_history())
+    assert comparison["slower"] == ["server"] and "serveur 5.0 à 9.0 s" in launcher.slower_text(comparison)
+    from patrick.system import doctor
+    assert [i["status"] for i in doctor.launch_items()] == ["info", "warning"]
+
+
+def test_one_version_alone_has_nothing_to_compare():
+    _launches(("v1", {"server": 5.0}))
+    assert launcher.compare_launches(launcher.launch_history()) is None

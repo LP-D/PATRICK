@@ -154,8 +154,27 @@ def database_items() -> list[dict]:
     return out
 
 
+def launch_items() -> list[dict]:
+    """Durée des dernières ouvertures de l'application, étape par étape, et comparaison avec la version précédente (RA34)."""
+    from patrick.desktop import launcher
+
+    history = launcher.launch_history()
+    if not history:
+        return [_item(INFO, "Aucune ouverture mesurée", "la mesure commence à la prochaine ouverture par l'icône")]
+    last = history[-1]
+    out = [_item(INFO, f"Dernière ouverture, version {last['version']}", launcher.launch_text(last["steps"]))]
+    comparison = launcher.compare_launches(history)
+    if comparison is None:
+        out.append(_item(INFO, "Pas encore de version précédente à comparer"))
+        return out
+    both = [k for k in launcher.LAUNCH_STEPS if k in comparison["now"] and k in comparison["before"]]
+    detail = ", ".join(f"{launcher.LAUNCH_STEPS[k]} {comparison['before'][k]:.1f} à {comparison['now'][k]:.1f} s" for k in both)
+    out.append(_item(WARNING if comparison["slower"] else OK, f"Médianes, version {comparison['previous']} à {comparison['current']}", detail))
+    return out
+
+
 SECTIONS = (("Python", python_items), ("Dépendances", dependency_items), ("Clés et phrases secrètes", key_items), ("Disques", disk_items),
-            ("Tâches Windows", task_items), ("Base", database_items))
+            ("Tâches Windows", task_items), ("Démarrage", launch_items), ("Base", database_items))
 
 
 def report(sections=SECTIONS) -> list[tuple[str, list[dict]]]:
