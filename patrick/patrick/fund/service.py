@@ -44,6 +44,23 @@ def _opening(orders: list[dict], position_id: str) -> dict | None:
     return next((o for o in orders if o["position_id"] == position_id and o["action"] == "open"), None)
 
 
+def order_symbol(req: dict, orders: list[dict]) -> str | None:
+    """Symbole coté d'un ordre : celui qu'il ouvre (contrat Yahoo pour un future) ou celui de la position qu'il touche. `None` quand la
+    requête ne permet pas de le dire : `place_order` donnera le motif du refus."""
+    if (req.get("action") or "open") != "open":
+        opening = _opening(orders, req.get("position_id") or "")
+        return opening["symbol"] if opening else None
+    if req.get("instrument_kind") == "future":
+        spec = req.get("spec") or {}
+        fut = instruments.FUTURES_CATALOG.get(str(spec.get("root") or ""))
+        try:
+            year, month = _contract(spec)
+        except store.FundError:
+            return None
+        return fut.yahoo_symbol(year, month) if fut is not None else None
+    return str(req.get("symbol") or "").strip().upper() or None
+
+
 def _number(value, name: str, *, positive: bool = False) -> float | None:
     if value is None or value == "":
         return None
