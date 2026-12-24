@@ -226,8 +226,47 @@
   {{ data_table([t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_qty'), t('mv_col_price'), t('mv_col_amount'), t('mv_col_note'), ""], mv_rows, t('mv_empty'), num_cols=[3, 4, 5],
                 footer=t('pat_mv_foot', n=detail.movements | length), title=t('mv_h')) }}
 </section>
+
+{# IM30 : opérations sur titres, à part des mouvements ; l'effet est calculé par le serveur avant l'enregistrement #}
+<section class="card" id="operations">
+  <h2>{{ t('pat_ca_h') }}</h2>
+  <p class="hint" data-keep>{{ t('pat_ca_hint') }}</p>
+  <form class="form" data-corporate="/api/wealth/accounts/{{ a.account_id }}/corporate-actions" autocomplete="off">
+    <div class="subgrid">
+      <label>{{ t('kind_col') }}
+        <select name="kind">{% for k in ('rename', 'merger', 'spinoff', 'split') %}<option value="{{ k }}">{{ t('pat_ca_' ~ k) }}</option>{% endfor %}</select>
+      </label>
+      <label>{{ t('pat_ca_date') }} <input type="date" name="ts" required></label>
+      <label>{{ t('mv_col_asset') }}
+        <select name="symbol" required>
+          {% for r in h.rows if not r.is_term_deposit %}<option value="{{ r.symbol }}">{{ r.symbol | iname }} ({{ r.symbol }})</option>{% endfor %}
+        </select>
+      </label>
+      <label data-for="rename merger spinoff">{{ t('pat_ca_new') }} <input type="text" name="new_symbol" placeholder="CW8.PA" maxlength="40"></label>
+      <label data-for="merger spinoff split">{{ t('pat_ca_ratio') }} <input type="text" inputmode="decimal" name="ratio"></label>
+      <label data-for="spinoff">{{ t('pat_ca_share') }} <input type="text" inputmode="decimal" name="cost_share"></label>
+      <label data-for="merger spinoff split">{{ t('pat_ca_cash') }} <input type="text" inputmode="decimal" name="cash_per_share"></label>
+      <label>{{ t('mv_col_note') }} <input type="text" name="note" maxlength="300"></label>
+    </div>
+    <p class="hint" role="status" data-corporate-preview data-keep></p>
+    <p class="banner banner-error" role="alert" data-corporate-error hidden></p>
+    <div class="row"><button type="submit" class="btn">{{ t('pat_ca_save') }}</button></div>
+  </form>
+  {% set ca_rows = [] %}
+  {% for c in detail.actions | reverse %}
+  {% set from_cell %}<span title="{{ c.symbol }}">{{ c.symbol | iname }}</span>{% endset %}
+  {% set to_cell %}{% if c.new_symbol %}<span title="{{ c.new_symbol }}">{{ c.new_symbol | iname }}</span>{% else %}—{% endif %}{% endset %}
+  {% set note_cell %}{{ c.note or '' }}{% endset %}
+  {% set delete_cell %}<button type="button" class="btn-ghost" data-api="/api/wealth/corporate-actions/{{ c.uid }}" data-method="DELETE" data-confirm="{{ t('pat_ca_del') }}" data-reload aria-label="{{ t('pat_delete') }}">{{ icon('trash', 14) }}</button>{% endset %}
+  {% set _ = ca_rows.append([c.ts, t('pat_ca_' ~ c.kind), from_cell, to_cell, c.ratio | qty, (c.cost_share | pct(2)) if c.kind == 'spinoff' else '—',
+                             (c.cash_per_share | eur) if c.cash_per_share else '—', note_cell, delete_cell]) %}
+  {% endfor %}
+  {{ data_table([t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('pat_ca_new'), t('pat_ca_ratio'), t('pat_ca_share'), t('pat_ca_cash'), t('mv_col_note'), t('wt_actions')],
+                ca_rows, t('pat_ca_none'), num_cols=[4, 5, 6], title=t('pat_ca_h')) }}
+</section>
 <script id="wealth-last-trades" type="application/json">{{ last_trades | tojson }}</script>
 {% include "_wealth_i18n.html" %}
 {{ trade_dialog(t) }}
 <script src="{{ asset('wealth.js') }}" defer></script>
+<script src="{{ asset('wealth_corporate.js') }}" defer></script>
 {% endblock %}

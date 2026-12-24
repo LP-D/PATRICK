@@ -44,7 +44,7 @@ def run(conn: sqlite3.Connection, folder: str, account_id: str, resolve=None, dr
         entry = {"name": path.name, "written": 0, "skipped": 0, "status": "ok", "reason": None}
         try:
             parsed = importer.parse_csv(path.read_bytes(), resolve=resolve)
-            plan = importer.plan_import(parsed["rows"], {}, account_id, {account_id: ledger.list_movements(conn, account_id)})
+            plan = importer.plan_import(parsed["rows"], {}, account_id, {account_id: ledger.list_movements(conn, account_id, actions=False)})
             for row in plan:
                 if row["status"] == "":
                     if not dry_run:

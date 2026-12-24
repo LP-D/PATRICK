@@ -16,7 +16,7 @@ import sqlite3
 from datetime import timedelta
 
 from patrick.core.clock import utc_today
-from patrick.wealth import bonds, entry, ledger
+from patrick.wealth import bonds, corporate, entry, ledger
 
 SIDES = ("buy", "sell")
 MODES = ("quantity", "amount")
@@ -32,11 +32,12 @@ def _positive(raw: dict, key: str, name: str) -> float:
 
 def sellable(movements: list[dict], symbol: str, day: str) -> float:
     """Quantité vendable le `day` : la détention ce jour-là, sans jamais rendre impossible une vente postérieure déjà enregistrée."""
-    days = {day, *(m["ts"] for m in movements if m["symbol"] == symbol and m["ts"] > day)}
+    days = {day, *(m["ts"] for m in movements if m["symbol"] == symbol and m["ts"] > day and m["kind"] not in corporate.KINDS)}
     held = []
     for d in days:
         pos = ledger.replay(movements, as_of=d).positions.get(symbol)
-        held.append(pos.quantity if pos else 0.0)
+        split = corporate.carried([m for m in movements if m["ts"] <= d and m["kind"] == "split"], symbol, day)[1]   # compté en titres du `day`
+        held.append(pos.quantity / split if pos else 0.0)
     return min(held)
 
 
@@ -103,6 +104,6 @@ def trade(conn: sqlite3.Connection, account_id: str, raw: dict) -> dict:
     movements = ledger.list_movements(conn, account_id)
     out = build_trade(movements, raw)
     movement = out.pop("movement")
-    duplicates = entry.find_duplicates(movements, movement)
+    duplicates = entry.find_duplicates([m for m in movements if m["movement_id"] is not None], movement)
     movement_id = None if raw.get("preview") else ledger.add_movement(conn, account_id, movement)
     return {**out, "movement_id": movement_id, "duplicates": duplicates}
