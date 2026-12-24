@@ -1,4 +1,4 @@
-# Suivi des optimisations de vitesse, état au 23/12/2026
+# Suivi des optimisations de vitesse, état au 24/12/2026
 
 Suite du document `audit-performance-stockage-suivi-2026-12-21.pdf`. Ce fichier-ci est la source de vérité de l'avancement : une ligne par
 chantier, avec la mesure qui le justifie. Statuts : **fait** · **en cours** · **à faire** · **décision** (à trancher par Léon) ·
@@ -70,6 +70,13 @@ des champions écrit le holdout après la fin du run est relu.
 | Choix des modèles des fonds avant la passe (`split_for_funds`) | fait en partie | 264 s à l'audit ; 42 sélections au lieu de 56, environ 2 min (estimé sur 12) ; les modèles sans holdout sont encore relus à chaque fois |
 | Aperçu d'un ordre (`/api/fund/quote`) | fait | PR 212 : une seule simulation, 654 à 385 ms sur 6 mois, 7,4 à 3,7 s sur 3 ans |
 
+## CI et démarrage
+
+| Point | Statut | Détail |
+|---|---|---|
+| Cache des dépendances de CI (OP39) | fait autrement | 14 exécutions : `uv` installe en 7 à 9 s, mais les mêmes travaux passaient 9 à 15 s (médianes) à restaurer un cache `pip` inutile ; il est retiré de ces travaux, gardé pour les deux à versions figées. Gain attendu : environ 10 s par travail sur 6 min ; le stockage des caches (10,3 Go) dépassait la limite de 10 Go de GitHub |
+| Démarrage de l'application, étape par étape (RA34) | fait | mesuré à chaque ouverture, comparé à la version précédente dans `patrick doctor` et `launcher.log` ; premières valeurs à relever après la mise à jour |
+
 ## Relevé par l'audit, hors vitesse
 
 Non revérifié ce jour, sauf la première ligne.
@@ -97,5 +104,6 @@ optimisation exacte donne des empreintes identiques.
 | Chronométrer 1, 2 et 4 processus, puis 3 et 4 pour les pools paramétriques | à faire | machine au repos, `OMP_NUM_THREADS` fixé |
 | Paralléliser `holdout_diagnostic` et l'export des modèles | à faire | 16 % du temps en walk-forward |
 | Plis préparés gardés en mémoire, écritures SQLite groupées | écarté | environ 2 et 3 s sur 839 |
+| Grilles ARMA et GARCH de `/econometrie` en parallèle (OP40) | écarté | 24/12, 2 500 dates, machine occupée : grille GARCH complète 11,8 s en série, 8,5 puis 19,0 s avec 3 fils, 21 à 23 s avec 3 processus ; grille ARMA 11,6 à 15,3 s, puis 7,3 à 12,2 s et 6,9 à 33,8 s ; résultats identiques, aucun gain stable |
 | Cache de téléchargement | écarté | 93 % des instantanés viennent déjà du cache |
 | Élagage Optuna plus agressif, moins de sélections CPCV | décision | change les champions |
