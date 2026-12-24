@@ -95,3 +95,39 @@ def test_dcc_bad_parameters_are_readable_errors(client, extra, fragment):
 
 def test_dcc_needs_two_assets(client):
     assert client.get("/api/exploration/dcc", params=_q(symbols="^GSPC")).status_code == 400
+
+
+def test_copulas_and_tail_index_answer_for_the_selection(client):
+    body = client.get("/api/exploration/copulas", params=_q(a="^GSPC", b=SYMS[1])).json()["result"]
+    assert {r["family"] for r in body["rows"]} == {"gaussian", "student", "clayton"} and body["verdict"] in ("gaussian", "student", "clayton")
+    rows = client.get("/api/exploration/tail_index", params=_q()).json()["result"]["rows"]
+    assert [r["symbol"] for r in rows] == [s for s in SYMS for _ in range(2)] and all(r["alpha"] is None or r["alpha"] > 0 for r in rows)
+    page = client.get("/exploration").text
+    assert 'id="exp-cop-out"' in page and 'id="exp-hill-out"' in page
+
+
+@pytest.mark.parametrize("gone_after, loaded", [(0, 0), (1, 1)])
+def test_a_study_nobody_waits_for_is_not_started(client, monkeypatch, gone_after, loaded):
+    """La page a coupé la requête, avant le chargement des cours ou pendant : l'étude n'est pas lancée."""
+    from starlette.requests import Request
+
+    asked, calls = [], []
+
+    async def gone(self):
+        asked.append(1)
+        return len(asked) > gone_after
+
+    real = E.get_panel
+    monkeypatch.setattr(Request, "is_disconnected", gone)
+    monkeypatch.setattr(E, "get_panel", lambda *a: (calls.append("cours"), real(*a))[1])
+    monkeypatch.setattr(E, "run_study", lambda *a: calls.append("étude"))
+    r = client.get("/api/exploration/correlation", params=_q())
+    assert r.status_code == E.CLIENT_GONE and calls == ["cours"] * loaded
+
+
+def test_an_unexpected_failure_is_a_readable_error(client, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("moteur arrêté")
+    monkeypatch.setattr(E, "run_study", broken)
+    r = client.get("/api/exploration/pca", params=_q())
+    assert r.status_code == 500 and "moteur arrêté" in r.json()["error"]

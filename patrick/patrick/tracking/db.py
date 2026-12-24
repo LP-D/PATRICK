@@ -884,13 +884,13 @@ def reap_orphaned_runs(conn: sqlite3.Connection, max_age_s: float = 3600.0) -> i
     touches the `run` row itself, so a plain caught exception mid-run also
     left it stuck on 'running' forever until now.
 
-    Age-gated exactly like `jobs.reap_stale_running_jobs`, not "any running
+    Age-gated exactly like `jobs.dead_running_jobs`, not "any running
     row at worker startup is orphaned": `run_manager.ensure_worker_running`
     documents that two workers can briefly, legitimately overlap (no
     distributed lock), so a run genuinely in progress under a live worker
     -- itself possibly just started -- must not be reaped out from under it.
     The age alone is not enough either: a run whose job is still 'running'
-    (its worker alive, see `jobs.reap_stale_running_jobs`, called just
+    (its worker alive, see `jobs.dead_running_jobs`, called just
     before) is never reaped, however long it has been going (2026-09-27,
     GSPC_62: a live 2h reference run marked 'failed').
     Called once at `run_worker_loop` startup, never during an ongoing

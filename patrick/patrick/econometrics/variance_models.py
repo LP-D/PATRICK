@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
 # A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
@@ -29,7 +30,7 @@ MODELS = ("arch", "garch", "gjr", "egarch", "aparch", "figarch", "igarch")
 DISTS = ("normal", "t", "skewt", "ged")
 MEANS = ("constant", "zero")
 ARCH_ORDER = 5
-MIN_OBS = 200
+MIN_OBS = MINIMUM["variance"]
 NIC_POINTS = 41
 NIC_WIDTH = 4.0           # le choc va de -4 a +4 ecarts-types inconditionnels
 LB_LAG = 10
@@ -140,8 +141,7 @@ def _failed(model: str, dist: str, mean: str, exc: Exception) -> dict:
 
 def _prepare(x: pd.Series) -> pd.Series:
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(s) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour un modèle de variance (minimum {MIN_OBS}, reçu {len(s)}).")
+    require(len(s), MIN_OBS, "un modèle de variance")
     return s * 100.0
 
 
@@ -154,6 +154,8 @@ def engle_ng(z: np.ndarray) -> dict:
 
     z = np.asarray(z, dtype=float)
     z = z[np.isfinite(z)]
+    if len(z) < 2 or float(np.ptp(z)) == 0.0:
+        raise ValueError("L'ajustement a divergé : résidus standardisés constants, rien à tester.")
     y, prev = z[1:] ** 2, z[:-1]
     neg = (prev < 0).astype(float)
     cols = {"sign_bias": neg, "negative_size_bias": neg * prev, "positive_size_bias": (1.0 - neg) * prev}
@@ -311,8 +313,7 @@ def fit_har(rv: pd.Series, *, log: bool = False, hac_lags: int = 5) -> dict:
     import statsmodels.api as sm
 
     clean_rv = pd.Series(rv).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(clean_rv) < 120:
-        raise ValueError("Pas assez d'observations pour un HAR-RV (minimum 120).")
+    require(len(clean_rv), MINIMUM["har"], "un HAR-RV")
     X, y = _har_design(clean_rv, log=log)
     fit = sm.OLS(y, sm.add_constant(X)).fit(cov_type="HAC", cov_kwds={"maxlags": hac_lags})
     names = {"const": "const", "daily": "daily", "weekly": "weekly", "monthly": "monthly"}

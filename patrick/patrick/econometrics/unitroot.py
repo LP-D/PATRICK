@@ -11,9 +11,11 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.econometrics.sample_size import MINIMUM, require
+
 logger = logging.getLogger(__name__)
 
-MIN_OBS = 30
+MIN_OBS = MINIMUM["unit_root"]
 ALPHA = 0.05
 NULL_UNIT_ROOT = "unit_root"
 NULL_STATIONARY = "stationary"
@@ -48,8 +50,7 @@ def unit_root_tests(x: pd.Series, *, trend: str = "c", alpha: float = ALPHA) -> 
     from arch.unitroot import ADF, DFGLS, KPSS, PhillipsPerron
 
     v = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna().to_numpy(dtype=float)
-    if len(v) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour un test de racine unitaire (minimum {MIN_OBS}, reçu {len(v)}).")
+    require(len(v), MIN_OBS, "un test de racine unitaire")
     if trend not in ("c", "ct"):
         raise ValueError("tendance inconnue : 'c' ou 'ct'")
     specs = {"adf": (lambda: ADF(v, trend=trend, method="aic"), NULL_UNIT_ROOT),
@@ -75,8 +76,7 @@ def zivot_andrews(x: pd.Series, *, regression: str = "c", trim: float = 0.15, al
     from statsmodels.tsa.stattools import zivot_andrews as za
 
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(s) < 50:
-        raise ValueError("Pas assez d'observations pour Zivot-Andrews (minimum 50).")
+    require(len(s), MINIMUM["zivot_andrews"], "le test de Zivot-Andrews")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         stat, pvalue, crit, baselag, bp = za(s.to_numpy(dtype=float), trim=trim, regression=regression, autolag="AIC")

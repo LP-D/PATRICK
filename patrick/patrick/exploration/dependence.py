@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import (
     ALPHA,
     MAX_PAIR_TESTS,
@@ -299,8 +300,7 @@ def dependence_pair(returns: pd.DataFrame, a: str, b: str, measure: str = "dcor"
         raise ValueError("mesure inconnue (dcor ou mi)")
     win = returns[[a, b]].iloc[-PAIR_MAX_OBS:]
     n = len(win)
-    if n < 60:
-        raise ValueError("Pas assez d'observations pour la dépendance non linéaire (minimum 60).")
+    require(n, MINIMUM["nonlinear_dependence"], "la dépendance non linéaire")
     maxlag = int(min(max(1, maxlag), MAX_LAG, n // 10))
     x, y = win[a].to_numpy(dtype=float), win[b].to_numpy(dtype=float)
     lags = list(range(-maxlag, maxlag + 1))

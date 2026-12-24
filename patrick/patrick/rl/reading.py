@@ -231,11 +231,6 @@ def of_result(result: dict | None, target: str | None = None) -> dict:
     return out
 
 
-def is_credible_win(reading: dict) -> bool:
-    """Run qui bat acheter-garder de façon significative, sans alerte de fuite ni cible non négociable."""
-    return reading.get("verdict") == "beats"
-
-
 _VERDICT_LOG = {"leak": "fuite probable", "untradable": "cible non négociable", "held_bh": "égal à acheter-garder (tous les plis repliés)",
                 "beats": "bat acheter-garder (significatif, seuil corrigé du nombre d'essais)", "better": "au-dessus d'acheter-garder, non significatif",
                 "worse": "sous acheter-garder"}

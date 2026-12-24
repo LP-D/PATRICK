@@ -74,10 +74,24 @@
             </div>
         </div>
         <button type="button" class="primary" id="eco-load">{{ t('eco_load') }}</button>
+        <button type="button" class="queue-action" id="eco-share">{{ t('eco_share') }}</button>
     </div>
+    <p class="exp-status" id="eco-share-status" role="status" aria-live="polite" data-keep></p>
     <p class="exp-status" id="eco-status" role="status" aria-live="polite" data-keep></p>
     <ul class="exp-warnings" id="eco-warnings" data-keep></ul>
     <div class="exp-out" id="eco-series-out"></div>
+</section>
+
+<section class="card" aria-labelledby="eco-guide-title">
+    <h2 id="eco-guide-title">{{ t('eco_guide_title') }}</h2>
+    <div class="exp-params">
+        <label>{{ t('eco_guide_question') }}
+            <select id="eco-guide" data-minimum='{{ minimum | tojson }}'>
+                <option value="">{{ t('eco_guide_pick') }}</option>
+            </select>
+        </label>
+    </div>
+    <div class="exp-out" id="eco-guide-out"></div>
 </section>
 
 <div class="exp-tabs" role="tablist" aria-label="{{ t('eco_title') }}">
@@ -102,6 +116,22 @@
         <button type="button" class="queue-action" id="eco-ur-run">{{ t('eco_apply') }}</button>
     </div>
     <div class="exp-out" id="eco-ur-out"></div>
+
+    <h3>{{ t('eco_ob_title') }}</h3>
+    <p class="hint">{{ t('eco_ob_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('eco_ob_run_len') }}
+            <input type="number" id="eco-ob-run-len" min="20" max="5000" step="10" value="250">
+        </label>
+        <label>{{ t('eco_ob_scale') }}
+            <select id="eco-ob-scale">
+                <option value="robust">{{ t('eco_ob_robust') }}</option>
+                <option value="raw">{{ t('eco_ob_raw') }}</option>
+            </select>
+        </label>
+        <button type="button" class="queue-action" id="eco-ob-run">{{ t('eco_apply') }}</button>
+    </div>
+    <div class="exp-out" id="eco-ob-out"></div>
 </section>
 
 {# ---- 2. Dépendance ---- #}
@@ -289,5 +319,6 @@
 </section>
 
 <script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('econometrics_guide.js') }}" defer></script>
 <script src="{{ asset('econometrics.js') }}" defer></script>
 {% endblock %}

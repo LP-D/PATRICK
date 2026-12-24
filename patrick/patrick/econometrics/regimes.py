@@ -13,18 +13,18 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 from patrick.features import regime_detection as RD
 
-MIN_OBS = 100
+MIN_OBS = MINIMUM["regimes"]
 MAX_OBS = 3000
 BIC_MARGIN = 2.0
 
 
 def _prepare(x: pd.Series, max_obs: int) -> pd.Series:
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(s) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour des régimes (minimum {MIN_OBS}, reçu {len(s)}).")
+    require(len(s), MIN_OBS, "des régimes")
     return s.iloc[-max_obs:] * 100.0
 
 

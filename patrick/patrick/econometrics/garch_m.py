@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
 stats = lazy_module("scipy.stats")
@@ -30,7 +31,7 @@ optimize = lazy_module("scipy.optimize")
 
 RISKS = ("vol", "var", "logvar")
 DISTS = ("normal", "t")
-MIN_OBS = 250
+MIN_OBS = MINIMUM["garch_m"]
 BACKCAST_TAU = 75
 BACKCAST_DECAY = 0.94
 PERSISTENCE_MAX = 0.99999
@@ -199,8 +200,7 @@ def fit_garch_m(x: pd.Series, risk: str = "vol", dist: str = "normal", *, asym: 
     prime au fil du temps, diagnostics des résidus standardisés (mêmes tests que l'onglet Variance)."""
     _check(risk, dist)
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(s) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour un GARCH-M (minimum {MIN_OBS}, reçu {len(s)}).")
+    require(len(s), MIN_OBS, "un GARCH-M")
     yser = s * 100.0
     y = yser.to_numpy(dtype=float)
     if float(np.std(y)) == 0.0:

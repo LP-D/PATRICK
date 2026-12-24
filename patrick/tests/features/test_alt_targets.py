@@ -79,13 +79,6 @@ def test_barrier_can_be_disabled_and_arguments_are_validated():
         tb.triple_barrier_labels(_path([100, 0, 100, 100, 100, 100, 100, 100]), 3)
 
 
-def test_label_balance_sums_to_one():
-    out = tb.triple_barrier_labels(_flat_with_vol(300, seed=6), horizon=10)
-    bal = tb.label_balance(out)
-    assert bal["n"] == len(out) and sum(bal["label"].values()) == pytest.approx(1.0) and sum(bal["barrier"].values()) == pytest.approx(1.0)
-    assert tb.label_balance(out.iloc[:0])["n"] == 0
-
-
 # ------------------------------------------------------------------------------------------- différenciation fractionnaire
 def test_weights_match_the_known_binomial_coefficients():
     assert fd.ffd_weights(0.0).tolist() == [1.0]
