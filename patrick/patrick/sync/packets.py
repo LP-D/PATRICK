@@ -490,7 +490,7 @@ def preview(conn: sqlite3.Connection, shared: Shared, *, models_roots: list[str]
                 files[kind][file] = file.stat().st_size
     registers = {table: conn.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM {table} s {_register_where(table, start)} LIMIT ?)", (MAX_REGISTER_ROWS,)).fetchone()[0]
                  for table, start in sel.registers.items()}
-    waiting = len(waiting_runs(conn, "main", shared))
+    waiting = len(waiting_runs(conn, "main", shared)) if len(sel.runs) >= limit else len(sel.runs)
     return {"runs": runs, "jobs": len(sel.jobs), "champions": len(sel.champions), "registers": registers, "models": len(files["models"]),
             "prices": len(files["prices"]), "bytes": sum(size for group in files.values() for size in group.values()), "missing": missing,
             "waiting": waiting, "lots": -(-waiting // limit)}

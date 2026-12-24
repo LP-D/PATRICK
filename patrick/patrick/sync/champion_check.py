@@ -78,7 +78,7 @@ def picture(conn: sqlite3.Connection, roots: list | None = None) -> dict[str, li
     out = {}
     for target, horizon, run_id, trial_id, _ in rows:
         ts = latest.get(trial_id)
-        side = conn.execute("SELECT y_pred FROM prediction WHERE trial_id = ? AND ts = ? AND split = 'live'", (trial_id, ts)).fetchone() if ts else None
+        side = conn.execute("SELECT y_pred FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? AND ts = ? AND split = 'live'", (trial_id, ts)).fetchone() if ts else None
         out[f"{target}|{horizon}"] = [run_id, str(ts)[:10] if ts else None, side[0] if side else None, prints.get(run_id)]
     return out
 

@@ -97,7 +97,11 @@ def test_a_backup_is_restored_apart_and_the_live_base_never_moves(db, tmp_path):
     target = tmp_path / "consultation"
     out = run(cli.storage_app, ["restore-backup", "--to", str(target)])
     assert out.exit_code == 0, out.output
-    assert "PATRICK_DB_PATH" in out.output and [p.name for p in target.iterdir()] == ["patrick.db"]
+    for name in ("DB_PATH", "DATA_ROOT", "CACHE_ROOT", "FEATURE_CACHE_ROOT", "FEATURE_CACHE_SHARED_ROOT", "STORE_ROOT", "SETTINGS_PATH",
+                 "SHORTCUTS_ROOT"):                                                          # rien du vrai PATRICK ne sert à la consultation
+        assert Path(cli._apart_env(target / "patrick.db")[f"PATRICK_{name}"]).parent == target and f"$env:PATRICK_{name} = " in out.output
+    assert "$env:PATRICK_LIVE_REFRESH = '0'" in out.output and "$env:PATRICK_NO_AUTO_WORKER = '1'" in out.output
+    assert [p.name for p in target.iterdir()] == ["patrick.db"]
     conn = sqlite3.connect(target / "patrick.db")
     assert conn.execute("SELECT COUNT(*) FROM trial").fetchone()[0] == 8
     conn.close()

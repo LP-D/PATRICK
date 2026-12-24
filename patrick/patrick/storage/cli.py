@@ -541,6 +541,14 @@ def vacuum_cmd(yes: bool = typer.Option(False, "--yes", help="Compacte vraiment 
     typer.echo(f"Contrôles d'après : fichier sain, {len(after)} tables, {_n(sum(after.values()))} lignes, aucune perdue.")
 
 
+def _apart_env(copy: Path) -> dict[str, str]:
+    """Variables qui ouvrent PATRICK sur `copy` sans qu'un cache, un cours, un réglage ou un raccourci du vrai PATRICK soit touché."""
+    folders = {"DATA_ROOT": "data", "CACHE_ROOT": "cache", "FEATURE_CACHE_ROOT": "feature_cache", "FEATURE_CACHE_SHARED_ROOT": "shared",
+               "STORE_ROOT": "store", "SETTINGS_PATH": "settings.json", "SHORTCUTS_ROOT": "shortcuts"}
+    return {"PATRICK_DB_PATH": str(copy), **{f"PATRICK_{name}": str(copy.with_name(folder)) for name, folder in folders.items()},
+            "PATRICK_LIVE_REFRESH": "0", "PATRICK_NO_AUTO_WORKER": "1", "PATRICK_ADVICE_PREWARM": "0", "PATRICK_INSTRUMENT_LOOKUP": "0"}
+
+
 @storage_app.command(name="restore-backup")
 def restore_backup_cmd(
     to: str = typer.Option(None, "--to", help="Dossier vide où recopier la sauvegarde ; sans cette option : liste des sauvegardes"),
@@ -575,8 +583,7 @@ def restore_backup_cmd(
         raise typer.Exit(code=1)
     copy = Path(report["file"])
     typer.echo(f"Copie prête : {copy}\nPour la consulter sans toucher à la vraie base (PowerShell, une fenêtre à part) :")
-    for name, value in (("PATRICK_DB_PATH", copy), ("PATRICK_SETTINGS_PATH", copy.with_name("settings.json")), ("PATRICK_CACHE_ROOT", copy.with_name("cache")),
-                        ("PATRICK_LIVE_REFRESH", "0"), ("PATRICK_NO_AUTO_WORKER", "1")):
+    for name, value in _apart_env(copy).items():
         typer.echo(f"  $env:{name} = '{value}'")
     typer.echo("  patrick serve --port 8766")
 
