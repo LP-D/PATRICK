@@ -279,7 +279,8 @@ class _SqliteShim:
         self._conn_cls = Conn
 
     def connect(self, *a, **k):
-        k.setdefault("factory", self._conn_cls)
+        if k.get("factory") in (None, sqlite3.Connection):      # `db.connect` nomme la classe ordinaire hors d'une page
+            k["factory"] = self._conn_cls
         return sqlite3.connect(*a, **k)
 
     def __getattr__(self, name):
