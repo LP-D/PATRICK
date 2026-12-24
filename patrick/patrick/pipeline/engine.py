@@ -62,6 +62,7 @@ from patrick.data.session_calendar import (
     CURRENT_SESSION_RULE,
     classify_asset_class,
 )
+from patrick.data.sources import daily_bars
 from patrick.data.sources.yfinance_source import clean_symbol, download_ohlc
 from patrick.data.store import DataStore
 from patrick.features import calendar as feat_calendar
@@ -74,6 +75,7 @@ from patrick.features import (
     guida,
     kalman_variants,
     long_cycle,
+    optional_families,
     parametric_parallel,
     pool_cache,
     spike,
@@ -313,6 +315,12 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
     if config.features.enable_text_features:
         from patrick.features import text_features
         parts.append(text_features.build_text_features(raw.index, config.objective.target_symbol))
+
+    if optional_families.chosen(families):                       # QT26 à QT33 : la cible seule, sur option
+        start = config.universe.start_date
+        parts.append(optional_families.build(
+            raw, config, load_ohlc=lambda: download_ohlc(config.objective.target_symbol, start),
+            load_bars=lambda: daily_bars.close_and_volume(config.objective.target_symbol, start, raw.index[-1])))
 
     if "technical" in families:
         ohlc = download_ohlc(config.objective.target_symbol, config.universe.start_date)

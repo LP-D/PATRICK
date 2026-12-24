@@ -84,6 +84,38 @@ GLOSSARY: dict[str, dict[str, str]] = {
         "en": ("Joins of FRED macroeconomic series (rates, spreads, financial "
                "conditions) aligned on the market calendar."),
     },
+    "realized_moments": {
+        "fr": "Asymétrie et aplatissement des rendements des 22, 63 et 126 dernières séances de la cible. Désactivée par défaut.",
+        "en": "Skewness and kurtosis of the target's returns over the last 22, 63 and 126 sessions. Off by default.",
+    },
+    "jumps": {
+        "fr": "Sépare la variation continue du cours de ses sauts, sur 22 et 63 séances. Mesure grossière avec des cours quotidiens. Désactivée par défaut.",
+        "en": "Splits the price's continuous variation from its jumps, over 22 and 63 sessions. A rough measure with daily prices. Off by default.",
+    },
+    "overnight": {
+        "fr": "Rendement de la nuit (clôture à ouverture) et de la séance (ouverture à clôture), suivis à part. Peu de sens pour un marché ouvert en continu. Désactivée par défaut.",
+        "en": "Overnight return (close to open) and session return (open to close), tracked separately. Little meaning for a round-the-clock market. Off by default.",
+    },
+    "amihud": {
+        "fr": "Illiquidité d'Amihud : ampleur du mouvement par unité de volume échangé, rapportée à sa médiane d'un an. Vide sans volume (change, indices de volatilité). Désactivée par défaut.",
+        "en": "Amihud illiquidity: size of the move per unit of traded volume, relative to its one-year median. Empty without volume (currencies, volatility indices). Off by default.",
+    },
+    "permutation_entropy": {
+        "fr": "Désordre des motifs de 3 ou 4 rendements consécutifs : 1 = aucun motif, plus bas = suites qui se répètent. Désactivée par défaut.",
+        "en": "Disorder of patterns of 3 or 4 consecutive returns: 1 = no pattern, lower = recurring sequences. Off by default.",
+    },
+    "dispersion": {
+        "fr": "Écart entre les rendements des actifs de la même classe et corrélation moyenne entre eux, sur 21 et 63 séances. Désactivée par défaut.",
+        "en": "Spread between the returns of assets of the same class and their average correlation, over 21 and 63 sessions. Off by default.",
+    },
+    "variance_premium": {
+        "fr": "Variance attendue par les options moins variance réalisée, pour une cible qui a son propre indice de volatilité (S&P 500, Nasdaq, pétrole, or…). Vide sinon. Désactivée par défaut.",
+        "en": "Variance expected by options minus realised variance, for a target with its own volatility index (S&P 500, Nasdaq, oil, gold…). Empty otherwise. Off by default.",
+    },
+    "wavelets": {
+        "fr": "Décompose le cours en mouvements de durées différentes, avec un filtre qui ne lit que le passé. Désactivée par défaut.",
+        "en": "Splits the price into moves of different durations, with a filter that reads only the past. Off by default.",
+    },
     "long_cycle": {
         "fr": ("Features de long cycle pour les horizons 252/504/756 j : rendements "
                "à 1, 2 et 3 ans (retournement de long terme), momentum 12-1 mois, "

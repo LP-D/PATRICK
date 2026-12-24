@@ -505,6 +505,7 @@ ANALYSIS_STRINGS: dict[str, dict[str, str]] = {
     "ra_fe_sel_hint": _s("Part des plis où la variable a été retenue ({n} variables au total) : 100 % = toujours choisie.", "Share of folds where the feature was kept ({n} features in total): 100 % = always chosen."),
     "ra_fe_fam": _s("Familles de variables", "Feature families"),
     "ra_fe_fam_hint": _s("Regroupement par nom : interactions, modèles de volatilité, momentum, z-scores, tendance, etc.", "Grouping by name: interactions, volatility models, momentum, z-scores, trend, etc."),
+    "ra_fam_optional": _s("Familles sur option", "Optional families"),
     "ra_fam_interaction": _s("Interactions", "Interactions"), "ra_fam_volatility_model": _s("Modèles de volatilité", "Volatility models"),
     "ra_fam_momentum": _s("Rendements passés", "Past returns"), "ra_fam_zscore": _s("Z-scores", "Z-scores"), "ra_fam_trend": _s("Tendance", "Trend"),
     "ra_fam_oscillator": _s("Oscillateurs", "Oscillators"), "ra_fam_volatility": _s("Volatilité réalisée", "Realised volatility"),
