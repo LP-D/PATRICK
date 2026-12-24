@@ -32,7 +32,7 @@ ENVELOPES: dict[str, dict] = {
               "ps_exit": PS_2026, "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 0, "allowance": 0.0, "deductible": False, "tmi_in": 0.0,
               "tmi_out": 0.0, "lock_years": 0},
     "av": {"entry_fee": 0.0, "mgmt_fee": 0.6, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": PS_LIFE, "ps_exit": PS_LIFE,
-           "ir_before": IR_FLAT, "ir_after": 7.5, "years_threshold": 8, "allowance": 4600.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
+           "ir_before": IR_FLAT, "ir_after": 7.5, "years_threshold": 8, "allowance": 4600.0, "premium_cap": 150_000.0, "ir_above": IR_FLAT, "other_premiums": 0.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
     "per": {"entry_fee": 0.0, "mgmt_fee": 0.6, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS_2026,
             "ir_before": IR_FLAT, "ir_after": IR_FLAT, "years_threshold": 0, "allowance": 0.0, "deductible": True, "tmi_in": 30.0, "tmi_out": 30.0,
             "lock_years": 0},
@@ -45,7 +45,7 @@ ENVELOPES: dict[str, dict] = {
 }
 BOUNDS = {"entry_fee": (0, 10), "mgmt_fee": (0, 5), "abond_rate": (0, 300), "abond_cap": (0, 100_000), "abond_csg": (0, 20), "euro_ps": (0, 40),
           "ps_exit": (0, 40), "ir_before": (0, 60), "ir_after": (0, 60), "years_threshold": (0, 40), "allowance": (0, 100_000), "tmi_in": (0, 60),
-          "tmi_out": (0, 60), "lock_years": (0, 50)}
+          "tmi_out": (0, 60), "lock_years": (0, 50), "premium_cap": (0, 10_000_000), "ir_above": (0, 60), "other_premiums": (0, 100_000_000)}
 CONTRIB_DEFAULTS = {"initial": 10_000.0, "monthly": 0.0, "yearly": 0.0, "growth": 0.0, "goal": 0.0}
 ROLES = ("uc", "euro", "money")
 CATEGORIES = ("equity", "bond", "money", "euro", "mixed", "real_estate", "commodity", "other")
@@ -127,6 +127,25 @@ def role_of(category: str) -> str:
     return "euro" if category == "euro" else ("money" if category == "money" else "uc")
 
 
+def reduced_share(contributions_total: float, env: dict) -> float:
+    """Part des gains au taux réduit (`ir_after`) après le seuil de durée. Assurance vie : au-delà de 150 000 € de primes tous contrats confondus,
+    les gains du contrat sont taxés à 7,5 % pour la part (150 000 − primes des autres contrats) / primes du contrat, et à 12,8 % pour le reste."""
+    cap = env.get("premium_cap") or 0.0
+    if not cap or contributions_total <= 0:
+        return 1.0
+    return min(max(cap - env.get("other_premiums", 0.0), 0.0) / contributions_total, 1.0)
+
+
+def _ir_after(g, contributions_total: float, allowance: float, env: dict):
+    """Impôt après le seuil de durée, abattement imputé d'abord sur les gains au taux réduit ; `g` : un nombre ou un tableau."""
+    share = reduced_share(contributions_total, env)
+    if share >= 1.0:
+        return np.maximum(g - allowance, 0.0) * env["ir_after"] / 100
+    low, high = g * share, g * (1.0 - share)
+    left = np.maximum(allowance - low, 0.0)
+    return np.maximum(low - allowance, 0.0) * env["ir_after"] / 100 + np.maximum(high - left, 0.0) * env["ir_above"] / 100
+
+
 def exit_tax(gains: float, contributions_total: float, years: float, env: dict, already_taxed: float = 0.0, couple: bool = False) -> dict:
     """Impôts et prélèvements à la sortie (rachat total) : `{ps, ir, total}`.
 
@@ -136,9 +155,7 @@ def exit_tax(gains: float, contributions_total: float, years: float, env: dict, 
     g = max(gains, 0.0)
     ps = max(g - already_taxed, 0.0) * env["ps_exit"] / 100
     after = years >= env["years_threshold"] and env["years_threshold"] > 0
-    rate = env["ir_after"] if after else env["ir_before"]
-    allowance = env["allowance"] * (2 if couple else 1) if after else 0.0
-    ir = max(g - allowance, 0.0) * rate / 100
+    ir = float(_ir_after(g, contributions_total, env["allowance"] * (2 if couple else 1), env)) if after else g * env["ir_before"] / 100
     if env.get("deductible"):
         ir += contributions_total * env["tmi_out"] / 100
     return {"ps": ps, "ir": ir, "total": ps + ir}
@@ -149,8 +166,7 @@ def exit_tax_paths(gains: np.ndarray, contributions_total: float, years: float, 
     g = np.maximum(gains, 0.0)
     ps = np.maximum(g - already_taxed, 0.0) * env["ps_exit"] / 100
     after = years >= env["years_threshold"] and env["years_threshold"] > 0
-    allowance = env["allowance"] * (2 if couple else 1) if after else 0.0
-    ir = np.maximum(g - allowance, 0.0) * (env["ir_after"] if after else env["ir_before"]) / 100
+    ir = _ir_after(g, contributions_total, env["allowance"] * (2 if couple else 1), env) if after else g * env["ir_before"] / 100
     if env.get("deductible"):
         ir = ir + contributions_total * env["tmi_out"] / 100
     return ps + ir

@@ -80,3 +80,21 @@ def test_exit_tax_on_all_paths_matches_the_path_by_path_rule():
         for years, couple in ((3, False), (9, True)):
             one = [envelopes.exit_tax(g, 20_000.0, years, env, t, couple)["total"] for g, t in zip(gains, taxed, strict=True)]
             assert envelopes.exit_tax_paths(gains, 20_000.0, years, env, taxed, couple).tolist() == one
+
+
+def test_life_insurance_above_150_000_euros_of_premiums_is_taxed_pro_rata():
+    """Suite 4 de la vague 4 : au-delà de 150 000 € de primes, la part des gains au prorata passe de 7,5 % à 12,8 %."""
+    av = envelopes.normalise("av")
+    assert envelopes.exit_tax(50_000, 150_000, 9, av)["ir"] == pytest.approx((50_000 - 4_600) * 0.075)              # au seuil : inchangé
+    # 300 000 € versés, 100 000 € de gains : la moitié à 7,5 % (abattement déduit), l'autre à 12,8 %
+    assert envelopes.exit_tax(100_000, 300_000, 9, av)["ir"] == pytest.approx((50_000 - 4_600) * 0.075 + 50_000 * 0.128)
+    assert envelopes.exit_tax(100_000, 300_000, 5, av)["ir"] == pytest.approx(100_000 * 0.128)                      # avant 8 ans : 12,8 % sur tout
+    # primes des autres contrats : le seuil est déjà consommé, l'abattement s'impute alors sur les gains à 12,8 %
+    other = envelopes.normalise("av", {"other_premiums": 150_000})
+    assert envelopes.exit_tax(10_000, 50_000, 9, other)["ir"] == pytest.approx((10_000 - 4_600) * 0.128)
+    half = envelopes.normalise("av", {"other_premiums": 125_000})
+    assert envelopes.exit_tax(6_000, 50_000, 9, half)["ir"] == pytest.approx((3_000 - 1_600) * 0.128)               # 3 000 € effacés, reste 1 600 €
+    rng = np.random.default_rng(1)
+    gains = rng.normal(40_000, 60_000, 200)
+    one = [envelopes.exit_tax(g, 400_000.0, 9, av, 0.0, True)["total"] for g in gains]
+    assert envelopes.exit_tax_paths(gains, 400_000.0, 9, av, np.zeros(200), True).tolist() == one

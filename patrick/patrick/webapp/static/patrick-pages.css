@@ -2243,7 +2243,8 @@ details.adv[open] > :not(summary) { animation: reveal-in var(--dur-reveal) var(-
 .pl-row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; margin: 12px 0; }
 .pl-row-end { justify-content: space-between; align-items: center; }
 .pl-row-between { justify-content: space-between; align-items: center; }
-.pl-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); }
+.pl-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); max-width: 100%; min-width: 0; }
+.pl-label > select { max-width: 100%; }
 .pl-input { height: var(--control-h); padding: 0 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--fs-base); }
 .pl-input:focus-visible, .pl-range:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .pl-narrow { width: 90px; }

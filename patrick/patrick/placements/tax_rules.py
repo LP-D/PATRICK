@@ -44,6 +44,7 @@ RULES: dict[str, list[dict]] = {
         _r("euro_ps", 17.2, IMPOTS_PAGE), _r("ps_exit", 17.2, IMPOTS_PAGE),
         _r("ir_before", 12.8, AV_PAGE, "2017-09-27", "pl_rule_note_av_old"),
         _r("ir_after", 7.5, AV_PAGE, "2017-09-27", "pl_rule_note_av_150"),
+        _r("premium_cap", 150_000.0, AV_PAGE, "2017-09-27"), _r("ir_above", 12.8, AV_PAGE, "2017-09-27"),
         _r("years_threshold", 8, AV_PAGE), _r("allowance", 4600.0, AV_PAGE, None, "pl_rule_note_av_all"),
     ],
     "per": [

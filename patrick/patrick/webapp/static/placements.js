@@ -409,7 +409,8 @@
     var OBJ_KEYS = ["mv_prudent", "mv_balanced", "mv_dynamic", "max_sharpe", "min_vol", "max_diversification", "risk_parity", "max_sortino", "max_return", "robust_sharpe", "min_cdar", "equal"];
     var OBJ_OFF = ["equal", "robust_sharpe", "min_cdar"];                       // proposés, non cochés
     var ENV_FIELDS = [["entry_fee", "%"], ["mgmt_fee", "%"], ["abond_rate", "%"], ["abond_cap", "€"], ["abond_csg", "%"], ["euro_ps", "%"], ["ps_exit", "%"],
-                      ["ir_before", "%"], ["ir_after", "%"], ["years_threshold", "ans"], ["allowance", "€"], ["tmi_in", "%"], ["tmi_out", "%"], ["lock_years", "ans"]];
+                      ["ir_before", "%"], ["ir_after", "%"], ["years_threshold", "ans"], ["allowance", "€"],
+                      ["premium_cap", "€"], ["ir_above", "%"], ["other_premiums", "€"], ["tmi_in", "%"], ["tmi_out", "%"], ["lock_years", "ans"]];
     var METHOD_KEYS = ["bootstrap blocs 6 mois", "bootstrap i.i.d.", "bootstrap stationnaire", "GARCH résidus", "Monte Carlo μ incertain"];
     var CAPS = [1, 0.5, 0.4, 0.3];
     var PALETTE = ["--ra-c1", "--ra-c2", "--ra-c3", "--ra-c4", "--ra-c5", "--ra-c6", "--ra-c7", "--ra-c8"];
@@ -584,7 +585,7 @@
             save({ envelope: { kind: e.target.value, overrides: {} } });
         } }, Object.keys(state.catalog.envelopes).map(function (k) { return h("option", { value: k, selected: k === env.kind, text: t("pl_env_" + k) }); }));
         var couple = h("label", { class: "checkbox" }, [h("input", { type: "checkbox", checked: !!ds.couple, onchange: function (e) { save({ couple: e.target.checked }); } }), " " + t("pl_couple")]);
-        var envFields = ENV_FIELDS.map(function (fd) {
+        var envFields = ENV_FIELDS.filter(function (fd) { return base[fd[0]] !== undefined; }).map(function (fd) {
             var key = fd[0], v = draft.overrides[key] !== undefined ? draft.overrides[key] : base[key];
             return h("label", { class: "pl-label" }, [t("pl_envf_" + key) + " (" + fd[1] + ")", h("input", { type: "number", class: "pl-input pl-narrow", step: "any", value: String(v),
                 onchange: function (e) { draft.overrides[key] = e.target.value === "" ? null : parseFloat(e.target.value); } })]);
