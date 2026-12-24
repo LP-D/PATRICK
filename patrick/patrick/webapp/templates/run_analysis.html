@@ -56,13 +56,13 @@
 </div>
 
 {% if info.mode != 'ml' %}{{ glossary_terms(['rl_psr', 'rl_baselines'], t) }}{% endif %}
-<script src="{{ asset('analysis_kit.js') }}"></script>
-<script src="{{ asset('analysis_loader.js') }}"></script>
+<script src="{{ asset('analysis_kit.js') }}" defer></script>
+<script src="{{ asset('analysis_loader.js') }}" defer></script>
 {% if info.mode == 'ml' %}
-<script src="{{ asset('run_analysis.js') }}"></script>
-<script src="{{ asset('run_analysis_more.js') }}"></script>
+<script src="{{ asset('run_analysis.js') }}" defer></script>
+<script src="{{ asset('run_analysis_more.js') }}" defer></script>
 {% else %}
-<script src="{{ asset('rl_analysis.js') }}"></script>
+<script src="{{ asset('rl_analysis.js') }}" defer></script>
 {% endif %}
-<script src="{{ asset('carnet.js') }}"></script>
+<script src="{{ asset('carnet.js') }}" defer></script>
 {% endblock %}

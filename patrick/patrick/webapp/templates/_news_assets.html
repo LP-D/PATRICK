@@ -24,6 +24,6 @@
 {% endfor %}
 {{ data_table([t('news_col_asset'), t('news_col_n'), t('news_col_n_events'), t('news_col_scored'), t('news_col_mean'), t('news_col_event_mean'),
                t('news_col_pos'), t('news_col_nov'), t('news_col_last')],
-              out, num_cols=[1, 2, 3, 4, 5, 6, 7]) }}
+              out, num_cols=[1, 2, 3, 4, 5, 6, 7], title=t('news_assets_title')) }}
 <p class="hint">{{ t('news_assets_events_note') }}</p>
 {% endif %}

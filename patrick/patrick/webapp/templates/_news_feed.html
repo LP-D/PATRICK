@@ -5,7 +5,7 @@
 {% from "_components.html" import data_table, empty_state %}
 {% macro headline(it) %}{% if it.url and it.url.startswith(('http://', 'https://')) %}<a href="{{ it.url }}" target="_blank" rel="noopener noreferrer">{{ it.title }}</a>{% else %}{{ it.title }}{% endif %}{% endmacro %}
 {% if not items %}
-{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint')) }}
+{{ empty_state(t('news_feed_empty'), t('news_assets_empty_hint'), '/news' if symbol else '', t('nav_news')) }}
 {% else %}
 {% set out = [] %}
 {% for it in items %}
@@ -27,7 +27,7 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('news_col_time'), t('news_col_title'), t('news_col_source'), t('news_col_score'), t('news_col_tone'), t('news_col_novelty'),
-               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5]) }}
+               t('news_col_events'), t('news_col_assets')], out, num_cols=[3, 4, 5], title=t('news_feed_title')) }}
 {% if more %}<p><button type="button" class="btn-secondary" data-news-more="{{ more }}">{{ t('news_feed_more', n=page_size) }}</button></p>{% endif %}
 <p class="visually-hidden" role="status" data-news-more-status></p>
 {% endif %}

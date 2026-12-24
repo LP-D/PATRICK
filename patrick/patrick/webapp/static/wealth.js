@@ -312,9 +312,10 @@
             wrap.className = "table-scroll";
             var table = document.createElement("table");
             table.className = "data-table";
-            table.innerHTML = "<thead><tr><th>" + tr("js_w_col_date", "Date") + "</th><th>" + tr("js_w_col_type", "Type") + "</th><th>" + tr("js_w_col_asset", "Asset")
-                + "</th><th class='num'>" + tr("js_w_col_qty", "Qty") + "</th><th class='num'>" + tr("js_w_col_amount", "Amount") + "</th>"
-                + (multi ? "<th>" + tr("js_w_col_account", "Account") + "</th>" : "") + "<th>" + tr("js_w_col_status", "Status") + "</th></tr></thead>";
+            table.setAttribute("aria-label", tr("js_tbl_import", "Rows read from the file"));
+            table.innerHTML = "<thead><tr><th scope='col'>" + tr("js_w_col_date", "Date") + "</th><th scope='col'>" + tr("js_w_col_type", "Type") + "</th><th scope='col'>" + tr("js_w_col_asset", "Asset")
+                + "</th><th scope='col' class='num'>" + tr("js_w_col_qty", "Qty") + "</th><th scope='col' class='num'>" + tr("js_w_col_amount", "Amount") + "</th>"
+                + (multi ? "<th scope='col'>" + tr("js_w_col_account", "Account") + "</th>" : "") + "<th scope='col'>" + tr("js_w_col_status", "Status") + "</th></tr></thead>";
             var tbody = document.createElement("tbody");
             data.rows.slice(0, 200).forEach(function (r) {
                 var tr_ = document.createElement("tr");

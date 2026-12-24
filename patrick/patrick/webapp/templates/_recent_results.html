@@ -37,7 +37,7 @@
     {% if last.files %}<p class="rr-meta">{{ t('rr_files') }}{% for f in last.files %} <a href="/runs/{{ last.job_id }}/download/{{ f }}" download>{{ 'Excel' if f.endswith('xlsx') else 'CSV' }}</a>{% if not loop.last %},{% endif %}{% endfor %}</p>{% endif %}
 </div>
 {% if last.horizons or launches | length > 1 %}
-<table class="rr-table">
+<table class="rr-table" aria-label="{{ t('section_results') }}">
     <thead><tr>
         <th scope="col"><span class="visually-hidden">{{ t('rd_horizon') }}</span></th>
         <th scope="col" class="n" title="{{ t('metric_AUC_dir') }}">AUC</th>

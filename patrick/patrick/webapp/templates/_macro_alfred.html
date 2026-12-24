@@ -48,7 +48,7 @@
 {% endfor %}
 {{ data_table([t('alf_c_series'), t('alf_c_mode'), t('alf_c_vintage'), t('alf_c_lost'), t('alf_c_n'), t('alf_c_share'), t('alf_c_mean'), t('alf_c_ratio'), t('alf_c_lag')],
               rows, num_cols=[3, 4, 5, 6, 7, 8], collapse_after=12, more_label=t('rows_more'), less_label=t('rows_less'),
-              footer=t('alf_foot', d=report.computed_at[:16] | replace('T', ' '))) }}
+              footer=t('alf_foot', d=report.computed_at[:16] | replace('T', ' ')), title=t('alf_title')) }}
 {% elif not state.running %}
 {{ empty_state(t('alf_empty'), t('alf_empty_hint')) }}
 {% endif %}

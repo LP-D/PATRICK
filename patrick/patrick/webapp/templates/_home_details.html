@@ -33,7 +33,7 @@
 {% endif %}
 {% endfor %}
 {{ data_table([t('dq_col_target'), t('home_col_pdm'), t('home_col_padj'), t('dq_col_status')], quality_rows_fmt, num_cols=[1, 2], collapse_after=5, more_label=more, less_label=less,
-              footer=t('home_bh_footer', n=overview.fdr_n_tested, alpha=overview.fdr_alpha) ~ ((' ' ~ t('home_bh_descriptive', n=overview.fdr_n_descriptive_runs)) if overview.fdr_n_descriptive_runs else '')) }}
+              footer=t('home_bh_footer', n=overview.fdr_n_tested, alpha=overview.fdr_alpha) ~ ((' ' ~ t('home_bh_descriptive', n=overview.fdr_n_descriptive_runs)) if overview.fdr_n_descriptive_runs else ''), title=t('home_quality_by_target')) }}
 {% endif %}
 </section>
 
@@ -49,7 +49,7 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('dq_col_target'), t('dq_col_horizon'), t('home_col_direction'), t('home_col_conf'), t('home_col_when'), t('home_col_source')], pred_rows,
-              t('home_no_pred'), num_cols=[3], collapse_after=5, more_label=more, less_label=less) }}
+              t('home_no_pred'), num_cols=[3], collapse_after=5, more_label=more, less_label=less, title=t('home_last_pred')) }}
 </section>
 
 <section class="card">
@@ -71,7 +71,7 @@
     '<a href="/runs/' ~ r.metrics.run_id ~ '">' ~ r.metrics.split_used ~ ', n=' ~ r.metrics.n ~ '</a>',
 ]) %}
 {% endfor %}
-{{ data_table([t('dq_col_target'), t('home_col_auc_global'), t('home_col_down'), t('home_col_up'), t('home_col_source')], metric_rows_fmt, collapse_after=5, more_label=more, less_label=less) }}
+{{ data_table([t('dq_col_target'), t('home_col_auc_global'), t('home_col_down'), t('home_col_up'), t('home_col_source')], metric_rows_fmt, collapse_after=5, more_label=more, less_label=less, title=t('home_dir_metrics')) }}
 <p class="hint">{{ t('home_auc_note') }}</p>
 {% endif %}
 </section>
@@ -88,5 +88,5 @@
 ]) %}
 {% endfor %}
 {{ data_table([t('dq_col_run'), t('dq_col_target'), t('dq_col_horizon'), t('dq_col_status')] + panel_heads(m_labels) + [t('hist_started')], recent_rows, t('home_no_runs'), num_cols=[4, 5, 6, 7],
-              collapse_after=5, more_label=more, less_label=less, footer='<a href="/runs">' ~ t('home_full_history') ~ ' →</a>') }}
+              collapse_after=5, more_label=more, less_label=less, footer='<a href="/runs">' ~ t('home_full_history') ~ ' →</a>', title=t('section_recent')) }}
 </section>

@@ -17,6 +17,6 @@
     <section class="card ra-section"><h2>{{ t('dg_s_logs') }}</h2><p class="hint">{{ t('dg_h_logs') }}</p><div class="ra-controls" id="dg-log-controls"></div><pre id="dg-log" class="config-dump dg-log" tabindex="0"></pre></section>
 </div>
 
-<script src="{{ asset('analysis_kit.js') }}"></script>
-<script src="{{ asset('diagnostics.js') }}"></script>
+<script src="{{ asset('analysis_kit.js') }}" defer></script>
+<script src="{{ asset('diagnostics.js') }}" defer></script>
 {% endblock %}

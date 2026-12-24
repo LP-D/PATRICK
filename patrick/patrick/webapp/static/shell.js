@@ -75,11 +75,24 @@
     }
     var openBtn = document.getElementById("nav-open");
     var scrim = document.getElementById("nav-scrim");
+    /* Un panneau qui se ferme rend le focus à l'élément d'où il a été ouvert, sauf si le focus est déjà parti ailleurs dans la page. */
+    var openers = {};
+    function keepOpener(name) { openers[name] = document.activeElement; }
+    function giveBack(name, panel) {
+        var from = openers[name], at = document.activeElement;
+        openers[name] = null;
+        if (from && from.isConnected && from.focus && (!at || at === document.body || panel.contains(at))) from.focus({ preventScroll: true });
+    }
+    var drawer = document.getElementById("sidebar");
     function setDrawer(open) {
+        var was = root.hasAttribute("data-nav-open");
+        if (open && !was) keepOpener("drawer");
+        if (!open && was && drawer) giveBack("drawer", drawer);
         if (open) root.setAttribute("data-nav-open", "");
         else root.removeAttribute("data-nav-open");
         if (scrim) scrim.hidden = !open;
         if (openBtn) openBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open && !was && drawer) { var first = drawer.querySelector("a[href], button"); if (first) first.focus({ preventScroll: true }); }
     }
     if (openBtn) openBtn.addEventListener("click", function () { setDrawer(true); });
     if (scrim) scrim.addEventListener("click", function () { setDrawer(false); });
@@ -152,7 +165,8 @@
     var list = document.getElementById("cmdk-list");
     var trigger = document.getElementById("cmdk-open");
     var items = [];
-    try { items = JSON.parse(document.getElementById("cmdk-data").textContent || "[]"); } catch (e) { items = []; }
+    if (window.PATRICK_PALETTE) items = window.PATRICK_PALETTE.slice();          // `/api/ui-data/ui.js` (webapp/page_assets.py)
+    else try { items = JSON.parse(document.getElementById("cmdk-data").textContent || "[]"); } catch (e) { items = []; }
     // L'icône d'une entrée est copiée depuis la barre latérale (ou le bouton de la barre du haut) : elle n'est plus répétée dans les données de la page.
     function iconFor(it) {
         var src = document.querySelector('.sidebar-nav a[href="' + it.url + '"] svg') || document.querySelector("#nav-" + it.slug + " svg");
@@ -555,7 +569,7 @@
                          dup: !!known[p.url] };
             });
             var cur = here();
-            var recents = readList(RECENT_KEY).filter(function (r) { return r.url !== cur; }).slice(0, 5).map(function (r) {
+            var recents = readList(RECENT_KEY).filter(function (r) { return r.url !== cur && !pins.some(function (p) { return p.url === r.url; }); }).slice(0, 5).map(function (r) {
                 return { url: r.url, label: r.title, group: T("recent_title", "Recent"), slug: (known[r.url] || {}).slug || "recent", hint: r.url, recent: true };
             });
             items.length = 0;
@@ -578,11 +592,17 @@
     /* ---- Raccourcis clavier : « ? » les liste, « p » épingle, « [ » replie la barre latérale, « t » change de thème ---- */
     var kbdHelp = document.getElementById("kbd-help");
     function setKbdHelp(open) {
-        if (!kbdHelp) return;
+        if (!kbdHelp || kbdHelp.hidden === !open) return;
+        if (open) keepOpener("kbd"); else giveBack("kbd", kbdHelp);
         kbdHelp.hidden = !open;
         if (open) { var c = kbdHelp.querySelector("button"); if (c) c.focus(); }
     }
     if (kbdHelp) {
+        kbdHelp.addEventListener("keydown", function (e) {              // fenêtre modale : Tab n'en sort pas
+            if (e.key !== "Tab") return;
+            var stops = kbdHelp.querySelectorAll("a[href], button"), last = stops[stops.length - 1];
+            if (e.shiftKey ? document.activeElement === stops[0] : document.activeElement === last) { e.preventDefault(); (e.shiftKey ? last : stops[0]).focus(); }
+        });
         kbdHelp.addEventListener("click", function (e) { if (e.target === kbdHelp || e.target.closest("[data-kbd-close]")) setKbdHelp(false); });
     }
     document.addEventListener("keydown", function (e) {
@@ -750,5 +770,82 @@
             if (box.checked) root.setAttribute(attr, on); else root.removeAttribute(attr);
             if (attr === "data-palette") announceTheme();      // D24 : les graphiques relisent --pos / --neg et se redessinent
         });
+    });
+    /* Même principe pour une liste de choix (AF20, taille du texte) : la première option, vide, est le réglage d'origine. */
+    document.querySelectorAll("select[data-local-pref]").forEach(function (box) {
+        var key = box.getAttribute("data-local-pref"), attr = box.getAttribute("data-attr");
+        box.value = root.getAttribute(attr) || "";
+        box.addEventListener("change", function () {
+            store(key, box.value || null);
+            if (box.value) root.setAttribute(attr, box.value); else root.removeAttribute(attr);
+            announceTheme();                                  // le texte des graphiques suit
+        });
+    });
+
+    /* --- Quitter un formulaire de lancement modifié (CO24) ---------------------------------------------------------------------
+       Le navigateur demande confirmation seulement si un réglage a changé depuis la première action sur la page (les scripts
+       remplissent eux-mêmes des champs à l'ouverture). L'écoute n'existe que pendant ce temps : posée en permanence, elle
+       empêcherait le retour arrière instantané. Un lancement parti (bouton désactivé par le script de la page) vaut enregistrement. */
+    document.querySelectorAll("#run-form, #rl-form, #ml-rule-form").forEach(function (form) {
+        var baseline = null, dirty = false;
+        function signature() {
+            return Array.prototype.map.call(form.elements, function (el) {
+                if (!el.name || el.type === "hidden") return "";
+                if (el.type === "checkbox" || el.type === "radio") return String(el.checked);
+                if (el.multiple && el.options) return Array.prototype.map.call(el.selectedOptions, function (o) { return o.value; }).join(",");
+                return el.value;
+            }).join("|");
+        }
+        function hold(ev) { ev.preventDefault(); ev.returnValue = ""; }
+        function setDirty(on) {
+            if (on === dirty) return;
+            dirty = on;
+            if (on) window.addEventListener("beforeunload", hold); else window.removeEventListener("beforeunload", hold);
+        }
+        function start() { if (baseline === null) baseline = signature(); }
+        function check() { if (baseline !== null) setDirty(signature() !== baseline); }
+        ["pointerdown", "keydown"].forEach(function (type) { document.addEventListener(type, start, { capture: true, once: true }); });
+        ["input", "change"].forEach(function (type) { form.addEventListener(type, function () { window.setTimeout(check, 0); }); });
+        document.addEventListener("submit", function (ev) {
+            var send = ev.target === form && form.querySelector('button[type="submit"]');
+            if (!send || !send.disabled) return;
+            var before = baseline;
+            baseline = signature();
+            setDirty(false);
+            // bouton réactivé avec une erreur affichée : le lancement est refusé, rien n'est enregistré, la question revient
+            var watch = new MutationObserver(function () {
+                if (send.disabled) return;
+                watch.disconnect();
+                var refused = Array.prototype.some.call(document.querySelectorAll("#run-errors, #rl-errors, .fund-form-error"),
+                                                        function (box) { return box.getClientRects().length > 0; });
+                if (refused) { baseline = before; check(); }
+            });
+            watch.observe(send, { attributes: true, attributeFilter: ["disabled"] });
+        });
+    });
+
+    /* --- Retour arrière (RA17) -------------------------------------------------------------------------------------------------
+       Le navigateur garde la page quittée en mémoire et la rend telle quelle, sans rien recalculer. Seul cas où elle serait fausse :
+       la langue ou l'affichage ont changé entre-temps. On compare alors ces réglages, et la page se recharge s'ils diffèrent. */
+    function displayState() {
+        return ["theme", "density", "contrast", "palette", "fontsize", "sidebar"].map(function (key) {
+            try { return localStorage.getItem("patrick-" + key) || ""; } catch (e) { return ""; }
+        }).join("|");
+    }
+    /* La langue se compare à celle du document : quand la page se ferme, la réponse suivante a déjà changé le témoin (cookie). */
+    function otherLang() {
+        var lang = (document.cookie.match(/(?:^|; )patrick_lang=([^;]*)/) || [])[1];
+        return !!lang && lang !== root.lang && !/[?&]lang=/.test(window.location.search);
+    }
+    var leftWith = null;
+    window.addEventListener("pagehide", function () { leftWith = displayState(); });
+    window.addEventListener("pageshow", function (ev) {
+        var nav = performance.getEntriesByType("navigation")[0];
+        // page non gardée : « Précédent » peut aussi ressortir l'ancien HTML du cache du navigateur
+        if ((ev.persisted || (nav && nav.type === "back_forward")) && otherLang()) { window.location.reload(); return; }
+        if (!ev.persisted) return;
+        if (leftWith !== null && leftWith !== displayState()) { window.location.reload(); return; }
+        renderPins();
+        syncPinButton();
     });
 })();

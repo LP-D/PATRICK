@@ -15,7 +15,7 @@ CHART_STRINGS: dict[str, dict[str, str]] = {
     "chart_reset": _s("Vue initiale", "Reset zoom"),
     "chart_export_png": _s("Image (PNG)", "Image (PNG)"),
     "chart_export_csv": _s("Données (CSV)", "Data (CSV)"),
-    "chart_hint": _s("Glisser pour zoomer · double-clic : vue initiale", "Drag to zoom · double-click to reset"),
+    "chart_hint": _s("Glisser : zoomer · clic : épingler · double-clic : tout effacer", "Drag: zoom · click: pin · double-click: reset"),
     "chart_empty": _s("Aucune donnée à tracer.", "No data to plot."),
     "chart_aria": _s(
         "{title} : {n} points du {from} au {to}, de {min} à {max}. Glisser pour zoomer, double-clic pour revenir à la vue initiale.",
@@ -33,6 +33,19 @@ CHART_STRINGS: dict[str, dict[str, str]] = {
     "chart_mode_line": _s("Courbe", "Line"),
     "chart_mode_candle": _s("Bougies", "Candles"),
     "chart_volume": _s("Vol.", "Vol."),
+    # tableau équivalent, points épinglés et mesure (AF18, AF23, AF24)
+    "chart_table": _s("Tableau des données", "Data table"),
+    "chart_table_cap": _s("Les {n} dernières lignes sur {total} ; le CSV les contient toutes.", "Last {n} of {total} rows; the CSV has them all."),
+    "chart_date": _s("Date", "Date"),
+    "chart_value": _s("Valeur", "Value"),
+    "chart_ohlc_open": _s("Ouverture", "Open"),
+    "chart_ohlc_high": _s("Plus haut", "High"),
+    "chart_ohlc_low": _s("Plus bas", "Low"),
+    "chart_span_days": _s("{n} j", "{n} d"),
+    "chart_span_months": _s("{n} mois", "{n} months"),
+    "chart_span_years": _s("{n} ans", "{n} years"),
+    "chart_per_year": _s("{v} par an", "{v} per year"),
+    "chart_points": _s("pt", "pt"),
 }
 
 CHART_JS_KEYS: tuple[str, ...] = tuple(CHART_STRINGS)

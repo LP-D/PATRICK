@@ -34,8 +34,8 @@
 {% if f.discoveries %}
 <details class="sh-disc">
 <summary>{{ t('sh_disc_title', n=f.discoveries | length) }}</summary>
-<table class="data-table">
-<thead><tr><th>{{ t('sh_col_target') }}</th><th class="num">p</th><th class="num">q</th><th>{{ t('sh_col_test') }}</th><th class="num">{{ t('sh_col_k') }}</th></tr></thead>
+<table class="data-table" aria-label="{{ t('sh_disc_title', n=f.discoveries | length) }}">
+<thead><tr><th scope="col">{{ t('sh_col_target') }}</th><th scope="col" class="num">p</th><th scope="col" class="num">q</th><th scope="col">{{ t('sh_col_test') }}</th><th scope="col" class="num">{{ t('sh_col_k') }}</th></tr></thead>
 <tbody>
 {% for d in f.discoveries %}
 <tr><td><a href="/targets/{{ d.target | urlencode }}">{{ d.target }}</a></td><td class="num pk-mono">{{ (d.p_value | num(4)) }}</td><td class="num pk-mono">{{ (d.q_value | num(4)) }}</td><td>{{ d.test or '—' }}</td><td class="num pk-mono">{{ d.k or '—' }}{% if d.k_effective %} ({{ (d.k_effective | num(1)) }}){% endif %}</td></tr>

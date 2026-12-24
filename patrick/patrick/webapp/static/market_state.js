@@ -38,9 +38,10 @@
         wrap.className = "table-scroll";
         var table = document.createElement("table");
         table.className = "data-table";
-        table.innerHTML = "<thead><tr><th>" + T("js_ms_market", "Market") + "</th><th>" + T("js_ms_regime", "Regime") + "</th><th class='num'>" + T("js_ms_pstress", "P(stress)") + "</th>" +
-            "<th>" + T("js_ms_since", "Since") + "</th><th class='num'>" + T("js_ms_stress", "Stress (63 sess.)") + "</th><th class='num'>" + T("js_ms_vol21", "Vol. 21 sess.") + "</th>" +
-            "<th class='num'>" + T("js_ms_vol_long", "Long-term vol.") + "</th><th class='num'>" + T("js_ms_vol_states", "Vol. calm / stress state") + "</th></tr></thead>";
+        table.setAttribute("aria-label", T("js_tbl_market", "Market state"));
+        table.innerHTML = "<thead><tr><th scope='col'>" + T("js_ms_market", "Market") + "</th><th scope='col'>" + T("js_ms_regime", "Regime") + "</th><th scope='col' class='num'>" + T("js_ms_pstress", "P(stress)") + "</th>" +
+            "<th scope='col'>" + T("js_ms_since", "Since") + "</th><th scope='col' class='num'>" + T("js_ms_stress", "Stress (63 sess.)") + "</th><th scope='col' class='num'>" + T("js_ms_vol21", "Vol. 21 sess.") + "</th>" +
+            "<th scope='col' class='num'>" + T("js_ms_vol_long", "Long-term vol.") + "</th><th scope='col' class='num'>" + T("js_ms_vol_states", "Vol. calm / stress state") + "</th></tr></thead>";
         var tbody = document.createElement("tbody");
         data.rows.forEach(function (r) {
             var tr = document.createElement("tr");

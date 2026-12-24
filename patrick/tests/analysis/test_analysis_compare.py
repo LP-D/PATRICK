@@ -3,6 +3,7 @@ différences de configuration, refus des cas non comparables."""
 from __future__ import annotations
 
 import json
+import re
 
 import numpy as np
 import pytest
@@ -131,4 +132,4 @@ def test_the_table_shows_each_runs_profile_and_method_and_warns_when_they_differ
     _two_runs(tmp_path, monkeypatch)
     text = TestClient(app).get("/compare-runs?run_ids=run_a&run_ids=run_b").text
     assert "Profil d&#39;entraînement" in text or "Profil d'entraînement" in text
-    assert "<th>Méthode d&#39;évaluation</th>" in text or "<th>Méthode d'évaluation</th>" in text
+    assert re.search(r'<th scope="row">Méthode d(?:&#39;|\')évaluation</th>', text)

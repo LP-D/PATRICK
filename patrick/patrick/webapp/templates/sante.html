@@ -19,8 +19,8 @@
   {% if night.started %}<p class="hint">{{ t('hl_night_when', start=night.started | replace('T', ' '), end=(night.ended | replace('T', ' ')) if night.ended else '—') }}</p>{% endif %}
   {% if night.steps %}
   <div class="table-scroll">
-    <table class="data-table">
-      <thead><tr><th>{{ t('hl_night_step') }}</th><th class="n">{{ t('hl_night_code') }}</th></tr></thead>
+    <table class="data-table" aria-label="{{ t('hl_night_title') }}">
+      <thead><tr><th scope="col">{{ t('hl_night_step') }}</th><th scope="col" class="n">{{ t('hl_night_code') }}</th></tr></thead>
       <tbody>
         {% for s in night.steps %}
         <tr><td>{{ s.name }}</td><td class="n pk-mono{{ ' neg' if s.code not in (0, none) and 'predictions' not in s.name else '' }}">{{ s.code if s.code is not none else '…' }}</td></tr>

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from jinja2 import DictLoader, Environment
 from page_support import FullPageClient as TestClient
+from page_support import shared_data
 
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
@@ -67,8 +68,10 @@ def test_the_glossary_popover_links_to_the_vocabulary_page():
 
 
 def test_the_vocabulary_is_in_the_navigation_and_the_command_palette():
-    html = TestClient(app).get("/vocabulary").text
-    assert 'href="/vocabulary"' in html and '"url": "/vocabulary"' in html
+    client = TestClient(app)
+    html = client.get("/vocabulary").text
+    assert 'href="/vocabulary"' in html
+    assert "/vocabulary" in [entry["url"] for entry in shared_data(client, html)["PATRICK_PALETTE"]]
 
 
 def _detail(**over):

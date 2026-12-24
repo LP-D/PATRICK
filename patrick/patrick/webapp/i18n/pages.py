@@ -47,6 +47,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "hm_actions_today": _s("Les 3 choses à faire aujourd'hui", "3 things to do today"),
     "hm_actions_more": _s("{n} autre(s) ligne(s) à faire", "{n} more item(s) to do"),
     "es_launch_quick": _s("Lancer un run rapide", "Launch a quick run"),
+    "es_see_runs": _s("Voir les entraînements", "See the training runs"),
     "es_launch_robust": _s("Lancer un run robuste (CPCV)", "Launch a robust run (CPCV)"),
     "es_launch_alpha": _s("Lancer un run alpha", "Launch an alpha run"),
     # `first_run_title` et non `fr_title` : cette clé existe déjà (« Fraîcheur des données », i18n_legacy) et gagnait la fusion,

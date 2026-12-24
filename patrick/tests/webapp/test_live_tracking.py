@@ -136,7 +136,7 @@ def test_predictions_page_shows_the_tally_in_the_hover_detail(tmp_path, monkeypa
     assert "Prédit ↓ · Réel →" in html and "Réussite" in html
     # journal : chaque signal jugé, du plus récent au plus ancien, avec son verdict
     assert "Derniers signaux jugés" in html and "2026-09-03 · Hausse forte → Baisse forte" in html
-    assert html.count("<th>") >= 7  # Actif + une colonne par horizon, pas une ligne par paire
+    assert html.count('<th scope="col"') >= 7  # Actif + une colonne par horizon, pas une ligne par paire
 
 
 def test_backfilled_bar_is_simulated_as_of_its_own_date(monkeypatch):

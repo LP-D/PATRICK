@@ -3,8 +3,8 @@
 <p class="hint">{{ t('earn_ledger_empty') }}</p>
 {% else %}
 <p>{{ t('earn_ledger_summary', n=ledger.n_tested, raw=ledger.n_raw, bh=ledger.n_bh, alpha=('%.0f' | format(ledger.alpha * 100))) }}</p>
-<div class="table-wrap"><table class="data-table">
-    <thead><tr><th>{{ t('earn_ledger_test') }}</th><th class="num">{{ t('earn_ledger_p') }}</th><th class="num">{{ t('earn_ledger_q') }}</th><th>{{ t('earn_ledger_survives') }}</th></tr></thead>
+<div class="table-wrap"><table class="data-table" aria-label="{{ t('earn_ledger_title') }}">
+    <thead><tr><th scope="col">{{ t('earn_ledger_test') }}</th><th scope="col" class="num">{{ t('earn_ledger_p') }}</th><th scope="col" class="num">{{ t('earn_ledger_q') }}</th><th scope="col">{{ t('earn_ledger_survives') }}</th></tr></thead>
     <tbody>
     {% for r in ledger.rows[:80] %}
     <tr class="{{ 'earn-survives' if r.survives else '' }}"><td>{{ r.key }}</td><td class="num">{{ earn_fmt(r.p, 'p') }}</td><td class="num">{{ earn_fmt(r.q, 'p') }}</td>

@@ -17,8 +17,8 @@
   <p class="hint">{{ t('mc_vix_state_' ~ v.state, r=(v.ratio | num(2))) }}{% if v.ratio_month %} {{ t('mc_vix_month', r=(v.ratio_month | num(2))) }}{% endif %}</p>
   {{ curve_svg(mc.vix_svg, ('month', 'now'), t('mc_vix_aria', d=v.date)) }}
   <p class="mc-legend"><span class="mc-key mc-now"></span>{{ t('mc_now', d=v.date) }} <span class="mc-key mc-month"></span>{{ t('mc_month') }}</p>
-  <table class="data-table mc-table"><tbody>
-  {% for p in v.points %}<tr><th>{{ p.label }}</th><td class="num pk-mono">{{ (p.now | num(2)) }}</td><td class="num pk-mono hint">{{ (p.month | num(2)) }}</td></tr>{% endfor %}
+  <table class="data-table mc-table" aria-label="{{ t('mc_vix_title') }}"><tbody>
+  {% for p in v.points %}<tr><th scope="row">{{ p.label }}</th><td class="num pk-mono">{{ (p.now | num(2)) }}</td><td class="num pk-mono hint">{{ (p.month | num(2)) }}</td></tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="hint">{{ t('mc_missing') }}</p>{% endif %}
 </section>

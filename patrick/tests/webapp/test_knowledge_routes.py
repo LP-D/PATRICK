@@ -7,6 +7,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from page_support import shared_data
 
 from patrick.knowledge import courses as C
 from patrick.knowledge import dictionary as D
@@ -35,8 +36,10 @@ def test_the_knowledge_section_is_a_sixth_category_with_three_pages():
 
 @pytest.mark.parametrize("lang, label", [("fr", "Connaissances"), ("en", "Knowledge")])
 def test_the_section_appears_in_the_sidebar_and_the_command_palette(lang, label):
-    html = _client(lang).get("/connaissances").text
-    assert label in html and 'href="/connaissances/dictionnaire"' in html and '"url": "/connaissances/dictionnaire"' in html
+    client = _client(lang)
+    html = client.get("/connaissances").text
+    assert label in html and 'href="/connaissances/dictionnaire"' in html
+    assert "/connaissances/dictionnaire" in [entry["url"] for entry in shared_data(client, html)["PATRICK_PALETTE"]]
 
 
 # ---------------------------------------------------------------- parcours

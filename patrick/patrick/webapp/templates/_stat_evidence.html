@@ -5,8 +5,8 @@
 <h2 id="ev-shrink" class="flush-top">{{ t('ev_shrink_title') }}</h2>
 <p class="hint">{{ t('ev_shrink_hint') }}</p>
 {% if ev.shrinkage %}
-<div class="table-scroll"><table class="data-table">
-<thead><tr><th>{{ t('eh_col_class') }}</th>{% for h in ev.horizons %}<th class="num">{{ h | hlabel }}</th>{% endfor %}</tr></thead>
+<div class="table-scroll"><table class="data-table" aria-labelledby="ev-shrink">
+<thead><tr><th scope="col">{{ t('eh_col_class') }}</th>{% for h in ev.horizons %}<th scope="col" class="num">{{ h | hlabel }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for cls in ev.classes %}
 <tr><td>{{ class_name(cls) }}</td>
@@ -21,8 +21,8 @@
 <h2 id="ev-shift" class="flush-top">{{ t('ev_shift_title') }}</h2>
 <p class="hint">{{ t('ev_shift_hint') }}</p>
 {% if ev.shift %}
-<div class="table-scroll"><table class="data-table">
-<thead><tr><th>{{ t('ev_col_h') }}</th><th class="num">{{ t('ev_col_holdout') }}</th><th class="num">{{ t('ev_col_live') }}</th><th class="num">{{ t('ev_col_shift') }}</th><th class="num">{{ t('ev_col_ci') }}</th><th class="num">{{ t('ev_col_signals') }}</th></tr></thead>
+<div class="table-scroll"><table class="data-table" aria-labelledby="ev-shift">
+<thead><tr><th scope="col">{{ t('ev_col_h') }}</th><th scope="col" class="num">{{ t('ev_col_holdout') }}</th><th scope="col" class="num">{{ t('ev_col_live') }}</th><th scope="col" class="num">{{ t('ev_col_shift') }}</th><th scope="col" class="num">{{ t('ev_col_ci') }}</th><th scope="col" class="num">{{ t('ev_col_signals') }}</th></tr></thead>
 <tbody>
 {% for s in ev.shift %}
 <tr><td>{{ s.horizon | hlabel }}</td><td class="num pk-mono">{{ s.holdout | num(1, unit='%', scale=100) }}</td><td class="num pk-mono">{{ s.live | num(1, unit='%', scale=100) }}</td>

@@ -110,16 +110,16 @@
 {% endif %}
 {% if open_positions %}
 <div class="table-scroll">
-  <table class="data-table fund-positions">
+  <table class="data-table fund-positions" aria-label="{{ t('fund_pos_title') }}">
     <thead>
       <tr>
-        <th>{{ t('fund_pcol_instrument') }}</th><th>{{ t('fund_pcol_side') }}</th>
-        <th class="num pk-mono">{{ t('fund_pcol_qty') }}</th><th class="num pk-mono">{{ t('fund_pcol_entry') }}</th>
-        <th class="num pk-mono">{{ t('fund_pcol_price') }}</th><th>{{ t('fund_pcol_fx') }}</th>
-        <th class="num pk-mono">{{ t('fund_pcol_value') }}</th><th class="num pk-mono">{{ t('fund_pcol_pnl') }}</th>
-        <th class="num pk-mono">{{ t('fund_pcol_price_effect') }}</th><th class="num pk-mono">{{ t('fund_pcol_fx_effect') }}</th>
-        <th class="num pk-mono">{{ t('fund_pcol_margin') }}</th>
-        <th>{{ t('fund_pcol_levels') }}</th><th></th>
+        <th scope="col">{{ t('fund_pcol_instrument') }}</th><th scope="col">{{ t('fund_pcol_side') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_pcol_qty') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_entry') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_pcol_price') }}</th><th scope="col">{{ t('fund_pcol_fx') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_pcol_value') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_pnl') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_pcol_price_effect') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_fx_effect') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_pcol_margin') }}</th>
+        <th scope="col">{{ t('fund_pcol_levels') }}</th><th scope="col"></th>
       </tr>
     </thead>
     <tbody>
@@ -220,13 +220,13 @@
 {% if closed_positions %}
 <h3>{{ t('fund_pos_closed_title') }} <span class="hint">({{ closed_positions | length }})</span></h3>
 <div class="table-scroll">
-  <table class="data-table">
+  <table class="data-table" aria-label="{{ t('fund_pos_closed_title') }}">
     <thead>
       <tr>
-        <th>{{ t('fund_pcol_instrument') }}</th><th>{{ t('fund_pcol_side') }}</th><th>{{ t('fund_pcol_period') }}</th>
-        <th>{{ t('fund_pcol_status') }}</th><th class="num pk-mono">{{ t('fund_pcol_pnl') }}</th>
-        <th class="num pk-mono">{{ t('fund_kpi_fees') }}</th>
-        <th></th>
+        <th scope="col">{{ t('fund_pcol_instrument') }}</th><th scope="col">{{ t('fund_pcol_side') }}</th><th scope="col">{{ t('fund_pcol_period') }}</th>
+        <th scope="col">{{ t('fund_pcol_status') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_pnl') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_kpi_fees') }}</th>
+        <th scope="col"></th>
       </tr>
     </thead>
     <tbody>
@@ -254,8 +254,8 @@
 <h3>{{ t('fund_attr_title') }}</h3>
 <p class="hint">{{ t('fund_attr_hint') }}</p>
 <div class="table-scroll">
-  <table class="data-table">
-    <thead><tr><th>{{ t('fund_attr_col_what') }}</th><th class="num pk-mono">{{ t('fund_attr_col_positions') }}</th><th class="num pk-mono">{{ t('fund_attr_col_pnl') }}</th></tr></thead>
+  <table class="data-table" aria-label="{{ t('fund_attr_title') }}">
+    <thead><tr><th scope="col">{{ t('fund_attr_col_what') }}</th><th scope="col" class="num pk-mono">{{ t('fund_attr_col_positions') }}</th><th scope="col" class="num pk-mono">{{ t('fund_attr_col_pnl') }}</th></tr></thead>
     <tbody>
       {% for group, rows in (('rule', insight.attribution.by_rule), ('class', insight.attribution.by_class), ('side', insight.attribution.by_side)) %}
       <tr><th colspan="3" scope="colgroup">{{ t('fund_attr_group_' ~ group) }}</th></tr>
@@ -285,9 +285,9 @@
 {# Ce que le P&L affiché ne contient plus (audit du 27/11) : sans ce total, l'historique réécrit se lisait comme un historique réel. #}
 {% if rt and rt.pnl is not none %}<p class="banner" role="note">{{ t('fund_repl_total', pnl=(rt.pnl | eur), n=rt.n, orders=rt.orders) }}</p>{% endif %}
 <div class="table-scroll">
-  <table class="data-table">
-    <thead><tr><th>{{ t('fund_repl_col_when') }}</th><th>{{ t('fund_repl_col_rule') }}</th><th>{{ t('fund_repl_col_models') }}</th>
-        <th class="num pk-mono">{{ t('fund_repl_col_orders') }}</th><th class="num pk-mono">{{ t('fund_repl_col_pnl') }}</th></tr></thead>
+  <table class="data-table" aria-label="{{ t('fund_repl_title') }}">
+    <thead><tr><th scope="col">{{ t('fund_repl_col_when') }}</th><th scope="col">{{ t('fund_repl_col_rule') }}</th><th scope="col">{{ t('fund_repl_col_models') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_repl_col_orders') }}</th><th scope="col" class="num pk-mono">{{ t('fund_repl_col_pnl') }}</th></tr></thead>
     <tbody>
       {% for r in insight.replacements %}
       <tr><td class="pk-mono">{{ r.replaced_at[:10] }}</td><td>{{ r.rule_name }}</td>
@@ -377,10 +377,10 @@
   {% for group in (active_rules, retired_rules) %}{% if group %}
   {% if loop.index == 2 %}<details class="fund-auto-retired"><summary>{{ t('fund_auto_retired_toggle', n=group | length) }}</summary>{% endif %}
   <div class="table-scroll">
-    <table class="data-table fund-auto-rules">
+    <table class="data-table fund-auto-rules" aria-label="{{ t('tbl_auto_retired') }}">
       <thead>
-        <tr><th>{{ t('fund_auto_col_model') }}</th><th>{{ t('fund_auto_col_instr') }}</th>
-            <th class="num pk-mono">{{ t('fund_rule_col_size') }}</th><th class="num pk-mono">{{ t('fund_rule_col_orders') }}</th><th></th></tr>
+        <tr><th scope="col">{{ t('fund_auto_col_model') }}</th><th scope="col">{{ t('fund_auto_col_instr') }}</th>
+            <th scope="col" class="num pk-mono">{{ t('fund_rule_col_size') }}</th><th scope="col" class="num pk-mono">{{ t('fund_rule_col_orders') }}</th><th scope="col"></th></tr>
       </thead>
       <tbody>
         {% for r in group %}{% set c = r.config %}
@@ -404,10 +404,10 @@
 {% if limit_orders %}
 <h3>{{ t('fund_limit_title') }} <span class="hint">({{ limit_orders | length }})</span></h3>
 <div class="table-scroll">
-  <table class="data-table fund-limit-orders">
+  <table class="data-table fund-limit-orders" aria-label="{{ t('fund_limit_title') }}">
     <thead>
-      <tr><th>{{ t('fund_limit_col_symbol') }}</th><th>{{ t('fund_limit_col_dir') }}</th><th class="num pk-mono">{{ t('fund_limit_col_limit') }}</th>
-          <th class="num pk-mono">{{ t('fund_limit_col_filled') }}</th><th>{{ t('fund_limit_col_until') }}</th><th>{{ t('fund_limit_col_status') }}</th><th></th></tr>
+      <tr><th scope="col">{{ t('fund_limit_col_symbol') }}</th><th scope="col">{{ t('fund_limit_col_dir') }}</th><th scope="col" class="num pk-mono">{{ t('fund_limit_col_limit') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_limit_col_filled') }}</th><th scope="col">{{ t('fund_limit_col_until') }}</th><th scope="col">{{ t('fund_limit_col_status') }}</th><th scope="col"></th></tr>
     </thead>
     <tbody>
       {% for lo in limit_orders %}
@@ -430,12 +430,12 @@
 <p class="hint">{{ t('fund_rules_hint') }}</p>
 {% if rules %}
 <div class="table-scroll">
-  <table class="data-table fund-rules">
+  <table class="data-table fund-rules" aria-label="{{ t('fund_rules_title') }}">
     <thead>
       <tr>
-        <th>{{ t('fund_rule_col_name') }}</th><th>{{ t('fund_rule_col_model') }}</th>
-        <th>{{ t('fund_rule_col_thresholds') }}</th><th>{{ t('fund_rule_col_instrument') }}</th>
-        <th class="num pk-mono">{{ t('fund_rule_col_size') }}</th><th class="num pk-mono">{{ t('fund_rule_col_orders') }}</th><th></th>
+        <th scope="col">{{ t('fund_rule_col_name') }}</th><th scope="col">{{ t('fund_rule_col_model') }}</th>
+        <th scope="col">{{ t('fund_rule_col_thresholds') }}</th><th scope="col">{{ t('fund_rule_col_instrument') }}</th>
+        <th scope="col" class="num pk-mono">{{ t('fund_rule_col_size') }}</th><th scope="col" class="num pk-mono">{{ t('fund_rule_col_orders') }}</th><th scope="col"></th>
       </tr>
     </thead>
     <tbody>
@@ -474,12 +474,12 @@
 <details class="fund-orders">
   <summary>{{ t('fund_orders_title') }} ({{ snap.orders | length }})</summary>
   <div class="table-scroll">
-    <table class="data-table">
+    <table class="data-table" aria-label="{{ t('fund_orders_title') }}">
       <thead>
         <tr>
-          <th>{{ t('fund_field_date') }}</th><th>{{ t('fund_pcol_action') }}</th><th>{{ t('fund_pcol_instrument') }}</th>
-          <th>{{ t('fund_pcol_side') }}</th><th class="num pk-mono">{{ t('fund_pcol_qty') }}</th>
-          <th class="num pk-mono">{{ t('fund_pcol_price') }}</th><th class="num pk-mono">{{ t('fund_kpi_fees') }}</th>
+          <th scope="col">{{ t('fund_field_date') }}</th><th scope="col">{{ t('fund_pcol_action') }}</th><th scope="col">{{ t('fund_pcol_instrument') }}</th>
+          <th scope="col">{{ t('fund_pcol_side') }}</th><th scope="col" class="num pk-mono">{{ t('fund_pcol_qty') }}</th>
+          <th scope="col" class="num pk-mono">{{ t('fund_pcol_price') }}</th><th scope="col" class="num pk-mono">{{ t('fund_kpi_fees') }}</th>
         </tr>
       </thead>
       <tbody>

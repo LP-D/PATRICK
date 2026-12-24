@@ -3,11 +3,11 @@
 <p class="hint">{{ t('earn_empty_week') }}</p>
 {% else %}
 <p class="hint">{{ t('earn_week_hint') }}</p>
-<div class="table-wrap"><table class="data-table earn-week-table">
+<div class="table-wrap"><table class="data-table earn-week-table" aria-label="{{ t('earn_week_title') }}">
     <thead><tr>
-        <th>{{ t('earn_w_when') }}</th><th>{{ t('earn_w_title') }}</th><th class="num">{{ t('earn_w_hist') }}</th><th class="num">{{ t('earn_w_expected') }}</th>
-        <th class="num">{{ t('earn_w_range') }}</th><th class="num">{{ t('earn_w_up') }}</th><th>{{ t('earn_w_last') }}</th><th class="num">{{ t('earn_w_implied') }}</th>
-        <th>{{ t('earn_w_rel') }}</th><th>{{ t('earn_w_flags') }}</th>
+        <th scope="col">{{ t('earn_w_when') }}</th><th scope="col">{{ t('earn_w_title') }}</th><th scope="col" class="num">{{ t('earn_w_hist') }}</th><th scope="col" class="num">{{ t('earn_w_expected') }}</th>
+        <th scope="col" class="num">{{ t('earn_w_range') }}</th><th scope="col" class="num">{{ t('earn_w_up') }}</th><th scope="col">{{ t('earn_w_last') }}</th><th scope="col" class="num">{{ t('earn_w_implied') }}</th>
+        <th scope="col">{{ t('earn_w_rel') }}</th><th scope="col">{{ t('earn_w_flags') }}</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}

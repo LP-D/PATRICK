@@ -45,8 +45,8 @@ def test_history_column_widths_follow_classes_not_ranks():
 def _rl_table_layout():
     """Colonnes du tableau RL (gabarit), leurs largeurs fixes et les paliers qui les masquent (feuille de style)."""
     template = (STATIC.parent / "templates" / "runs.html").read_text(encoding="utf-8")
-    head = template.split('history-table-rl">', 1)[1].split("</thead>", 1)[0]
-    columns = re.findall(r'<th class="[^"]*\bhc-([\w-]+)', head)
+    head = template.split('history-table-rl"', 1)[1].split("</thead>", 1)[0]
+    columns = re.findall(r'<th scope="col" class="[^"]*\bhc-([\w-]+)', head)
     widths: dict[str, int] = {}
     for selector, value in re.findall(r"^(\.history-table(?:-rl)? [^{]*)\{[^}]*?(?<![-\w])width: (\d+)px", CSS, re.MULTILINE):
         for name in re.findall(r"\.hc-([\w-]+)", selector):

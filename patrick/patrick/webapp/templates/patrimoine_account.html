@@ -114,7 +114,7 @@
   <div id="wealth-chart" class="chart-wrap" aria-label="{{ t('pat_chart_aria') }}"></div>
   <script id="wealth-chart-data" type="application/json">{{ dict(chart, labels={"value": t('pat_leg_value'), "net": t('pat_leg_net'), "gains": t('pat_leg_gains'), "bench": t('pat_leg_bench', b=(a.benchmark | iname))}) | tojson }}</script>
   {% else %}
-  {{ empty_state(t('pat_chart_none'), t('pat_chart_none_hint')) }}
+  {{ empty_state(t('pat_chart_none'), t('pat_chart_none_hint'), '#mouvements', t('mv_h')) }}
   {% endif %}
 </section>
 
@@ -155,7 +155,7 @@
   {% endfor %}
   {{ data_table([t('mv_col_asset'), t('mv_col_qty'), "PRU", t('pat_c_price'), t('pat_c_value'), t('pat_c_weight'), t('pat_c_pnl_short'), t('wt_actions')], rows, t('pat_acc_none'),
                 num_cols=[1, 2, 3, 4, 5, 6],
-                footer=t('pat_acc_foot', i=(h.income | eur), f=(h.fees | eur)) ~ ((' ' ~ t('pat_bond_foot')) if h.rows | selectattr('is_bond') | list else '')) }}
+                footer=t('pat_acc_foot', i=(h.income | eur), f=(h.fees | eur)) ~ ((' ' ~ t('pat_bond_foot')) if h.rows | selectattr('is_bond') | list else ''), title=t('pat_positions')) }}
 </section>
 
 {% set one_account = true %}
@@ -173,7 +173,7 @@
   <div class="import-preview" data-import-preview="{{ a.account_id }}"></div>
 </section>
 
-<section class="card">
+<section class="card" id="mouvements">
   <div class="card-head"><h2>{{ t('mv_h') }}</h2></div>
   <form class="form add-movement" data-api="/api/wealth/accounts/{{ a.account_id }}/movements" data-method="POST" data-reload data-check="/api/wealth/accounts/{{ a.account_id }}/movements/check">
     <div class="subgrid">
@@ -224,10 +224,10 @@
   ]) %}
   {% endfor %}
   {{ data_table([t('mv_col_date'), t('kind_col'), t('mv_col_asset'), t('mv_col_qty'), t('mv_col_price'), t('mv_col_amount'), t('mv_col_note'), ""], mv_rows, t('mv_empty'), num_cols=[3, 4, 5],
-                footer=t('pat_mv_foot', n=detail.movements | length)) }}
+                footer=t('pat_mv_foot', n=detail.movements | length), title=t('mv_h')) }}
 </section>
 <script id="wealth-last-trades" type="application/json">{{ last_trades | tojson }}</script>
 {% include "_wealth_i18n.html" %}
 {{ trade_dialog(t) }}
-<script src="{{ asset('wealth.js') }}"></script>
+<script src="{{ asset('wealth.js') }}" defer></script>
 {% endblock %}

@@ -3,8 +3,8 @@
 <p class="hint">{{ t('fund_corr_none') }}</p>
 {% else %}
 <div class="table-scroll">
-<table class="corr-grid">
-  <thead><tr><th></th>{% for s in corr.symbols %}<th scope="col" title="{{ s | iname }}">{{ s }}</th>{% endfor %}</tr></thead>
+<table class="corr-grid" aria-label="{{ t('fund_corr_title') }}">
+  <thead><tr><th scope="col"></th>{% for s in corr.symbols %}<th scope="col" title="{{ s | iname }}">{{ s }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for row in corr.matrix %}{% set i = loop.index0 %}
   <tr><th scope="row" title="{{ corr.symbols[i] | iname }}">{{ corr.symbols[i] }}</th>
@@ -28,8 +28,8 @@
   {% for r in risk.rows %}{% if r.risk > 0 %}<span class="risk-seg risk-c{{ loop.index0 % 8 }}" style="width: {{ (100 * r.risk / risk_total) | round(2) }}%" title="{{ r.symbol }} : {{ r.risk | pct(1) }}">{% if r.risk / risk_total >= 0.08 %}{{ r.symbol }}{% endif %}</span>{% endif %}{% endfor %}
   </div></div>
 </div>
-<table class="data-table risk-table">
-  <thead><tr><th>{{ t('fund_pcol_instrument') }}</th><th class="num">{{ t('fund_risk_weight') }}</th><th class="num">{{ t('fund_risk_risk') }}</th><th class="num">{{ t('fund_risk_ratio') }}</th></tr></thead>
+<table class="data-table risk-table" aria-label="{{ t('fund_risk_title') }}">
+  <thead><tr><th scope="col">{{ t('fund_pcol_instrument') }}</th><th scope="col" class="num">{{ t('fund_risk_weight') }}</th><th scope="col" class="num">{{ t('fund_risk_risk') }}</th><th scope="col" class="num">{{ t('fund_risk_ratio') }}</th></tr></thead>
   <tbody>
   {% for r in risk.rows %}<tr><td title="{{ r.symbol | iname }}"><span class="risk-key risk-c{{ loop.index0 % 8 }}"></span> {{ r.symbol }}{% if r.side == 'short' %} <span class="hint">({{ t('fund_risk_short') }})</span>{% endif %}</td>
     <td class="num pk-mono">{{ r.weight | pct(1) }}</td><td class="num pk-mono{{ ' neg' if r.risk < 0 else '' }}">{{ r.risk | pct(1) }}</td>
