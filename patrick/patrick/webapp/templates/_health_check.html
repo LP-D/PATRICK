@@ -1,0 +1,2 @@
+{% from "_health_rows.html" import row with context %}
+{% for c in checks %}{{ row(c, strips) }}{% endfor %}

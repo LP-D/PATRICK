@@ -2814,3 +2814,20 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .vocab-body > section, #vocab-body > section { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 
 .fund-verdicts { margin: 12px 0 16px; }
+
+/* Santé : place des disques (AF5), 30 derniers jours de chaque contrôle (AM6), âge des signaux par marché (AF6), remède (AM5). */
+.hl-table th[scope="row"] { text-align: left; font-weight: 500; white-space: normal; }
+.hl-gauge { width: 100%; max-width: 240px; height: 8px; margin: 6px 0 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.hl-gauge > span { display: block; width: var(--w); height: 100%; border-radius: 4px; background: var(--text-3); }
+.hl-gauge.is-warning > span { background: var(--warn); }
+.hl-gauge.is-error > span { background: var(--neg); }
+.hl-strip { display: flex; gap: 1px; width: 120px; height: 12px; margin-top: 8px; }
+.hl-strip > span { flex: 1; border-radius: 1px; background: var(--surface-3); }
+.hl-strip > .is-ok { background: var(--pos); }
+.hl-strip > .is-warning { background: var(--warn); }
+.hl-strip > .is-error { background: var(--neg); }
+.hl-strip > .is-unknown { background: var(--text-3); }
+.hl-age { background: linear-gradient(to top, var(--line-strong) var(--h), transparent var(--h)); }
+.hl-age.is-late { background: linear-gradient(to top, var(--neg-soft) var(--h), transparent var(--h)); }
+.hl-ages { margin-top: 6px; }
+.hl-fix { margin: 6px 0 0; }

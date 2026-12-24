@@ -1,0 +1,74 @@
+{# Une ligne de tableau par contrôle de /sante (`tracking/health.py`). Servi entier par `_health_checks.html`, ou ligne par ligne par
+   `/fragments/health-checks/<contrôle>` (`static/health_checks.js`). `strips` : états des 30 derniers jours (`tracking/health_history.py`). #}
+{% macro gauge(c) %}
+{% if c.gauge %}
+{% set used = c.gauge.total - c.gauge.free %}
+<div class="hl-gauge is-{{ c.status }}" role="img" aria-label="{{ t('hl_gauge_aria', used=used | round(0) | int, total=c.gauge.total | round(0) | int) }}"><span style="--w: {{ (100 * used / (c.gauge.total or 1)) | round(1) }}%"></span></div>
+<div class="hint">{{ t('hl_gauge_total', total=c.gauge.total | round(0) | int) }} · {% for h in c.gauge.holds %}{{ t('hl_hold_' ~ h) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+{% if c.gauge.days is not none %}<div class="hint">{{ t('hl_gauge_days', d=c.gauge.days | round(0) | int) }}</div>{% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro ages(c) %}
+{% if c.ages %}
+{% set names = ['0', '1', '2', '3–5', '6–10', '> 10'] %}
+<details class="hl-ages">
+  <summary>{{ t('hl_ages_title') }}</summary>
+  <div class="table-scroll">
+  <table class="data-table">
+    <caption class="hint">{{ t('hl_ages_caption') }}</caption>
+    <thead><tr><th scope="col">{{ t('hl_ages_market') }}</th>{% for n in names %}<th scope="col" class="n">{{ n }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in c.ages %}{% set top = row.counts | max %}
+      <tr><th scope="row">{{ t('hl_market_' ~ row.market) }}</th>{% for n in row.counts %}<td class="n hl-age{{ ' is-late' if loop.index0 > 2 else '' }}" style="--h: {{ (100 * n / (top or 1)) | round(0) | int }}%">{{ n or '·' }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro strip(days) %}
+{% if days %}
+{% set measured = days | selectattr('status') | list %}
+<div class="hl-strip" role="img" aria-label="{{ t('hl_strip_aria', ok=measured | selectattr('status', 'equalto', 'ok') | list | length, n=measured | length) }}">{% for d in days %}<span class="is-{{ d.status or 'none' }}" title="{{ d.day }} : {{ t('hl_status_' ~ d.status) if d.status else t('hl_strip_none') }}"></span>{% endfor %}</div>
+{% endif %}
+{% endmacro %}
+
+{% macro row(c, strips) %}
+<tr data-status="{{ c.status }}" data-check="{{ c.key }}">
+  <th scope="row">{{ t('hl_' ~ c.key) }}<div class="hint">{{ t('hl_' ~ c.key ~ '_why') }}</div></th>
+  <td><span class="status-badge status-{{ 'pending' if c.status == 'unknown' else c.status }}">{{ t('hl_status_' ~ c.status) }}</span>{{ strip(strips.get(c.key)) }}</td>
+  <td>
+    {% if c.status == 'unknown' and c.detail is string %}<span class="hint">{{ c.detail | tx }}</span>
+    {% elif c.key == 'tasks' %}
+      {% if c.detail %}{% for task in c.detail %}<div class="pk-mono{{ ' hint' if task.followed is defined and not task.followed else '' }}">{{ task.name }} · {{ t('hl_task_last', when=task.last_run, code=task.last_result) }} · {{ t('hl_task_next', when=task.next_run) }}{% if task.followed is defined and not task.followed %} · {{ t('hl_task_unfollowed') }}{% endif %}</div>{% endfor %}
+      {% else %}{{ t('hl_tasks_none') }}{% endif %}
+    {% elif c.key == 'backup' %}{{ t('hl_backup_fact', h=c.value) if c.value is not none else t('hl_backup_none') }}
+    {% elif c.key == 'signals' %}{% if not c.detail %}{{ t('hl_signals_none') }}{% else %}
+      {% if c.detail.late %}{{ t('hl_signals_late', n=c.detail.late, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }} ({{ s.day }}){% if not loop.last %} · {% endif %}{% endfor %}{% if c.detail.late > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
+      {% if c.detail.never %}<div>{{ t('hl_signals_never', n=c.detail.never) }}</div>{% endif %}
+      <div{% if c.detail.late or c.detail.never %} class="hint"{% endif %}>{{ t('hl_signals_fact', day=c.value or '—', n=c.detail.total) }}</div>
+      {% if c.detail.new %}<div class="hint">{{ t('hl_signals_new', n=c.detail.new) }}</div>{% endif %}{% endif %}
+    {% elif c.key == 'champion_models' %}{% if c.value is none %}{{ t('hl_signals_none') }}{% else %}
+      {% if not c.value %}{{ t('hl_champion_models_all', total=c.detail.total) }}
+      {% else %}{{ t('hl_champion_models_fact', n=c.value, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }}{% if not loop.last %} · {% endif %}{% endfor %}{% if c.value > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
+      {% if c.detail.waiting %}<div>{{ t('hl_champion_models_waiting', n=c.detail.waiting) }}</div>{% endif %}
+      {% if c.value or c.detail.waiting %}<div class="hint">{{ t('hl_champion_models_do') }}</div><div class="pk-mono">patrick champions restore-models</div>{% endif %}{% endif %}
+    {% elif c.key == 'live_failures' %}{{ t('hl_live_failures_fact', n=c.value) }}{% for s in c.detail %}<div class="pk-mono">{{ s.series }} · {{ t('hl_lost_models', n=s.n_models) }}</div>{% endfor %}
+    {% elif c.key == 'job_errors' %}{{ t('hl_job_errors_fact', n=c.value) }}
+    {% elif c.key == 'worker' %}{{ t('hl_worker_busy', n=c.detail, m=c.value if c.value is not none else '—') if c.detail else t('hl_worker_idle') }}
+    {% elif c.key == 'pooled' %}{{ t('hl_pooled_fact', d=c.value, n=c.detail.n_tested, s=c.detail.n_significant) if c.value is not none else t('hl_pooled_none') }}
+    {% elif c.key == 'drift' %}{{ t('hl_drift_fact', n=c.value, total=c.detail) }}
+    {% elif c.key == 'disk' %}{{ t('hl_disk_fact', free=c.value, db=c.detail) if c.value is not none else t('hl_disk_absent') }}
+    {% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}<div class="pk-mono hint">{{ c.detail }}</div>
+    {% elif c.key == 'providers' %}{% for p in c.detail %}<div>{{ p.name }} · {{ t('hl_provider_ago', h=p.hours) if p.hours is not none else t('hl_provider_never') }}</div>{% endfor %}
+    {% elif c.key == 'growth' %}{% for g in c.detail %}<div{% if not g.abnormal %} class="hint"{% endif %}>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | round(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | round(2), usual=(g.usual / 1e9) | round(2)) }}{% endif %}</div>{% endfor %}
+      {% if c.status == 'unknown' %}<div class="hint">{{ t('hl_growth_wait') }}</div>{% endif %}
+    {% endif %}
+    {{ gauge(c) }}{{ ages(c) }}
+    {% if c.status in ('error', 'warning') %}<p class="hl-fix">{{ t('hl_' ~ c.key ~ '_fix') }} <a href="{{ remedies[c.key] }}">{{ t('hl_fix_open') }}</a></p>{% endif %}
+  </td>
+</tr>
+{% endmacro %}

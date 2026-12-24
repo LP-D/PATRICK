@@ -1183,6 +1183,17 @@ def write_weekly_report(db_path: str | None = None) -> str | None:
     return str(written) if written is not None else None
 
 
+def refresh_health_state(db_path: str | None = None) -> str | None:
+    """L'état de santé du jour, gardé pour l'historique de /sante et écrit en JSON pour une tâche planifiée (`tracking/health_history.py`)."""
+    from patrick.tracking import health, health_history
+
+    def use(conn) -> str:
+        items = health.checks(conn, db_file=db_path)
+        health_history.record(items, db_path, complete=True)
+        return health.overall(items)
+    return annex_step("état de santé du jour", lambda: _with_base(db_path, use))
+
+
 def refresh_predictions_snapshot(db_path: str | None = None, background: bool = True) -> None:
     """Les signaux sont écrits : recalcule le tableau de /predictions (`webapp/predictions_snapshot.py`) et les autres vues lourdes
     (`webapp/cached_views.py`) maintenant, pour qu'elles soient prêtes à l'ouverture des pages. `background=True` : fil séparé (l'app) ; sinon dans ce processus (tâche de nuit). Une erreur
