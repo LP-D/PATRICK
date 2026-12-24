@@ -333,3 +333,14 @@ def test_negative_cash_does_not_produce_weights_above_one(tmp_path):
     h = pr.resolve_holdings(conn, _provider(series), "real")
     assert h["cash"] < 0 and h["warnings"] == ["negative_cash"]
     assert sum(r["weight"] for r in h["rows"]) == pytest.approx(1.0) and pr.risk_report(h, _provider(series))["warnings"] == ["negative_cash"]
+
+
+def test_ledoit_wolf_is_estimated_once_per_window_whatever_the_number_of_methods(monkeypatch):
+    """OP6 : une seule règle comparée (HRP) lit la covariance ; aucune fenêtre n'est estimée deux fois."""
+    windows = []
+    real = pr._ledoit_wolf
+    monkeypatch.setattr(pr, "_ledoit_wolf", lambda df: windows.append((df.index[0], df.index[-1])) or real(df))
+    series = _prices()
+    holdings = {"source": "t", "total": 1.0, "rows": [{"symbol": s, "weight": 0.25, "is_term_deposit": False} for s in list(series)[:4]]}
+    out = pr.backtest(holdings, series.get, n_boot=5)
+    assert out["available"] and len(windows) == len(set(windows)) == -(-out["n_days"] // out["rebalance_days"])

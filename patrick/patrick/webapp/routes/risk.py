@@ -22,8 +22,7 @@ from patrick.wealth import prices as wealth_prices
 
 CACHE_TTL_S = 90.0
 CACHE_MAX = 64
-_cache: dict[tuple, tuple[float, dict]] = {}          # du plus ancien au plus récent (ordre d'insertion)
-_computed_at: dict[tuple, str] = {}                  # heure de chaque résultat gardé (RA6), effacée avec lui
+_cache: dict[tuple, tuple[float, dict, str]] = {}     # (instant, résultat, heure affichable), du plus ancien au plus récent (ordre d'insertion)
 _inflight: dict[tuple, Future] = {}                   # calculs en cours : une clé demandée deux fois en même temps n'est calculée qu'une fois
 _lock = threading.Lock()
 
@@ -49,11 +48,9 @@ def _cached(key: tuple, fn) -> dict:
         raise
     with _lock:
         _cache.pop(key, None)                         # recalculée : elle redevient la plus récente
-        _cache[key] = (time.monotonic(), value)
-        _computed_at[key] = dt.datetime.now().astimezone().isoformat(timespec="minutes")
+        _cache[key] = (time.monotonic(), value, dt.datetime.now().astimezone().isoformat(timespec="minutes"))
         while len(_cache) > CACHE_MAX:
-            _computed_at.pop(oldest := next(iter(_cache)), None)
-            del _cache[oldest]
+            del _cache[next(iter(_cache))]
         del _inflight[key]
     mine.set_result(value)
     return value
@@ -63,7 +60,7 @@ def _last(key: tuple) -> dict:
     """RA6 : dernier résultat gardé, même périmé, et son heure, sans rien calculer. En mémoire seulement : aucun montant n'est écrit sur disque."""
     with _lock:
         hit = _cache.get(key)
-        return {"result": hit[1] if hit else None, "computed_at": _computed_at.get(key), "fresh": bool(hit) and time.monotonic() - hit[0] < CACHE_TTL_S}
+        return {"result": hit[1] if hit else None, "computed_at": hit[2] if hit else None, "fresh": bool(hit) and time.monotonic() - hit[0] < CACHE_TTL_S}
 
 
 PROVIDER_TTL_S = 300.0
@@ -107,7 +104,7 @@ def _factors(holdings: dict, prices) -> dict:
 def _recent_bars(symbol: str):
     """Séances récentes avec volume, sans rien écrire en base. Une panne du fournisseur rend None : « non mesurable »."""
     from patrick.fund.prices import download_bars
-    return download_bars(symbol, (dt.date.today() - dt.timedelta(days=60)).isoformat())[0]
+    return download_bars(symbol, (dt.datetime.now().astimezone().date() - dt.timedelta(days=60)).isoformat())[0]
 
 
 def _liquidity(holdings: dict, prices) -> dict:

@@ -191,12 +191,6 @@ def test_the_last_report_is_served_with_its_date_even_when_expired(client, monke
     assert not old["fresh"] and old["result"] == now and c.get("/api/risque/report/last?lookback=400").json()["result"] is None
 
 
-def test_the_time_of_a_dropped_result_is_dropped_too(cache):
-    for i in range(risk_routes.CACHE_MAX + 5):
-        risk_routes._cached(("k", i), lambda: {})
-    assert set(risk_routes._computed_at) == set(risk_routes._cache)
-
-
 def test_models_and_factors_api(client):
     c, _ = client
     d = c.get("/api/risque/models").json()
@@ -207,6 +201,7 @@ def test_models_and_factors_api(client):
 
 def test_liquidity_api_reads_volumes_without_touching_the_database(client, monkeypatch):
     import pandas as pd
+
     from patrick.fund import prices as fund_prices
     c, acc = client
     before = _movement_count(acc)
