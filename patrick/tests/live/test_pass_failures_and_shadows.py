@@ -271,7 +271,9 @@ def test_losing_the_order_of_the_pass_is_reported_like_any_failed_step(tmp_path,
     monkeypatch.setattr(trackdb, "connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("illisible")))
     candidates = [_cand("AAA")]
     assert refresh.order_stalest_first(candidates, "x.db") == candidates and refresh.split_for_funds(candidates, "x.db") == ([], candidates)
-    assert [m.split(" : ")[0] for m in caplog.messages] == ["ÉTAPE EN ÉCHEC step=ordre de passage", "ÉTAPE EN ÉCHEC step=modèles utiles aux fonds"]
+    # le recalcul d'une vue, lancé en tâche de fond par un autre test, peut écrire sa propre erreur au même moment
+    steps = [m.split(" : ")[0] for m in caplog.messages if m.startswith("ÉTAPE EN ÉCHEC")]
+    assert steps == ["ÉTAPE EN ÉCHEC step=ordre de passage", "ÉTAPE EN ÉCHEC step=modèles utiles aux fonds"]
 
 
 def test_an_unexpected_failure_of_the_upkeep_never_stops_the_pass(world, monkeypatch, caplog):

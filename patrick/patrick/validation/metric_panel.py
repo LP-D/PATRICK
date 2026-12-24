@@ -134,11 +134,6 @@ def keys_for(kind: str | None) -> tuple[str, ...]:
     return VALUE_PANEL_KEYS if kind == "value" else PANEL_KEYS
 
 
-def panel_for(metrics: dict | None, kind: str | None) -> dict[str, float | None]:
-    """Le panneau qui convient au genre du modèle (`keys_for`)."""
-    return value_panel(metrics) if kind == "value" else panel(metrics)
-
-
 def has_any(p: dict | None) -> bool:
     return bool(p) and any(v is not None for v in p.values())
 

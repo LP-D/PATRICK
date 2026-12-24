@@ -5,7 +5,9 @@ XGBoost exige que les étiquettes d'entraînement soient exactement 0..K-1 (`Inv
 chaque mois : la classe « baisse faible » y est vide) : le run entier plantait, y compris dans les pilotes de sélection de variables.
 
 Ici les étiquettes sont encodées avant l'ajustement et décodées à la prédiction ; `classes_` redonne les étiquettes d'origine, dans l'ordre
-des colonnes de `predict_proba`, comme le font les autres algorithmes (LightGBM, RandomForest, CatBoost)."""
+des colonnes de `predict_proba`, comme le font les autres algorithmes (LightGBM, RandomForest, CatBoost).
+
+Avec deux classes seulement, XGBoost ne transmet pas leur nombre à `multi:softprob`, qui refuse alors l'ajustement : il est donné ici."""
 from __future__ import annotations
 
 import numpy as np
@@ -15,6 +17,13 @@ from xgboost import XGBClassifier
 class AnyLabelXGBClassifier(XGBClassifier):
     _label_classes = None
     _fitting = False
+    _two_classes = False
+
+    def get_xgb_params(self) -> dict:
+        params = super().get_xgb_params()
+        if self._two_classes and str(params.get("objective")).startswith("multi:"):
+            params["num_class"] = 2
+        return params
 
     @property
     def classes_(self) -> np.ndarray:
@@ -27,12 +36,16 @@ class AnyLabelXGBClassifier(XGBClassifier):
         self._label_classes = np.unique(y)
         encoded = np.searchsorted(self._label_classes, y)
         self._fitting = True                      # XGBoost vérifie ses propres `classes_` (0..K-1) pendant l'ajustement
+        self._two_classes = len(self._label_classes) == 2
         try:
             super().fit(X, encoded, **kwargs)
         finally:
-            self._fitting = False
+            self._fitting = self._two_classes = False
         return self
 
     def predict(self, X, **kwargs):
-        encoded = np.asarray(super().predict(X, **kwargs)).astype(int).ravel()
+        encoded = np.asarray(super().predict(X, **kwargs)).astype(int)
+        if encoded.ndim == 2 and encoded.shape[1] == 2:          # deux classes : XGBoost rend une colonne 0/1 par classe
+            encoded = encoded.argmax(axis=1)
+        encoded = encoded.ravel()
         return self._label_classes[encoded]

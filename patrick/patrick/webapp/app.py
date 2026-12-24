@@ -2092,19 +2092,6 @@ def analysis_page(request: Request):
         request, "analysis.html", {"a": snap.value, **_view_context((cached_views.ANALYSIS_USAGE, None, snap)), **_i18n_context(request)})
 
 
-def _asset_group_view(group_key: str) -> list[dict]:
-    """Per-asset panel skeleton for `/commodities`/`/macro`: symbol/label
-    from `DEFAULT_TARGET_GROUPS` (same source `/universe` reads) plus a
-    DOM-safe `slug` for the panel's `id` -- reuses `forms.slug_target`
-    rather than a second slugifier, since it already turns e.g. `GC=F` or
-    `^VIX`-shaped symbols into a valid id for exactly this kind of use
-    (run output dirs today, a DOM id here)."""
-    return [
-        {"symbol": sym, "label": label, "slug": forms.slug_target(sym)}
-        for sym, label in D.DEFAULT_TARGET_GROUPS[group_key]
-    ]
-
-
 def _alpha_run_labels(conn) -> list[tuple[str, str, str | None]]:
     """(étiquette de run, actif, benchmark) de chaque modèle alpha en base."""
     from patrick.config.target_label import split_run_label
@@ -2376,6 +2363,7 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                     "direction": pred["direction"] if pred else None,
                     "signal": signal,
                     "confidence": pred["confidence"] if pred else None,
+                    "reliability": pred.get("reliability") if pred else None,
                     "ts": pred["ts"] if pred else None,
                     "split": pred["split"] if pred else None,
                     "market_closed": market_closed,

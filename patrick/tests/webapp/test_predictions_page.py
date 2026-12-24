@@ -8,7 +8,7 @@ from __future__ import annotations
 from page_support import FullPageClient as TestClient
 
 from patrick.config import defaults as D
-from patrick.tracking import db
+from patrick.tracking import db, history
 from patrick.webapp.app import app
 
 
@@ -307,3 +307,11 @@ def test_a_sharp_cell_keeps_its_class_and_shows_no_icon(tmp_path, monkeypatch):
     conn.close()
     text = TestClient(app).get("/predictions").text
     assert "Hausse forte" in text and 'class="pred-extra"' not in text and "hausse seule" in text
+
+
+def test_the_bubble_tells_how_reliable_the_probability_was_on_the_holdout(tmp_path, monkeypatch):
+    """La mesure était calculée (`latest_predictions_matrix`) mais jamais transmise à la case : la ligne ne s'affichait pas."""
+    _seed_resolved_live(tmp_path, monkeypatch)
+    monkeypatch.setattr(history, "holdout_brier_skill", lambda conn, ids: {i: {"skill": 0.042, "n": 120} for i in ids})
+    html = TestClient(app).get("/predictions").text
+    assert "Fiabilité de P(hausse)" in html and "Brier skill au holdout (120 lignes)" in html

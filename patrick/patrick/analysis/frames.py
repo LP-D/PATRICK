@@ -52,12 +52,6 @@ class Frame:
         """Lignes d'un échantillon affiché (`test` regroupe `test` et `test_path`)."""
         return self.df[self.df["split_name"] == split]
 
-    @property
-    def eval_df(self) -> pd.DataFrame:
-        """Prédictions évaluables : test et holdout, avec classe réelle connue (le live en attente en est exclu)."""
-        d = self.df
-        return d[d["split_name"].isin(["test", "holdout"]) & d["yt"].notna()]
-
 
 # ------------------------------------------------------------------------------------------------------------- base
 def best_trial(conn: sqlite3.Connection, run_id: str) -> dict | None:

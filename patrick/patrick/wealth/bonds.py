@@ -151,20 +151,6 @@ def rate_exposure(rows: list[dict], total: float, day) -> dict | None:
     return out
 
 
-def model_clean_price(rate: float | None, maturity, trade_day, trade_price: float, day) -> tuple[float, float | None]:
-    """(clean price on `day`, yield) at the constant yield of the last trade.
-    Without a coupon there is no yield: the trade price is kept."""
-    if pd.Timestamp(day) >= pd.Timestamp(maturity):
-        return 1.0, None
-    if rate is None:
-        return trade_price, None
-    try:
-        y = yield_to_maturity(rate, maturity, trade_day, trade_price)
-    except BondError:
-        return trade_price, None
-    return clean_price(rate, maturity, max(pd.Timestamp(day), pd.Timestamp(trade_day)), y), y
-
-
 # ------------------------------------------------------------------ import helpers
 
 def looks_like_bond(asset_class: str | None, *texts: str | None) -> bool:
