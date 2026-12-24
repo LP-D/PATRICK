@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.analysis import portfolio_risk as pr
-from patrick.analysis import risk_factors, risk_models
+from patrick.analysis import risk_compare, risk_factors, risk_models
 from patrick.analysis.stats_core import jsonable
 from patrick.tracking import db as trackdb
 from patrick.wealth import prices as wealth_prices
@@ -115,6 +115,26 @@ def _liquidity(holdings: dict, prices) -> dict:
     return jsonable(risk_factors.liquidity(rows, prices, _recent_bars))
 
 
+def _side(conn, prices, source: str) -> dict:
+    """Un des deux portefeuilles comparés : `fund:<identifiant>` pour un fonds, sinon une source du patrimoine."""
+    if source.startswith("fund:"):
+        from patrick.fund import service, store
+        strategy = next((s for s in store.list_strategies(conn) if s["strategy_id"] == source[5:]), None)
+        if strategy is None:
+            raise HTTPException(status_code=404, detail="Fonds inconnu")
+        return {"label": source, "weights": risk_compare.fund_weights(service.strategy_snapshot(conn, strategy))}
+    return {"label": source, "weights": pr.risky_weights(pr.resolve_holdings(conn, prices, source))}
+
+
+def _compare(a: str, b: str, lookback: int) -> dict:
+    conn = trackdb.connect()
+    try:
+        prices = _shared_provider()
+        return risk_compare.compare(_side(conn, prices, a), _side(conn, prices, b), prices, lookback)
+    finally:
+        conn.close()
+
+
 def register(app: FastAPI, templates, context) -> None:
     @app.get("/risque")
     def risk_page(request: Request):
@@ -151,6 +171,19 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/api/risque/liquidity")
     async def risk_liquidity(source: str = "real"):
         return JSONResponse(await run_in_threadpool(_cached, ("liquidity", source), lambda: _with_holdings(source, _liquidity)))
+
+    @app.get("/api/risque/funds")
+    def risk_funds():
+        from patrick.fund import store
+        conn = trackdb.connect()
+        try:
+            return JSONResponse([{"value": f"fund:{s['strategy_id']}", "name": s["name"]} for s in store.list_strategies(conn)])
+        finally:
+            conn.close()
+
+    @app.get("/api/risque/compare")
+    async def risk_compare_api(a: str, b: str, lookback: Annotated[int, Query(ge=60, le=5000)] = 504):
+        return JSONResponse(await run_in_threadpool(_cached, ("compare", a, b, lookback), lambda: _compare(a, b, lookback)))
 
     @app.get("/api/risque/backtest")
     async def risk_backtest(source: str = "real", lookback: Annotated[int, Query(ge=60, le=1000)] = 252, rebalance: Annotated[int, Query(ge=1, le=252)] = 21,

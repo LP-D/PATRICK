@@ -8,7 +8,7 @@
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
     var COLORS = ["var(--ra-c1)", "var(--ra-c2)", "var(--ra-c3)", "var(--ra-c4)", "var(--ra-c5)", "var(--ra-c6)", "var(--ra-c7)", "var(--ra-c8)"];
     var METHODS = ["equal", "inv_vol", "hrp", "current"];
-    var st = { source: "real", lookback: 504, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], report: null, bt_data: null };
+    var st = { source: "real", lookback: 504, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], funds: [], cmp: { a: "real", b: "fictive" }, report: null, bt_data: null };
     var seq = { report: 0, bt: 0, gap: 0 };
 
     function eur(v) { return isNum(v) ? int(v) + " €" : "—"; }
@@ -45,10 +45,12 @@
     }
 
     // ------------------------------------------------------------------------------------------ contrôles
+    function accountOptions() {
+        return [{ value: "real", label: T("rk_src_real") }, { value: "fictive", label: T("rk_src_fictive") }].concat(st.sources.map(function (a) { return { value: a.account_id, label: a.name + " (" + a.kind + (a.mode === "fictive" ? ", " + T("rk_fictive") : "") + ")" }; }));
+    }
     function controls() {
         var c = box("rk-controls");
-        var opts = [{ value: "real", label: T("rk_src_real") }, { value: "fictive", label: T("rk_src_fictive") }].concat(st.sources.map(function (a) { return { value: a.account_id, label: a.name + " (" + a.kind + (a.mode === "fictive" ? ", fictif" : "") + ")" }; }));
-        c.appendChild(PK.select(opts, st.source, function (v) { st.source = v; reload(); }, T("rk_f_source")));
+        c.appendChild(PK.select(accountOptions(), st.source, function (v) { st.source = v; reload(); }, T("rk_f_source")));
         c.appendChild(PK.select([252, 504, 756, 1008, 0].map(function (n) { return { value: n, label: n ? T("rk_lb_n", { n: n }) : T("rk_lb_all") }; }), st.lookback, function (v) { st.lookback = +v; loadReport(); }, T("rk_f_lookback")));
     }
     function numInput(label, value, min, max, step, onChange) {
@@ -361,6 +363,39 @@
         host.appendChild(PK.note(T("rk_liq_hint")));
     }
 
+    // IM11 : deux comptes ou deux fonds, mesurés sur les mêmes jours. Calculé sur demande : lire un fonds prend quelques secondes.
+    function cmpOptions() { return accountOptions().concat(st.funds.map(function (f) { return { value: f.value, label: T("rk_cmp_fund", { n: f.name }) }; })); }
+    function cmpControls() {
+        var c = box("rk-cmp-controls"), opts = cmpOptions();
+        ["a", "b"].forEach(function (k) { c.appendChild(PK.select(opts, st.cmp[k], function (v) { st.cmp[k] = v; }, T("rk_cmp_" + k))); });
+        var b = h("button", { type: "button", class: "btn-secondary", text: T("rk_cmp_run") });
+        b.addEventListener("click", function () { loadBlock("cmp", "/api/risque/compare", { a: st.cmp.a, b: st.cmp.b, lookback: st.lookback || 5000 }, ["rk-cmp"], renderCompare); });
+        c.appendChild(b);
+    }
+    function renderCompare(d) {
+        var host = document.getElementById("rk-cmp"), ex = excludedNote(d.excluded);
+        if (ex) host.appendChild(ex);
+        if (!d.available) {
+            host.appendChild(PK.empty(T("rk_cmp_" + d.reason, { n: int(d.n) })));
+            var cut = commonNote(d.common);
+            if (cut) host.appendChild(cut);
+            return;
+        }
+        var names = d.sides.map(function (s) { return (cmpOptions().filter(function (o) { return o.value === s.label; })[0] || { label: s.label }).label; });
+        host.appendChild(PK.info(T("rk_cmp_head", { n: int(d.n), a: d.start, b: d.end, c: num(d.correlation, 2), g: pct(d.gap_vol, 1) })));
+        function row(label, f) { return [label].concat(d.sides.map(f)); }
+        var rows = [row(T("rk_cmp_gross"), function (s) { return pct(s.gross, 0) + (s.net < s.gross - 1e-9 ? " (" + T("rk_cmp_net", { n: spct(s.net, 0) }) + ")" : ""); }), row(T("rk_cmp_lines"), function (s) { return int(s.n_lines); }),
+            row(T("rk_c_cover"), function (s) { return pct(s.coverage, 0); }), row(T("rk_k_vol"), function (s) { return pct(s.vol, 1); }), row(T("rk_k_var"), function (s) { return pct(s.var, 2); }),
+            row(T("rk_cmp_es"), function (s) { return pct(s.es, 2); }), row(T("rk_k_dd"), function (s) { return pct(s.max_dd, 1); }), row(T("rk_cmp_worst"), function (s) { return spct(s.worst_day, 1); }),
+            row(T("rk_cmp_bets"), function (s) { return s.bets ? num(s.bets.diversification, 1) : "—"; })]
+            .concat(Object.keys(d.sides[0].stress).map(function (k) { return row(T("rk_w_" + k), function (s) { return isNum(s.stress[k]) ? spct(s.stress[k], 1) : T("rk_insufficient"); }); }));
+        host.appendChild(table(T("rk_s_cmp"), [T("rk_cmp_measure")].concat(names), rows, { num: [1, 2] }));
+        host.appendChild(h("h3", { text: T("rk_cmp_gaps") }));
+        host.appendChild(table(T("rk_cmp_gaps"), [T("rk_c_symbol")].concat(names, [T("rk_c_gap")]), d.lines.slice(0, 12).map(function (l) { return [PK.inst(l.symbol), pct(l.a, 1), pct(l.b, 1), (l.a > l.b ? "+" : "") + num((l.a - l.b) * 100, 1)]; }), { num: [1, 2, 3] }));
+        if (d.lines.length > 12) host.appendChild(PK.info(T("rk_cmp_more", { n: d.lines.length - 12 })));
+        host.appendChild(PK.note(T("rk_cmp_hint")));
+    }
+
     // ------------------------------------------------------------------------------------ simulation
     function renderBacktest(d) {
         st.bt_data = d;
@@ -452,7 +487,8 @@
         LATE.forEach(loading);
         loadReport().then(function () { if (n === seq.all) loadLate(); });
     }
-    btControls(); gapControls();
-    PK.fetchJSON("/api/risque/sources").then(function (s) { st.sources = s; controls(); }).catch(function () { /* la liste des comptes est facultative */ });
+    btControls(); gapControls(); cmpControls();
+    PK.fetchJSON("/api/risque/sources").then(function (s) { st.sources = s; controls(); cmpControls(); }).catch(function () { /* la liste des comptes est facultative */ });
+    PK.fetchJSON("/api/risque/funds").then(function (f) { st.funds = f; cmpControls(); }).catch(function () { /* sans fonds, la comparaison garde les comptes */ });
     reload();
 })();
