@@ -30,10 +30,10 @@
     }
     function matrix(d) {
         var m = d.matrix, host = PK.clear(document.getElementById("av-matrix"));
-        host.appendChild(PK.heat(m.rows.map(function (r) { return PK.inst(r.target); }), m.families.map(function (f) { return T("ra_fam_" + f); }), function (r, c) {
+        host.appendChild(titled(T("av_s_matrix"), PK.heat(m.rows.map(function (r) { return PK.inst(r.target); }), m.families.map(function (f) { return T("ra_fam_" + f); }), function (r, c) {
             var v = m.rows[r].shares[m.families[c]] || 0;
             return { text: v >= 0.005 ? pct(v, 0) : "", intensity: Math.min(1, v * 2.5), base: "var(--brand)", href: "/targets/" + encodeURIComponent(m.rows[r].target) };
-        }, { corner: T("av_m_corner") }));
+        }, { corner: T("av_m_corner") })));
         host.appendChild(PK.note(T("av_m_hint")));
     }
 

@@ -27,7 +27,7 @@ _FORMULAS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p + "$"), k) f
     (r"_mx_night_share_(?P<w>\d+)d", "nightshare"), (r"_mx_tug_(?P<w>\d+)d", "tug"), (r"_mx_amihud_(?P<w>\d+)d", "amihud"),
     (r"_mx_dispersion_(?P<w>\d+)d(_z)?", "dispersion"), (r"_mx_meancorr_(?P<w>\d+)d(_z)?", "meancorr"), (r"_mx_varprem(_log|_z)?", "varprem"),
     (r"_mx_wav_\w+", "wavelet"),
-    (r"_ret_(?P<w>\d+)d", "ret"), (r"_zscore_(?P<w>\d+)d", "zscore"), (r"_vs_ma(?P<w>\d+)", "vsma"), (r"_rsi_(?P<w>\d+)d", "rsi"),
+    (r"_ret_1d", "ret1"), (r"_ret_(?P<w>\d+)d", "ret"), (r"_zscore_(?P<w>\d+)d", "zscore"), (r"_vs_ma(?P<w>\d+)", "vsma"), (r"_rsi_(?P<w>\d+)d", "rsi"),
     (r"_vol_(?P<w>\d+)d", "vol"), (r"_lag(?P<w>\d+)", "lag"), (r"_level", "level"), (r"_hurst_(?P<w>\d+)d", "hurst"),
     (r"_semivar_(?P<w>\d+)d", "semivar"), (r"_skew_(?P<w>\d+)d", "skew"), (r"_(pk|gk|rs|yz)_(?P<w>\d+)d", "ohlcvol"),
     (r"_particle_vol", "particle"), (r"_(egarch|gjr|aparch|har)_vol", "volmodel"), (r"_kalman\w*", "kalman"), (r"_hmm\w*", "hmm"),

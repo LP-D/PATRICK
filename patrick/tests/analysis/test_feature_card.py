@@ -29,6 +29,7 @@ def test_names_are_read_back_into_series_formula_and_window():
     assert _formula("IDX_GSPC_ret_5d") == [("IDX_GSPC", "ret", 5)]
     assert _formula("DX_Y.NYB_vs_ma20__zrel__DGS10_lag5") == [("DX_Y.NYB", "vsma", 20), ("DGS10", "lag", 5)]
     assert _formula("IDX_GSPC_mx_varprem_z") == [("IDX_GSPC", "varprem", None)]
+    assert _formula("CL_ret_1d") == [("CL", "ret1", None)] and _formula("CL_mx_night_ret_1d") == [("CL", "night", 1)]
     assert _formula("NFCI") == [("NFCI", "raw", None)] and _formula("DX_Y.NYB") == [("DX_Y.NYB", "raw", None)]
     assert _formula("SOL_USD_cctx_BTC_USD_beta_22d")[0][1] == "unknown"             # une variable sans formule le dit
 

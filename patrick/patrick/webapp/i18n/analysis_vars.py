@@ -62,6 +62,7 @@ VARS_STRINGS: dict[str, dict[str, str]] = {
     "av_card_runs": _s("Runs qui ont retenu {f}", "Runs that kept {f}"),
     "av_s_series_caption": _s("Séries d'entrée, par poids de sélection", "Input series, by selection weight"),
     "av_f_raw": _s("la série elle-même", "the series itself"),
+    "av_f_ret1": _s("rendement du jour : cours / cours de la veille - 1", "daily return: price / previous session's price - 1"),
     "av_f_ret": _s("rendement sur {w} séances : cours du jour / cours d'il y a {w} séances - 1", "return over {w} sessions: today's price / price {w} sessions ago - 1"),
     "av_f_mom121": _s("rendement sur 12 mois, dernier mois exclu", "12-month return, last month excluded"),
     "av_f_zscore": _s("écart à la moyenne des {w} dernières séances, en écarts-types", "distance to the mean of the last {w} sessions, in standard deviations"),
