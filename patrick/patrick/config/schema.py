@@ -387,9 +387,33 @@ class DeepConfig(BaseModel):
     threads: int = Field(D.DEFAULT_DEEP["threads"], ge=1, le=64)
 
 
+class ModelOptions(BaseModel):
+    """Options d'ajustement (`models/fit_options.py`), désactivées par défaut et non mesurées en grand : aucune n'est posée d'office sur un run
+    neuf. Seules les options activées sont enregistrées : un champ ajouté plus tard ne change pas l'identité d'un run qui en utilise une autre."""
+    # AM31 : arbres boostés, arrêt après N arbres sans progrès sur la fin du train, séparée du reste par un horizon. 0 = nombre d'arbres fixe.
+    early_stopping_rounds: int = Field(0, ge=0, le=500)
+    early_stopping_fraction: float = Field(0.15, ge=0.05, le=0.4)
+    # AM31, réseaux : leur validation interne suit l'entraînement sans trou, les étiquettes se recouvrent sur un horizon. Vrai = trou d'un horizon.
+    deep_purged_validation: bool = False
+    # AM29 : demi-vie (en lignes d'entraînement) du poids des observations. 0 = toutes les années pèsent autant.
+    recency_half_life: int = Field(0, ge=0, le=10000)
+    # LightGBM ignore `subsample` tant que `subsample_freq` vaut 0 : le tirage de lignes demandé (0,8) n'a jamais eu lieu. 1 = à chaque arbre.
+    lgbm_subsample_freq: int = Field(0, ge=0, le=50)
+    # AM30 : signes économiques imposés (`models/monotone.py`), objectif « valeur exacte » seulement.
+    monotone: bool = False
+    # QT37 : poids du coût d'une erreur de direction dans la perte de XGBoost (`models/cost_loss.py`). 0 = perte d'origine.
+    cost_loss: float = Field(0.0, ge=0.0, le=20.0)
+
+    @model_serializer(mode="wrap")
+    def _only_active(self, handler):
+        data = handler(self)
+        return {k: v for k, v in data.items() if v != type(self).model_fields[k].default} if isinstance(data, dict) else data
+
+
 class ModelsConfig(BaseModel):
     algos: list[str] = Field(default_factory=lambda: list(D.DEFAULT_ML_ALGOS))
     deep: DeepConfig | None = None
+    options: ModelOptions | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_deep(self, handler):
@@ -398,6 +422,8 @@ class ModelsConfig(BaseModel):
         data = handler(self)
         if isinstance(data, dict) and data.get("deep") is None:
             data.pop("deep", None)
+        if isinstance(data, dict) and not data.get("options"):
+            data.pop("options", None)                   # aucune option active : même JSON et même hachage qu'avant le champ
         if isinstance(data, dict) and not data.get("stacking"):
             data.pop("stacking_n_models", None)         # sans empilement, le nombre de modèles n'existe pas : même JSON qu'avant le champ
         if isinstance(data, dict) and not data.get("calibration_min_class_rows"):
@@ -594,6 +620,24 @@ class RunConfig(BaseModel):
             raise ValueError("l'objectif « valeur exacte » se valide en walk-forward (pas en CPCV)")
         if self.models.stacking:
             raise ValueError("l'empilement n'existe pas pour l'objectif « valeur exacte » (méta-classifieur)")
+        return self
+
+    @model_validator(mode="after")
+    def _check_model_options(self):
+        """L'arrêt anticipé et la pondération récente lisent l'ordre des dates : un sur-échantillonneur ajoute des lignes sans date à la fin."""
+        options = self.models.options
+        if options is None:
+            return self
+        if options == ModelOptions():
+            self.models.options = None
+            return self
+        if (options.early_stopping_rounds or options.recency_half_life) and any(name != "none" for name in self.sampler.candidates):
+            raise ValueError("l'arrêt anticipé et la pondération récente exigent le sampler « none » : un sur-échantillonneur ajoute des lignes sans date")
+        if options.recency_half_life and any(a in D.ALL_DL_ALGOS for a in self.models.algos):
+            raise ValueError("la pondération récente n'est pas branchée sur les réseaux de neurones")
+        if options.monotone and self.objective.task != "value":
+            raise ValueError("les signes imposés aux arbres n'existent que pour l'objectif « valeur exacte » : sur quatre classes, la contrainte "
+                             "porterait sur chaque classe séparément et ne dirait rien de la hausse")
         return self
 
     @model_validator(mode="after")

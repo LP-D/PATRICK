@@ -78,10 +78,38 @@ def test_value_pipeline_runs_end_to_end_with_its_own_label_and_metrics(tmp_path,
     targets = {r[0] for r in conn.execute("SELECT DISTINCT target FROM run")}
     champion = conn.execute("SELECT target FROM champion").fetchall()
     holdout_ic = conn.execute("SELECT COUNT(*) FROM fold_metric WHERE split = 'holdout' AND metric = 'IC'").fetchone()[0]
+    kept, rows = conn.execute("SELECT COUNT(y_value), COUNT(*) FROM prediction WHERE split = 'holdout'").fetchone()
+    crps = dict(conn.execute("SELECT metric, value FROM fold_metric WHERE split = 'holdout' AND metric LIKE 'CRPS%'").fetchall())
     conn.close()
+    assert rows > 0 and kept == rows                             # la valeur prévue est gardée au contrôle final : son CRPS (QT15) se calcule
+    assert 0 < crps["CRPS"] < 2 * crps["CRPS_ref"]
     assert targets == {"^TEST__val"}                              # sa propre catégorie : jamais mêlée aux modèles de direction
     assert champion and all(t == "^TEST__val" for (t,) in champion)
     assert holdout_ic >= 1
+
+
+def test_a_duel_replays_each_side_with_its_own_model_options(tmp_path, monkeypatch):
+    """Le champion est rejoué dans le processus du run challenger : les options de l'un ne doivent jamais passer à l'autre."""
+    monkeypatch.setattr(engine_module, "ingest", lambda *a, **k: _raw())
+    db, store = str(tmp_path / "patrick.db"), DataStore(root=str(tmp_path / "store"))
+    plain = _config(tmp_path, algos=("LightGBM",))
+    plain.tuning.enabled = False
+    engine_module.run_pipeline(plain, store=store, db_path=db)
+    seen = []
+    original = engine_module._fit_eval_full
+
+    def spy(*args, **kwargs):
+        if kwargs.get("extras") is not None:                      # seul le contrôle final demande la valeur prévue
+            seen.append(kwargs.get("options"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(engine_module, "_fit_eval_full", spy)
+    data = json.loads(plain.model_dump_json())
+    data["name"], data["models"]["options"] = "with_options", {"early_stopping_rounds": 10, "lgbm_subsample_freq": 1}
+    result = engine_module.run_pipeline(RunConfig.model_validate(data), store=store, db_path=db)
+    assert None in seen and {"early_stopping_rounds": 10, "lgbm_subsample_freq": 1, "gap": 5} in seen
+    model = joblib.load(result["model_path"])["model"].model_
+    assert type(model).__name__ == "LGBMRegressor" and model.get_params()["subsample_freq"] == 1
 
 
 def test_value_pipeline_trains_a_deep_regressor(tmp_path, monkeypatch):

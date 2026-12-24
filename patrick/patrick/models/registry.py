@@ -10,6 +10,7 @@ from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from patrick.config import defaults as D
 from patrick.models import linear as linear_module
 from patrick.models import stacking as stacking_module
+from patrick.models.fit_options import apply_options
 from patrick.models.xgb_labels import AnyLabelXGBClassifier
 
 ML_ALGOS = ("XGBoost", "LightGBM", "RandomForest", "GradientBoosting", "CatBoost")
@@ -76,7 +77,10 @@ def set_temporal_bags(n_bags: int | None) -> None:
 def get_classifier(algo: str, seed: int = 42, **overrides):
     bags = overrides.pop("temporal_bags", None)
     n_bags = int(bags if bags is not None else _BAGS_ACTIVE.get("n", 1))
+    options = overrides.pop("options", None) or {}          # options d'ajustement du run (`models/fit_options.py`), toujours explicites
     if n_bags > 1 and algo != STACK_ALGO and algo not in DL_ALGOS:
+        if options:
+            overrides["options"] = options
         from patrick.models.temporal_bagging import TemporalBaggingClassifier
         return TemporalBaggingClassifier(algo, n_bags=n_bags, seed=seed, params=overrides)
     deep = overrides.pop("deep", None)          # réglages neuronaux explicites : ignorés des algorithmes à arbres
@@ -85,7 +89,21 @@ def get_classifier(algo: str, seed: int = 42, **overrides):
         return stacking_module.build_stacking(seed=seed, **{**_STACK_ACTIVE, **(stack or {}), **overrides})
     if algo in DL_ALGOS:
         from patrick.models.deep import build_deep_classifier
-        return build_deep_classifier(algo, seed=seed, **{**_DEEP_ACTIVE, **(deep or {}), **overrides})
+        gap = {"val_gap": int(options["gap"])} if options.get("deep_purged_validation") else {}
+        return build_deep_classifier(algo, seed=seed, **{**_DEEP_ACTIVE, **(deep or {}), **gap, **overrides})
+    if options:
+        return apply_options(algo, _plain_classifier(algo, seed, _with_model_params(algo, options, overrides)), options)
+    return _plain_classifier(algo, seed, overrides)
+
+
+def _with_model_params(algo: str, options: dict, overrides: dict) -> dict:
+    """`overrides` plus les options qui sont des paramètres du modèle lui-même."""
+    if algo == "LightGBM" and options.get("lgbm_subsample_freq"):
+        return {"subsample_freq": int(options["lgbm_subsample_freq"]), **overrides}
+    return overrides
+
+
+def _plain_classifier(algo: str, seed: int, overrides: dict):
     if algo == linear_module.ORDINAL_ALGO:
         return linear_module.build_ordinal(seed=seed, **overrides)
     if algo in LINEAR_ALGOS:

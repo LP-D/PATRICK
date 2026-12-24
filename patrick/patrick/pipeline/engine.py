@@ -95,6 +95,7 @@ from patrick.models import calibration as calibration_lib
 from patrick.models import deep as deep_module
 from patrick.models import registry
 from patrick.models import value as value_lib
+from patrick.models.fit_options import fit_options, recency_weights
 from patrick.models.registry import get_classifier
 from patrick.models.sequential_forest import SequentialBootstrapRandomForestClassifier
 from patrick.models.uniqueness import (
@@ -140,6 +141,7 @@ from patrick.tracking import kpi_summary as trackkpi
 from patrick.tracking import phase_timing_log
 from patrick.tracking import stats as trackstats
 from patrick.tracking.export import export_best_model
+from patrick.tuning.bounds import bounds_note
 from patrick.tuning.optuna_runner import (
     InnerCVInfeasible,
     init_storage,
@@ -1131,9 +1133,12 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
                    uniqueness_weights_enabled: bool = True, calibration_method: str = "isotonic",
                    calibration_gap: int = 0, value: ValueData | None = None, calibration_min_class_rows: int = 0,
                    metric_digits: int | None = 4, return_proba: bool = False, deep_skip_context_rows: bool = False,
-                   **algo_overrides):
+                   extras: dict | None = None, **algo_overrides):
     """Returns (metrics_dict, y_pred, predicted_confidence, p_up), plus the (n, 4) class probabilities in class order 0..3 (or
     None) when `return_proba` (I3, `prediction.p_cls0..3`).
+
+    `extras` : dictionnaire que l'appelant fournit pour recevoir ce qui n'entre pas dans le tuple ; un modèle de valeur exacte y met
+    `r_hat` (rendements prévus des lignes de test) et `residuals` (ses erreurs hors échantillon).
 
     `metric_digits` (A11) : décimales des mesures, `config.validation.metric_digits` (4 pour un run enregistré, aucun arrondi pour un
     run neuf). Paramètre explicite : il passe aux processus de calcul parallèle avec le reste de `fit_kwargs`.
@@ -1181,7 +1186,7 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
     if value is not None:
         algo_overrides = {k: v for k, v in algo_overrides.items() if k != "temporal_bags"}     # I46 : classifieurs seulement
         return _fit_eval_value(X_tr, y_tr, X_te, y_te, value, algo, seed,
-                               sample_weight if apply_uniqueness else None, algo_overrides, metric_digits, return_proba)
+                               sample_weight if apply_uniqueness else None, algo_overrides, metric_digits, return_proba, extras)
     resample = safe_resample
     if algo == registry.STACK_ALGO:
         # « Stacking » coupe l'entraînement par le temps et rééchantillonne lui-même ses lignes d'ajustement : un rééchantillonnage en
@@ -1228,8 +1233,10 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
         Xr, yr = resample(sampler_name, seed, X_tr, y_tr)
         weight_applies = apply_uniqueness and len(Xr) == len(X_tr)
         if weight_applies and algo == "RandomForest":
+            half_life = (algo_overrides.get("options") or {}).get("recency_half_life")      # AM29 : cette forêt ne passe pas par `get_classifier`
+            weights = sample_weight * recency_weights(len(Xr), half_life) if half_life else sample_weight
             clf = SequentialBootstrapRandomForestClassifier(seed=seed)
-            clf.fit(Xr, yr, ind_matrix=ind_matrix, sample_weight=sample_weight)
+            clf.fit(Xr, yr, ind_matrix=ind_matrix, sample_weight=weights)
         elif weight_applies:
             try:
                 clf.fit(Xr, yr, sample_weight=sample_weight)
@@ -1274,11 +1281,13 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
 
 def _fit_eval_value(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.ndarray, value: ValueData, algo: str,
                     seed: int, sample_weight: np.ndarray | None, algo_overrides: dict, metric_digits: int | None = 4,
-                    return_proba: bool = False):
+                    return_proba: bool = False, extras: dict | None = None):
     """Branche « valeur exacte » de `_fit_eval_full` : mêmes sorties (mesures, classe prédite, confiance, P(hausse))."""
     model = value_lib.ValueModel(algo, seed=seed, params=dict(algo_overrides), sign_first=value.sign_first,
                                  distribution=value.distribution).fit(X_tr, y_tr, value.r_tr, sample_weight=sample_weight, gap=value.gap)
     r_hat = model.predict_value(X_te)
+    if extras is not None:
+        extras.update(r_hat=r_hat, residuals=model.residuals_)
     proba = model.predict_proba(X_te, bounds=(value.lo_te, value.hi_te))
     best = np.argmax(proba, axis=1)
     y_pred = value_lib.CLASSES[best]
@@ -1409,12 +1418,16 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     X_te = _finite_scaled(
         sc.transform(_finite_features(X_pool_df.values[te_mask], f"{where} test")), where)
     cols = _select(conn, target_col, horizon, snapshot_id, config, X_tr, y_tr, n_feat, seed)
+    value, extras = _value_data(config, target_series, tr_mask, te_mask, horizon), {}
+    options = fit_options(config, horizon, [feature_pool[c] for c in cols])      # celles de `config` : au duel, celles du champion lui-même
     met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
-        X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed,
+        X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed, extras=extras,
         calibration=config.models.calibration, calibration_method=config.models.calibration_method,
         calibration_min_class_rows=config.models.calibration_min_class_rows,
-        calibration_gap=horizon, value=_value_data(config, target_series, tr_mask, te_mask, horizon),
-        metric_digits=config.validation.metric_digits, return_proba=True, **best_params)
+        calibration_gap=horizon, value=value,
+        metric_digits=config.validation.metric_digits, return_proba=True, **{**options, **best_params})
+    if value is not None:
+        met.update(value_lib.holdout_crps(value.r_te, extras["r_hat"], extras["residuals"], value.r_tr))
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
         holdout_start=str(holdout_start_date.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(y_te))
@@ -1427,8 +1440,14 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
         return_predictions=True)
     return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": y_te, "p_up": p_up, "proba4": proba4,
             "train_up_rate": float(np.isin(y_tr, (2, 3)).mean()),
-            "test_dates": test_dates, "n_train": len(y_tr), "n_test": len(y_te),
+            "test_dates": test_dates, "n_train": len(y_tr), "n_test": len(y_te), "y_value": extras.get("r_hat"),
             "baseline_predictions": baseline_predictions}
+
+
+def _names_of(fd: FoldData, feature_pool: list[str], cols) -> list[str]:
+    """Noms des colonnes retenues d'un pli (la réduction d'univers peut en avoir retiré du pool du run)."""
+    names = fd.feature_names if fd.feature_names is not None else feature_pool
+    return [names[c] for c in cols]
 
 
 def _evaluate_diebold_mariano(conn, snapshot_id: str, ctx: _FoldContext, best_cfg: dict,
@@ -1476,7 +1495,8 @@ def _evaluate_diebold_mariano(conn, snapshot_id: str, ctx: _FoldContext, best_cf
         cols = _select(conn, ctx.target_col, horizon, snapshot_id, ctx.config, fd.X_tr, fd.y_tr, n_feat, seed)
         _, y_pred, _ = _fit_eval(fd.X_tr[:, cols], fd.y_tr, fd.X_te[:, cols], fd.y_te,
                                   sampler_name, algo, seed,
-                                  calibration=ctx.config.models.calibration, value=fd.value, **best_params)
+                                  calibration=ctx.config.models.calibration, value=fd.value,
+                                  **{**fit_options(ctx.config, horizon, _names_of(fd, ctx.feature_pool, cols)), **best_params})
         print("  [WARN] Diebold-Mariano on the last walk-forward fold (no holdout evaluation): "
               "selection-biased, excluded from the cross-target BH family.")
         dms = _dm_against_baselines(fd.y_te, y_pred, fd.baseline_predictions, class_name, horizon, loss)
@@ -1700,7 +1720,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                                   combo_cache[ci]["X_te_full"][:, cols_of[(ci, n)]], combo_cache[ci]["y_te"],
                                   sampler_name, algo, seed),
                       {"calibration": config.models.calibration, "uniqueness_weights_enabled": False,
-                       **({"metric_digits": config.validation.metric_digits} if config.validation.metric_digits != 4 else {})})
+                       **({"metric_digits": config.validation.metric_digits} if config.validation.metric_digits != 4 else {}),
+                       **fit_options(config, horizon)})
                      for n, sampler_name, algo, ci in fit_keys], jobs)
                 pre_fit = dict(zip(fit_keys, fit_results, strict=True))
 
@@ -1726,7 +1747,7 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                                     X_tr_n, prepared["y_tr"], X_te_n, y_te, sampler_name, algo, seed,
                                     calibration=config.models.calibration,
                                     uniqueness_weights_enabled=False,  # P6.2: spans undefined on scattered train
-                                    metric_digits=config.validation.metric_digits)
+                                    metric_digits=config.validation.metric_digits, **fit_options(config, horizon))
 
                             test_idx_dates = idx[te_mask]
                             test_groups_of_rows = date_group.reindex(test_idx_dates).values
@@ -2049,7 +2070,8 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
         fit_tasks = [
             ("fit_eval_full",
              (fd.X_tr[:, cols_for_n[n]], fd.y_tr, fd.X_te[:, cols_for_n[n]], fd.y_te,
-              sampler_name, algo, st.seed), fit_kwargs)
+              sampler_name, algo, st.seed),
+             {**fit_kwargs, **fit_options(config, horizon, _names_of(fd, st.feature_pool, cols_for_n[n]))})
             for n, sampler_name, algo in todo
         ]
         fit_keys = [
@@ -2070,6 +2092,7 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
         X_tr_n, X_te_n = fd.X_tr[:, cols], fd.X_te[:, cols]
         fold_names = fd.feature_names if fd.feature_names is not None else st.feature_pool
         feat_names = [fold_names[c] for c in cols]
+        options = fit_options(config, horizon, feat_names)
         for sampler_name in config.sampler.candidates:
             for algo in algos:
                 candidate = (n_feat, sampler_name, algo)
@@ -2080,8 +2103,8 @@ def _scan_walkforward_fold(st: _RunState, horizon: int, run_id: str, k: int, reg
                 else:
                     met, y_pred, confidence, p_up = _fit_with_checkpoint(
                         st, _fit_key(st, fold_digest, horizon, k, regime, screen, cols, candidate),
-                        lambda X_tr_n=X_tr_n, X_te_n=X_te_n, sampler_name=sampler_name, algo=algo: _fit_eval_full(
-                            X_tr_n, fd.y_tr, X_te_n, fd.y_te, sampler_name, algo, st.seed, **fit_kwargs))
+                        lambda X_tr_n=X_tr_n, X_te_n=X_te_n, sampler_name=sampler_name, algo=algo, options=options: _fit_eval_full(
+                            X_tr_n, fd.y_tr, X_te_n, fd.y_te, sampler_name, algo, st.seed, **fit_kwargs, **options))
                 if screen:
                     st.n_scan_evals += 1
                     st.screen_rows.setdefault((horizon, regime), []).append(
@@ -2357,7 +2380,9 @@ def _tune_inputs(st: _RunState, cfg: dict, optuna_storage_path: str) -> dict | N
         return None
     cols = _select(st.conn, st.target_col, horizon, st.snapshot_id, config, fd.X_tr, fd.y_tr, n_feat, st.seed)
     study_name = study_name_for(config.name, st.config_hash, horizon, regime, n_feat, sampler_name, algo)
+    options = fit_options(config, horizon, _names_of(fd, st.feature_pool, cols))
     return {
+        **({"fixed_params": options} if options else {}),
         "X": fd.X_tr[:, cols], "y": fd.y_tr, "algo": algo, "sampler_name": sampler_name, "n_trials": config.tuning.n_trials,
         "r": fd.value.r_tr if fd.value is not None else None,
         "cv_splits": config.tuning.cv_splits, "seed": st.seed, "storage_path": optuna_storage_path,
@@ -2395,6 +2420,8 @@ def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_
     best_params = _model_params(config, algo, best_params)
     print(f"  h={horizon}d {regime} N={n_feat} {sampler_name} {algo}: "
           f"cv_{_criterion(config)}={best_cv:.4f} params={best_params}")
+    if note := bounds_note(algo, best_params, config.tuning.optuna_bounds):       # CO32
+        print(note)
 
     tuned_key = (horizon, regime, n_feat, sampler_name, algo, json.dumps(best_params, sort_keys=True))
     st.tuned_trial_ids[tuned_key] = trackdb.create_trial(
@@ -2408,6 +2435,7 @@ def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_
         if fd is None:
             continue
         cols = _select(st.conn, st.target_col, horizon, st.snapshot_id, config, fd.X_tr, fd.y_tr, n_feat, st.seed)
+        options = fit_options(config, horizon, _names_of(fd, st.feature_pool, cols))
         met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
             fd.X_tr[:, cols], fd.y_tr, fd.X_te[:, cols], fd.y_te, sampler_name, algo, st.seed,
             calibration=config.models.calibration, calibration_method=config.models.calibration_method,
@@ -2415,7 +2443,7 @@ def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_
             calibration_gap=horizon, sample_weight=fd.sample_weight, ind_matrix=fd.ind_matrix,
             deep_skip_context_rows=config.models.deep_skip_context_rows,
             uniqueness_weights_enabled=config.sampling.uniqueness_weights, value=fd.value,
-            metric_digits=config.validation.metric_digits, return_proba=True, **best_params)
+            metric_digits=config.validation.metric_digits, return_proba=True, **{**options, **best_params})
         st.tuned_rows.append({"horizon": horizon, "fold": k + 1, "regime": regime, "N": n_feat,
                               "sampler": sampler_name, "algo": algo, "best_params": str(best_params),
                               "effective_n_train": fd.effective_n, "test_start": fd.test_start,
@@ -2630,7 +2658,7 @@ def persist_holdout(st: _RunState, trial_id: int | None, holdout_eval: dict) -> 
     trackdb.add_predictions(st.conn, trial_id, fold_index=0, split="holdout",
                             ts=holdout_eval["test_dates"], y_true=holdout_eval["y_true"],
                             y_pred=holdout_eval["y_pred"], y_proba=holdout_eval["y_proba"],
-                            p_up=holdout_eval.get("p_up"), proba4=holdout_eval.get("proba4"))
+                            p_up=holdout_eval.get("p_up"), proba4=holdout_eval.get("proba4"), y_value=holdout_eval.get("y_value"))
     return True
 
 

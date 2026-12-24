@@ -153,10 +153,11 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
     """Classifieur neuronal multiclasse compatible scikit-learn (voir le module). `arch` ∈ `DL_ALGOS`."""
 
     is_deep = True
+    val_gap = 0                # modèles enregistrés avant ce réglage : l'attribut leur manque
 
     def __init__(self, arch="MLP", seed=42, hidden_size=64, n_layers=2, dropout=0.2, lookback=20, epochs=30, batch_size=128,
                  learning_rate=1e-3, weight_decay=1e-4, patience=5, val_fraction=0.15, grad_clip=1.0, class_weight="balanced",
-                 n_seeds=1, device="auto", n_heads=4, kernel_size=3, threads=1):
+                 n_seeds=1, device="auto", n_heads=4, kernel_size=3, threads=1, val_gap=0):
         self.arch = arch
         self.seed = seed
         self.hidden_size = hidden_size
@@ -176,6 +177,7 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
         self.n_heads = n_heads
         self.kernel_size = kernel_size
         self.threads = threads
+        self.val_gap = val_gap                        # lignes laissées entre l'entraînement et la validation interne (horizon des étiquettes)
 
     # ------------------------------------------------------------------ propriétés
     @property
@@ -209,6 +211,11 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
         cls = _net_classes(torch)[self.arch]
         return cls(d, k, hidden=int(self.hidden_size), layers=int(self.n_layers), dropout=float(self.dropout),
                    kind=self.arch, kernel_size=int(self.kernel_size), lookback=self.window, n_heads=int(self.n_heads))
+
+    def _inner_split(self, n: int, n_val: int) -> tuple[int, int]:
+        """`(lignes d'entraînement, début de la validation interne)`. Le trou est abandonné s'il ne laisse pas assez de lignes."""
+        gap = int(self.val_gap or 0) if n_val else 0
+        return (n - n_val - gap if n - n_val - gap >= MIN_FIT_ROWS else n - n_val), n - n_val
 
     @staticmethod
     def _windows(padded: np.ndarray, length: int) -> np.ndarray:
@@ -264,7 +271,7 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
         n_val = round(n * float(self.val_fraction)) if int(self.patience) > 0 else 0
         if n_val < MIN_VAL_ROWS or n - n_val < MIN_FIT_ROWS:
             n_val = 0
-        n_tr = n - n_val
+        n_tr, v0 = self._inner_split(n, n_val)
         counts = np.bincount(yi[:n_tr], minlength=k).astype(float)
         if self.class_weight == "balanced":
             cw = np.where(counts > 0, n_tr / (k * np.maximum(counts, 1.0)), 0.0)
@@ -304,9 +311,9 @@ class DeepClassifier(BaseEstimator, ClassifierMixin):
                 if n_val:
                     net.eval()
                     with torch.no_grad():
-                        xv = torch.from_numpy(np.ascontiguousarray(inputs[n_tr:])).to(device)
-                        yv = torch.from_numpy(yi[n_tr:]).to(device)
-                        wv = torch.from_numpy(sw[n_tr:].astype(np.float32)).to(device)
+                        xv = torch.from_numpy(np.ascontiguousarray(inputs[v0:])).to(device)
+                        yv = torch.from_numpy(yi[v0:]).to(device)
+                        wv = torch.from_numpy(sw[v0:].astype(np.float32)).to(device)
                         val = float((loss_fn(net(xv), yv) * wv).mean())
                     if val < best - 1e-5:
                         best, bad = val, 0
@@ -383,7 +390,7 @@ def build_deep_classifier(arch: str, seed: int = 42, **params) -> DeepClassifier
     """Construit le classifieur ; `params` (clés de `config.defaults.DEFAULT_DEEP` + `seed`) inconnus -> `ValueError`."""
     if arch not in DL_ALGOS:
         raise ValueError(f"Algorithme neuronal inconnu : '{arch}' (attendu : {DL_ALGOS})")
-    unknown = set(params) - set(D.DEFAULT_DEEP)
+    unknown = set(params) - set(D.DEFAULT_DEEP) - {"val_gap"}
     if unknown:
         raise ValueError(f"Réglage(s) neuronal(aux) inconnu(s) : {sorted(unknown)}")
     merged = {**D.DEFAULT_DEEP, **params}
@@ -432,7 +439,7 @@ class DeepRegressor(DeepClassifier):
         n_val = round(n * float(self.val_fraction)) if int(self.patience) > 0 else 0
         if n_val < MIN_VAL_ROWS or n - n_val < MIN_FIT_ROWS:
             n_val = 0
-        n_tr = n - n_val
+        n_tr, v0 = self._inner_split(n, n_val)
         sw = np.ones(n) if sample_weight is None else np.asarray(sample_weight, dtype=float).ravel()
         sw = np.where(np.isfinite(sw) & (sw > 0), sw, 0.0)
         sw = sw / max(float(sw[:n_tr].mean()), 1e-12)
@@ -467,9 +474,9 @@ class DeepRegressor(DeepClassifier):
                 if n_val:
                     net.eval()
                     with torch.no_grad():
-                        xv = torch.from_numpy(np.ascontiguousarray(inputs[n_tr:])).to(device)
-                        yv = torch.from_numpy(ys[n_tr:]).to(device)
-                        wv = torch.from_numpy(sw[n_tr:].astype(np.float32)).to(device)
+                        xv = torch.from_numpy(np.ascontiguousarray(inputs[v0:])).to(device)
+                        yv = torch.from_numpy(ys[v0:]).to(device)
+                        wv = torch.from_numpy(sw[v0:].astype(np.float32)).to(device)
                         val = float((loss_fn(net(xv).squeeze(-1), yv) * wv).mean())
                     if val < best - 1e-5:
                         best, bad = val, 0
@@ -512,7 +519,7 @@ def build_deep_regressor(arch: str, seed: int = 42, **params) -> DeepRegressor:
     if arch not in DL_ALGOS:
         raise ValueError(f"Algorithme neuronal inconnu : '{arch}' (attendu : {DL_ALGOS})")
     params = {k: v for k, v in params.items() if k != "class_weight"}
-    unknown = set(params) - set(D.DEFAULT_DEEP)
+    unknown = set(params) - set(D.DEFAULT_DEEP) - {"val_gap"}
     if unknown:
         raise ValueError(f"Réglage(s) neuronal(aux) inconnu(s) : {sorted(unknown)}")
     merged = {**D.DEFAULT_DEEP, **params}

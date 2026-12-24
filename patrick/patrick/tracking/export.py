@@ -24,6 +24,7 @@ from patrick.features.alpha_target import run_target
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.features.target import non_flat_mask, spec_for
 from patrick.models import calibration as calibration_lib
+from patrick.models.fit_options import fit_options, native
 from patrick.models.registry import STACK_ALGO, get_classifier
 from patrick.selection.registry import select_features
 from patrick.tuning.optuna_runner import safe_resample
@@ -50,7 +51,7 @@ def scale_selected(scaler: RobustScaler, values: np.ndarray, columns: list[int])
 
 
 def _fit_live_calibrator(config: RunConfig, X_n: np.ndarray, y: np.ndarray, sampler_name: str, seed: int, algo: str,
-                         best_params: dict, horizon: int, clf):
+                         best_params: dict, horizon: int, clf, options: dict | None = None):
     """Calibrateur de la P(hausse) du jour, ajusté comme dans le walk-forward (`pipeline/engine.py::_fit_eval_full`) : un modèle est
     ajusté sur le début de l'historique (rééchantillonné si le sampler l'exige), puis la carte isotonique/Platt sur des lignes
     RÉELLES postérieures, séparées par un trou d'une longueur d'horizon (chevauchement des étiquettes). Le modèle exporté reste le
@@ -65,7 +66,7 @@ def _fit_live_calibrator(config: RunConfig, X_n: np.ndarray, y: np.ndarray, samp
     Xf, yf = X_n[:split.fit_end], y[:split.fit_end]
     if algo != STACK_ALGO:                     # « Stacking » rééchantillonne lui-même ses lignes d'ajustement
         Xf, yf = safe_resample(sampler_name, seed, Xf, yf)
-    fit_clf = get_classifier(algo, seed=seed, **_stack_overrides(algo, sampler_name, horizon, best_params))
+    fit_clf = get_classifier(algo, seed=seed, **(options or {}), **_stack_overrides(algo, sampler_name, horizon, best_params))
     fit_clf.fit(Xf, yf)
     y_cal = y[split.cal_start:split.thr_start]
     if not calibration_lib.calibration_classes_match(fit_clf, y_cal):
@@ -132,6 +133,7 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
                             shap_recent=config.validation.method_version >= 2)
     X_n = X[:, cols]
     feat_names = [feature_pool[c] for c in cols]
+    options = fit_options(config, horizon, feat_names)
 
     if config.objective.task == "value":
         # Valeur exacte : régresseur + distribution de ses erreurs hors échantillon (`models/value.py`) ; ses probabilités de classes
@@ -139,16 +141,16 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
         from patrick.models import value as value_lib
 
         r_all = target_series.attrs["ret"].reindex(idx).to_numpy(dtype=float)[sel]
-        clf = value_lib.ValueModel(algo, seed=seed, params=dict(best_params), sign_first=spec_for(config).sign_first,
+        clf = value_lib.ValueModel(algo, seed=seed, params={**options, **best_params}, sign_first=spec_for(config).sign_first,
                                    distribution=config.models.value_distribution).fit(X_n, y, r_all, gap=horizon)
         calibrator, calibration_meta = None, None
         if getattr(clf.model_, "is_deep", False) or algo in D.ALL_DL_ALGOS:
             best_params = {**{k: v for k, v in clf.model_.get_params().items() if k in D.DEFAULT_DEEP}, **best_params}
     else:
         Xr, yr = (X_n, y) if algo == STACK_ALGO else safe_resample(sampler_name, seed, X_n, y)
-        clf = get_classifier(algo, seed=seed, **_stack_overrides(algo, sampler_name, horizon, best_params))
-        clf.fit(Xr, yr)
-        calibrator, calibration_meta = _fit_live_calibrator(config, X_n, y, sampler_name, seed, algo, best_params, horizon, clf)
+        clf = get_classifier(algo, seed=seed, **options, **_stack_overrides(algo, sampler_name, horizon, best_params))
+        clf = native(clf.fit(Xr, yr) or clf)           # le modèle ordinaire, sans l'enveloppe des options : le réel et l'explication le lisent
+        calibrator, calibration_meta = _fit_live_calibrator(config, X_n, y, sampler_name, seed, algo, best_params, horizon, clf, options)
     if algo == STACK_ALGO:
         # Panel d'empilement consigné (N, algorithmes) : un champion rejoué plus tard depuis un autre run (duel) retrouve le SIEN.
         best_params = {"stack": clf.settings(), **best_params}
