@@ -389,3 +389,24 @@ def test_the_rl_list_uses_its_partial_index_and_reads_a_finished_result_only_onc
     conn.commit()
     assert rl_routes.list_rl_history()[0]["sharpe"] == 0.9
     conn.close()
+
+
+def test_the_light_run_index_reads_no_configuration(tmp_path):
+    """OP22 : la liste passe par `idx_run_light`, rend les mêmes lignes que sans lui, et une configuration illisible s'écrit toujours."""
+    conn = db.connect(tmp_path / "runs.db")
+    db.upsert_snapshot(conn, "s", "h", None, None, None)
+    config = json.dumps({"name": "essai", "validation": {"scheme": "cpcv"}, "models": {"algos": ["XGBoost"]}})
+    for i, text in enumerate((config, "{illisible", "{}")):
+        db.create_run(conn, f"r{i}", "^GSPC", 1, "s", text, f"c{i}", "g", 1)
+        conn.execute("UPDATE run SET started_at = ? WHERE run_id = ?", (f"2026-12-0{i + 1}", f"r{i}"))
+    conn.commit()
+    asked = []
+    conn.set_trace_callback(asked.append)
+    fast = db.list_run_index(conn)
+    conn.set_trace_callback(None)
+    query = next(q for q in asked if "json_extract" in q)
+    assert "idx_run_light" in " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + query))
+    assert [r["name"] for r in fast] == [None, None, "essai"] and fast[2]["scheme"] == "cpcv"
+    conn.execute("DROP INDEX idx_run_light")
+    assert db.list_run_index(conn) == fast
+    conn.close()
