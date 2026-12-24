@@ -3,7 +3,7 @@
 {% elif lot.error %}<p class="hint">{{ t('app_xchg_error', error=lot.error) }}</p>
 {% elif not (lot.runs or lot.jobs or lot.champions or lot.registers) %}<p class="hint">{{ t('app_xchg_next_none') }}</p>
 {% else %}
-<p>{{ t('app_xchg_next_sum', runs=lot.runs | length, models=lot.models, prices=lot.prices, mb=(lot.bytes / 1e6) | round(1)) }}</p>
+<p>{{ t('app_xchg_next_sum', runs=lot.runs | length, models=lot.models, prices=lot.prices, mb=(lot.bytes / 1e6) | num(1)) }}</p>
 <ul>
   {% if lot.lots > 1 %}<li>{{ t('app_xchg_next_more', waiting=lot.waiting, lots=lot.lots) }}</li>{% endif %}
   {% if lot.jobs %}<li>{{ t('app_xchg_next_jobs', n=lot.jobs) }}</li>{% endif %}

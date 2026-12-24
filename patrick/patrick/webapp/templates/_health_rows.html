@@ -64,7 +64,7 @@
     {% elif c.key == 'disk' %}{{ t('hl_disk_fact', free=c.value, db=c.detail) if c.value is not none else t('hl_disk_absent') }}
     {% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}<div class="pk-mono hint">{{ c.detail }}</div>
     {% elif c.key == 'providers' %}{% for p in c.detail %}<div>{{ p.name }} · {{ t('hl_provider_ago', h=p.hours) if p.hours is not none else t('hl_provider_never') }}</div>{% endfor %}
-    {% elif c.key == 'growth' %}{% for g in c.detail %}<div{% if not g.abnormal %} class="hint"{% endif %}>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | round(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | round(2), usual=(g.usual / 1e9) | round(2)) }}{% endif %}</div>{% endfor %}
+    {% elif c.key == 'growth' %}{% for g in c.detail %}<div{% if not g.abnormal %} class="hint"{% endif %}>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | num(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | num(2), usual=(g.usual / 1e9) | num(2)) }}{% endif %}</div>{% endfor %}
       {% if c.status == 'unknown' %}<div class="hint">{{ t('hl_growth_wait') }}</div>{% endif %}
     {% endif %}
     {{ gauge(c) }}{{ ages(c) }}

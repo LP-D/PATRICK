@@ -2837,3 +2837,9 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .hl-age.is-late { background: linear-gradient(to top, var(--neg-soft) var(--h), transparent var(--h)); }
 .hl-ages { margin-top: 6px; }
 .hl-fix { margin: 6px 0 0; }
+@media (max-width: 640px) {                      /* contrôle, état et constat l'un sous l'autre : le constat ne se cache plus à droite */
+  .hl-table, .hl-table > tbody, .hl-table > tbody > tr, .hl-table > tbody > tr > * { display: block; width: 100%; box-sizing: border-box; }
+  .hl-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hl-table > tbody > tr > * { border-bottom: 0; padding-block: 4px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .hl-table > tbody > tr { padding-block: var(--space-sm); border-bottom: 1px solid var(--line); }
+}
