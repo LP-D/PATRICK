@@ -335,6 +335,21 @@
         host.appendChild(PK.note(T("rk_cov_hint")));
     }
 
+    // IM8 : choc sur un facteur de marché à la fois, à partir des sensibilités estimées.
+    function renderFactors(d) {
+        var host = document.getElementById("rk-factors");
+        host.appendChild(h("h3", { text: T("rk_fac_title") }));
+        if (d.missing.length) host.appendChild(PK.info(T("rk_fac_missing", { l: d.missing.map(function (k) { return T("rk_fac_" + k); }).join(", ") }), "warn"));
+        if (!d.available) { host.appendChild(PK.info(T("rk_fac_short", { n: int(d.n), m: int(d.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_fac_head", { n: int(d.n), a: d.start, b: d.end, r: pct(d.r2, 0) })));
+        host.appendChild(table(T("rk_fac_title"), [T("rk_c_factor"), T("rk_c_shock"), T("rk_c_effect"), T("rk_c_effect_ci"), T("rk_c_beta"), T("rk_c_p"), T("rk_c_most")], d.factors.map(function (f) {
+            var top = f.lines.slice().sort(function (a, b) { return Math.abs(b.effect) - Math.abs(a.effect); })[0], sure = f.effect_lo * f.effect_hi > 0;
+            return [T("rk_fac_" + f.key), f.kind === "diff" ? T("rk_fac_points", { n: "+" + num(f.shock, 0) }) : spct(f.shock, 0), { cell: spct(f.effect, 1), cls: sure ? (f.effect < 0 ? "neg" : "pos") : "hint" },
+                "[" + num(f.effect_lo * 100, 1) + " ; " + num(f.effect_hi * 100, 1) + "]", num(f.beta, 2), PK.pval(f.p), PK.inst(top.symbol) + " " + spct(top.effect, 1)];
+        }), { num: [1, 2, 3, 4, 5] }));
+        host.appendChild(PK.note(T("rk_fac_hint")));
+    }
+
     // ------------------------------------------------------------------------------------ simulation
     function renderBacktest(d) {
         st.bt_data = d;
@@ -413,9 +428,10 @@
     }
 
     // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
-    var LATE = ["rk-models", "rk-bt", "rk-gaps"];
+    var LATE = ["rk-models", "rk-factors", "rk-bt", "rk-gaps"];
     function loadLate() {
         loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
+        loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
         loadBacktest(); loadGaps();
     }
     function reload() {
