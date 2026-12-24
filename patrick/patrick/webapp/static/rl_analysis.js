@@ -124,6 +124,7 @@
         var w = Math.min(34, 280 / fs.length);
         PK.bars(B, X.map(function (x) { return x - 0.18; }), ag, { color: "var(--brand)", width: w, title: function (i) { return T("ra_rl_agent") + " " + num(ag[i], 2); } });
         PK.bars(B, X.map(function (x) { return x + 0.18; }), bhv, { color: "var(--text-3)", width: w, title: function (i) { return T("ra_rl_bh") + " " + num(bhv[i], 2); } });
+        PK.setTable(B, [T("ra_pr_h_fold"), T("ra_rl_agent"), T("ra_rl_bh")], X.map(function (x, i) { return [x, num(ag[i], 2), num(bhv[i], 2)]; }));
         m.appendChild(titled(T("ra_rl_f_bars"), B.node, T("ra_rl_f_bars_hint", { w: d.wins_vs_buy_hold, n: d.n })));
         m.appendChild(PK.legend([{ color: "var(--brand)", label: T("ra_rl_agent") }, { color: "var(--text-3)", label: T("ra_rl_bh") }]));
         var head = [T("ra_pr_h_fold"), T("ra_pr_h_test"), T("ra_pr_h_ntrain"), T("ra_rl_n_test"), T("ra_rl_agent") + " · " + T("ra_eq_t_total"), T("ra_rl_agent") + " Sharpe", T("ra_eq_t_maxdd"), T("ra_rl_bh") + " · " + T("ra_eq_t_total"), T("ra_rl_bh") + " Sharpe", T("ra_rl_nfeat_fold")];

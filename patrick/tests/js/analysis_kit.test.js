@@ -25,4 +25,11 @@ out = PK.chartRows({ node, series: [{ name: "a", color: null, xs, columns: [xs] 
 assert.equal(out.rows.length, 300);
 assert.equal(out.total, 1000);
 assert.deepEqual([out.rows[0][0], out.rows[299][0]], ["0", "999"]);
+
+// graphique dessiné à la main : ses propres lignes, à la place de celles des séries
+const own = { node, series: [{ name: "repère", color: null, xs: [1], columns: [[1]] }], dataButton: { hidden: true } };
+PK.setTable(own, ["Actif", "n"], Array.from({ length: 400 }, (_, i) => ["A" + i, i]));
+assert.equal(own.dataButton.hidden, false);
+out = PK.chartRows(own, { x: {}, y: {} });
+assert.deepEqual([out.headers, out.rows.length, out.total, out.rows[299][0]], [["Actif", "n"], 300, 400, "A399"]);
 console.log("ok");

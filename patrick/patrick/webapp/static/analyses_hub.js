@@ -73,6 +73,14 @@
                 P.add(PK.s("line", { x1: P.X(b.median), x2: P.X(b.median), y1: yy - 5, y2: yy + 5, stroke: "var(--text)", "stroke-width": 2 }));
             });
         });
+        var boxes = [];
+        algos.forEach(function (a) {
+            ["test", "holdout"].forEach(function (k) {
+                var b = a.metrics[key][k];
+                if (b) boxes.push([a.algo, T("ra_split_" + k)].concat([b.min, b.q1, b.median, b.q3, b.max].map(function (v) { return fmtPm(d, key, v); }), [b.n]));
+            });
+        });
+        PK.setTable(P, ["Algo", T("ra_tb_split"), T("ra_tb_min"), T("ra_tb_q1"), T("ra_tb_med"), T("ra_tb_q3"), T("ra_tb_max"), "n"], boxes);
         host.appendChild(P.node);
         host.appendChild(PK.legend([{ color: "var(--text-3)", label: T("ra_split_test") }, { color: "var(--brand)", label: T("ra_split_holdout") }]));
         host.appendChild(PK.note(T("ah_box_hint")));
@@ -102,6 +110,9 @@
                     .concat(isNum(p.excess) ? [T("ah_rl_t_excess", { e: PK.spct(p.excess, 1) })] : []).concat(p.verdict ? [T("ra_rl_rd_" + p.verdict)] : []);
             });
         });
+        PK.setTable(P, [T("ra_tb_asset"), "Algo", T("ah_rl_y"), T("ah_rl_x"), T("ra_tb_verdict")], pts.map(function (p) {
+            return [PK.inst(p.target), p.algo, num(p.sharpe, 2), num(p.sharpe_bh, 2), p.verdict ? T("ra_rl_rd_" + p.verdict) : "—"];
+        }));
         var clean = pts.filter(function (p) { return !ALERT[p.verdict]; });
         var above = clean.filter(function (p) { return p.sharpe > p.sharpe_bh; }).length, beats = clean.filter(function (p) { return p.verdict === "beats"; }).length;
         host.appendChild(P.node);

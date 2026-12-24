@@ -93,7 +93,6 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
     "wj_prec_years": _s("{m} mois de dépenses couverts, soit {y} ans", "{m} months of spending covered, or {y} years"),
     "pat_stack_h": _s("Évolution par enveloppe", "History by account type"),
     "pat_stack_aria": _s("Valeur des comptes réels empilée par enveloppe", "Value of the real accounts stacked by account type"),
-    "pat_stack_none": _s("Pas encore assez de jours pour tracer une évolution.", "Not enough days yet to draw a history."),
     "wj_stack_total": _s("Total", "Total"),
     # ---- versements et gains (AF37)
     "pat_leg_gains": _s("Gains (valeur moins apports)", "Gains (value minus contributions)"),
