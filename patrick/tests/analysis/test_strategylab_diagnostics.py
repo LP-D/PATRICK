@@ -105,6 +105,18 @@ def test_decomposition_terms_add_up_exactly(at):
     assert out["total"] == pytest.approx(res.daily["ret"].mean() * 252) and out["costs"] < 0
 
 
+def test_different_holidays_leave_nothing_unexplained():
+    """Deux places aux jours fériés différents : sans frais ni liquidités rémunérées, tout le rendement est du marché ou du choix du moment."""
+    close = _walk(600, 2, 5)
+    frames = {}
+    for k, c in enumerate(close):
+        px = close[c].drop(close.index[20 + 7 * k::25])
+        frames[c] = pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": np.nan})
+    m = data.build_market(list(close), [], data.PriceBook(frames, allow_yahoo=False))[0]
+    res = backtest.run(m, backtest.Strategy(rebalance="never"), ZERO, close.index[5], close.index[-1], 10_000)
+    assert diagnostics.decomposition(res.weights, m.returns()[m.traded], res.daily)["cash"] == pytest.approx(0, abs=1e-12)
+
+
 def test_a_constant_exposure_has_no_timing_and_a_perfect_choice_of_dates_is_all_timing():
     close = _walk(1000, 1, 6, mean=0.0)
     ret = close.pct_change().fillna(0.0)

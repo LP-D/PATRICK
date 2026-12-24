@@ -111,7 +111,13 @@ def test_nothing_is_held_outside_its_membership(template):
         assert held["AAA"][0]["reason"] == "sortie de l'univers"
         assert res["summary"]["cagr"] == pytest.approx(service.run({**SPEC, "template": template, "membership": rows, "benchmark": "__EQUAL__"}, _book())["benchmark"]["metrics"]["cagr"], abs=0.01)
     c = res["composition"]
-    assert c["without_prices"] == ["DEAD"] and c["members"] == 3 and 0.2 < c["uncovered"] < 0.35
+    assert c["not_requested"] == ["DEAD"] and c["without_prices"] == [] and c["members"] == 3 and 0.2 < c["uncovered"] < 0.35
+
+
+def test_a_requested_member_without_prices_is_told_apart_from_one_left_out():
+    rows = universe.parse_file("indice.csv", CSV.encode())
+    c = service.run({**SPEC, "symbols": ["AAA", "BBB", "DEAD"], "membership": rows}, _book())["composition"]
+    assert c["without_prices"] == ["DEAD"] and c["not_requested"] == []
 
 
 def test_membership_of_all_dates_changes_nothing_and_a_foreign_one_is_refused():
@@ -165,5 +171,14 @@ def test_an_identical_study_is_served_again_and_any_difference_recomputes():
     book.uploaded["AAA"].iloc[-1, book.uploaded["AAA"].columns.get_loc("close")] *= 1.001
     other_price = _wait(_start(SPEC, book))
     assert not other_cost.reused and not other_price.reused and len({first.run_id, other_cost.run_id, other_price.run_id}) == 3
+    # Yahoo : deux téléchargements diffèrent d'environ un millionième ; c'est la même étude
+    noisy = _book()
+    rng = np.random.default_rng(0)
+    for frame in noisy.uploaded.values():
+        frame[["open", "high", "low", "close"]] *= 1 + rng.uniform(-1.5e-6, 1.5e-6, (len(frame), 4))
+    assert _wait(_start(SPEC, noisy)).run_id == first.run_id
+    one_bar = _book()
+    one_bar.uploaded["AAA"].iloc[700, one_bar.uploaded["AAA"].columns.get_loc("close")] *= 1.0003
+    assert not _wait(_start(SPEC, one_bar)).reused
     jobs.delete_run(first.run_id)
     assert not _wait(_start(SPEC)).reused

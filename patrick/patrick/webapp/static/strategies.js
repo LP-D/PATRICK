@@ -1020,7 +1020,10 @@
         var c = r.composition;
         if (!c) return null;
         return h("div", {}, [hint(t("st_comp_line", { m: c.members, a: fmt(c.average, 0), u: pct(c.uncovered, 0) })),
-            c.without_prices.length ? hint(t("st_comp_absent", { n: c.without_prices.length, s: c.without_prices.slice(0, 20).join(", ") + (c.without_prices.length > 20 ? "…" : "") })) : null]);
+            compositionList("st_comp_unasked", c.not_requested), compositionList("st_comp_absent", c.without_prices)]);
+    }
+    function compositionList(key, list) {
+        return list.length ? hint(t(key, { n: list.length, s: list.slice(0, 20).join(", ") + (list.length > 20 ? "…" : "") })) : null;
     }
 
     // QT13 : mêmes poids, instruments tirés au hasard

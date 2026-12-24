@@ -3,7 +3,7 @@
 Sans cela, une étude faite sur les membres d'AUJOURD'HUI d'un indice choisit d'avance les titres qui ont réussi (biais du survivant). La
 composition vient d'un fichier importé (symbole, entrée, sortie), jamais devinée : aucune source gratuite sûre n'existe. Un titre n'est
 achetable qu'entre son entrée et sa sortie, comprises ; à la sortie, la position est vendue comme sur un signal. Ce qui reste invisible est dit :
-les membres sans cours (souvent les titres radiés) laissent une partie du biais, mesurée par `uncovered`."""
+les membres sans cours (souvent les titres radiés) ou laissés hors de l'étude laissent une partie du biais, mesurée par `uncovered`."""
 from __future__ import annotations
 
 import pandas as pd
@@ -81,6 +81,7 @@ def attach(m: Market, rows: list[dict], start: str, missing: list[str]) -> tuple
     total = int(study.to_numpy().sum())
     absent = sorted(s for s in symbols if study[s].any() and not (study[s] & quoted[s]).any())
     uncovered = 1 - int((study & quoted).to_numpy().sum()) / total if total else None
+    requested = set(m.traded) | set(missing)
     notes = [f"hors composition, jamais achetés : {', '.join(never[:12])}"] if never else []
-    return {"rows": len(rows), "members": int((study.any()).sum()), "average": float(study.sum(axis=1).mean()), "without_prices": absent, "uncovered": uncovered,
-            "requested_missing": missing}, notes
+    return {"rows": len(rows), "members": int((study.any()).sum()), "average": float(study.sum(axis=1).mean()), "uncovered": uncovered,
+            "without_prices": [s for s in absent if s in requested], "not_requested": [s for s in absent if s not in requested]}, notes

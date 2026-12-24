@@ -412,9 +412,25 @@ def _code_digest() -> bytes:
 CODE = _code_digest()       # lu au chargement : le code qui tourne, même si une mise à jour réécrit les fichiers ensuite
 
 
+SIGN_CHUNK, SIGN_TOLERANCE = 32, 1e-4
+
+
+def price_signature(m: indicators.Market, extra: dict[str, pd.Series]) -> list[float]:
+    """Résumé des cours : somme des logarithmes par tranche de 32 séances. Deux téléchargements Yahoo du même titre diffèrent d'environ un
+    millionième sur la plupart des séances (mesuré le 24/12/2026 : 1,4e-6 au plus) ; une empreinte exacte, ou arrondie, ne se répéterait donc jamais.
+    On compare ces sommes à `SIGN_TOLERANCE` près : un seul cours changé de plus de 0,02 % est vu, le bruit (au plus 5e-5 par tranche) ne l'est pas."""
+    blocks = [np.log(getattr(m, f).to_numpy(dtype=float)) for f in ("open", "high", "low", "close")] + [np.log1p(m.volume.to_numpy(dtype=float))]
+    blocks += [np.log(px.to_numpy(dtype=float))[:, None] for _, px in sorted(extra.items())]
+    return [round(float(v), 6) for b in blocks if len(b) for v in np.add.reduceat(np.nan_to_num(b), np.arange(0, len(b), SIGN_CHUNK), axis=0).ravel()]
+
+
+def same_prices(a: list[float] | None, b: list[float]) -> bool:
+    return a is not None and len(a) == len(b) and bool(np.allclose(a, b, rtol=0, atol=SIGN_TOLERANCE))
+
+
 def fingerprint(m: indicators.Market, s: dict, extra: dict[str, pd.Series], source: dict[str, str]) -> str:
-    """RA8 : empreinte de tout ce qui détermine le résultat : cours, événements, réglages (sauf le nom), version et code. La fin demandée est
-    ramenée à la dernière séance connue : relancer le lendemain sans cours nouveau est la même étude."""
+    """RA8 : empreinte de ce qui détermine le résultat, sauf le niveau des cours (`price_signature`) : séances cotées, événements, réglages (sauf
+    le nom), version et code. La fin demandée est ramenée à la dernière séance connue : relancer le lendemain sans cours nouveau est la même étude."""
     h = hashlib.sha256(CODE)
     spec = {**{k: v for k, v in s.items() if k != "name"}, "end": min(s["end"], m.index[-1].date().isoformat())}
     head = {"version": VERSION, "spec": spec, "columns": list(m.close.columns), "traded": m.traded, "source": dict(sorted(source.items())),
@@ -422,16 +438,16 @@ def fingerprint(m: indicators.Market, s: dict, extra: dict[str, pd.Series], sour
     h.update(json.dumps(head, sort_keys=True, default=str).encode())
     h.update(m.index.asi8.tobytes())
     for f in data.FIELDS:
-        h.update(getattr(m, f).to_numpy(dtype=float).tobytes())
+        h.update(getattr(m, f).isna().to_numpy().tobytes())
     for sym, px in sorted(extra.items()):
-        h.update(sym.encode() + px.index.asi8.tobytes() + px.to_numpy(dtype=float).tobytes())
+        h.update(sym.encode() + px.index.asi8.tobytes() + px.isna().to_numpy().tobytes())
     return h.hexdigest()[:32]
 
 
 def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None] | None = None, file_events: pd.DataFrame | None = None,
-        earnings_fetch: Callable | None = None, partial: Callable[[dict], None] | None = None, known: Callable[[str], dict | None] | None = None) -> dict:
-    """`partial` (RA7) reçoit les résultats sans robustesse ni verdict dès qu'ils sont prêts. `known` (RA8) reçoit l'empreinte de l'étude, cours
-    chargés, et peut rendre le résultat déjà enregistré : il est alors renvoyé tel quel, sans calcul."""
+        earnings_fetch: Callable | None = None, partial: Callable[[dict], None] | None = None, known: Callable[[str, list[float]], dict | None] | None = None) -> dict:
+    """`partial` (RA7) reçoit les résultats sans robustesse ni verdict dès qu'ils sont prêts. `known` (RA8) reçoit l'empreinte de l'étude et le résumé
+    de ses cours, et peut rendre le résultat déjà enregistré : il est alors renvoyé tel quel, sans calcul."""
     say = progress or (lambda _f, _m: None)
     s = normalise(spec)
     strat, readable = compile_strategy(s)
@@ -462,8 +478,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         s["start"] = first_price.date().isoformat()
         if s["oos_start"] and pd.Timestamp(s["oos_start"]) <= first_price:
             s["oos_start"] = None
-    mark = fingerprint(m, s, factor_closes, book.source)
-    if known is not None and (stored := known(mark)) is not None:
+    mark, sign = fingerprint(m, s, factor_closes, book.source), price_signature(m, factor_closes)
+    if known is not None and (stored := known(mark, sign)) is not None:
         say(1.0, "Terminé")
         return stored
     say(0.36, "Backtest")
@@ -552,7 +568,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         "costs": {"total": res.costs_total, "by_year": {str(k): float(v) for k, v in by_year.items()}},
         "decomposition": diagnostics.decomposition(res.weights, returns, daily), "excursions": diagnostics.excursion_summary(res.trades),
         "regimes": diagnostics.by_regime(daily["ret"], bench_known, ref, ref_label, cash), "composition": composition,
-        "fingerprint": mark, "robustness": None, "verdict": None,
+        "fingerprint": mark, "price_signature": sign, "robustness": None, "verdict": None,
     }
     if partial is not None:                                                  # RA7 : l'essentiel tout de suite, sans verdict
         partial(_num({**result, "partial": True}))

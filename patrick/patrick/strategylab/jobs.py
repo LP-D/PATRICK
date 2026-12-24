@@ -121,10 +121,11 @@ def list_runs() -> list[dict]:
     return _read_index()
 
 
-def find(fingerprint: str) -> dict | None:
-    """RA8 : étude enregistrée de même empreinte (mêmes cours, mêmes réglages, même code), avec son identifiant sous `stored_id`."""
+def find(fingerprint: str, signature: list[float]) -> dict | None:
+    """RA8 : étude enregistrée de même empreinte (mêmes réglages, même code) et de mêmes cours, avec son identifiant sous `stored_id`."""
     for row in _read_index():
-        if row.get("fingerprint") == fingerprint and (result := load_run(row["id"])) is not None:
+        if row.get("fingerprint") == fingerprint and (result := load_run(row["id"])) is not None \
+                and service.same_prices(result.get("price_signature"), signature):
             return {**result, "stored_id": row["id"]}
     return None
 
