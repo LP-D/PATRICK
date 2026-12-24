@@ -68,6 +68,18 @@ ECONOMETRICS_STRINGS: dict[str, dict[str, str]] = {
     "eco_vr_title": _s("Ratio de variance", "Variance ratio"),
     "eco_vr_q": _s("Horizon", "Horizon"), "eco_vr_ratio": _s("Ratio", "Ratio"), "eco_vr_z": _s("z robuste", "Robust z"),
     "eco_hurst": _s("Exposant de Hurst : {h}", "Hurst exponent: {h}"),
+    "eco_ob_title": _s("Ruptures vues au fil de l'eau (Adams et MacKay)", "Breaks seen as they happen (Adams and MacKay)"),
+    "eco_ob_hint": _s("À chaque date, la probabilité qu'un nouveau régime de moyenne ou de variance vienne de commencer, sans regarder la suite. Bai-Perron, lui, lit toute la série après coup. "
+                      "Sur des rendements, la plupart des annonces sont de simples changements de volatilité : cinq à neuf sur six ans d'un GARCH simulé dont les réglages ne changent jamais, deux sur du bruit pur.",
+                      "At each date, the probability that a new mean or variance regime has just started, without looking ahead. Bai-Perron, by contrast, reads the whole series afterwards. "
+                      "On returns, most alerts are mere volatility shifts: five to nine over six years of a simulated GARCH whose settings never change, two on pure noise."),
+    "eco_ob_run_len": _s("Durée moyenne d'un régime (périodes)", "Average regime length (periods)"),
+    "eco_ob_scale": _s("Valeurs extrêmes", "Extreme values"), "eco_ob_robust": _s("bornées à 4 écarts-types passés", "capped at 4 past standard deviations"), "eco_ob_raw": _s("laissées telles quelles", "left as they are"),
+    "eco_ob_v_some": _s("Ruptures annoncées : {n}. La dernière l'a été le {d}, pour un régime commencé vers le {s}.", "Breaks announced: {n}. The latest on {d}, for a regime starting around {s}."),
+    "eco_ob_v_none": _s("Aucune rupture annoncée sur la période.", "No break announced over the period."),
+    "eco_ob_chart": _s("Probabilité d'une rupture dans les {k} dernières périodes", "Probability of a break within the last {k} periods"),
+    "eco_ob_detected": _s("Annoncée le", "Announced on"), "eco_ob_start": _s("Début estimé", "Estimated start"), "eco_ob_delay": _s("Retard (périodes)", "Delay (periods)"),
+    "eco_ob_warmup": _s("Les {w} premières périodes servent au réglage", "The first {w} periods are used for calibration"),
     "eco_bp_title": _s("Ruptures multiples de la moyenne (Bai-Perron)", "Multiple breaks in the mean (Bai-Perron)"),
     "eco_bp_note": _s("Segmentation optimale (moindres carrés, programmation dynamique), segments d'au moins 15 % de l'échantillon, nombre de ruptures choisi au BIC.", "Optimal segmentation (least squares, dynamic programming), segments of at least 15% of the sample, number of breaks chosen by BIC."),
     "eco_bp_from": _s("Du", "From"),

@@ -102,6 +102,22 @@
         <button type="button" class="queue-action" id="eco-ur-run">{{ t('eco_apply') }}</button>
     </div>
     <div class="exp-out" id="eco-ur-out"></div>
+
+    <h3>{{ t('eco_ob_title') }}</h3>
+    <p class="hint">{{ t('eco_ob_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('eco_ob_run_len') }}
+            <input type="number" id="eco-ob-run-len" min="20" max="5000" step="10" value="250">
+        </label>
+        <label>{{ t('eco_ob_scale') }}
+            <select id="eco-ob-scale">
+                <option value="robust">{{ t('eco_ob_robust') }}</option>
+                <option value="raw">{{ t('eco_ob_raw') }}</option>
+            </select>
+        </label>
+        <button type="button" class="queue-action" id="eco-ob-run">{{ t('eco_apply') }}</button>
+    </div>
+    <div class="exp-out" id="eco-ob-out"></div>
 </section>
 
 {# ---- 2. Dépendance ---- #}

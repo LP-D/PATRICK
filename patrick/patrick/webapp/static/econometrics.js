@@ -145,6 +145,21 @@
         return box;
     }
 
+    // ------------------------------------------------------------------ 1 bis. ruptures au fil de l'eau
+    function renderOnline(res) {
+        var box = h("div", {}), n = res.breaks.length, last = n ? res.breaks[n - 1] : null;
+        box.appendChild(verdict(n ? "warn" : "neutral", n ? fmtStr(tr("eco_ob_v_some"), { n: n, d: last.detected, s: last.start }) : tr("eco_ob_v_none")));
+        box.appendChild(lineChart({ dates: res.dates, series: [{ values: res.recent, color: "--brand" }], yMin: 0, yMax: 1, hlines: [{ y: res.threshold }],
+            title: fmtStr(tr("eco_ob_chart"), { k: res.recent_window }), yFmt: function (v) { return num(v, 2); } }));
+        if (n) {
+            var t = table([tr("eco_ob_detected"), tr("eco_ob_start"), tr("eco_ob_delay")], res.breaks.slice().reverse().map(function (b) { return [b.detected, b.start, { cell: b.delay, cls: "num" }]; }));
+            t.querySelector("table").setAttribute("aria-label", tr("eco_ob_title"));
+            box.appendChild(t);
+        }
+        box.appendChild(line([fmtStr(tr("eco_ob_warmup"), { w: res.warmup }), fmtStr(tr("eco_obs"), { n: res.n_obs })]));
+        return box;
+    }
+
     // ------------------------------------------------------------------ 2. dépendance
     function renderDependence(res) {
         var box = h("div", {});
@@ -413,7 +428,7 @@
         return api("series", {}).then(function (body) {
             if (out._seq !== mine) return;
             out.replaceChildren(renderSeriesHeader(body));
-            ["eco-ur-out", "eco-dep-out", "eco-mean-out", "eco-arf-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-gm-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
+            ["eco-ur-out", "eco-ob-out", "eco-dep-out", "eco-mean-out", "eco-arf-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-gm-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
             runUnitroot();
         }).catch(function (err) {
             if (out._seq === mine) out.replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: fmtStr(tr("eco_error"), { e: err.message }) }));
@@ -422,6 +437,7 @@
 
     // ------------------------------------------------------------------ actions des onglets
     function runUnitroot() { return job("eco-ur-out", "unitroot", { trend: $("eco-ur-trend").value }, renderUnitroot); }
+    function runOnline() { return job("eco-ob-out", "online_breaks", { mean_run: $("eco-ob-run-len").value, scale: $("eco-ob-scale").value }, renderOnline); }
     function runDependence() { return job("eco-dep-out", "dependence", { nlags: $("eco-dep-lags").value }, renderDependence); }
     function runMean() {
         var extra = { max_p: $("eco-mean-p").value, max_q: $("eco-mean-q").value, d: $("eco-mean-d").value };
@@ -508,6 +524,7 @@
     seriesSel.addEventListener("change", loadSeries);
     $("eco-load").addEventListener("click", loadSeries);
     $("eco-ur-run").addEventListener("click", runUnitroot);
+    $("eco-ob-run").addEventListener("click", runOnline);
     $("eco-dep-run").addEventListener("click", runDependence);
     $("eco-mean-run").addEventListener("click", runMean);
     $("eco-var-run").addEventListener("click", runVariance);

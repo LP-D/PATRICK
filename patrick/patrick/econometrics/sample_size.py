@@ -11,7 +11,7 @@ from __future__ import annotations
 MINIMUM: dict[str, int] = {
     "unit_root": 30, "zivot_andrews": 50, "variance_ratio": 60, "local_whittle": 128, "gph": 100, "autocorrelation": 30, "bds": 100,
     "arma": 40, "arfima": 200, "variance": 200, "garch_m": 250, "har": 120, "regimes": 100, "multivariate": 60, "dcc": 250,
-    "seasonality": 60, "nonlinear_dependence": 60,
+    "seasonality": 60, "nonlinear_dependence": 60, "copulas": 250, "online_breaks": 120, "tail_index": 250,
 }
 
 

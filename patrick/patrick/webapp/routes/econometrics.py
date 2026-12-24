@@ -5,7 +5,7 @@ Les séries viennent des mêmes sources que le reste de l'application (`explorat
 Chaque résultat est mis en cache sur disque (`econometrics_cache`) sous une clé qui contient l'empreinte des données : la même demande ne se recalcule pas.
 
 Les études s'appliquent à :
-- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean`, `arfima` (ARFIMA exact) ;
+- la série TRANSFORMÉE choisie (log-rendement par défaut) : `unitroot`, `dependence`, `mean`, `arfima` (ARFIMA exact), `online_breaks` ;
 - les RENDEMENTS (log, ou différences si le niveau n'est pas toujours > 0) quelle que soit la transformation : `variance*`, `garch_m`, `har`,
   `regimes`, `forecast`.
 """
@@ -38,13 +38,15 @@ SE = lazy_module("patrick.econometrics.serial")
 T = lazy_module("patrick.econometrics.transforms")
 U = lazy_module("patrick.econometrics.unitroot")
 V = lazy_module("patrick.econometrics.variance_models")
+OB = lazy_module("patrick.econometrics.online_breaks")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
 
 log = logging.getLogger(__name__)
 
-STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast")
-TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima")      # études sur la série transformée ; les autres sur les rendements
+STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast",
+           "online_breaks")
+TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima", "online_breaks")      # études sur la série transformée ; les autres sur les rendements
 PERIODS_PER_YEAR = {"daily": 252, "weekly": 52, "monthly": 12, "quarterly": 4}
 PROXIES = ("none", "r2", "parkinson", "garman_klass")
 RANGE_PROXIES = ("parkinson", "garman_klass")
@@ -246,6 +248,8 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
             except ValueError as exc:
                 out[key] = {"error": str(exc)}
         return S.clean(out)
+    if study == "online_breaks":
+        return OB.online_breaks(x, p.int("mean_run", 250, 20, 5000), p.choice("scale", "robust", ("robust", "raw")))
     if study == "dependence":
         return SE.dependence_summary(x, p.int("nlags", 20, 5, 60))
     if study == "mean":
