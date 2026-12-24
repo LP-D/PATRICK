@@ -20,11 +20,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-          cache: "pip"
 
       - name: Install dependencies
         # annotate-failures : chaque test en échec devient une annotation lisible sans ouvrir le journal.
         # AM20 (25/11) : uv installe les dépendances bien plus vite que pip ; les tâches à environnement figé (golden) gardent pip.
+        # OP39 (24/12) : uv installe tout en 7 à 9 s, moins que la restauration d'un cache (1 à 1,6 Go, 9 à 15 s) : ces tâches n'en gardent pas.
+        # Seules les tâches à environnement figé (pip, 47 à 51 s avec cache) le partagent entre elles.
         run: |
           python -m pip install "uv>=0.8,<1"
           uv pip install --system -e "./patrick[dev,web]" pytest-github-actions-annotate-failures==0.4.2
@@ -130,7 +131,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install dependencies (pinned) and pyright
         run: |
@@ -154,7 +154,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install dependencies (uv) and Playwright
         run: |
