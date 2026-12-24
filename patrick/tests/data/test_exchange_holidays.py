@@ -35,6 +35,14 @@ NY = "America/New_York"
     ("ss", "Asia/Shanghai", "2026-10-07T10:00", th.CLOSED), ("sz", "Asia/Shanghai", "2026-10-08T10:00", th.REGULAR),
     ("tw", "Asia/Taipei", "2027-02-02T10:00", th.CLOSED), ("sw", "Europe/Zurich", "2027-05-17T11:00", th.CLOSED),
     ("to", "America/Toronto", "2027-12-24T13:30", th.CLOSED), ("ax", "Australia/Sydney", "2026-12-24T14:00", th.REGULAR),
+    ("pa", "Europe/Paris", "2026-12-24T14:00", th.REGULAR), ("pa", "Europe/Paris", "2026-12-31T14:05", th.CLOSED),
+    ("ls", "Europe/Lisbon", "2026-12-24T13:00", th.REGULAR), ("ls", "Europe/Lisbon", "2026-12-24T13:05", th.CLOSED),
+    ("mi", "Europe/Rome", "2026-12-24T11:00", th.CLOSED), ("ol", "Europe/Oslo", "2026-12-31T11:00", th.CLOSED),
+    ("ir", "Europe/Dublin", "2026-12-28T11:00", th.CLOSED), ("ir", "Europe/Dublin", "2027-12-24T12:35", th.CLOSED),
+    ("mc", "Europe/Madrid", "2027-12-31T13:59", th.REGULAR), ("mc", "Europe/Madrid", "2027-12-31T14:00", th.CLOSED),
+    ("hk", "Asia/Hong_Kong", "2026-12-24T14:00", th.CLOSED), ("tw", "Asia/Taipei", "2026-12-25T10:00", th.CLOSED),
+    ("ss", "Asia/Shanghai", "2027-02-05T10:00", th.CLOSED), ("sz", "Asia/Shanghai", "2027-02-15T10:00", th.REGULAR),
+    ("mx", "America/Mexico_City", "2027-11-15T10:00", th.CLOSED),
     ("ax", "Australia/Sydney", "2026-12-24T14:30", th.CLOSED), ("sa", "America/Sao_Paulo", "2026-12-31T12:00", th.CLOSED),
 ])
 def test_the_session_follows_the_official_calendar(key, zone, stamp, expected):

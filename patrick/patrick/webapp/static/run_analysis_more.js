@@ -339,6 +339,7 @@
                 P.add(PK.s("line", { x1: P.X(b.lo), x2: P.X(b.hi), y1: y, y2: y, stroke: "var(--brand)", "stroke-width": 2 }));
                 PK.hoverTip(P.add(PK.s("circle", { cx: P.X(b.point), cy: y, r: 4.5, fill: "var(--brand)" })), function () { return [r[0], num(b.point, 3) + " [" + num(b.lo, 3) + " ; " + num(b.hi, 3) + "]", T("ra_rb_boot_t", { n: b.n_boot, b: b.block })]; });
             });
+            PK.setTable(P, [T("ra_tb_metric"), T("ra_tb_value"), T("ra_tb_ci")], rows.map(function (r) { return [r[0], num(r[1].point, 3), num(r[1].lo, 3) + " – " + num(r[1].hi, 3)]; }));
             return P.node;
         }
         function shiftChart(s) {
@@ -351,6 +352,7 @@
             PK.hline(P, 0.5, { color: "var(--text-3)" });
             PK.line(P, sh.map(function (x) { return x.lag; }), sh.map(function (x) { return x.acc; }), { color: "var(--brand)", width: 1.8 });
             PK.points(P, sh.map(function (x) { return x.lag; }), sh.map(function (x) { return x.acc; }), { r: 3, color: "var(--brand)", opacity: 0.9 });
+            PK.setTable(P, [T("ra_rb_lag"), T("ra_m_acc")], sh.map(function (x) { return [int(x.lag), pct(x.acc, 1)]; }));
             return P.node;
         }
         function draw(nd) {

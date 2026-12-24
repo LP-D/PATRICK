@@ -178,9 +178,6 @@
   cursor: pointer;
 }
 .queue-action:hover { background: var(--line-strong); }
-.history-model-actions { display: grid; gap: var(--space-xs); min-width: 12rem; }
-.history-model-actions form { display: flex; align-items: center; gap: var(--space-xs); }
-.history-model-actions input { min-width: 0; width: 8rem; }
 .queue-action.danger { background: var(--neg-soft); color: var(--neg); }
 .queue-action[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .queue-action[hidden] { display: none; }
@@ -684,77 +681,8 @@ pre { max-width: 100%; overflow-x: auto; }
 .shap-caption { font-weight: 500; color: var(--text); }
 .shap-units-hint { margin-top: 8px; }
 
-
-/* ============ /simulate ============ */
-
-.sim-title { margin: 0 0 var(--space-lg); font-size: var(--fs-title); font-weight: 600; line-height: calc(36px * var(--fs-scale)); letter-spacing: -0.022em; color: var(--text); }
-.sim-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: var(--gutter); align-items: start; }
-.sim-panel-config { grid-row: 1 / span 3; }
-.sim-panel-equity, .sim-panel-metrics, .sim-panel-distribution { grid-column: 2; }
-.sim-panel-trades { grid-column: 1 / span 2; }
-#sim-equity-canvas, #sim-drawdown-canvas, #sim-dist-canvas { margin-bottom: 8px; }
-.sim-empty {
-  max-width: 64ch;
-  margin: 0 0 8px;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-base);
-  line-height: 1.6;
-}
-body[data-sim-loaded] .sim-empty { display: none; }
-body:not([data-sim-loaded]) #sim-equity-canvas,
-body:not([data-sim-loaded]) #sim-drawdown-canvas,
-body:not([data-sim-loaded]) #sim-dist-canvas,
-body:not([data-sim-loaded]) #sim-metrics-table,
-body:not([data-sim-loaded]) #sim-trades-table { display: none; }
-.sim-grid .dash-panel { max-height: none; }
 .sim-guard { color: var(--warn); }
-.sim-graph-container { margin-bottom: var(--space-lg); }
-.sim-graph-title { margin-bottom: 8px; font-size: var(--fs-base); font-weight: 600; color: var(--text); }
-.sim-graph-hint { margin-bottom: 8px; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; }
-#sim-metrics-table td:nth-child(2), #sim-metrics-table td:nth-child(3) { text-align: right; font-family: var(--sans); font-variant-numeric: tabular-nums; }
-#sim-trades-table { display: block; max-height: 360px; overflow-y: auto; }
-#sim-trades-download { display: inline-flex; margin-bottom: 8px; font-weight: 500; }
 
-.metric-row { position: relative; }
-.metric-row:hover { background: var(--surface-2); cursor: help; }
-.metric-help {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-left: 4px;
-  border-radius: 50%;
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.metric-help::after {
-  content: attr(title);
-  position: absolute;
-  left: 50%;
-  bottom: 125%;
-  z-index: 1000;
-  width: 240px;
-  padding: 8px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 400;
-  text-align: left;
-  white-space: normal;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateX(-50%);
-  transition: opacity 0.15s;
-}
-.metric-row:hover .metric-help::after { opacity: 1; }
 
 /* simulate.js renders its metrics rows with the KPI class names: inside a
    table they are cells, not tiles. */
@@ -848,13 +776,6 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   .skeleton-line { background: var(--surface-2); }
 }
 
-@media (max-width: 1180px) {
-  .sim-grid { grid-template-columns: 1fr; }
-  .sim-panel-config, .sim-panel-equity, .sim-panel-metrics,
-  .sim-panel-distribution, .sim-panel-trades { grid-column: 1; grid-row: auto; position: static; }
-  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (max-width: 1023px) {
   .app-shell, :root[data-sidebar="collapsed"] .app-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
@@ -885,7 +806,7 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   .search-trigger { min-width: 0; }
   .search-trigger .search-label, .search-trigger .kbd { display: none; }
   .main-content { padding: 8px 16px 48px; }
-  .station-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .station-grid { grid-template-columns: 1fr; }
   .dash-settings, .station-side { grid-column: 1; grid-row: auto; }
   .adv-state { flex: 1 0 100%; margin-left: 0; text-align: left; }
   .asset-panel-grid { grid-template-columns: 1fr; }
@@ -965,7 +886,7 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   .run-form label.checkbox { min-height: 44px; }
   .run-form input[type="checkbox"] { width: 20px; height: 20px; }
   .run-form input[type="text"], .run-form input[type="number"], .run-form input[type="date"],
-  .run-form select, .run-form textarea, .filter-bar select, .filter-bar input, .example-picker select,
+  .run-form select, .run-form textarea, .filter-bar select, .filter-bar input,
   .adv-summary, .range-btn, button.primary, .btn, .btn-secondary, .icon-btn, .sidebar-nav a, .nav-folder-btn, .sidebar-nav-heading,
   .btn-ghost, .queue-action, .launch-cancel, .kind-tab, .vocab-chip, .search-trigger, .mega-trigger, .section-index a, .run-tabs a,
   .exp-tabs [role="tab"], .table-tools input[type="search"], .pp-legend-item, button:not([class]) { min-height: 44px; }
@@ -983,7 +904,7 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   :root { color-scheme: light; }
   html, body, .main, .card, .metric { background: #fff !important; color: #000 !important; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  button, .btn, .help-q, .help-pop, .popover, .glossary-popover, [role="tooltip"], .lazy-skeleton, .skip-link, .ra-png { display: none !important; }
+  button, .btn, .help-q, .help-pop, .popover, .glossary-popover, [role="tooltip"], .lazy-skeleton, .ra-png { display: none !important; }
   a { color: inherit !important; text-decoration: underline; }
   h1, h2, h3, h4 { break-after: avoid; page-break-after: avoid; }
   table { break-inside: auto; }

@@ -41,6 +41,7 @@
                 base += v;
             });
         });
+        PK.setTable(P, [T("ra_tb_month")].concat(sources), months.map(function (m) { return [m].concat(sources.map(function (k) { return int(d.registry.monthly[m][k] || 0); })); }));
         host.appendChild(P.node);
         host.appendChild(PK.legend(sources.map(function (k) { return { color: SRC_COLORS[k] || "var(--ra-c5)", label: k + " (" + int(d.registry.by_source[k].trials) + ")" }; })));
         host.appendChild(PK.note(T("ag_b_hint", { n: int(totals[totals.length - 1]) })));
@@ -62,6 +63,9 @@
             var c = r.verdict === "beyond_noise" ? "var(--pos)" : (r.verdict === "suspect" ? "var(--warn)" : "var(--text-3)");
             PK.hoverTip(P.add(PK.s("circle", { cx: P.X(Math.log10(Math.max(1, r.trials))), cy: P.Y(Math.min(r.best_acc, 0.85)), r: 3.2, fill: c, "fill-opacity": 0.6 })), function () { return [PK.inst(r.target) + " · h" + r.horizon, T("ag_sc_t", { n: int(r.trials), a: pct(r.best_acc, 1), pd: PK.pval(r.p_deflated) })]; });
         });
+        PK.setTable(P, [T("ra_tb_asset"), T("ra_pr_c_horizon"), T("ag_b_trials"), T("ag_sc_y"), T("ra_tb_verdict")], pts.map(function (r) {
+            return [PK.inst(r.target), r.horizon, int(r.trials), pct(r.best_acc, 1), r.verdict ? T("ag_v_" + r.verdict) : "—"];
+        }));
         host.appendChild(P.node);
         host.appendChild(PK.legend([{ color: "var(--pos)", label: T("ag_v_beyond_noise") }, { color: "var(--text-3)", label: T("ag_v_within_noise") }, { color: "var(--warn)", label: T("ag_v_suspect") }, { color: "var(--warn)", label: T("ag_sc_curve"), line: true }]));
         host.appendChild(PK.note(T("ag_sc_hint")));

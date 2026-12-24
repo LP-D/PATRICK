@@ -186,7 +186,15 @@
     var DATA_ROWS = 300;
     function record(P, xs, columns, o) {
         P.series.push({ name: (o && o.name) || null, color: !o || !o.color ? "var(--brand)" : typeof o.color === "string" ? o.color : null, xs: xs, columns: columns });
-        P.dataButton.hidden = false;                 // un graphique dessiné à la main (`PK.s`) n'a pas de série : pas de bouton
+        P.dataButton.hidden = false;                 // un graphique dessiné à la main (`PK.s`) n'a pas de série : il donne ses lignes (`setTable`)
+    }
+    /* Tableau d'un graphique dessiné à la main, ou dont les séries ne disent pas tout. Il remplace celui des séries. */
+    function setTable(P, headers, rows) {
+        P.ownTable = { headers: headers, rows: rows };
+        P.dataButton.hidden = false;
+    }
+    function thin(all) {
+        return all.length <= DATA_ROWS ? all : Array.from({ length: DATA_ROWS }, function (_, i) { return all[Math.round(i * (all.length - 1) / (DATA_ROWS - 1))]; });
     }
     /* La légende du graphique : la plus proche dans la page, sans passer par-dessus un autre graphique. */
     function nearestLegend(node) {
@@ -217,6 +225,7 @@
     /* { headers, rows, total } : une ligne par abscisse, une colonne par série (deux pour une bande) ; au plus DATA_ROWS lignes, régulièrement
        espacées, la première et la dernière comprises. */
     function chartRows(P, o) {
+        if (P.ownTable) return { headers: P.ownTable.headers, rows: thin(P.ownTable.rows), total: P.ownTable.rows.length };
         var names = seriesNames(P, o), headers = [o.x.label || T(o.x.type === "time" ? "ra_data_date" : "ra_data_x")], rows = {}, width = 0;
         P.series.forEach(function (one, si) {
             var seen = {};
@@ -230,9 +239,8 @@
             width += one.columns.length;
         });
         var all = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return a.x - b.x || a.nth - b.nth; });
-        var kept = all.length <= DATA_ROWS ? all : Array.from({ length: DATA_ROWS }, function (_, i) { return all[Math.round(i * (all.length - 1) / (DATA_ROWS - 1))]; });
         var fx = o.x.type === "time" ? dateStr : (o.x.fmt || function (v) { return num(v, 2); }), fy = o.y.fmt || function (v) { return num(v, 2); };
-        return { headers: headers, total: all.length, rows: kept.map(function (r) {
+        return { headers: headers, total: all.length, rows: thin(all).map(function (r) {
             var cells = [fx(r.x)];
             for (var j = 0; j < width; j++) cells.push(isNum(r.v[j]) ? fy(r.v[j]) : "—");
             return cells;
@@ -531,7 +539,7 @@
         inst: inst, instName: instName, instMatch: instMatch,
         T: T, num: num, signed: signed, pct: pct, spct: spct, int: int, pval: pval, isNum: isNum, dateMs: dateMs, dateStr: dateStr, shortDate: shortDate,
         h: h, s: s, showTip: showTip, hideTip: hideTip, hoverTip: hoverTip, linear: linear, niceTicks: niceTicks, timeTicks: timeTicks, extent: extent,
-        plot: plot, chartRows: chartRows, line: line, band: band, points: points, bars: bars, hline: hline, vline: vline, xband: xband, yband: yband, hover: hover, brush: brush,
+        plot: plot, chartRows: chartRows, setTable: setTable, line: line, band: band, points: points, bars: bars, hline: hline, vline: vline, xband: xband, yband: yband, hover: hover, brush: brush,
         kpi: kpi, legend: legend, table: table, heat: heat, note: note, info: info, empty: empty, chip: chip, select: select, segmented: segmented,
         fetchJSON: fetchJSON, qs: qs, clear: clear, noteText: noteText, exportPng: exportPng, CLASS_COLORS: CLASS_COLORS, CAT_COLORS: CAT_COLORS,
     };

@@ -166,6 +166,10 @@
                 return [p.t0 + " → " + p.t1 + " (" + T("ra_tl_t_n", { n: p.n }) + ")", T("ra_tl_t_bin", { pred: pct(p.up_pred, 0), real: pct(p.up_true, 0), acc: pct(p.acc, 0) })];
             }, function (xv) { var i = nearestIdx(xs, xv); return i < 0 ? xv : xs[i]; });
             PK.brush(P, function (a, b) { request(PK.dateStr(a), PK.dateStr(b)); });
+            PK.setTable(P, [T("ra_data_date"), T("ra_tl_lane_pred"), T("ra_tl_lane_true"), T("ra_tl_lane_ok")], pts.map(function (p) {
+                return days ? [p.t, T("ra_cls" + p.yp), p.yt === null ? T(p.ut ? "ra_up" : "ra_down") : T("ra_cls" + p.yt), T(p.ok ? "ra_tb_yes" : "ra_tb_no")]
+                    : [p.t0 + " → " + p.t1, pct(p.up_pred, 0), pct(p.up_true, 0), pct(p.acc, 0)];
+            }));
             body.appendChild(P.node);
             body.appendChild(PK.legend(days
                 ? [{ color: PK.CLASS_COLORS[0], label: T("ra_cls0") }, { color: PK.CLASS_COLORS[1], label: T("ra_cls1") }, { color: PK.CLASS_COLORS[2], label: T("ra_cls2") }, { color: PK.CLASS_COLORS[3], label: T("ra_cls3") }, { color: "var(--neutral-soft)", label: T("ra_lg_fold_band") }, { color: "var(--warn-soft)", label: T("ra_lg_holdout_band") }]
@@ -363,6 +367,9 @@
                 PK.hoverTip(P.add(PK.s("circle", { cx: P.X(b.p_mean), cy: P.Y(b.freq), r: 3 + 5 * Math.sqrt(b.n / maxN), fill: "var(--brand)", "fill-opacity": 0.55, stroke: "var(--brand)" })),
                     function () { return [T("ra_ca_bin", { lo: num(b.lo, 2), hi: num(b.hi, 2) }), T("ra_ca_bin_v", { p: num(b.p_mean, 3), f: num(b.freq, 3), n: int(b.n) })]; });
             });
+            PK.setTable(P, [T("ra_ca_x"), T("ra_ca_y"), T("ra_tb_ci"), "n"], bins.map(function (b) {
+                return [num(b.p_mean, 3), num(b.freq, 3), isNum(b.ci_lo) ? num(b.ci_lo, 3) + " – " + num(b.ci_hi, 3) : "—", int(b.n)];
+            }));
             return P.node;
         }
         function draw() {
@@ -381,6 +388,7 @@
             var w = (H.X(mids[1]) - H.X(mids[0])) * 0.42;
             PK.bars(H, mids.map(function (x) { return x - (mids[1] - mids[0]) * 0.22; }), hd.counts, { color: "var(--neg)", width: w, opacity: 0.8 });
             PK.bars(H, mids.map(function (x) { return x + (mids[1] - mids[0]) * 0.22; }), hu.counts, { color: "var(--pos)", width: w, opacity: 0.8 });
+            PK.setTable(H, [T("ra_ca_x"), T("ra_ca_lg_down"), T("ra_ca_lg_up")], mids.map(function (_, i) { return [num(hu.edges[i], 3) + " – " + num(hu.edges[i + 1], 3), int(hd.counts[i]), int(hu.counts[i])]; }));
             host.appendChild(titled(T("ra_ca_h_hist"), H.node, T("ra_ca_hint_hist")));
             host.appendChild(PK.legend([{ color: "var(--pos)", label: T("ra_ca_lg_up") }, { color: "var(--neg)", label: T("ra_ca_lg_down") }]));
             if (d.by_fold.length) host.appendChild(titled(T("ra_ca_byfold"), PK.table([T("ra_pr_h_fold"), T("ra_sc_t_n"), "Brier", "ECE", T("ra_ca_meanp"), T("ra_m_baseup")],
