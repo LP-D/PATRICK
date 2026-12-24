@@ -21,7 +21,8 @@ import pandas as pd
 
 from patrick.features._utils import safe_pct_change
 
-COVARIANCE_ESTIMATORS = ("sample", "ledoit_wolf", "dcc")
+COVARIANCE_ESTIMATORS = ("sample", "ledoit_wolf", "dcc", "ewma")
+EWMA_LAMBDA = 0.94               # RiskMetrics (J.P. Morgan, 1996) pour des données journalières
 DCC_LOOKBACK = 750               # le GARCH puis le DCC ont besoin de plus d'un an d'historique (`tracking/dcc.py`, A2)
 
 
@@ -46,7 +47,8 @@ def point_in_time_covariance(prices: dict[str, pd.Series], as_of,
     d'une cible diagonale a variance moyenne, intensite de retrecissement
     estimee pour minimiser l'erreur quadratique attendue ; toujours definie
     positive). L'intensite est exposee dans `result.attrs["shrinkage"]`. `"dcc"` (A2) : covariance PRÉVUE pour le lendemain par un
-    DCC-GARCH (`tracking/dcc.py`), sur au moins `DCC_LOOKBACK` observations ; paramètres dans `result.attrs["dcc"]`."""
+    DCC-GARCH (`tracking/dcc.py`), sur au moins `DCC_LOOKBACK` observations ; paramètres dans `result.attrs["dcc"]`. `"ewma"` (QT6) :
+    pondération exponentielle (`EWMA_LAMBDA`), jamais choisie par défaut : voir la comparaison de `analysis/risk_models.py`."""
     if estimator not in COVARIANCE_ESTIMATORS:
         raise ValueError(f"estimateur de covariance inconnu : {estimator!r} ({COVARIANCE_ESTIMATORS})")
     as_of = pd.Timestamp(as_of)
@@ -75,12 +77,27 @@ def point_in_time_covariance(prices: dict[str, pd.Series], as_of,
         lw = LedoitWolf().fit(aligned[symbols].values)
         cov = pd.DataFrame(lw.covariance_, index=symbols, columns=symbols)
         cov.attrs["shrinkage"] = float(lw.shrinkage_)
+    elif estimator == "ewma":
+        cov = pd.DataFrame(ewma_covariance(aligned[symbols].to_numpy()), index=symbols, columns=symbols)
+        cov.attrs["shrinkage"] = 0.0
     else:
         cov = aligned.cov().loc[symbols, symbols]
         cov.attrs["shrinkage"] = 0.0
     cov.attrs["estimator"] = estimator
     cov.attrs["n_obs"] = len(aligned)
     return cov
+
+
+def ewma_step(cov: np.ndarray, r: np.ndarray, lam: float = EWMA_LAMBDA) -> np.ndarray:
+    """Covariance du lendemain : lam·Σ + (1 - lam)·r r'."""
+    return lam * cov + (1.0 - lam) * np.outer(r, r)
+
+
+def ewma_covariance(returns: np.ndarray, lam: float = EWMA_LAMBDA) -> np.ndarray:
+    """Covariance prévue pour le jour qui suit `returns` (jours × actifs), à moyenne nulle, poids normalisés de somme 1."""
+    X = np.asarray(returns, dtype=float)
+    w = lam ** np.arange(len(X) - 1, -1, -1)
+    return (X * (w / w.sum())[:, None]).T @ X
 
 
 def correlation_from_covariance(cov: pd.DataFrame) -> pd.DataFrame:

@@ -176,3 +176,50 @@ def test_an_error_reaches_the_waiting_calls_but_does_not_block_the_next(cache):
             with pytest.raises(ValueError, match="cours illisibles"):
                 f.result(10)
     assert cache(("err",), lambda: {"v": "ok"}) == {"v": "ok"} and ("err",) not in risk_routes._inflight
+
+
+# ------------------------------------------------------------------------------------------------ blocs chargés après le rapport
+def test_the_last_report_is_served_with_its_date_even_when_expired(client, monkeypatch):
+    c, _ = client
+    empty = c.get("/api/risque/report/last?lookback=500").json()
+    assert empty == {"result": None, "computed_at": None, "fresh": False}
+    now = c.get("/api/risque/report?lookback=500").json()
+    fresh = c.get("/api/risque/report/last?lookback=500").json()
+    assert fresh["fresh"] and fresh["result"] == now and fresh["computed_at"][:2] == "20"
+    monkeypatch.setattr(risk_routes, "CACHE_TTL_S", 0.0)
+    old = c.get("/api/risque/report/last?lookback=500").json()
+    assert not old["fresh"] and old["result"] == now and c.get("/api/risque/report/last?lookback=400").json()["result"] is None
+
+
+def test_the_time_of_a_dropped_result_is_dropped_too(cache):
+    for i in range(risk_routes.CACHE_MAX + 5):
+        risk_routes._cached(("k", i), lambda: {})
+    assert set(risk_routes._computed_at) == set(risk_routes._cache)
+
+
+def test_models_and_factors_api(client):
+    c, _ = client
+    d = c.get("/api/risque/models").json()
+    assert d["var"]["available"] and [r["model"] for r in d["var"]["levels"][0]["rows"]][:2] == ["hist", "ewma"] and d["cov"]["rows"][0]["model"] == "ledoit_wolf"
+    f = c.get("/api/risque/factors").json()                                                           # aucun cours de facteur dans ce monde
+    assert not f["available"] and f["missing"] == ["equities", "rates", "dollar", "oil"]
+
+
+def test_liquidity_api_reads_volumes_without_touching_the_database(client, monkeypatch):
+    import pandas as pd
+    from patrick.fund import prices as fund_prices
+    c, acc = client
+    before = _movement_count(acc)
+    bars = pd.DataFrame({"close": 100.0, "volume": 1000.0}, index=pd.bdate_range("2026-01-01", periods=30))
+    monkeypatch.setattr(fund_prices, "download_bars", lambda s, start=None: (None if s == "A3" else bars, "EUR"))
+    d = c.get("/api/risque/liquidity").json()
+    days = {r["symbol"]: r["days"] for r in d["rows"]}
+    assert days["A0"] == pytest.approx(1.0) and days["A3"] is None and 0 < d["measured_share"] < 1 and _movement_count(acc) == before
+
+
+def test_compare_api_on_accounts_and_unknown_fund(client):
+    c, acc = client
+    d = c.get(f"/api/risque/compare?a=real&b={acc}&lookback=300").json()
+    assert d["available"] and d["n"] == 300 and d["correlation"] == pytest.approx(1)
+    assert c.get("/api/risque/compare?a=real&b=fictive").json()["reason"] == "empty"
+    assert c.get("/api/risque/compare?a=real&b=fund:rien").status_code == 404 and c.get("/api/risque/funds").json() == []

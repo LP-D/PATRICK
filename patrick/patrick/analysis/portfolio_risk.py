@@ -331,6 +331,13 @@ def shock_scenarios(weights: dict[str, float], total_cash_share: float) -> list[
     return [{"shock": s, "loss_total": s * risky, "risky_share": risky, "protected_share": total_cash_share} for s in SHOCKS]
 
 
+def common_returns(holdings: dict, prices: PriceFn, min_obs: int = 60) -> tuple[pd.DataFrame, dict[str, float], dict[str, pd.Series]]:
+    """Rendements communs de tout l'historique, poids et cours des lignes cotées exploitables (vides s'il n'y en a pas)."""
+    weights = risky_weights(holdings) if holdings["total"] > 0 else {}
+    series, _ = load_prices(list(weights), prices, min_obs)
+    return (returns_frame(series) if series else pd.DataFrame()), {s: weights[s] for s in series}, series
+
+
 # ------------------------------------------------------------------------------------------------------------------ rapport
 def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: int = 60) -> dict:
     weights = risky_weights(holdings)

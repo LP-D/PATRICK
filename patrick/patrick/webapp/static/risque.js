@@ -277,8 +277,48 @@
         var n = ++seq.report;
         box("rk-status"); box("rk-summary"); box("rk-kpis");
         ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(loading);
-        PK.fetchJSON("/api/risque/report?" + PK.qs({ source: st.source, lookback: st.lookback })).then(function (r) { if (n === seq.report) renderReport(r); })
+        return PK.fetchJSON("/api/risque/report?" + PK.qs({ source: st.source, lookback: st.lookback })).then(function (r) { if (n === seq.report) renderReport(r); })
             .catch(function (e) { if (n === seq.report) { ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(function (id) { fail(id, e); }); } });
+    }
+
+    // ------------------------------------------------------------------------------- blocs lents, après le rapport
+    // `path` lu puis affiché dans `ids[0]` ; une réponse dépassée par un autre choix de portefeuille est ignorée.
+    function loadBlock(key, path, params, ids, render) {
+        var n = seq[key] = (seq[key] || 0) + 1;
+        ids.forEach(box); loading(ids[0]);
+        return PK.fetchJSON(path + "?" + PK.qs(params)).then(function (d) { if (n === seq[key]) { ids.forEach(box); render(d); done(); } })
+            .catch(function (e) { if (n === seq[key]) { ids.forEach(box); fail(ids[0], e); } });
+    }
+    // IM9, QT3, QT4 : la même VaR à un jour, avec et sans la volatilité du moment, jugée sur les mêmes jours.
+    function renderModels(d) {
+        var v = d.var, host = document.getElementById("rk-models");
+        host.appendChild(h("h3", { text: T("rk_mod_title") }));
+        if (!v.available) host.appendChild(PK.info(T("rk_mod_short", { n: int(v.n), m: int(v.needed) })));
+        else {
+            host.appendChild(PK.info(T(v.garch ? "rk_mod_head" : "rk_mod_head_nogarch", { n: int(v.n), a: v.start, b: v.end })));
+            var rows = [];
+            v.levels.forEach(function (l) {
+                l.rows.forEach(function (r) {
+                    rows.push([pct(l.level, 0), T("rk_mod_" + r.model), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
+                        r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—"]);
+                });
+            });
+            host.appendChild(table(T("rk_mod_title"), [T("rk_c_level"), T("rk_c_model"), T("rk_c_var_next"), T("rk_c_es_next"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_joint"), T("rk_c_gain"), T("rk_c_dm"), T("rk_c_es_p")], rows, { num: [2, 3, 4, 5, 6, 7, 8, 9] }));
+            host.appendChild(PK.note(T("rk_mod_hint")));
+            host.appendChild(PK.note(T("rk_mod_es_hint")));
+        }
+        renderCov(d.cov);
+    }
+    function renderCov(c) {
+        var host = document.getElementById("rk-cov");
+        if (c.n_assets < 2) return;
+        host.appendChild(h("h3", { text: T("rk_cov_title") }));
+        if (!c.available) { host.appendChild(PK.info(T("rk_cov_short", { n: int(c.n), m: int(c.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_cov_head", { n: int(c.n), a: c.start, b: c.end })));
+        host.appendChild(table(T("rk_cov_title"), [T("rk_c_model"), T("rk_c_qlike"), T("rk_c_dm"), T("rk_c_score"), T("rk_c_dm"), T("rk_c_ratio")], c.rows.map(function (r) {
+            return [T("rk_cov_" + r.model.replace(".", "")), num(r.qlike, 3), PK.pval(r.dm_qlike), num(r.score, 3), PK.pval(r.dm_score), num(r.vol_ratio, 2)];
+        }), { num: [1, 2, 3, 4, 5] }));
+        host.appendChild(PK.note(T("rk_cov_hint")));
     }
 
     // ------------------------------------------------------------------------------------ simulation
@@ -358,7 +398,18 @@
             .catch(function (e) { if (n === seq.gap) fail("rk-gaps", e); });
     }
 
-    function reload() { controls(); loadReport(); loadBacktest(); loadGaps(); }
+    // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
+    var LATE = ["rk-models", "rk-bt", "rk-gaps"];
+    function loadLate() {
+        loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
+        loadBacktest(); loadGaps();
+    }
+    function reload() {
+        var n = seq.all = (seq.all || 0) + 1;
+        controls();
+        LATE.forEach(loading);
+        loadReport().then(function () { if (n === seq.all) loadLate(); });
+    }
     btControls(); gapControls();
     PK.fetchJSON("/api/risque/sources").then(function (s) { st.sources = s; controls(); }).catch(function () { /* la liste des comptes est facultative */ });
     reload();

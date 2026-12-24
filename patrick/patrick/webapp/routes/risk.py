@@ -8,11 +8,14 @@ import time
 from concurrent.futures import Future
 from typing import Annotated
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.analysis import portfolio_risk as pr
+from patrick.analysis import risk_factors, risk_models
+from patrick.analysis.stats_core import jsonable
 from patrick.tracking import db as trackdb
 from patrick.wealth import prices as wealth_prices
 
@@ -77,6 +80,14 @@ def _with_holdings(source: str, fn) -> dict:
         conn.close()
 
 
+def _models(holdings: dict, prices) -> dict:
+    """IM9, QT3, QT4, QT6 : modèles de VaR et de covariance jugés hors échantillon. Quelques secondes (GARCH) : demandé après le rapport."""
+    df, w, _ = pr.common_returns(holdings, prices)
+    if not len(df):
+        return {"var": {"available": False, "n": 0, "needed": 0}, "cov": {"available": False, "n": 0, "needed": 0, "n_assets": 0}}
+    return jsonable({"var": risk_models.var_models(df @ pd.Series(w)), "cov": risk_models.covariance_models(df, w)})
+
+
 def register(app: FastAPI, templates, context) -> None:
     @app.get("/risque")
     def risk_page(request: Request):
@@ -97,6 +108,10 @@ def register(app: FastAPI, templates, context) -> None:
     async def risk_report(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504):
         key = ("report", source, lookback)
         return JSONResponse(await run_in_threadpool(_cached, key, lambda: _with_holdings(source, lambda h, p: pr.risk_report(h, p, lookback or 100_000))))
+
+    @app.get("/api/risque/models")
+    async def risk_models_api(source: str = "real"):
+        return JSONResponse(await run_in_threadpool(_cached, ("models", source), lambda: _with_holdings(source, _models)))
 
     @app.get("/api/risque/backtest")
     async def risk_backtest(source: str = "real", lookback: Annotated[int, Query(ge=60, le=1000)] = 252, rebalance: Annotated[int, Query(ge=1, le=252)] = 21,
