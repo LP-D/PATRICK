@@ -237,3 +237,60 @@ def test_the_fred_rule_only_applies_to_alfred_first_releases():
     for mode in ("publication_lag", "reference_date"):
         uni = UniverseConfig(fred_series={"VIX": "VIXCLS"}, fred_point_in_time=mode)
         assert "VIX" not in alignment.decide(df, _objective("^N225", "yfinance"), uni, 15).column_lags
+
+
+# --- Fichiers importés (IM18) : le délai saisi par l'utilisateur n'est plus la seule protection ------------------------------------------
+
+def _imported(lead: int, n: int = 1500, seed: int = 21):
+    """La cible `T` et un fichier importé dont la valeur du jour J contient le mouvement de la cible daté J+`lead`."""
+    idx, price = _market(n, seed)
+    shifted = price.shift(-lead) if lead else pd.Series(_walk(n, 77), index=idx)
+    return pd.DataFrame({"T": price, "user_pmi__v": shifted}, index=idx).ffill()
+
+
+def _user_universe(**kw):
+    return UniverseConfig(yf_tickers=[], fred_series={}, user_series={"user_pmi": 1}, **kw)
+
+
+@pytest.mark.parametrize("source", ["yfinance", "fred"])
+def test_an_imported_column_that_knows_the_next_day_is_delayed(source):
+    df = _imported(1).rename(columns={"T": "DGS10"} if source == "fred" else {})
+    spec = alignment.decide(df, _objective("DGS10" if source == "fred" else "T", source), _user_universe(), 15)
+    assert spec.column_lags == {"user_pmi__v": 1} and not spec.dropped
+    assert "corrélation de rang" in spec.reasons["user_pmi__v"]
+
+
+def test_an_imported_column_dated_several_days_too_early_is_removed():
+    """Trois ou quatre jours d'avance : l'audit des séries cotées, qui ne regarde que le lendemain, ne la verrait pas."""
+    df = _imported(4)
+    assert not alignment.leaking_columns(df, "T", ["user_pmi__v"])
+    spec = alignment.decide(df, _objective("T", "yfinance"), _user_universe(), 15)
+    assert spec.dropped == ["user_pmi__v"] and "user_pmi__v" not in alignment.apply_spec(df, spec).columns
+
+
+def test_an_honest_imported_column_is_kept_as_it_is():
+    spec = alignment.decide(_imported(0), _objective("T", "yfinance"), _user_universe(), 15)
+    assert not spec.column_lags and not spec.dropped and not alignment.describe(spec)
+
+
+def test_a_file_with_too_few_values_is_said_unchecked_not_clean():
+    """Un fichier mensuel : moins de 250 variations, l'audit statistique ne peut rien en dire."""
+    df = _imported(1)
+    df["user_pmi__v"] = df["user_pmi__v"].where(np.arange(len(df)) % 21 == 0).ffill()
+    spec = alignment.decide(df.dropna(), _objective("T", "yfinance"), _user_universe(), 15)
+    assert not spec.column_lags and not spec.dropped
+    [row] = alignment.describe(spec)
+    assert row["series"] == "user_pmi__v" and "non vérifiée" in row["detail"]
+
+
+def test_the_holdout_never_decides_for_an_imported_column():
+    df = _imported(0)
+    tail = df.index > df.index.max() - pd.DateOffset(months=15)
+    df.loc[tail, "user_pmi__v"] = df["T"].shift(-1)[tail]
+    spec = alignment.decide(df.ffill(), _objective("T", "yfinance"), _user_universe(), 15)
+    assert not spec.column_lags and not spec.dropped
+
+
+def test_a_run_without_imported_file_gets_the_same_decision():
+    df = _imported(1)
+    assert "user_pmi__v" not in alignment.decide(df, _objective("T", "yfinance"), UniverseConfig(yf_tickers=[]), 15).reasons

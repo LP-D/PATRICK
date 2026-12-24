@@ -14,6 +14,7 @@
     function verdict(kind, text) { return h("p", { class: "exp-meta eco-verdict" }, [chip(text, kind)]); }
     function line(parts) { return h("p", { class: "exp-meta", text: parts.filter(Boolean).join(" · ") }); }
 
+    var G = window.PatrickEconometricsGuide;
     var seriesSel = $("eco-series");
     var meta = null, seq = 0;
 
@@ -47,6 +48,7 @@
         if (!needSeries(out)) return Promise.resolve();
         var mine = (out._seq = (out._seq || 0) + 1);
         out.replaceChildren(h("p", { class: "exp-loading", text: tr("eco_running"), role: "status" }));
+        remember(study, extra);
         return api(study, extra).then(function (body) {
             if (out._seq !== mine) return;
             var node = builder(body.result, body);
@@ -58,6 +60,78 @@
             if (out._seq === mine) out.replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: fmtStr(tr("eco_error"), { e: err.message }) }));
         });
     }
+
+    // ------------------------------------------------------------------ adresse partageable (AM45)
+    // L'adresse décrit la dernière étude lancée : série, transformation, début et réglages. Les données, elles, restent celles du jour de lecture.
+    function remember(study, extra) {
+        history.replaceState(null, "", "#" + G.encodeState({ symbol: seriesSel.value, transform: $("eco-transform").value, frac: $("eco-frac-d").value,
+            start: $("eco-start").value, study: study, params: extra }));
+    }
+    function setControl(target, value) {
+        if (G.isList(target)) {
+            var wanted = value.split(","), boxes = Array.prototype.slice.call(document.querySelectorAll(target));
+            if (boxes.some(function (b) { return wanted.indexOf(b.value) >= 0; })) boxes.forEach(function (b) { b.checked = wanted.indexOf(b.value) >= 0; });
+            return;
+        }
+        var el = $(target);
+        if (el.type === "checkbox") { el.checked = value === "1"; return; }
+        var spec = el.tagName === "SELECT" ? { options: Array.prototype.map.call(el.options, function (o) { return o.value; }) } : { min: Number(el.min), max: Number(el.max) };
+        if (G.accepts(spec, value)) el.value = value;
+    }
+    function restore() {
+        var st = G.decodeState(location.hash);
+        if (!st) return;
+        if (!Array.prototype.some.call(seriesSel.options, function (o) { return o.value === st.symbol; })) {
+            $("eco-share-status").textContent = fmtStr(tr("eco_share_unknown"), { s: st.symbol });
+            return;
+        }
+        seriesSel.value = st.symbol;
+        if (st.transform) setControl("eco-transform", st.transform);
+        if (st.frac) setControl("eco-frac-d", st.frac);
+        $("eco-frac-wrap").hidden = $("eco-transform").value !== "fracdiff";
+        if (st.start !== null) {
+            $("eco-start").value = st.start;
+            document.querySelectorAll(".exp-period-btns .range-btn").forEach(function (x) { x.classList.toggle("active", !st.start && x.dataset.years === "0"); });
+        }
+        if (!st.study) { loadSeries(); return; }
+        var study = G.STUDIES[st.study];
+        Object.keys(study.controls).forEach(function (k) {
+            // case décochée : absente de l'adresse pour certaines études, donc remise à zéro ici
+            if (st.params[k] !== undefined) setControl(study.controls[k], st.params[k]);
+            else if (!G.isList(study.controls[k]) && $(study.controls[k]).type === "checkbox") $(study.controls[k]).checked = false;
+        });
+        showPanel(study.panel);
+        loadSeries(function () { $(study.run).click(); });
+    }
+
+    // ------------------------------------------------------------------ assistant (IM45)
+    function renderGuide() {
+        var sel = $("eco-guide"), out = $("eco-guide-out"), minimum = JSON.parse(sel.dataset.minimum);
+        var q = G.QUESTIONS.filter(function (x) { return x.id === sel.value; })[0];
+        if (!q) { out.replaceChildren(); return; }
+        var rows = q.tests.map(function (t) {
+            var go = t.href ? h("a", { class: "queue-action", href: t.href, text: tr("eco_q_open_page") }) : h("button", { type: "button", class: "queue-action", text: tr("eco_q_open") });
+            if (!t.href) go.addEventListener("click", function () {
+                var st = G.STUDIES[t.study], run = $(st.run);
+                showPanel(st.panel);
+                run.scrollIntoView({ block: "center" });
+                run.focus({ preventScroll: true });
+            });
+            return [{ cell: h("div", {}, [h("p", { text: tr("eco_qt_" + (t.study || t.key)) }), go]) }, { cell: h("div", {}, G.checks(t, meta, minimum).map(function (c) {
+                return h("p", { class: "exp-meta" }, [chip(fmtStr(tr(c.key), c.params), c.ok === null ? "neutral" : (c.ok ? "ok" : "warn"))]);
+            })) }];
+        });
+        var t = table([tr("eco_q_test"), tr("eco_q_checks")], rows);
+        t.querySelector("table").setAttribute("aria-label", tr("eco_guide_title"));
+        out.replaceChildren(h("p", { text: tr("eco_q_" + q.id + "_c") }), t);
+    }
+
+    // Phrase de conclusion en tête d'un résultat (AF45), quand le serveur ne rend pas déjà un verdict.
+    function conclusion(study, res) {
+        var c = G.conclude(study, res, { tr: tr, fmt: fmtStr, num: num, pval: pval, spec: specLabel, model: function (r) { return tr("eco_m_" + r.model) + " · " + tr("eco_d_" + r.dist); } });
+        return c ? verdict(c.kind, c.text) : null;
+    }
+    function addConclusion(box, study, res) { var c = conclusion(study, res); if (c) box.appendChild(c); }
 
     // ------------------------------------------------------------------ briques
     function qqPlot(q, title) {
@@ -142,6 +216,21 @@
         var wh = res.whittle;
         if (wh && !wh.error) box.appendChild(line([fmtStr(tr("eco_whittle"), { d: num(wh.d, 2), se: num(wh.se, 2), m: wh.m }), wh.label]));
         box.appendChild(line([fmtStr(tr("eco_obs"), { n: ur.n_obs })]));
+        return box;
+    }
+
+    // ------------------------------------------------------------------ 1 bis. ruptures au fil de l'eau
+    function renderOnline(res) {
+        var box = h("div", {}), n = res.breaks.length, last = n ? res.breaks[n - 1] : null;
+        box.appendChild(verdict(n ? "warn" : "neutral", n ? fmtStr(tr("eco_ob_v_some"), { n: n, d: last.detected, s: last.start }) : tr("eco_ob_v_none")));
+        box.appendChild(lineChart({ dates: res.dates, series: [{ values: res.recent, color: "--brand" }], yMin: 0, yMax: 1, hlines: [{ y: res.threshold }],
+            title: fmtStr(tr("eco_ob_chart"), { k: res.recent_window }), yFmt: function (v) { return num(v, 2); } }));
+        if (n) {
+            var t = table([tr("eco_ob_detected"), tr("eco_ob_start"), tr("eco_ob_delay")], res.breaks.slice().reverse().map(function (b) { return [b.detected, b.start, { cell: b.delay, cls: "num" }]; }));
+            t.querySelector("table").setAttribute("aria-label", tr("eco_ob_title"));
+            box.appendChild(t);
+        }
+        box.appendChild(line([fmtStr(tr("eco_ob_warmup"), { w: res.warmup }), fmtStr(tr("eco_obs"), { n: res.n_obs })]));
         return box;
     }
 
@@ -257,6 +346,7 @@
     // ------------------------------------------------------------------ 4. variance
     function renderVariance(res) {
         var box = h("div", {});
+        addConclusion(box, "variance", res);
         var title = tr("eco_m_" + res.model) + " · " + tr("eco_d_" + res.dist);
         box.appendChild(h("p", { class: "exp-meta" }, [title + " ", convChip(res)]));
         if (!res.converged && res.message) box.appendChild(note(res.message));
@@ -296,6 +386,7 @@
 
     function renderGrid(res) {
         var box = h("div", {});
+        addConclusion(box, "variance_grid", res);
         box.appendChild(line([fmtStr(tr("eco_grid_summary"), { n: res.n_specs, fail: res.n_failed, nc: res.n_not_converged }),
             res.delta_bic_vs_garch_normal !== null ? fmtStr(tr("eco_grid_dbic"), { d: num(res.delta_bic_vs_garch_normal, 1) }) : null]));
         box.appendChild(table([tr("eco_fc_col_rank"), tr("eco_model"), tr("eco_col_dist"), tr("eco_col_bic"), tr("eco_col_aic"), tr("eco_col_pers"), tr("eco_col_conv"), tr("eco_col_lb2"), tr("eco_col_archlm"), tr("eco_col_en")],
@@ -309,6 +400,7 @@
 
     function renderHar(res) {
         var box = h("div", {});
+        addConclusion(box, "har", res);
         var names = { "const": "eco_har_const", daily: "eco_har_daily", weekly: "eco_har_weekly", monthly: "eco_har_monthly" };
         box.appendChild(table([tr("eco_col_param"), tr("eco_col_value"), tr("eco_col_se"), tr("eco_har_t"), tr("eco_col_p")], Object.keys(names).map(function (k) {
             var p = res.params[k];
@@ -334,6 +426,7 @@
                 { name: tr("eco_reg_smoothed"), values: res.smoothed_stress, color: "--text-3", width: 1 }], yMin: 0, yMax: 1, title: tr("eco_reg_chart") }));
             box.appendChild(line([fmtStr(tr("eco_obs"), { n: res.n_obs }), tr("eco_col_bic") + " " + num(res.bic, 1) + " (1 : " + num(res.bic_single_regime, 1) + ")"]));
         } else {
+            addConclusion(box, "hmm", res);
             box.appendChild(line([fmtStr(tr("eco_reg_hmm_n"), { k: res.n_states }), fmtStr(tr("eco_obs"), { n: res.n_obs })]));
             box.appendChild(h("h3", { text: tr("eco_reg_bic") }));
             box.appendChild(table([tr("eco_reg_states"), tr("eco_col_bic"), tr("eco_col_aic")], res.bic.map(function (b) { return [{ cell: b.n_states, cls: "num" }, ncell(b.bic, 1), ncell(b.aic, 1)]; })));
@@ -357,6 +450,7 @@
 
     function renderForecast(res) {
         var box = h("div", {}), cmp = res.comparison;
+        addConclusion(box, "forecast", res);
         var proxyKey = "eco_fc_proxy_" + (res.proxy === "squared_return" ? "r2" : res.proxy);
         box.appendChild(line([fmtStr(tr("eco_fc_summary"), { n: cmp.n_models, obs: res.n_obs, proxy: tr(proxyKey), tests: cmp.n_dm_tests })]));
         box.appendChild(note(tr("eco_fc_snooping")));
@@ -404,7 +498,8 @@
         return lineChart({ dates: body.result.dates, series: [{ values: body.result.values, color: "--brand" }], title: tr("eco_series_chart"), yFmt: function (v) { return num(v, 4); } });
     }
 
-    function loadSeries() {
+    // `after` : ce qui suit le chargement (par défaut, les tests de stationnarité).
+    function loadSeries(after) {
         var out = $("eco-series-out");
         if (!needSeries(out)) return Promise.resolve();
         var mine = (out._seq = (out._seq || 0) + 1);
@@ -413,8 +508,9 @@
         return api("series", {}).then(function (body) {
             if (out._seq !== mine) return;
             out.replaceChildren(renderSeriesHeader(body));
-            ["eco-ur-out", "eco-dep-out", "eco-mean-out", "eco-arf-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-gm-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
-            runUnitroot();
+            ["eco-ur-out", "eco-ob-out", "eco-dep-out", "eco-mean-out", "eco-arf-out", "eco-var-out", "eco-grid-out", "eco-har-out", "eco-gm-out", "eco-reg-out", "eco-fc-out"].forEach(function (id) { $(id).replaceChildren(); });
+            renderGuide();
+            if (typeof after === "function") after(); else runUnitroot();
         }).catch(function (err) {
             if (out._seq === mine) out.replaceChildren(h("p", { class: "banner banner-error", role: "alert", text: fmtStr(tr("eco_error"), { e: err.message }) }));
         });
@@ -422,6 +518,7 @@
 
     // ------------------------------------------------------------------ actions des onglets
     function runUnitroot() { return job("eco-ur-out", "unitroot", { trend: $("eco-ur-trend").value }, renderUnitroot); }
+    function runOnline() { return job("eco-ob-out", "online_breaks", { mean_run: $("eco-ob-run-len").value, scale: $("eco-ob-scale").value }, renderOnline); }
     function runDependence() { return job("eco-dep-out", "dependence", { nlags: $("eco-dep-lags").value }, renderDependence); }
     function runMean() {
         var extra = { max_p: $("eco-mean-p").value, max_q: $("eco-mean-q").value, d: $("eco-mean-d").value };
@@ -507,7 +604,16 @@
     $("eco-frac-d").addEventListener("change", function () { if (seriesSel.value) loadSeries(); });
     seriesSel.addEventListener("change", loadSeries);
     $("eco-load").addEventListener("click", loadSeries);
+    G.QUESTIONS.forEach(function (q) { $("eco-guide").appendChild(h("option", { value: q.id, text: tr("eco_q_" + q.id) })); });
+    $("eco-guide").addEventListener("change", renderGuide);
+    $("eco-share").addEventListener("click", function () {
+        var status = $("eco-share-status");
+        if (!seriesSel.value) { status.textContent = tr("eco_pick_first"); return; }
+        navigator.clipboard.writeText(location.href).then(function () { status.textContent = tr("eco_share_done"); },
+            function () { status.textContent = tr("eco_share_failed") + " " + location.href; });
+    });
     $("eco-ur-run").addEventListener("click", runUnitroot);
+    $("eco-ob-run").addEventListener("click", runOnline);
     $("eco-dep-run").addEventListener("click", runDependence);
     $("eco-mean-run").addEventListener("click", runMean);
     $("eco-var-run").addEventListener("click", runVariance);
@@ -517,4 +623,6 @@
     $("eco-gm-run").addEventListener("click", runGarchM);
     $("eco-reg-run").addEventListener("click", runRegimes);
     $("eco-fc-run").addEventListener("click", runForecast);
+    window.addEventListener("hashchange", restore);
+    restore();
 })();

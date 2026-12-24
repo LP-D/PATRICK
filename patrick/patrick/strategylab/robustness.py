@@ -28,7 +28,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from patrick.strategylab import metrics
+from patrick.strategylab import limits, metrics
 
 TD = 252
 COST_MULTIPLIERS = (0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0)
@@ -68,6 +68,7 @@ def random_timing(weights: pd.DataFrame, returns: pd.DataFrame, n: int = 300, se
     rng = np.random.default_rng(seed)
     sims = np.empty(n)
     for i in range(n):
+        limits.checkpoint()
         shifted = np.empty_like(W)
         for k in range(K):
             shifted[:, k] = np.roll(W[:, k], int(rng.integers(min_shift, T - min_shift)))
@@ -230,6 +231,7 @@ def sharpe_gap(ret: pd.Series, bench: pd.Series | None, cash_rate: float = 0.0, 
     rng = np.random.default_rng(seed)
     stats = []
     for lo in range(0, n, 500):
+        limits.checkpoint()
         drawn = sums[rng.integers(0, T, size=(min(500, n - lo), n_blocks))]
         mean = drawn.sum(axis=1) / (n_blocks * block)
         g, gr = _gap_and_gradient(mean)

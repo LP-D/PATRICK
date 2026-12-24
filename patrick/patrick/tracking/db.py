@@ -22,7 +22,7 @@ import zlib
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 
-from patrick.core import paths
+from patrick.core import paths, request_timing
 from patrick.core.numeric import finite_or_none, is_nan
 from patrick.tracking.manifest import launch_manifest
 from patrick.validation.diebold_mariano import one_sided_better_p
@@ -56,7 +56,7 @@ _TRACKED_LIBS = (
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or default_db_path()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30.0)
+    conn = sqlite3.connect(path, timeout=30.0, factory=request_timing.connection_class())
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     # 30s, not 5s: a writer holding the lock a few seconds (a second worker,
@@ -83,6 +83,9 @@ _COLUMN_REPAIRS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                                       "UPDATE fund_strategy SET updated_at = created_at WHERE updated_at IS NULL")),
     ("fund_strategy", "category", ("ALTER TABLE fund_strategy ADD COLUMN category TEXT NOT NULL DEFAULT 'quant'",)),
     ("fund_strategy", "fee_flat", ("ALTER TABLE fund_strategy ADD COLUMN fee_flat REAL",)),
+    # Migration 0075 : jouée après une 0076 ou une 0077 (six branches ouvertes le 23/12/2026), elle serait sautée sans bruit.
+    ("fund_strategy", "impact_coef", ("ALTER TABLE fund_strategy ADD COLUMN impact_coef REAL",)),
+    ("fund_strategy", "study_json", ("ALTER TABLE fund_strategy ADD COLUMN study_json TEXT",)),
 )
 # Tables de la même migration 0033 (`fund_share`), absentes de la même façon (constaté le 14/11/2026 sur le 2e PC, version 51) : le 14/10 deux migrations
 # portaient le numéro 0033 (`live_ref_price` est passée en 0034), et une base qui avait noté « 33 » pour l'ancienne n'a jamais joué `fund_share`.
@@ -91,6 +94,17 @@ _COLUMN_REPAIRS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 _TABLE_REPAIRS: tuple[tuple[str, str, str], ...] = (
     ("fund_deleted", "fund_strategy", ("CREATE TABLE IF NOT EXISTS fund_deleted ("
                                         "strategy_id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL)")),
+    ("fund_request", "fund_strategy", (                                                     # migration 0075, même raison que ci-dessus
+        "CREATE TABLE IF NOT EXISTS fund_request (strategy_id TEXT NOT NULL REFERENCES fund_strategy(strategy_id) ON DELETE CASCADE, "
+        "request_key TEXT NOT NULL, digest TEXT NOT NULL, response_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), "
+        "PRIMARY KEY (strategy_id, request_key))")),
+    ("wealth_corporate_action", "wealth_account", (
+        "CREATE TABLE IF NOT EXISTS wealth_corporate_action (uid TEXT PRIMARY KEY, "
+        "account_id TEXT NOT NULL REFERENCES wealth_account(account_id) ON DELETE CASCADE, ts TEXT NOT NULL, "
+        "kind TEXT NOT NULL CHECK (kind IN ('rename', 'merger', 'spinoff', 'split')), symbol TEXT NOT NULL, new_symbol TEXT, "
+        "ratio REAL NOT NULL DEFAULT 1 CHECK (ratio > 0), cost_share REAL NOT NULL DEFAULT 0 CHECK (cost_share >= 0 AND cost_share <= 1), "
+        "cash_per_share REAL NOT NULL DEFAULT 0 CHECK (cash_per_share >= 0), note TEXT, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL)")),
 )
 _DRIFT_CHECKED: set[str] = set()
 
@@ -191,16 +205,30 @@ def _latest_migration_version() -> int:
     return max((int(script.name.split("_", 1)[0]) for script in MIGRATIONS_DIR.glob("*.sql")), default=0)
 
 
+# Des lots menés en parallèle réservent leurs numéros d'avance (0075, 0076, 0077) et arrivent dans `main` dans le désordre. Au-dessus de ce
+# numéro, une migration absente de `schema_version` est jouée même si une plus récente l'a déjà été ; avant, elle était sautée pour toujours.
+_ORDERED_UP_TO = 74
+
+
+def _pending_versions(conn: sqlite3.Connection, versions: list[int]) -> list[int]:
+    applied = {v for (v,) in conn.execute("SELECT version FROM schema_version")}
+    current = max(applied, default=0)
+    return [v for v in versions if v > current or (v > _ORDERED_UP_TO and v not in applied)]
+
+
+def _migration_versions() -> list[int]:
+    return sorted(int(script.name.split("_", 1)[0]) for script in MIGRATIONS_DIR.glob("*.sql"))
+
+
 def _schema_is_current(conn: sqlite3.Connection) -> bool:
-    """True when `schema_version` already holds the newest migration. A plain read in WAL: it never takes the write
+    """True when `schema_version` already holds every migration. A plain read in WAL: it never takes the write
     lock, whereas `migrate()` opens with `BEGIN IMMEDIATE` -- every page of the web app (79 `connect()` calls) used to
     queue behind a running worker's write transaction for up to `busy_timeout`. `migrate()` itself is unchanged and
     still serialises the connections that really have something to apply."""
     try:
-        current = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        return not _pending_versions(conn, _migration_versions())
     except sqlite3.OperationalError:               # no schema_version table yet: a brand new database
         return False
-    return current >= _latest_migration_version()
 
 
 def _split_statements(sql: str) -> list[str]:
@@ -304,12 +332,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     )
     conn.execute("BEGIN IMMEDIATE")
     try:
-        current = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        pending = set(_pending_versions(conn, _migration_versions()))
 
         scripts = sorted(MIGRATIONS_DIR.glob("*.sql"))
         for script in scripts:
             version = int(script.name.split("_", 1)[0])
-            if version <= current:
+            if version not in pending:
                 continue
             custom_check = _CUSTOM_IDEMPOTENCY_CHECKS.get(version)
             if custom_check is not None and custom_check(conn):
@@ -856,13 +884,13 @@ def reap_orphaned_runs(conn: sqlite3.Connection, max_age_s: float = 3600.0) -> i
     touches the `run` row itself, so a plain caught exception mid-run also
     left it stuck on 'running' forever until now.
 
-    Age-gated exactly like `jobs.reap_stale_running_jobs`, not "any running
+    Age-gated exactly like `jobs.dead_running_jobs`, not "any running
     row at worker startup is orphaned": `run_manager.ensure_worker_running`
     documents that two workers can briefly, legitimately overlap (no
     distributed lock), so a run genuinely in progress under a live worker
     -- itself possibly just started -- must not be reaped out from under it.
     The age alone is not enough either: a run whose job is still 'running'
-    (its worker alive, see `jobs.reap_stale_running_jobs`, called just
+    (its worker alive, see `jobs.dead_running_jobs`, called just
     before) is never reaped, however long it has been going (2026-09-27,
     GSPC_62: a live 2h reference run marked 'failed').
     Called once at `run_worker_loop` startup, never during an ongoing
@@ -1008,6 +1036,38 @@ def rename_run(conn: sqlite3.Connection, run_id: str, name: str) -> None:
     with conn:
         conn.execute("UPDATE run SET config_json = ? WHERE run_id = ?",
                      (json.dumps(config, ensure_ascii=False), run_id))
+
+
+MAX_TAGS, MAX_TAG_LENGTH = 12, 40
+
+
+def parse_tags(text: str) -> list[str]:
+    """Étiquettes saisies séparées par des virgules : espaces resserrés, doublons retirés sans tenir compte de la casse."""
+    tags: dict[str, str] = {}
+    for raw in text.split(","):
+        tag = " ".join(raw.split())
+        if tag:
+            tags.setdefault(tag.casefold(), tag)
+    if len(tags) > MAX_TAGS or any(len(tag) > MAX_TAG_LENGTH for tag in tags.values()):
+        raise ValueError(f"{MAX_TAGS} étiquettes au plus, de {MAX_TAG_LENGTH} caractères chacune.")
+    return list(tags.values())
+
+
+def set_run_tags(conn: sqlite3.Connection, run_id: str, tags: list[str]) -> None:
+    """IM27 : remplace les étiquettes d'un run (liste vide = aucune)."""
+    if conn.execute("SELECT 1 FROM run WHERE run_id = ?", (run_id,)).fetchone() is None:
+        raise KeyError(run_id)
+    with conn:
+        conn.execute("DELETE FROM run_tag WHERE run_id = ?", (run_id,))
+        conn.executemany("INSERT INTO run_tag (run_id, tag) VALUES (?, ?)", [(run_id, tag) for tag in tags])
+
+
+def run_tags(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """`{run_id: [étiquettes]}` de tous les runs étiquetés, par ordre alphabétique."""
+    out: dict[str, list[str]] = {}
+    for run_id, tag in conn.execute("SELECT run_id, tag FROM run_tag ORDER BY tag COLLATE NOCASE"):
+        out.setdefault(run_id, []).append(tag)
+    return out
 
 
 def record_screening_decisions(conn: sqlite3.Connection, run_id: str, regime: str,

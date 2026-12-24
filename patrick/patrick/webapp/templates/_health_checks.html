@@ -1,53 +1,22 @@
+{% from "_health_rows.html" import row with context %}
 {# Contrôles de /sante (`tracking/health.py`), chargés après l'affichage du cadre (`/fragments/health-checks`).
    Les défauts d'abord (à corriger, à surveiller, inconnu) ; seuls les contrôles corrects sont repliés, en une ligne. #}
 <p class="health-overall"><span class="status-badge status-{{ overall }}">{{ t('hl_status_' ~ overall) }}</span></p>
-{% macro check_table(items) %}
+{% macro check_table(items, title) %}
 <div class="table-scroll">
-    <table class="data-table">
-      <thead><tr><th>{{ t('hl_c_check') }}</th><th>{{ t('hl_c_status') }}</th><th>{{ t('hl_c_fact') }}</th></tr></thead>
-      <tbody>
-        {% for c in items %}
-        <tr>
-          <td>{{ t('hl_' ~ c.key) }}<div class="hint">{{ t('hl_' ~ c.key ~ '_why') }}</div></td>
-          <td><span class="status-badge status-{{ 'pending' if c.status == 'unknown' else c.status }}">{{ t('hl_status_' ~ c.status) }}</span></td>
-          <td>
-            {% if c.status == 'unknown' and c.detail is string %}<span class="hint">{{ c.detail | tx }}</span>
-            {% elif c.key == 'tasks' %}
-              {% if c.detail %}{% for task in c.detail %}<div class="pk-mono{{ ' hint' if task.followed is defined and not task.followed else '' }}">{{ task.name }} · {{ t('hl_task_last', when=task.last_run, code=task.last_result) }} · {{ t('hl_task_next', when=task.next_run) }}{% if task.followed is defined and not task.followed %} · {{ t('hl_task_unfollowed') }}{% endif %}</div>{% endfor %}
-              {% else %}{{ t('hl_tasks_none') }}{% endif %}
-            {% elif c.key == 'backup' %}{{ t('hl_backup_fact', h=c.value) if c.value is not none else t('hl_backup_none') }}
-            {% elif c.key == 'signals' %}{% if not c.detail %}{{ t('hl_signals_none') }}{% else %}
-              {% if c.detail.late %}{{ t('hl_signals_late', n=c.detail.late, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }} ({{ s.day }}){% if not loop.last %} · {% endif %}{% endfor %}{% if c.detail.late > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
-              {% if c.detail.never %}<div>{{ t('hl_signals_never', n=c.detail.never) }}</div>{% endif %}
-              <div{% if c.detail.late or c.detail.never %} class="hint"{% endif %}>{{ t('hl_signals_fact', day=c.value or '—', n=c.detail.total) }}</div>
-              {% if c.detail.new %}<div class="hint">{{ t('hl_signals_new', n=c.detail.new) }}</div>{% endif %}{% endif %}
-            {% elif c.key == 'champion_models' %}{% if c.value is none %}{{ t('hl_signals_none') }}{% else %}
-              {% if not c.value %}{{ t('hl_champion_models_all', total=c.detail.total) }}
-              {% else %}{{ t('hl_champion_models_fact', n=c.value, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }}{% if not loop.last %} · {% endif %}{% endfor %}{% if c.value > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
-              {% if c.detail.waiting %}<div>{{ t('hl_champion_models_waiting', n=c.detail.waiting) }}</div>{% endif %}
-              {% if c.value or c.detail.waiting %}<div class="hint">{{ t('hl_champion_models_do') }}</div><div class="pk-mono">patrick champions restore-models</div>{% endif %}{% endif %}
-            {% elif c.key == 'live_failures' %}{{ t('hl_live_failures_fact', n=c.value) }}{% for s in c.detail %}<div class="pk-mono">{{ s.series }} · {{ t('hl_lost_models', n=s.n_models) }}</div>{% endfor %}
-            {% elif c.key == 'job_errors' %}{{ t('hl_job_errors_fact', n=c.value) }}
-            {% elif c.key == 'worker' %}{{ t('hl_worker_busy', n=c.detail, m=c.value if c.value is not none else '—') if c.detail else t('hl_worker_idle') }}
-            {% elif c.key == 'pooled' %}{{ t('hl_pooled_fact', d=c.value, n=c.detail.n_tested, s=c.detail.n_significant) if c.value is not none else t('hl_pooled_none') }}
-            {% elif c.key == 'drift' %}{{ t('hl_drift_fact', n=c.value, total=c.detail) }}
-            {% elif c.key == 'disk' %}{{ t('hl_disk_fact', free=c.value, db=c.detail) if c.value is not none else t('hl_disk_absent') }}
-            {% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}<div class="pk-mono hint">{{ c.detail }}</div>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
+    <table class="data-table hl-table" aria-label="{{ title }}">
+      <thead><tr><th scope="col">{{ t('hl_c_check') }}</th><th scope="col">{{ t('hl_c_status') }}</th><th scope="col">{{ t('hl_c_fact') }}</th></tr></thead>
+      <tbody>{% for c in items %}{{ row(c, strips) }}{% endfor %}</tbody>
     </table>
 </div>
 {% endmacro %}
 {% set correct = checks | selectattr('status', 'equalto', 'ok') | list %}
 {% set defects = (checks | selectattr('status', 'equalto', 'error') | list) + (checks | selectattr('status', 'equalto', 'warning') | list)
                  + (checks | rejectattr('status', 'in', ('ok', 'warning', 'error')) | list) %}
-{% if defects %}{{ check_table(defects) }}{% endif %}
+{% if defects %}{{ check_table(defects, t('hl_s_checks')) }}{% endif %}
 {% if correct %}
 <details class="fold-more">
   <summary>{{ t('hl_ok_fold', n=correct | length) }}</summary>
-  {{ check_table(correct) }}
+  {{ check_table(correct, t('hl_ok_title')) }}
 </details>
 {% endif %}

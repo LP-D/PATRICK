@@ -455,6 +455,18 @@ def _require_data_root() -> None:
         raise typer.Exit(code=1)
 
 
+def _read_only_db():
+    """Base active ouverte en lecture seule : ni migration, ni verrou d'écriture."""
+    import sqlite3
+    from pathlib import Path
+
+    path = Path(paths.db_path())
+    if not path.is_file():
+        typer.echo(f"Base introuvable : {path}")
+        raise typer.Exit(code=1)
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+
+
 @app.command(name="budget")
 def budget_cmd(
     target: str = typer.Argument(..., help="Symbole de la cible, ex. EURUSD=X"),
@@ -920,7 +932,7 @@ def simulate_night_cmd(
         typer.echo(f"{label} : {len(part['models'])} à calculer sur {part['total']}, {part['up_to_date']} déjà à jour, {part['paused']} en pause, "
                    f"{part['deferred']} reporté(s) à l'heure limite.")
         for m in part["models"] if show else ():
-            typer.echo(f"  {m['target']} h{m['horizon']}{' (en retard)' if m['late'] else ''}")
+            typer.echo(f"  {m['target']} h{m['horizon']}{' (suivi)' if m.get('followed') else ' (en retard)' if m['late'] else ''}")
     typer.echo(f"Challengers en ombre : {out['shadows']['n']} à calculer, dont {out['shadows']['deferred']} reporté(s).")
     hours = f"{out['seconds'] / 3600:.1f}".replace(".", ",")
     typer.echo(f"Durée prévue : {hours} h, fin le {out['ends_at'].astimezone(night_status.TZ):%d/%m à %H:%M}.")
@@ -1203,6 +1215,40 @@ def champions_history_cmd(
                        f"{r['algo'] or '?':<13} N={r['n_features'] or '?':<3} {detail}")
     finally:
         conn.close()
+
+
+@app.command(name="why")
+def why_cmd(
+    target: str = typer.Argument(..., help="Cible (ex. ^GSPC)"),
+    horizon: int = typer.Argument(..., help="Horizon en jours"),
+) -> None:
+    """Pourquoi ce modèle tient le titre : depuis quand, contre qui, selon quelle règle. Lecture seule."""
+    from patrick.tracking import champion_why
+
+    conn = _read_only_db()
+    try:
+        for line in champion_why.lines(champion_why.explain(conn, target, horizon)):
+            typer.echo(line)
+    except champion_why.UnknownTarget as exc:
+        if exc.horizons:
+            typer.echo(f"{exc} n'a pas de modèle en titre à l'horizon {horizon}. Horizons connus : {', '.join(map(str, exc.horizons))}.")
+        else:
+            typer.echo(f"Aucun modèle en titre pour {exc}." + (f" Noms proches : {', '.join(exc.close)}." if exc.close else ""))
+        raise typer.Exit(code=1) from None
+    finally:
+        conn.close()
+
+
+@app.command(name="doctor")
+def doctor_cmd() -> None:
+    """État de l'installation : Python, dépendances, clés (présentes ou non), disques, tâches Windows, base. Ne modifie rien."""
+    from patrick.system import doctor
+
+    report = doctor.report()
+    for line in doctor.lines(report):
+        typer.echo(line)
+    if doctor.worst(report) == "error":
+        raise typer.Exit(code=1)
 
 
 @champions_app.command(name="init")

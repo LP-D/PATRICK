@@ -22,17 +22,6 @@ stats = lazy_module("scipy.stats")
 MIN_ROWS = 20
 
 
-def _newey_west(z: np.ndarray, lags: int) -> np.ndarray:
-    """Covariance de long terme des colonnes de `z` (n x q), poids de Bartlett, autour de la moyenne."""
-    n = len(z)
-    c = z - z.mean(axis=0)
-    omega = c.T @ c / n
-    for k in range(1, min(lags, n - 1) + 1):
-        g = c[k:].T @ c[:-k] / n
-        omega += (1 - k / (lags + 1)) * (g + g.T)
-    return omega
-
-
 def giacomini_white(loss_a, loss_b, h: int = 1, instruments=None, window: int = 20) -> dict:
     """`loss_a` : pertes du modèle, `loss_b` : pertes de la baseline, alignées ligne à ligne dans l'ordre du temps. `h` : horizon (une
     prévision n'est jugée que `h` lignes plus tard : l'instrument est l'écart de perte `h` lignes avant). `instruments` : variables d'état

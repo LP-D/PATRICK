@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 
 # A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
 optimize = lazy_module("scipy.optimize")
@@ -29,6 +30,11 @@ def _segment_cost(cum: np.ndarray, cum2: np.ndarray, i: int, j: int) -> float:
     return float(cum2[j] - cum2[i] - s * s / n)
 
 
+def _two_segments(min_frac: float) -> int:
+    """Plus petite longueur qui contient deux segments minimaux."""
+    return next(n for n in itertools.count(1) if n >= 2 * max(math.ceil(min_frac * n), 5))
+
+
 def bai_perron(x: pd.Series, max_breaks: int = 5, min_frac: float = 0.15) -> dict:
     """Ruptures de moyenne : `{"n_breaks", "breaks": [dates], "segments": [{start, end, mean, n}], "bic": {m: bic}}`."""
     s = pd.Series(x).dropna().astype(float)
@@ -36,7 +42,7 @@ def bai_perron(x: pd.Series, max_breaks: int = 5, min_frac: float = 0.15) -> dic
     n = len(y)
     h = max(math.ceil(min_frac * n), 5)
     if n < 2 * h:
-        raise ValueError("Série trop courte pour chercher des ruptures (au moins deux segments minimaux).")
+        require(n, _two_segments(min_frac), "chercher des ruptures")
     max_breaks = max(0, min(max_breaks, n // h - 1))
     cum = np.concatenate([[0.0], np.cumsum(y)])
     cum2 = np.concatenate([[0.0], np.cumsum(y * y)])
@@ -83,8 +89,7 @@ def local_whittle_d(x: pd.Series, m: int | None = None) -> dict:
     """d de Whittle local sur les `m` premières fréquences de Fourier (défaut n^0,65) ; `{"d", "se", "m", "label"}`."""
     y = pd.Series(x).dropna().astype(float).to_numpy()
     n = len(y)
-    if n < 128:
-        raise ValueError("Série trop courte pour Whittle local (au moins 128 observations).")
+    require(n, MINIMUM["local_whittle"], "Whittle local")
     m = int(m or n ** 0.65)
     m = max(10, min(m, n // 2 - 1))
     fft = np.fft.fft(y - y.mean())

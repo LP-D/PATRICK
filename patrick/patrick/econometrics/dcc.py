@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
 stats = lazy_module("scipy.stats")
@@ -29,7 +30,7 @@ signal = lazy_module("scipy.signal")
 
 MODELS = ("garch", "gjr")
 DISTS = ("normal", "t")
-MIN_OBS = 250
+MIN_OBS = MINIMUM["dcc"]
 MAX_SERIES = 6
 PERSISTENCE_MAX = 0.9999
 A_NEGLIGIBLE = 1e-4        # en dessous, les corrélations ne réagissent plus aux chocs : b n'est plus identifié
@@ -141,8 +142,7 @@ def fit_dcc(returns: pd.DataFrame, model: str = "garch", dist: str = "normal", *
         raise ValueError(f"Il faut au moins 2 séries pour des corrélations dynamiques (reçu {k}).")
     if k > MAX_SERIES:
         raise ValueError(f"Au plus {MAX_SERIES} séries pour un DCC (reçu {k}).")
-    if len(d) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations communes pour un DCC (minimum {MIN_OBS}, reçu {len(d)}).")
+    require(len(d), MIN_OBS, "un DCC (dates communes)")
     if (d.std() == 0).any():
         raise ValueError("Une série est constante sur la période : corrélation indéfinie.")
     names = [str(c) for c in d.columns]

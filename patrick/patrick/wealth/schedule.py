@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 
 from patrick.core.clock import utc_today
-from patrick.wealth import bonds
+from patrick.wealth import bonds, corporate
 from patrick.wealth.ledger import replay
 from patrick.wealth.performance import term_deposit_value
 
@@ -40,13 +40,16 @@ def _account_events(movements: list[dict], day: pd.Timestamp, last: pd.Timestamp
         events += [(d, kind, symbol, amount, True) for d, kind, amount in dated]
     for m in movements:
         ts = pd.Timestamp(m["ts"])
+        if m["kind"] in corporate.KINDS:
+            continue
+        symbol, factor = corporate.carried(movements, m["symbol"], m["ts"]) if m["kind"] == "dividend" else (m["symbol"], 1.0)
         if day < ts <= last:
             events.append((ts, "recorded", m["symbol"], float(m["amount"]), True))
-        elif m["kind"] == "dividend" and m["symbol"] in now and not now[m["symbol"]].is_bond and ts > day - pd.DateOffset(years=1):
+        elif m["kind"] == "dividend" and symbol in now and not now[symbol].is_bond and ts > day - pd.DateOffset(years=1):
             then = replay(movements, as_of=ts).positions.get(m["symbol"])
             if then is not None:
-                again = float(m["amount"]) * now[m["symbol"]].quantity / then.quantity
-                events.append((ts + pd.DateOffset(years=1), "dividend", m["symbol"], again, False))
+                again = float(m["amount"]) * now[symbol].quantity / (then.quantity * factor)
+                events.append((ts + pd.DateOffset(years=1), "dividend", symbol, again, False))
     return [{"date": d.date().isoformat(), "kind": kind, "symbol": symbol, "amount": amount, "certain": certain}
             for d, kind, symbol, amount, certain in events]
 

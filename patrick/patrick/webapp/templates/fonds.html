@@ -57,6 +57,7 @@
           <option value="pea" data-capital="{{ families.pea.capital | int }}">{{ t('fund_family_pea') }}</option>
           <option value="real">{{ t('fund_family_real') }}</option>
           <option value="combo">{{ t('fund_family_combo') }}</option>
+          <option value="study">{{ t('fund_family_study') }}</option>
         </select>
       </label>
     </div>
@@ -189,6 +190,30 @@
       <div class="fund-real-result" data-real-result hidden aria-live="polite"></div>
     </div>
   </div>
+
+  {# IM15 : suivre une étude robuste du laboratoire de stratégies (fund/study.py) #}
+  <div id="fund-study" class="fund-real" data-create-block="study" hidden>
+    <p class="hint">{{ t('fund_study_hint') }}</p>
+    <ul class="fund-real-rules">
+      <li>{{ t('fund_study_rule_start') }}</li>
+      <li>{{ t('fund_study_rule_gap') }}</li>
+    </ul>
+    {% if studies %}
+    <form class="form fund-inline-form" id="fund-study-form">
+      <div class="subgrid">
+        <label>{{ t('fund_study_pick') }}
+          <select name="run_id" required>
+            {% for r in studies %}<option value="{{ r.id }}">{{ r.name }} · {{ r.start }} → {{ r.end }} ({{ r.n_symbols }})</option>{% endfor %}
+          </select>
+        </label>
+        <label>{{ t('fund_cls_capital') }} <input type="number" name="capital" min="{{ study_min | int }}" step="any" value="10000" required></label>
+      </div>
+      <div class="fund-actions"><button type="submit" class="btn">{{ t('fund_study_create') }}</button></div>
+    </form>
+    {% else %}
+    <p class="hint" data-keep>{{ t('fund_study_none') }} <a href="/strategies">{{ t('fund_study_open_lab') }}</a></p>
+    {% endif %}
+  </div>
 </details>
 
 {# Saisie du nouveau nom : boîte de la page (jamais celle du navigateur), ouverte par fonds.js ; la confirmation
@@ -217,5 +242,6 @@
 {% endif %}
 
 <script id="fund-selected" type="application/json">{{ selected_id | tojson }}</script>
+<script src="{{ asset('send_key.js') }}" defer></script>
 <script src="{{ asset('fonds.js') }}" defer></script>
 {% endblock %}

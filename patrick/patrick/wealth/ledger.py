@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from patrick.wealth import bonds
+from patrick.wealth import bonds, corporate
 
 ACCOUNT_KINDS = ("PEA", "CTO", "AV", "LIVRET", "DAT", "AUTRE")
 ACCOUNT_MODES = ("real", "fictive")
@@ -74,9 +74,12 @@ def _tombstone(conn: sqlite3.Connection, kind: str, uid: str | None) -> None:
 
 def _iso_date(value) -> str:
     try:
-        return pd.Timestamp(value).date().isoformat()
+        day = pd.Timestamp(value)
     except (TypeError, ValueError) as exc:
         raise LedgerError(f"date invalide : {value!r}") from exc
+    if pd.isna(day):                                     # None, "" and "NaT" parse without error and used to be stored as "NaT"
+        raise LedgerError(f"date manquante ou invalide : {value!r}")
+    return day.date().isoformat()
 
 
 def _num(value, name: str, required: bool = False) -> float | None:
@@ -158,8 +161,9 @@ def clone_as_fictive(conn: sqlite3.Connection, account_id: str, name: str | None
         raise LedgerError(f"compte introuvable : {account_id}")
     new_id = create_account(conn, name or f"{src['name']} (fictif)", src["kind"], "fictive",
                             src["currency"], src["benchmark"], src["opened_on"], source_account_id=account_id)
-    for mv in list_movements(conn, account_id):
+    for mv in list_movements(conn, account_id, actions=False):
         _insert_movement(conn, new_id, mv)
+    corporate.copy(conn, account_id, new_id)
     return new_id
 
 
@@ -260,14 +264,18 @@ def get_movement(conn: sqlite3.Connection, movement_id: int) -> dict | None:
     return dict(zip(_MOVEMENT_COLUMNS, row, strict=False)) if row else None
 
 
-def list_movements(conn: sqlite3.Connection, account_id: str | None = None) -> list[dict]:
+def list_movements(conn: sqlite3.Connection, account_id: str | None = None, actions: bool = True) -> list[dict]:
+    """Movements in replay order, corporate actions included (wealth/corporate.py: same shape, `movement_id` None, before the movements of
+    their day). `actions=False`: only the typed or imported movements, to list them or to compare them with a statement."""
     sql = f"SELECT {', '.join(_MOVEMENT_COLUMNS)} FROM wealth_movement"
     params: tuple = ()
     if account_id is not None:
         sql += " WHERE account_id = ?"
         params = (account_id,)
     sql += " ORDER BY ts, movement_id"
-    return [dict(zip(_MOVEMENT_COLUMNS, r, strict=False)) for r in conn.execute(sql, params)]
+    rows = [dict(zip(_MOVEMENT_COLUMNS, r, strict=False)) for r in conn.execute(sql, params)]
+    extra = corporate.list_actions(conn, account_id) if actions else []
+    return sorted([*extra, *rows], key=lambda m: (m["ts"], m["movement_id"] or 0)) if extra else rows
 
 
 def delete_movement(conn: sqlite3.Connection, movement_id: int) -> None:
@@ -354,6 +362,9 @@ def replay(movements: list[dict], as_of=None, account: dict | None = None) -> Le
 def apply_movement(st: LedgerState, mv: dict) -> None:
     """Applies one movement to a running state (incremental replay)."""
     kind, amount = mv["kind"], float(mv["amount"])
+    if kind in corporate.KINDS:
+        corporate.apply(st, mv)
+        return
     st.cash += amount
     fees = float(mv.get("fees") or 0.0)
     st.fees += fees

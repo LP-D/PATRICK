@@ -23,7 +23,12 @@
 /* graphiques */
 .ra-chart-wrap { position: relative; width: 100%; max-width: 100%; min-width: 0; }
 .ra-png { position: absolute; top: 6px; right: 8px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text-2); font: 500 var(--fs-xs)/20px var(--sans); cursor: pointer; opacity: 0; transition: opacity 120ms; }
-.ra-chart-wrap:hover .ra-png, .ra-png:focus-visible { opacity: 1; }
+.ra-data-btn { right: 56px; }
+.ra-data-btn[hidden] { display: none; }
+.ra-chart-wrap:hover .ra-png, .ra-png:focus-visible, .ra-data-btn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .ra-png { opacity: 1; } }
+.ra-data td, .ra-data th { white-space: nowrap; }
+.ra-data .table-scroll { max-height: 22rem; overflow: auto; }
 @media print { .ra-png, .section-index, .ra-controls, .ra-export { display: none !important; } .card { break-inside: avoid; } }
 .ra-chart { display: block; width: 100%; height: auto; background: none; }
 .ra-axis { fill: var(--text-3); font: var(--fs-xs) var(--sans); }

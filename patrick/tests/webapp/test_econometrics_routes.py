@@ -245,3 +245,10 @@ def test_bad_parameters_of_the_new_models_are_readable_errors(client, study, par
 def test_the_page_offers_the_new_models(client):
     html = client.get("/econometrie").text
     assert 'id="eco-arf-run"' in html and 'id="eco-gm-run"' in html
+
+
+def test_online_breaks_follow_the_chosen_transform_and_bound_their_parameters(client):
+    r = client.get("/api/econometrics/online_breaks", params={"symbol": "^GSPC", "mean_run": 250}).json()["result"]
+    assert len(r["recent"]) == len(r["dates"]) == r["n_obs"] and r["recent"][0] is None
+    assert client.get("/api/econometrics/online_breaks", params={"symbol": "^GSPC", "mean_run": 5}).status_code == 400
+    assert 'id="eco-ob-out"' in client.get("/econometrie").text

@@ -31,6 +31,11 @@ NY = "America/New_York"
     ("pa", "Europe/Paris", "2027-03-29T11:00", th.CLOSED),  # lundi de Pâques
     ("de", "Europe/Berlin", "2027-12-24T11:00", th.CLOSED),
     ("l", "Europe/London", "2027-12-24T13:00", th.CLOSED),
+    ("t", "Asia/Tokyo", "2026-12-31T10:00", th.CLOSED), ("t", "Asia/Tokyo", "2027-01-04T10:00", th.REGULAR),
+    ("ss", "Asia/Shanghai", "2026-10-07T10:00", th.CLOSED), ("sz", "Asia/Shanghai", "2026-10-08T10:00", th.REGULAR),
+    ("tw", "Asia/Taipei", "2027-02-02T10:00", th.CLOSED), ("sw", "Europe/Zurich", "2027-05-17T11:00", th.CLOSED),
+    ("to", "America/Toronto", "2027-12-24T13:30", th.CLOSED), ("ax", "Australia/Sydney", "2026-12-24T14:00", th.REGULAR),
+    ("ax", "Australia/Sydney", "2026-12-24T14:30", th.CLOSED), ("sa", "America/Sao_Paulo", "2026-12-31T12:00", th.CLOSED),
 ])
 def test_the_session_follows_the_official_calendar(key, zone, stamp, expected):
     assert th.session_state(key, at(zone, stamp)) == expected

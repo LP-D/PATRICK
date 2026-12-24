@@ -3,7 +3,7 @@
 Date : 2026-09-26. Contexte : après les corrections du bloc 1 (F01–F08, calibration), les runs de référence —
 dont ^GSPC — doivent être relancés. Un run complet dure plusieurs heures ; une mise en veille au milieu
 suspend le processus Python, les connexions Yahoo/FRED expirent au réveil et le job du worker finit
-récupéré comme « abandonné » (`reap_stale_running_jobs`).
+récupéré comme « abandonné » (`dead_running_jobs`).
 
 ## Ce que le code fait désormais
 

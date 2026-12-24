@@ -12,13 +12,14 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 from patrick.validation.fdr import benjamini_hochberg
 
 # A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
 stats = lazy_module("scipy.stats")
 
-MIN_OBS = 40
+MIN_OBS = MINIMUM["arma"]
 BIC_MARGIN = 2.0              # écart de BIC en dessous duquel on ne parle pas de « mieux » (Raftery : 2 = évidence faible)
 ALPHA = 0.05
 QQ_POINTS = 41
@@ -88,8 +89,7 @@ def fit_arma_grid(x: pd.Series, max_p: int = 2, max_q: int = 2, d: int = 0, *, s
     """Ajuste ARIMA(p,d,q) pour tout (p,q) de la grille (p = 0..max_p, q = 0..max_q), triés par BIC. (0,d,0) est le modèle constant (ou
     la simple différence) : la référence. `seasonal_order` = (P,D,Q,m) s'applique à tous les ajustements ; `exog` = régresseurs (ARIMAX)."""
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
-    if len(s) < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour ajuster un ARMA (minimum {MIN_OBS}, reçu {len(s)}).")
+    require(len(s), MIN_OBS, "ajuster un ARMA")
     y = s.to_numpy(dtype=float)
     exog_names: list[str] = []
     ex = None
@@ -140,8 +140,7 @@ def gph_d(x: pd.Series, bandwidth: float = 0.5) -> dict:
     d proche de 1 : racine unitaire. C'est une approximation d'ARFIMA, pas son estimation exacte."""
     v = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna().to_numpy(dtype=float)
     n = len(v)
-    if n < 100:
-        raise ValueError("Pas assez d'observations pour l'estimateur GPH (minimum 100).")
+    require(n, MINIMUM["gph"], "l'estimateur GPH")
     v = v - v.mean()
     m = max(4, int(n ** bandwidth))
     freqs = 2 * np.pi * np.arange(1, m + 1) / n

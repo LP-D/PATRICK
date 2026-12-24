@@ -11,15 +11,19 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 import threading
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
+from typing import Any, cast
+
+import pandas as pd
 
 from patrick.fund import engine, instruments
 from patrick.wealth.ledger import PEA_LIKELY_ELIGIBLE_SUFFIXES
 
 MAX_BASELINES = 16                # chronologies de référence gardées en mémoire (quelques couples jour/message chacune)
-_BASELINES: OrderedDict[str, tuple[tuple[str, str], ...]] = OrderedDict()
+_BASELINES: OrderedDict[str, tuple[tuple[tuple[str, str], ...], pd.Series]] = OrderedDict()      # (violations, liquidités par jour)
 _BASELINES_LOCK = threading.Lock()
 
 
@@ -27,6 +31,11 @@ _BASELINES_LOCK = threading.Lock()
 class Check:
     blocking: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    details: list[dict] = field(default_factory=list)      # AM1 : pour chaque refus, `{"rule": code, "message", "day"}`
+
+    def block(self, rule: str, message: str, day: str | None = None) -> None:
+        self.blocking.append(message)
+        self.details.append({"rule": rule, "message": message, "day": day})
 
 
 def static_checks(strategy: dict, order: dict, today: dt.date) -> Check:
@@ -34,32 +43,32 @@ def static_checks(strategy: dict, order: dict, today: dt.date) -> Check:
     action, kind, side = order["action"], order["instrument_kind"], order["side"]
     spec = order.get("spec") or {}
     if order["ts"] > today.isoformat():
-        chk.blocking.append("date d'exécution dans le futur")
+        chk.block("date", "date d'exécution dans le futur")
     if order.get("requested", order["ts"]) < strategy["opened_on"]:
-        chk.blocking.append(f"date antérieure à l'ouverture de la stratégie ({strategy['opened_on']})")
+        chk.block("date", f"date antérieure à l'ouverture de la stratégie ({strategy['opened_on']})")
     if action in ("open", "increase", "reduce") and not (order.get("quantity") and order["quantity"] > 0):
-        chk.blocking.append("quantité strictement positive requise")
+        chk.block("quantity", "quantité strictement positive requise")
     if action != "modify" and not (order.get("price") and order["price"] > 0):
-        chk.blocking.append("prix indisponible")
+        chk.block("price", "prix indisponible")
     if kind in engine.EQUITY_KINDS and side == "short":
-        chk.blocking.append("vente à découvert impossible sur action/ETF (compte comptant) : passer par un CFD "
+        chk.block("short_cash", "vente à découvert impossible sur action/ETF (compte comptant) : passer par un CFD "
                             "ou un future")
     if strategy["wrapper"] == "PEA":
         if side == "short":
-            chk.blocking.append("PEA : positions longues seulement")
+            chk.block("pea", "PEA : positions longues seulement")
         if kind in engine.DERIV_KINDS:
-            chk.blocking.append("PEA : ni future ni CFD")
+            chk.block("pea", "PEA : ni future ni CFD")
         if order["currency"] != "EUR":
-            chk.blocking.append("PEA : titres cotés en euro seulement")
+            chk.block("pea", "PEA : titres cotés en euro seulement")
         if kind in engine.EQUITY_KINDS and not order["symbol"].endswith(PEA_LIKELY_ELIGIBLE_SUFFIXES):
             chk.warnings.append(f"PEA : {order['symbol']} probablement non éligible (place hors UE/EEE)")
     if kind == "cfd" and action in ("open", "modify") and spec.get("leverage") is not None:
         cap = instruments.cfd_leverage_cap(order["symbol"])
         if float(spec["leverage"]) > cap:
-            chk.blocking.append(f"CFD : levier {float(spec['leverage']):g}:1 > plafond {cap:g}:1 pour cette classe "
+            chk.block("leverage", f"CFD : levier {float(spec['leverage']):g}:1 > plafond {cap:g}:1 pour cette classe "
                                 "d'actifs (client non professionnel)")
         if float(spec["leverage"]) < 1:
-            chk.blocking.append("CFD : levier minimal 1:1")
+            chk.block("leverage", "CFD : levier minimal 1:1")
     return chk
 
 
@@ -88,14 +97,20 @@ def _baseline_key(strategy: dict, orders: list[dict], market: engine.MarketData,
 
 
 def baseline_violations(strategy: dict, orders: list[dict], market: engine.MarketData, today: dt.date) -> tuple[tuple[str, str], ...]:
-    """(jour, message) des violations de la chronologie SANS l'ordre candidat. Le moteur est une fonction pure : même empreinte, même
+    """(jour, message) des violations de la chronologie SANS l'ordre candidat."""
+    return _baseline(strategy, orders, market, today)[0]
+
+
+def _baseline(strategy: dict, orders: list[dict], market: engine.MarketData, today: dt.date) -> tuple[tuple[tuple[str, str], ...], pd.Series]:
+    """Violations et liquidités quotidiennes de la chronologie SANS l'ordre candidat. Le moteur est une fonction pure : même empreinte, même
     résultat, donc une seule simulation tant que rien de ce qu'il lit n'a changé (l'aperçu est redemandé à chaque frappe)."""
     key = _baseline_key(strategy, orders, market, today)
     with _BASELINES_LOCK:
         if key in _BASELINES:
             _BASELINES.move_to_end(key)
             return _BASELINES[key]
-    found = tuple((v["day"], v["message"]) for v in engine.simulate(strategy, orders, market, end=today).violations)
+    result = engine.simulate(strategy, orders, market, end=today)
+    found = (tuple((v["day"], v["message"]) for v in result.violations), cast(pd.Series, result.daily["buying_power"]))
     with _BASELINES_LOCK:           # deux fils peuvent avoir calculé la même : résultats égaux, le dernier reste
         _BASELINES[key] = found
         _BASELINES.move_to_end(key)
@@ -109,6 +124,43 @@ def clear_baselines() -> None:
         _BASELINES.clear()
 
 
+SIZE_RULES = ("funds", "oversell")          # refus qu'une quantité plus petite peut lever
+
+
+def largest_passing(strategy: dict, orders: list[dict], candidate: dict, market: engine.MarketData, today: dt.date, result: engine.SimResult,
+                    fees_for, whole: bool) -> float:
+    """AM1 : la plus grande quantité de `candidate` que les règles acceptent (0 : aucune), entière si `whole`, sinon à quatre chiffres près.
+    `fees_for(quantité)` recalcule les frais à chaque essai. `result` : le rejeu du candidat refusé. La première proposition vient des
+    liquidités, à peu près linéaires en la quantité ; la valeur rendue a toujours été rejouée en entier, et celle juste au-dessus refusée."""
+    asked = float(candidate["quantity"])
+    step = 1.0 if whole else 10.0 ** (math.floor(math.log10(asked)) - 3)
+
+    def passes(n: int) -> bool:
+        qty = n * step
+        trial = {**candidate, "quantity": qty, "fees": fees_for(qty)}
+        return not validate(strategy, orders, trial, market, today)[0].blocking
+
+    lo, hi = 0, math.ceil(asked / step - 1e-9)                      # `lo` passe (rien à faire), `hi` est refusé
+    before = cast(Any, _baseline(strategy, orders, market, today)[1])       # séries pandas : leurs accès par jour sont mal typés
+    after = cast(Any, result.daily["buying_power"])
+    share = 1.0
+    for day in after.index[(after < 0) & (after.index >= pd.Timestamp(candidate["ts"]))]:
+        room = float(before.get(day, 0.0))
+        used = room - float(after[day])
+        share = min(share, max(room, 0.0) / used if used > 0 else 1.0)
+    probe, width = min(max(int(hi * share), 1), hi - 1), 1
+    while hi - lo > 1:
+        probe = min(max(probe, lo + 1), hi - 1)
+        if passes(probe):
+            lo, probe = probe, probe + width
+        else:
+            hi, probe = probe, probe - width
+        width *= 2                                                  # on s'éloigne vite de la proposition, puis on coupe en deux
+        if width > max(hi - lo, 1):
+            probe, width = (lo + hi) // 2, 1
+    return lo * step if whole else round(lo * step, 10)
+
+
 def validate(strategy: dict, orders: list[dict], candidate: dict, market: engine.MarketData, today: dt.date,
              baseline: engine.SimResult | None = None) -> tuple[Check, engine.SimResult]:
     """`orders` = chronologie SANS le candidat ; si le candidat porte un `order_id`
@@ -118,7 +170,7 @@ def validate(strategy: dict, orders: list[dict], candidate: dict, market: engine
     if cid is None and candidate["action"] != "open":
         previous = [o["ts"] for o in orders if o["position_id"] == candidate["position_id"]]
         if previous and candidate["ts"] < max(previous):
-            chk.blocking.append(f"date antérieure à l'ordre précédent de la position ({max(previous)})")
+            chk.block("date", f"date antérieure à l'ordre précédent de la position ({max(previous)})")
     timeline = [o for o in orders if cid is None or o.get("order_id") != cid] + [candidate]
     result = engine.simulate(strategy, timeline, market, end=today)
     # La référence ne sert qu'à écarter des violations : sans violation, elle ne changerait rien et n'est pas calculée.
@@ -133,7 +185,7 @@ def validate(strategy: dict, orders: list[dict], candidate: dict, market: engine
         key = (v["day"], v["message"])
         seen[key] += 1
         if seen[key] > known[key]:
-            chk.blocking.append(v["message"])
+            chk.block(v["rule"], v["message"], v["day"])
     if result.alert_days:
         chk.warnings.append(f"marge : la valeur nette passe sous 50 % de la marge requise "
                             f"({len(result.alert_days)} jour(s), dès le {result.alert_days[0]})")

@@ -8,7 +8,7 @@
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
     var COLORS = ["var(--ra-c1)", "var(--ra-c2)", "var(--ra-c3)", "var(--ra-c4)", "var(--ra-c5)", "var(--ra-c6)", "var(--ra-c7)", "var(--ra-c8)"];
     var METHODS = ["equal", "inv_vol", "hrp", "current"];
-    var st = { source: "real", lookback: 504, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], report: null, bt_data: null };
+    var st = { source: "real", lookback: 504, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], funds: [], cmp: { a: "real", b: "fictive" }, report: null, bt_data: null };
     var seq = { report: 0, bt: 0, gap: 0 };
 
     function eur(v) { return isNum(v) ? int(v) + " €" : "—"; }
@@ -22,6 +22,14 @@
     function loading(id) { box(id).appendChild(h("div", { class: "ra-skeleton", role: "status", "aria-label": T("rk_load") }, [h("div", { class: "skeleton-line", style: { width: "70%" } })])); }
     function fail(id, e) { box(id).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("rk_error") + " " + e.message })); }
     function done() { root.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true })); }
+    // Tableaux nommés pour les lecteurs d'écran : `title` dit ce que le tableau contient.
+    function table(title, headers, rows, o) { var n = PK.table(headers, rows, o); n.firstChild.setAttribute("aria-label", title); return n; }
+    function heat(title, rows, cols, cell) {
+        var n = PK.heat(rows, cols, cell, { corner: T("rk_c_symbol") });
+        n.firstChild.setAttribute("aria-label", title);
+        n.querySelector(".ra-heat-corner").setAttribute("scope", "col");
+        return n;
+    }
     function methodLabel(m) { return T("rk_m_" + m); }
 
     function overlay(title, series, fmt, opts) {
@@ -37,10 +45,12 @@
     }
 
     // ------------------------------------------------------------------------------------------ contrôles
+    function accountOptions() {
+        return [{ value: "real", label: T("rk_src_real") }, { value: "fictive", label: T("rk_src_fictive") }].concat(st.sources.map(function (a) { return { value: a.account_id, label: a.name + " (" + a.kind + (a.mode === "fictive" ? ", " + T("rk_fictive") : "") + ")" }; }));
+    }
     function controls() {
         var c = box("rk-controls");
-        var opts = [{ value: "real", label: T("rk_src_real") }, { value: "fictive", label: T("rk_src_fictive") }].concat(st.sources.map(function (a) { return { value: a.account_id, label: a.name + " (" + a.kind + (a.mode === "fictive" ? ", fictif" : "") + ")" }; }));
-        c.appendChild(PK.select(opts, st.source, function (v) { st.source = v; reload(); }, T("rk_f_source")));
+        c.appendChild(PK.select(accountOptions(), st.source, function (v) { st.source = v; reload(); }, T("rk_f_source")));
         c.appendChild(PK.select([252, 504, 756, 1008, 0].map(function (n) { return { value: n, label: n ? T("rk_lb_n", { n: n }) : T("rk_lb_all") }; }), st.lookback, function (v) { st.lookback = +v; loadReport(); }, T("rk_f_lookback")));
     }
     function numInput(label, value, min, max, step, onChange) {
@@ -69,19 +79,36 @@
         if (!list || !list.length) return null;
         return PK.info(T("rk_excluded") + " " + list.map(function (e) { return PK.inst(e.symbol) + " (" + T("rk_ex_" + e.reason, { n: e.n }) + ")"; }).join(", "), "warn");
     }
+    // CO12 : la ou les lignes qui raccourcissent l'historique commun, et ce que leur retrait rendrait.
+    function commonNote(c) {
+        if (!c || !c.short || !c.steps.length) return null;
+        return PK.info([T("rk_common_head", { n: int(c.n) })].concat(c.steps.map(function (s, i) {
+            return T(i ? "rk_common_next" : "rk_common_step", { s: PK.inst(s.symbol), a: s.first, b: s.last, w: pct(s.weight, 1), n: int(s.n) });
+        })).join(" "));
+    }
+    // AF11 : l'essentiel en deux phrases, des constats chiffrés seulement.
+    function summary(r, v95) {
+        var top = r.contributions[0], crisis = r.stress.filter(function (w) { return w.sufficient; }).sort(function (a, b) { return a.return_total - b.return_total; })[0];
+        return [T("rk_sum_loss", { n: int(r.n_days), v: pct(v95.hist, 1), a: eur(v95.hist * r.total), e: pct(v95.es_hist, 1), d: pct(r.perf.max_dd, 0) }),
+            r.contributions.length > 1 ? T("rk_sum_top", { s: PK.inst(top.symbol), p: pct(top.share, 0), w: pct(top.weight, 0) }) : null,
+            crisis ? T("rk_sum_crisis", { c: T("rk_w_" + crisis.key), r: spct(crisis.return_total, 0) }) : null].filter(Boolean).join(" ");
+    }
     function renderReport(r) {
         st.report = r;
         var status = box("rk-status");
-        ["rk-kpis", "rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(box);
+        ["rk-summary", "rk-kpis", "rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(box);
         (r.warnings || []).forEach(function (w) { status.appendChild(PK.info(T("rk_warn_" + w), "warn")); });
         var ex = excludedNote(r.excluded);
         if (ex) status.appendChild(ex);
+        var shorter = commonNote(r.common);
+        if (shorter) status.appendChild(shorter);
         if (!r.available) {
             status.appendChild(PK.empty(r.risky_share > 0 ? T("rk_unavailable") : T("rk_empty")));
             done();
             return;
         }
         var v95 = r.var.filter(function (x) { return x.level === 0.95 && x.horizon === 1; })[0] || {};
+        document.getElementById("rk-summary").appendChild(PK.info(summary(r, v95)));
         var k = document.getElementById("rk-kpis");
         k.appendChild(PK.kpi(T("rk_k_total"), eur(r.total), null, "neutral"));
         k.appendChild(PK.kpi(T("rk_k_risky"), pct(r.risky_share, 0), T("rk_k_risky_sub"), "neutral"));
@@ -97,22 +124,25 @@
         renderShocks(r);
         done();
     }
+    function withCi(v, ci) { return pct(v, 2) + (ci ? " [" + num(ci.lo * 100, 2) + " ; " + num(ci.hi * 100, 2) + "]" : ""); }
     function renderVar(r, v95) {
         var rows = r.var.map(function (x) {
             var o = x.overlap;
-            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: pct(x.hist, 2), cls: "neg" }, pct(x.gauss, 2), x.cf_status === "out_of_domain" ? { cell: T("rk_cf_out"), cls: "hint" } : pct(x.cf, 2),
-                pct(x.es_hist, 2), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
+            return [pct(x.level, 0), T("rk_days", { n: x.horizon }), { cell: withCi(x.hist, x.ci && x.ci.var), cls: "neg" }, pct(x.gauss, 2), x.cf_status === "out_of_domain" ? { cell: T("rk_cf_out"), cls: "hint" } : pct(x.cf, 2),
+                withCi(x.es_hist, x.ci && x.ci.es), pct(x.es_gauss, 2), !o ? "—" : isNum(o.value) ? pct(o.value, 2) : { cell: T("rk_not_measurable"), cls: "hint" }, !o ? "—" : int(o.independent) + (o.thin_tail ? " · " + T("rk_thin_tail") : "")];
         });
         var host = box("rk-var");
-        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
+        host.appendChild(table(T("rk_s_var"), [T("rk_c_level"), T("rk_c_horizon"), T("rk_c_hist"), T("rk_c_gauss"), T("rk_c_cf"), T("rk_c_es_hist"), T("rk_c_es_gauss"), T("rk_c_overlap"), T("rk_c_indep")], rows, { num: [2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.info(T("rk_var_note", { n: int(v95.n), s: num(v95.skew, 2), k: num(v95.kurt, 2) })));
+        r.var.filter(function (x) { return x.ci && !x.ci.var; }).forEach(function (x) { host.appendChild(PK.info(T("rk_ci_thin", { l: pct(x.level, 0), t: num(x.ci.tail, 1), m: x.ci.min_tail }))); });
+        host.appendChild(PK.note(T("rk_ci_hint")));
         host.appendChild(PK.note(T("rk_horizon_hint")));
         renderVarTest(r, host);
     }
     function renderVarTest(r, host) {
         host.appendChild(h("h3", { text: T("rk_oos_title") }));
         host.appendChild(PK.info(T("rk_oos_weights")));
-        host.appendChild(PK.table([T("rk_c_level"), T("rk_c_tested"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_ind"), T("rk_c_joint")], r.var_backtest.map(function (b) {
+        host.appendChild(table(T("rk_oos_title"), [T("rk_c_level"), T("rk_c_tested"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_ind"), T("rk_c_joint")], r.var_backtest.map(function (b) {
             if (!b.measurable) return [pct(b.level, 0), T("rk_oos_short", { n: int(b.n), m: int(b.min_days) }), { cell: T("rk_not_measurable"), cls: "hint" }, "—", "—", "—"];
             return [pct(b.level, 0), int(b.n), int(b.breaches) + " / " + num(b.expected, 1), PK.pval(b.p_kupiec), PK.pval(b.p_independence), PK.pval(b.p_joint)];
         }), { num: [1, 2, 3, 4, 5] }));
@@ -154,7 +184,7 @@
         host.appendChild(P.node);
         if (!days.length) { host.appendChild(PK.info(T("rk_ret_no_breach"))); return; }
         host.appendChild(h("h3", { text: T("rk_ret_last", { n: Math.min(8, days.length), t: int(days.length) }) }));
-        host.appendChild(PK.table([T("rk_c_date"), T("rk_c_return")].concat(measured.map(function (b) { return T("rk_ret_var", { l: pct(b.level, 0) }); }), [T("rk_c_crossed")]), days.slice(-8).reverse().map(function (d) {
+        host.appendChild(table(T("rk_ret_title"), [T("rk_c_date"), T("rk_c_return")].concat(measured.map(function (b) { return T("rk_ret_var", { l: pct(b.level, 0) }); }), [T("rk_c_crossed")]), days.slice(-8).reverse().map(function (d) {
             var k = c.dates.indexOf(d);
             return [d, { cell: spct(byDate[d].ret, 2), cls: "neg" }].concat(lines.map(function (l) { return spct(l.y[k], 2); }), [measured.filter(function (b) { return byDate[d].v[b.level] !== undefined; }).map(function (b) { return pct(b.level, 0); }).join(", ")]);
         }), { num: measured.map(function (_, i) { return i + 2; }).concat([1]) }));
@@ -166,7 +196,7 @@
         host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("rk_equity") }), overlay(T("rk_equity"), [{ x: xs, y: r.equity, color: "var(--ra-c1)", area: true, areaBase: 1 }], function (v) { return num(v, 2); }, { zero: false })]));
         host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("rk_drawdown") }), overlay(T("rk_drawdown"), [{ x: xs, y: r.drawdown, color: "var(--neg)", area: true }], function (v) { return pct(v, 0); }, { h: 190 })]));
         host.appendChild(h("h3", { text: T("rk_worst_days") }));
-        host.appendChild(PK.table([T("rk_c_date"), T("rk_c_return")], r.worst_days.map(function (d) { return [d.date, { cell: spct(d.return, 2), cls: "neg" }]; }), { num: [1] }));
+        host.appendChild(table(T("rk_worst_days"), [T("rk_c_date"), T("rk_c_return")], r.worst_days.map(function (d) { return [d.date, { cell: spct(d.return, 2), cls: "neg" }]; }), { num: [1] }));
     }
     function renderContrib(r) {
         var host = box("rk-contrib"), mx = Math.max.apply(null, r.contributions.map(function (c) { return Math.max(c.share, c.weight / (r.covered_weight || 1)); }).concat([0.01]));
@@ -175,33 +205,195 @@
                 h("span", { class: "ra-hbar-track", title: T("rk_c_share") + " " + pct(c.share, 1) }, [h("i", { style: { width: (c.share / mx * 100).toFixed(1) + "%", background: "var(--ra-c1)" } })]),
                 h("span", { class: "ra-hbar-val pk-mono", text: pct(c.share, 0) })]);
         })));
-        host.appendChild(PK.table([T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib")],
-            r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2)]; }), { num: [1, 2, 3, 4] }));
+        host.appendChild(table(T("rk_s_contrib"), [T("rk_c_symbol"), T("rk_c_weight"), T("rk_c_vol"), T("rk_c_share"), T("rk_c_contrib"), T("rk_c_es_share"), T("rk_c_es_part")],
+            r.contributions.map(function (c) { return [PK.inst(c.symbol), pct(c.weight, 1), pct(c.vol, 1), pct(c.share, 1), pct(c.contribution, 2), pct(c.es_share, 1), pct(c.es, 2)]; }), { num: [1, 2, 3, 4, 5, 6] }));
+        host.appendChild(PK.note(T("rk_es_hint")));
+        if (r.bets) {
+            host.appendChild(PK.info(T("rk_bets", { d: num(r.bets.diversification, 1), n: int(r.bets.n), e: num(r.bets.entropy, 1), f: pct(r.bets.first_share, 0) })));
+            host.appendChild(PK.note(T("rk_bets_hint")));
+        }
     }
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");
-        host.appendChild(PK.heat(c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
+        host.appendChild(corrHeat(T("rk_s_corr"), c));
+        renderRegimes(r.regimes, host);
+    }
+    function corrHeat(title, c) {
+        return heat(title, c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
             var v = c.values[i][j];
             return { text: num(v, 2), intensity: Math.abs(v), base: v < 0 ? "var(--ra-c2)" : "var(--ra-c1)", title: PK.inst(c.symbols[i]) + " / " + PK.inst(c.symbols[j]) };
-        }));
+        });
+    }
+    // AF8 : les mêmes corrélations les jours calmes et les jours agités, côte à côte.
+    function renderRegimes(g, host) {
+        host.appendChild(h("h3", { text: T("rk_reg_title") }));
+        if (!g.available) { host.appendChild(PK.info(T("rk_reg_short", { n: int(g.n), m: int(g.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_reg_head", { c: num(g.calm.mean, 2), s: num(g.stressed.mean, 2), lo: num(g.gap_ci.lo, 2), hi: num(g.gap_ci.hi, 2), a: g.start, b: g.end })));
+        host.appendChild(h("div", { style: { display: "grid", gap: "16px", "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" } }, ["calm", "stressed"].map(function (k) {
+            var title = T("rk_reg_" + k, { n: int(g[k].n), v: pct(g[k].vol, 0) });
+            return h("div", { style: { "min-width": 0 } }, [h("h4", { text: title }), corrHeat(title, { symbols: g.symbols, values: g[k].values })]);
+        })));
+        host.appendChild(PK.note(T("rk_reg_hint")));
+    }
+    // AM7 : quelles lignes n'existaient pas pendant l'épisode, et depuis quand elles cotent.
+    function missingText(list) {
+        if (!list.length) return T("rk_miss_none");
+        var shown = list.slice(0, 4).map(function (m) { return PK.inst(m.symbol) + " (" + pct(m.weight, 1) + ", " + T("rk_miss_" + m.reason, { d: m.date }) + ")"; });
+        return shown.join(" ; ") + (list.length > 4 ? " ; " + T("rk_miss_more", { n: list.length - 4, w: pct(list.slice(4).reduce(function (a, m) { return a + m.weight; }, 0), 1) }) : "");
     }
     function renderStress(r) {
         var rows = r.stress.map(function (w) {
             var worst = w.legs.length ? w.legs[0] : null;
             return [T("rk_w_" + w.key), w.start + " → " + w.end, pct(w.coverage, 0), w.sufficient ? { cell: spct(w.return_risky, 1), cls: "neg" } : { cell: T("rk_insufficient"), cls: "hint" },
-                w.sufficient ? { cell: spct(w.return_total, 1), cls: "neg" } : "—", worst && w.sufficient ? PK.inst(worst.symbol) + " " + spct(worst.return, 0) : "—"];
+                w.sufficient ? { cell: spct(w.return_total, 1), cls: "neg" } : "—", worst && w.sufficient ? PK.inst(worst.symbol) + " " + spct(worst.return, 0) : "—", missingText(w.missing)];
         });
-        box("rk-stress").appendChild(PK.table([T("rk_c_window"), T("rk_c_period"), T("rk_c_cover"), T("rk_c_ret_risky"), T("rk_c_ret_total"), T("rk_c_worst")], rows, { num: [2, 3, 4] }));
+        box("rk-stress").appendChild(table(T("rk_s_stress"), [T("rk_c_window"), T("rk_c_period"), T("rk_c_cover"), T("rk_c_ret_risky"), T("rk_c_ret_total"), T("rk_c_worst"), T("rk_c_missing")], rows, { num: [2, 3, 4] }));
+        var usable = r.stress.filter(function (w) { return w.sufficient; });
+        if (usable.length) document.getElementById("rk-stress").appendChild(waterfall(usable, usable[usable.length - 1].key));
+    }
+    // AF10 : la perte d'un épisode, ligne par ligne, en cascade. Chaque barre part de là où la précédente s'arrête ; la dernière est le total.
+    function waterfall(list, key) {
+        var w = list.filter(function (x) { return x.key === key; })[0], legs = w.legs.slice().sort(function (a, b) { return a.contribution - b.contribution; });
+        var steps = legs.slice(0, 11).map(function (l) { return { label: PK.inst(l.symbol), v: l.contribution, tip: spct(l.return, 1) + " × " + pct(l.weight, 1) }; });
+        var sum = function (a) { return a.reduce(function (t, l) { return t + l.contribution; }, 0); };
+        if (legs.length > 11) steps.push({ label: T("rk_wf_others", { n: legs.length - 11 }), v: sum(legs.slice(11)) });
+        var rest = w.return_total - sum(legs);
+        if (w.missing.length && Math.abs(rest) > 1e-9) steps.push({ label: T("rk_wf_rest"), v: rest, muted: true });
+        var at = 0, lo = 0, hi = 0;
+        steps.forEach(function (s) { s.from = at; at += s.v; lo = Math.min(lo, at); hi = Math.max(hi, at); });
+        steps.push({ label: T("rk_wf_total"), from: 0, v: w.return_total, total: true });
+        var span = (hi - lo) || 1, box = h("div", { class: "ra-block" }, [h("h3", { text: T("rk_wf_title") }),
+            h("div", { class: "ra-controls" }, [PK.select(list.map(function (x) { return { value: x.key, label: T("rk_w_" + x.key) }; }), key, function (v) { box.replaceWith(waterfall(list, v)); }, T("rk_c_window"))]),
+            h("div", { class: "ra-hbars", role: "list" }, steps.map(function (s) {
+                var left = (Math.min(s.from, s.from + s.v) - lo) / span * 100, color = s.total ? "var(--text-2)" : s.muted ? "var(--text-3)" : s.v < 0 ? "var(--neg)" : "var(--pos)";
+                return h("div", { class: "ra-hbar", role: "listitem" }, [h("span", { class: "ra-hbar-label", title: s.label, text: s.label }),
+                    h("span", { class: "ra-hbar-track", title: s.tip || "" }, [h("i", { style: { "margin-left": left.toFixed(2) + "%", width: Math.max(0.5, Math.abs(s.v) / span * 100).toFixed(2) + "%", background: color } })]),
+                    h("span", { class: "ra-hbar-val pk-mono", text: spct(s.v, 1) })]);
+            })), PK.note(T(w.missing.length ? "rk_wf_note_rest" : "rk_wf_note"))]);
+        return box;
     }
     function renderShocks(r) {
-        box("rk-shocks").appendChild(PK.table([T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));
+        box("rk-shocks").appendChild(table(T("rk_s_shocks"), [T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));
     }
+    var REPORT = ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"];
+    // RA6 : l'ancien résultat s'affiche tout de suite avec son heure, le nouveau le remplace dès qu'il est prêt.
     function loadReport() {
-        var n = ++seq.report;
-        box("rk-status"); box("rk-kpis");
-        ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(loading);
-        PK.fetchJSON("/api/risque/report?" + PK.qs({ source: st.source, lookback: st.lookback })).then(function (r) { if (n === seq.report) renderReport(r); })
-            .catch(function (e) { if (n === seq.report) { ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"].forEach(function (id) { fail(id, e); }); } });
+        var n = ++seq.report, q = PK.qs({ source: st.source, lookback: st.lookback }), shown = false;
+        ["rk-status", "rk-summary", "rk-kpis"].forEach(box);
+        REPORT.forEach(loading);
+        var last = PK.fetchJSON("/api/risque/report/last?" + q).then(function (d) {
+            if (n !== seq.report || shown || !d.result || d.fresh) return;
+            shown = true;
+            renderReport(d.result);
+            document.getElementById("rk-status").appendChild(PK.info(T("rk_stale", { d: new Date(d.computed_at).toLocaleString(document.documentElement.lang) })));
+        }).catch(function () { /* facultatif : le calcul en cours fera foi */ });
+        return PK.fetchJSON("/api/risque/report?" + q).then(function (r) { if (n === seq.report) { shown = true; renderReport(r); } })
+            .catch(function (e) {
+                return last.then(function () {
+                    if (n !== seq.report) return;
+                    if (shown) document.getElementById("rk-status").appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("rk_stale_error") + " " + e.message }));
+                    else REPORT.forEach(function (id) { fail(id, e); });
+                });
+            });
+    }
+
+    // ------------------------------------------------------------------------------- blocs lents, après le rapport
+    // `path` lu puis affiché dans `ids[0]` ; une réponse dépassée par un autre choix de portefeuille est ignorée.
+    function loadBlock(key, path, params, ids, render) {
+        var n = seq[key] = (seq[key] || 0) + 1;
+        ids.forEach(box); loading(ids[0]);
+        return PK.fetchJSON(path + "?" + PK.qs(params)).then(function (d) { if (n === seq[key]) { ids.forEach(box); render(d); done(); } })
+            .catch(function (e) { if (n === seq[key]) { ids.forEach(box); fail(ids[0], e); } });
+    }
+    // IM9, QT3, QT4 : la même VaR à un jour, avec et sans la volatilité du moment, jugée sur les mêmes jours.
+    function renderModels(d) {
+        var v = d.var, host = document.getElementById("rk-models");
+        host.appendChild(h("h3", { text: T("rk_mod_title") }));
+        if (!v.available) host.appendChild(PK.info(T("rk_mod_short", { n: int(v.n), m: int(v.needed) })));
+        else {
+            host.appendChild(PK.info(T(v.garch ? "rk_mod_head" : "rk_mod_head_nogarch", { n: int(v.n), a: v.start, b: v.end })));
+            var rows = [];
+            v.levels.forEach(function (l) {
+                l.rows.forEach(function (r) {
+                    rows.push([pct(l.level, 0), T("rk_mod_" + r.model), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
+                        r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—"]);
+                });
+            });
+            host.appendChild(table(T("rk_mod_title"), [T("rk_c_level"), T("rk_c_model"), T("rk_c_var_next"), T("rk_c_es_next"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_joint"), T("rk_c_gain"), T("rk_c_dm"), T("rk_c_es_p")], rows, { num: [2, 3, 4, 5, 6, 7, 8, 9] }));
+            host.appendChild(PK.note(T("rk_mod_hint")));
+            host.appendChild(PK.note(T("rk_mod_es_hint")));
+        }
+        renderCov(d.cov);
+    }
+    function renderCov(c) {
+        var host = document.getElementById("rk-cov");
+        if (c.n_assets < 2) return;
+        host.appendChild(h("h3", { text: T("rk_cov_title") }));
+        if (!c.available) { host.appendChild(PK.info(T("rk_cov_short", { n: int(c.n), m: int(c.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_cov_head", { n: int(c.n), a: c.start, b: c.end })));
+        host.appendChild(table(T("rk_cov_title"), [T("rk_c_model"), T("rk_c_qlike"), T("rk_c_dm"), T("rk_c_score"), T("rk_c_dm"), T("rk_c_ratio")], c.rows.map(function (r) {
+            return [T("rk_cov_" + r.model.replace(".", "")), num(r.qlike, 3), PK.pval(r.dm_qlike), num(r.score, 3), PK.pval(r.dm_score), num(r.vol_ratio, 2)];
+        }), { num: [1, 2, 3, 4, 5] }));
+        host.appendChild(PK.note(T("rk_cov_hint")));
+    }
+
+    // IM8 : choc sur un facteur de marché à la fois, à partir des sensibilités estimées.
+    function renderFactors(d) {
+        var host = document.getElementById("rk-factors");
+        host.appendChild(h("h3", { text: T("rk_fac_title") }));
+        if (d.missing.length) host.appendChild(PK.info(T("rk_fac_missing", { l: d.missing.map(function (k) { return T("rk_fac_" + k); }).join(", ") }), "warn"));
+        if (!d.available) { host.appendChild(PK.info(T("rk_fac_short", { n: int(d.n), m: int(d.needed) }))); return; }
+        host.appendChild(PK.info(T("rk_fac_head", { n: int(d.n), a: d.start, b: d.end, r: pct(d.r2, 0) })));
+        host.appendChild(table(T("rk_fac_title"), [T("rk_c_factor"), T("rk_c_shock"), T("rk_c_effect"), T("rk_c_effect_ci"), T("rk_c_beta"), T("rk_c_p"), T("rk_c_most")], d.factors.map(function (f) {
+            var top = f.lines.slice().sort(function (a, b) { return Math.abs(b.effect) - Math.abs(a.effect); })[0], sure = f.effect_lo * f.effect_hi > 0;
+            return [T("rk_fac_" + f.key), f.kind === "diff" ? T("rk_fac_points", { n: "+" + num(f.shock, 0) }) : spct(f.shock, 0), { cell: spct(f.effect, 1), cls: sure ? (f.effect < 0 ? "neg" : "pos") : "hint" },
+                "[" + num(f.effect_lo * 100, 1) + " ; " + num(f.effect_hi * 100, 1) + "]", num(f.beta, 2), PK.pval(f.p), PK.inst(top.symbol) + " " + spct(top.effect, 1)];
+        }), { num: [1, 2, 3, 4, 5] }));
+        host.appendChild(PK.note(T("rk_fac_hint")));
+    }
+
+    // IM10 : séances nécessaires pour vendre chaque ligne sans dépasser 10 % du volume moyen.
+    function renderLiquidity(d) {
+        var host = document.getElementById("rk-liq");
+        if (!d.available) { host.appendChild(PK.empty(T("rk_empty"))); return; }
+        host.appendChild(PK.info(T("rk_liq_head", { a: pct(d.sold["1"], 0), b: pct(d.sold["5"], 0), c: pct(d.sold["20"], 0), m: pct(d.measured_share, 0) })));
+        host.appendChild(table(T("rk_s_liq"), [T("rk_c_symbol"), T("rk_c_value"), T("rk_c_turnover_day"), T("rk_c_days")], d.rows.map(function (r) {
+            return [PK.inst(r.symbol), eur(r.value), isNum(r.volume_value) ? eur(r.volume_value) : "—", isNum(r.days) ? (r.days < 1 ? T("rk_liq_less") : num(r.days, 1)) : { cell: T("rk_liq_none"), cls: "hint" }];
+        }), { num: [1, 2, 3] }));
+        host.appendChild(PK.note(T("rk_liq_hint")));
+    }
+
+    // IM11 : deux comptes ou deux fonds, mesurés sur les mêmes jours. Calculé sur demande : lire un fonds prend quelques secondes.
+    function cmpOptions() { return accountOptions().concat(st.funds.map(function (f) { return { value: f.value, label: T("rk_cmp_fund", { n: f.name }) }; })); }
+    function cmpControls() {
+        var c = box("rk-cmp-controls"), opts = cmpOptions();
+        ["a", "b"].forEach(function (k) { c.appendChild(PK.select(opts, st.cmp[k], function (v) { st.cmp[k] = v; }, T("rk_cmp_" + k))); });
+        var b = h("button", { type: "button", class: "btn-secondary", text: T("rk_cmp_run") });
+        b.addEventListener("click", function () { loadBlock("cmp", "/api/risque/compare", { a: st.cmp.a, b: st.cmp.b, lookback: st.lookback || 5000 }, ["rk-cmp"], renderCompare); });
+        c.appendChild(b);
+    }
+    function renderCompare(d) {
+        var host = document.getElementById("rk-cmp"), ex = excludedNote(d.excluded);
+        if (ex) host.appendChild(ex);
+        if (!d.available) {
+            host.appendChild(PK.empty(T("rk_cmp_" + d.reason, { n: int(d.n) })));
+            var cut = commonNote(d.common);
+            if (cut) host.appendChild(cut);
+            return;
+        }
+        var names = d.sides.map(function (s) { return (cmpOptions().filter(function (o) { return o.value === s.label; })[0] || { label: s.label }).label; });
+        host.appendChild(PK.info(T("rk_cmp_head", { n: int(d.n), a: d.start, b: d.end, c: num(d.correlation, 2), g: pct(d.gap_vol, 1) })));
+        function row(label, f) { return [label].concat(d.sides.map(f)); }
+        var rows = [row(T("rk_cmp_gross"), function (s) { return pct(s.gross, 0) + (s.net < s.gross - 1e-9 ? " (" + T("rk_cmp_net", { n: spct(s.net, 0) }) + ")" : ""); }), row(T("rk_cmp_lines"), function (s) { return int(s.n_lines); }),
+            row(T("rk_c_cover"), function (s) { return pct(s.coverage, 0); }), row(T("rk_k_vol"), function (s) { return pct(s.vol, 1); }), row(T("rk_k_var"), function (s) { return pct(s.var, 2); }),
+            row(T("rk_cmp_es"), function (s) { return pct(s.es, 2); }), row(T("rk_k_dd"), function (s) { return pct(s.max_dd, 1); }), row(T("rk_cmp_worst"), function (s) { return spct(s.worst_day, 1); }),
+            row(T("rk_cmp_bets"), function (s) { return s.bets ? num(s.bets.diversification, 1) : "—"; })]
+            .concat(Object.keys(d.sides[0].stress).map(function (k) { return row(T("rk_w_" + k), function (s) { return isNum(s.stress[k]) ? spct(s.stress[k], 1) : T("rk_insufficient"); }); }));
+        host.appendChild(table(T("rk_s_cmp"), [T("rk_cmp_measure")].concat(names), rows, { num: [1, 2] }));
+        host.appendChild(h("h3", { text: T("rk_cmp_gaps") }));
+        host.appendChild(table(T("rk_cmp_gaps"), [T("rk_c_symbol")].concat(names, [T("rk_c_gap")]), d.lines.slice(0, 12).map(function (l) { return [PK.inst(l.symbol), pct(l.a, 1), pct(l.b, 1), (l.a > l.b ? "+" : "") + num((l.a - l.b) * 100, 1)]; }), { num: [1, 2, 3] }));
+        if (d.lines.length > 12) host.appendChild(PK.info(T("rk_cmp_more", { n: d.lines.length - 12 })));
+        host.appendChild(PK.note(T("rk_cmp_hint")));
     }
 
     // ------------------------------------------------------------------------------------ simulation
@@ -212,6 +404,8 @@
         if (ex) host.appendChild(ex);
         if (!d.available) {
             host.appendChild(PK.empty(T("rk_bt_reason_" + (d.reason || "need_two_assets"), { n: d.n_common || 0 })));
+            var cut = commonNote(d.common);
+            if (cut) host.appendChild(cut);
             box("rk-attr");
             done();
             return;
@@ -229,7 +423,7 @@
             return [methodLabel(m.method), spct(m.perf.total, 1), spct(m.perf.cagr, 1), pct(m.perf.vol, 1), { cell: num(m.perf.sharpe, 2), cls: m.perf.sharpe === best ? "pos" : "" },
                 isNum(ci.lo) ? "[" + num(ci.lo, 2) + " ; " + num(ci.hi, 2) + "]" : "—", { cell: pct(m.perf.max_dd, 1), cls: "neg" }, num(m.turnover_annual, 2) + " ×", pct(m.cost_annual, 2)];
         });
-        host.appendChild(PK.table([T("rk_c_rule"), T("rk_c_total"), T("rk_c_cagr"), T("rk_perf_vol"), T("rk_c_sharpe"), T("rk_c_sharpe_ci"), T("rk_c_maxdd"), T("rk_c_turn"), T("rk_c_cost")], rows, { num: [1, 2, 3, 4, 5, 6, 7, 8] }));
+        host.appendChild(table(T("rk_s_bt"), [T("rk_c_rule"), T("rk_c_total"), T("rk_c_cagr"), T("rk_perf_vol"), T("rk_c_sharpe"), T("rk_c_sharpe_ci"), T("rk_c_maxdd"), T("rk_c_turn"), T("rk_c_cost")], rows, { num: [1, 2, 3, 4, 5, 6, 7, 8] }));
         host.appendChild(PK.note(T("rk_bt_note")));
         renderAttribution(d);
         done();
@@ -268,7 +462,7 @@
         var rows = d.rows.map(function (r) {
             return [PK.inst(r.symbol), pct(r.current, 1), pct(r.target, 1), { cell: (r.gap > 0 ? "+" : "") + num(r.gap * 100, 1) + " pts", cls: r.outside_band ? (r.gap > 0 ? "pos" : "neg") : "" }, { cell: eur(r.amount), cls: r.outside_band ? "" : "hint" }, r.outside_band ? PK.chip(T("rk_yes"), "warn") : T("rk_no")];
         });
-        host.appendChild(PK.table([T("rk_c_symbol"), T("rk_c_current"), T("rk_c_target"), T("rk_c_gap"), T("rk_c_gap_amount"), T("rk_c_band")], rows, { num: [1, 2, 3, 4] }));
+        host.appendChild(table(T("rk_s_gaps"), [T("rk_c_symbol"), T("rk_c_current"), T("rk_c_target"), T("rk_c_gap"), T("rk_c_gap_amount"), T("rk_c_band")], rows, { num: [1, 2, 3, 4] }));
         host.appendChild(PK.info(T("rk_gaps_note", { t: eur(d.turnover_amount), b: num(d.cost_bps, 0), c: eur(d.cost_estimate), n: d.n_outside, d: d.as_of })));
         done();
     }
@@ -279,8 +473,25 @@
             .catch(function (e) { if (n === seq.gap) fail("rk-gaps", e); });
     }
 
-    function reload() { controls(); loadReport(); loadBacktest(); loadGaps(); }
-    btControls(); gapControls();
-    PK.fetchJSON("/api/risque/sources").then(function (s) { st.sources = s; controls(); }).catch(function () { /* la liste des comptes est facultative */ });
+    // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
+    var LATE = ["rk-models", "rk-factors", "rk-liq", "rk-bt", "rk-gaps"];
+    function loadLate() {
+        if (st.report && st.report.available === false) ["rk-models", "rk-cov", "rk-factors", "rk-liq"].forEach(box);      // rien à analyser : dit une seule fois, en haut
+        else {
+            loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
+            loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
+            loadBlock("liq", "/api/risque/liquidity", { source: st.source }, ["rk-liq"], renderLiquidity);
+        }
+        loadBacktest(); loadGaps();
+    }
+    function reload() {
+        var n = seq.all = (seq.all || 0) + 1;
+        controls();
+        LATE.forEach(loading);
+        loadReport().then(function () { if (n === seq.all) loadLate(); });
+    }
+    btControls(); gapControls(); cmpControls();
+    PK.fetchJSON("/api/risque/sources").then(function (s) { st.sources = s; controls(); cmpControls(); }).catch(function () { /* la liste des comptes est facultative */ });
+    PK.fetchJSON("/api/risque/funds").then(function (f) { st.funds = f; cmpControls(); }).catch(function () { /* sans fonds, la comparaison garde les comptes */ });
     reload();
 })();

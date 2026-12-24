@@ -55,6 +55,13 @@ class MarketData:
             self._cache[(kind, key)] = cached
         return cached[1]
 
+    def _derived(self, kind: str, key: str, owner, build):
+        """Valeur tirée une seule fois du tableau `owner`, refaite si le tableau est remplacé : le rejeu pose la même question chaque jour."""
+        cached = self._cache.get((kind, key))
+        if cached is None or cached[0] is not owner:
+            cached = self._cache[(kind, key)] = (owner, build(owner))
+        return cached[1]
+
     @staticmethod
     def _last_at(arrays, day) -> float | None:
         if arrays is None:
@@ -71,25 +78,36 @@ class MarketData:
         df = self.bars.get(symbol)
         if df is None or "split" not in df.columns:
             return 1.0
-        splits = df["split"]
-        after = splits[(splits.index > pd.Timestamp(day)) & (splits > 0)]
-        return float(np.prod(after.to_numpy(dtype=float))) if len(after) else 1.0
-
-    def bar_on(self, symbol: str, day: pd.Timestamp) -> pd.Series | None:
-        df = self.bars.get(symbol)
-        if df is None or day not in df.index:
-            return None
-        return df.loc[day]
+        splits = self._derived("splits", symbol, df, lambda d: [(t, r) for t, r in zip(d.index, d["split"].tolist(), strict=True) if r > 0])
+        after = [r for t, r in splits if t > day]
+        return float(np.prod(np.array(after, dtype=float))) if after else 1.0
 
     def last_bar_day(self, symbol: str) -> pd.Timestamp | None:
         df = self.bars.get(symbol)
         return None if df is None or df.empty else df.index[-1]
 
     def dividend_on(self, symbol: str, day: pd.Timestamp) -> float:
-        bar = self.bar_on(symbol, day)
-        if bar is None or "dividend" not in bar or pd.isna(bar["dividend"]):
+        df = self.bars.get(symbol)
+        if df is None or "dividend" not in df.columns:
             return 0.0
-        return float(bar["dividend"])
+        paid = self._derived("dividends", symbol, df, lambda d: {t: float(v) for t, v in zip(d.index, d["dividend"].tolist(), strict=True)
+                                                                if not pd.isna(v) and v != 0})
+        return paid.get(day, 0.0)
+
+    def range_on(self, symbol: str, day: pd.Timestamp) -> tuple[float, float, float] | None:
+        """(ouverture, plus haut, plus bas) du jour, ou None s'il en manque un : ce que lisent les stops et objectifs."""
+        df = self.bars.get(symbol)
+        if df is None:
+            return None
+        ranges = self._derived("ranges", symbol, df, lambda d: dict(zip(d.index, zip(d["open"].tolist(), d["high"].tolist(), d["low"].tolist(),
+                                                                                     strict=True), strict=True)))
+        bar = ranges.get(day)
+        return None if bar is None or any(pd.isna(v) for v in bar) else (float(bar[0]), float(bar[1]), float(bar[2]))
+
+    def weekend_sessions(self, symbol: str) -> pd.DatetimeIndex | None:
+        """Samedis et dimanches cotés de `symbol` (cryptoactifs)."""
+        df = self.bars.get(symbol)
+        return None if df is None or df.empty else self._derived("weekend", symbol, df, lambda d: d.index[d.index.dayofweek >= 5])
 
     def fx_at(self, currency: str, day: pd.Timestamp, default: float = 1.0) -> float:
         if currency == self.base_currency:
@@ -186,22 +204,23 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         o = _split_adjusted(o, market)
         d = pd.Timestamp(o["ts"])
         if d < start:
-            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} antérieur à l'ouverture de la stratégie"})
+            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} antérieur à l'ouverture de la stratégie", "rule": "before_opening"})
             continue
         i = days.searchsorted(d)
         if i >= len(days):
-            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} postérieur à la fin de la période"})
+            violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} postérieur à la fin de la période", "rule": "after_end"})
             continue
         by_day.setdefault(days[i], []).append(o)
 
     cash = float(strategy["initial_capital"])
     positions: dict[str, _Pos] = {}
+    live: dict[str, _Pos] = {}              # positions encore ouvertes, dans l'ordre d'ouverture : une position fermée ne compte plus
     totals = {"fees": 0.0, "dividends": 0.0, "financing": 0.0}
     rows: list[dict] = []
     alert_days: list[str] = []
 
-    def violate(day: str, message: str) -> None:
-        violations.append({"day": day, "message": message})
+    def violate(day: str, message: str, rule: str) -> None:
+        violations.append({"day": day, "message": message, "rule": rule})
 
     def apply_open_or_increase(pos: _Pos, o: dict, fx: float) -> None:
         nonlocal cash
@@ -221,7 +240,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         nonlocal cash
         q = pos.qty if whole else float(o["quantity"])
         if q > pos.qty + 1e-6:
-            violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus")
+            violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus", "oversell")
         q = min(q, pos.qty)
         if q <= EPS:
             return
@@ -274,7 +293,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         cal_days = (days[i + 1] - day).days if i + 1 < len(days) else 1
 
         # a. dividendes (quantité détenue en début de journée)
-        for pos in positions.values():
+        for pos in live.values():
             if pos.status == "open" and pos.kind in EQUITY_KINDS and pos.qty > EPS:
                 div = market.dividend_on(pos.symbol, day)
                 if div:
@@ -284,14 +303,13 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
                     totals["dividends"] += amount
 
         # b. stop / objectif
-        for pos in positions.values():
+        for pos in live.values():
             if pos.status != "open" or pos.kind not in DERIV_KINDS or pos.last_order_day >= iso:
                 continue
-            bar = market.bar_on(pos.symbol, day)
-            # tests scalaires : `bar[["open", "high", "low"]].isna().any()` indexait une Series par liste, ~1 ms par appel (B20)
-            if bar is None or pd.isna(bar["open"]) or pd.isna(bar["high"]) or pd.isna(bar["low"]):
+            bar = market.range_on(pos.symbol, day)
+            if bar is None:
                 continue
-            hit = _trigger(pos, float(bar["open"]), float(bar["high"]), float(bar["low"]))
+            hit = _trigger(pos, *bar)
             if hit:
                 auto_close(pos, hit[1], day, hit[0])
 
@@ -303,15 +321,15 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             fx = float(o["fx_rate"])
             if act == "open":
                 if pos is not None:
-                    violate(iso, f"{o['symbol']} : position {pid} déjà ouverte")
+                    violate(iso, f"{o['symbol']} : position {pid} déjà ouverte", "position")
                     continue
-                pos = positions[pid] = _Pos(pid, o["symbol"], o["instrument_kind"], o["side"], o["currency"],
+                pos = positions[pid] = live[pid] = _Pos(pid, o["symbol"], o["instrument_kind"], o["side"], o["currency"],
                                             dict(o.get("spec") or {}), iso)
             elif pos is None:
-                violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte")
+                violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte", "position")
                 continue
             elif pos.status != "open":
-                violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}")
+                violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}", "position")
                 continue
             if act in ("open", "increase"):
                 apply_open_or_increase(pos, o, fx)
@@ -321,13 +339,13 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             elif act == "modify":
                 pos.spec.update({k: v for k, v in (o.get("spec") or {}).items() if k in ("stop", "target", "leverage")})
             else:
-                violate(iso, f"action inconnue : {act!r}")
+                violate(iso, f"action inconnue : {act!r}", "position")
                 continue
             charge_fees(pos, float(o.get("fees") or 0.0))
             pos.last_order_day = iso
 
         # d. règlement de fin de journée
-        for pos in positions.values():
+        for pos in live.values():
             if pos.status != "open" or pos.qty <= EPS:
                 continue
             close = market.close_at(pos.symbol, day)
@@ -359,7 +377,8 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
 
         # e. photographie
         equity_value = cfd_unreal = margin = gross = net = 0.0
-        for pos in positions.values():
+        live = {pid: pos for pid, pos in live.items() if pos.status == "open"}
+        for pos in live.values():
             if pos.status != "open" or pos.qty <= EPS or pos.last_price is None:
                 continue
             c, fx = pos.last_price, pos.last_fx
@@ -386,7 +405,7 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         nav = cash + equity_value + cfd_unreal
         buying_power = cash + cfd_unreal - margin
         if risk_up and buying_power < -1e-6:        # alléger ou fermer ne doit jamais être bloqué
-            violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {base})")
+            violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {base})", "funds")
         if margin > EPS and nav < 0.5 * margin:
             alert_days.append(iso)
         rows.append({"date": day, "cash": cash, "equity_value": equity_value, "cfd_unrealized": cfd_unreal,
@@ -406,11 +425,9 @@ def _session_days(start: pd.Timestamp, end_ts: pd.Timestamp, market: MarketData,
     days = pd.bdate_range(start, end_ts)
     weekend: set[pd.Timestamp] = set()
     for symbol in {o["symbol"] for o in orders}:
-        df = market.bars.get(symbol)
-        if df is None or df.empty:
-            continue
-        idx = df.index
-        weekend.update(idx[(idx >= start) & (idx <= end_ts) & (idx.dayofweek >= 5)])
+        idx = market.weekend_sessions(symbol)
+        if idx is not None and len(idx):
+            weekend.update(idx[(idx >= start) & (idx <= end_ts)])
     return days.union(pd.DatetimeIndex(sorted(weekend))) if weekend else days
 
 

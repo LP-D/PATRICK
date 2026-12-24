@@ -9,13 +9,16 @@
 <div id="rk-root">
     <div class="ra-controls" id="rk-controls"></div>
     <div id="rk-status" role="status" aria-live="polite"></div>
+    <div id="rk-summary"></div>
     <div class="metric-grid ra-kpis" id="rk-kpis"></div>
-    <section class="card ra-section"><h2>{{ t('rk_s_var') }}</h2><p class="hint">{{ t('rk_h_var') }}</p><div id="rk-var"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_var') }}</h2><p class="hint">{{ t('rk_h_var') }}</p><div id="rk-var"></div><div id="rk-models"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_equity') }}</h2><p class="hint">{{ t('rk_h_equity') }}</p><div id="rk-equity"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_contrib') }}</h2><p class="hint">{{ t('rk_h_contrib') }}</p><div id="rk-contrib"></div></section>
-    <section class="card ra-section"><h2>{{ t('rk_s_corr') }}</h2><p class="hint">{{ t('rk_h_corr') }}</p><div id="rk-corr"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_corr') }}</h2><p class="hint">{{ t('rk_h_corr') }}</p><div id="rk-corr"></div><div id="rk-cov"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_stress') }}</h2><p class="hint">{{ t('rk_h_stress') }}</p><div id="rk-stress"></div></section>
-    <section class="card ra-section"><h2>{{ t('rk_s_shocks') }}</h2><p class="hint">{{ t('rk_h_shocks') }}</p><div id="rk-shocks"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_shocks') }}</h2><p class="hint">{{ t('rk_h_shocks') }}</p><div id="rk-shocks"></div><div id="rk-factors"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_liq') }}</h2><p class="hint">{{ t('rk_h_liq') }}</p><div id="rk-liq"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_cmp') }}</h2><p class="hint">{{ t('rk_h_cmp') }}</p><div class="ra-controls" id="rk-cmp-controls"></div><div id="rk-cmp"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_bt') }}</h2><p class="hint">{{ t('rk_h_bt') }}</p><div class="ra-controls" id="rk-bt-controls"></div><div id="rk-bt"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_attr') }}</h2><p class="hint">{{ t('rk_h_attr') }}</p><div id="rk-attr"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_gaps') }}</h2><p class="hint">{{ t('rk_h_gaps') }}</p><div class="ra-controls" id="rk-gap-controls"></div><div id="rk-gaps"></div></section>
@@ -29,6 +32,6 @@
     </section>
 </div>
 
-<script src="{{ asset('analysis_kit.js') }}"></script>
-<script src="{{ asset('risque.js') }}"></script>
+<script src="{{ asset('analysis_kit.js') }}" defer></script>
+<script src="{{ asset('risque.js') }}" defer></script>
 {% endblock %}

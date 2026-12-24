@@ -43,6 +43,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 |---|---|
 | `patrick predict --run-id <id> [--live]` | prédit sans ré-entraîner ; `--live` enregistre la prédiction avant l'issue et juge les anciennes |
 | `patrick champions list`, `history`, `init` | modèle en titre de chaque (cible, horizon), et ceux qu'il a remplacés |
+| `patrick why <cible> <horizon>` | pourquoi ce modèle tient le titre : depuis quand, contre qui, selon quelle règle |
 | `patrick champions restore-models`, `repair-sync` | rapporte les fichiers de modèle manquants ; rend leur titre aux champions écrasés |
 | `patrick alerts add`, `list`, `check`, `remove` | alertes sur un cours ou un signal |
 | `patrick morning` | résumé du matin lisible sur téléphone, sans montant ni compte |
@@ -84,6 +85,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 
 | Commande | Effet |
 |---|---|
+| `patrick doctor` | état de l'installation : Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
 | `patrick data status` | où sont les données et combien il reste de place |
 | `patrick data init`, `move`, `rollback`, `use` | changer de disque ([mémo](ops/racine-de-donnees-sur-un-autre-disque.md)) |
 | `patrick storage report` | ce qui pèse dans la base et les caches |

@@ -145,6 +145,28 @@ def register(app: FastAPI, templates, context) -> None:
         out["worker"] = {"pid": hb[0] if hb else None, "heartbeat": hb[1] if hb else None, "alive": alive}
         return out
 
+    @app.get("/api/app/health")
+    def health_state():
+        """L'état de santé complet en JSON (IM7), pour une tâche planifiée ou un script. Le même état est écrit chaque nuit dans
+        `<base>.health.json` (clé `last`) : il se lit aussi quand PATRICK est fermé."""
+        from patrick.tracking import db as trackdb
+        from patrick.tracking import health, health_history
+        conn = trackdb.connect()
+        try:
+            items = health.checks(conn)
+        finally:
+            conn.close()
+        health_history.record(items, complete=True)
+        return health_history.export(items)
+
+    @app.post("/api/app/health-limits")
+    async def set_health_limits(request: Request):
+        from patrick.tracking import health_history
+        try:
+            return health_history.set_thresholds(await _json(request))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     @app.get("/api/app/overview")
     def overview(request: Request):
         return {
@@ -225,6 +247,12 @@ def register(app: FastAPI, templates, context) -> None:
         return templates.TemplateResponse(request, "_share_exchange.html", {**ctx, "x": view, "ago": lambda w: ago_text(w, ctx["t"])})
 
     # --- relance / mise à jour -------------------------------------------------------------------------------------
+    @app.get("/fragments/reglages/prochain-lot", response_class=HTMLResponse)
+    def next_lot(request: Request):
+        """AM44 : ce que contiendra le prochain lot, lu sur ce PC seulement."""
+        from patrick.sync import exchange_view
+        return templates.TemplateResponse(request, "_share_next_lot.html", {**context(request), "lot": exchange_view.next_lot(sync.configured_folder(), _db_path())})
+
     @app.post("/api/app/sync-now")
     async def sync_now(request: Request):
         if not sync.configured_folder():

@@ -26,6 +26,10 @@
 <link rel="stylesheet" href="{{ asset('analysis.css') }}">
 <section class="card fund-ticket" aria-labelledby="ticket-title">
   <h2 id="ticket-title">{{ t('fund_ticket_title') }}</h2>
+  {# IM1 : ticket non envoyé, gardé dans ce navigateur (localStorage) et proposé au retour ; IM2 : ordre passé recopié (`?copie=`). #}
+  <p class="banner banner-info" id="ticket-draft" role="status" hidden><span id="ticket-draft-text"></span>
+    <button type="button" class="btn-secondary" id="ticket-draft-use">{{ t('fund_draft_use') }}</button>
+    <button type="button" class="btn-ghost" id="ticket-draft-drop">{{ t('fund_draft_drop') }}</button></p>
   <div class="fund-ticket-grid">
     <form id="ticket-form" class="form" autocomplete="off" data-today="{{ today }}">
       <label>{{ t('fund_field_strategy') }}
@@ -82,6 +86,12 @@
         <label>{{ t('fund_field_stop') }} <input type="number" name="stop" min="0" step="any"></label>
         <label>{{ t('fund_field_target') }} <input type="number" name="target" min="0" step="any"></label>
       </div>
+      {# IM3 : taille déduite d'une perte acceptée et d'un cours de sortie, quand aucune quantité n'est saisie #}
+      <div class="subgrid">
+        <label>{{ t('fund_field_max_loss') }} <input type="number" name="max_loss" min="0" step="any" aria-describedby="f-loss-hint"></label>
+        <label data-kinds="equity etf">{{ t('fund_field_loss_stop') }} <input type="number" name="loss_stop" min="0" step="any" aria-describedby="f-loss-hint"></label>
+      </div>
+      <p class="hint" id="f-loss-hint">{{ t('fund_loss_hint') }}</p>
 
       <div class="subgrid">
         <label>{{ t('fund_field_date') }} <input type="date" name="date" id="f-date" value="{{ today }}" max="{{ today }}"></label>
@@ -191,7 +201,9 @@
 {% set cfd_names = {} %}{% for c in cfd_classes %}{% set _ = cfd_names.update({c: t('fund_cfd_class_' ~ c)}) %}{% endfor %}
 <script id="futures-data" type="application/json">{{ futures | tojson }}</script>
 <script id="cfd-classes" type="application/json">{{ cfd_names | tojson }}</script>
+{% if prefill %}<script id="ticket-prefill" type="application/json">{{ prefill | tojson }}</script>{% endif %}
 <script id="ticker-bank" type="application/json">{{ ticker_bank | tojson }}</script>
-<script src="{{ asset('simulate.js') }}"></script>
+<script src="{{ asset('send_key.js') }}" defer></script>
+<script src="{{ asset('simulate.js') }}" defer></script>
 <script src="{{ asset('ml_rule.js') }}" defer></script>
 {% endblock %}

@@ -50,7 +50,6 @@ KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
     "kb_read_mark": _s("lue", "read"),
     "kb_read_resume": _s("Reprendre la lecture : {section}", "Resume reading: {section}"),
     "kb_read_restart": _s("Effacer ma progression", "Clear my progress"),
-    "kb_course_missing": _s("Cours inconnu.", "Unknown course."),
 
     # --- dictionnaire
     "kb_dict_title": _s("Dictionnaire du quant", "Quant dictionary"),
@@ -70,7 +69,6 @@ KNOWLEDGE_STRINGS: dict[str, dict[str, str]] = {
     "kb_formula": _s("Formule", "Formula"),
     "kb_permalink": _s("Lien vers cette notion", "Link to this entry"),
     "kb_also_called": _s("Aussi : {names}", "Also: {names}"),
-    "kb_from_bubbles": _s("Vient du lexique de l'application", "From the application lexicon"),
     "kb_legacy_page": _s("Le lexique compact de l'application (celui des bulles « ? ») est inclus dans ce dictionnaire.", "The application's compact lexicon (the one behind the '?' bubbles) is included in this dictionary."),
     "kb_open_full_dictionary": _s("Dictionnaire complet", "Full dictionary"),
 }

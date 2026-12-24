@@ -10,10 +10,12 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import datetime as dt
+import itertools
 import math
 import os
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pandas as pd
@@ -22,6 +24,7 @@ from patrick.fund.engine import DEFAULT_REF_RATES, MarketData
 
 HISTORY_START = "2000-01-01"
 MAX_AGE_HOURS = 6.0
+REFRESH_THREADS = 4              # téléchargements Yahoo menés de front par `ensure_many`
 BAR_COLUMNS = ["open", "high", "low", "close", "volume", "dividend", "split"]
 NEGATIVE_CACHE_MINUTES = 15.0     # un téléchargement échoué n'est pas retenté avant ce délai
 RATE_CACHE_SECONDS = 3600.0       # taux de référence FRED conservés (succès comme échec)
@@ -108,6 +111,25 @@ def load_bars(conn: sqlite3.Connection, symbol: str, since: str | None = None) -
     return df
 
 
+def load_many(conn: sqlite3.Connection, symbols: list[str], since: str | None = None) -> dict[str, pd.DataFrame]:
+    """OP3 : `load_bars` de plusieurs symboles en une seule lecture ; un symbole sans barre est absent du résultat."""
+    if not symbols:
+        return {}
+    rows = conn.execute("SELECT symbol, day, open, high, low, close, volume, dividend, split FROM fund_price "
+                        f"WHERE symbol IN ({','.join('?' * len(symbols))}) AND day >= ? ORDER BY symbol, day", (*symbols, since or "")).fetchall()
+    if not rows:
+        return {}
+    df = pd.DataFrame(rows, columns=["symbol", "day", *BAR_COLUMNS])
+    names, days = df.pop("symbol").tolist(), df.pop("day")
+    try:
+        index = pd.to_datetime(days, format="%Y-%m-%d")
+    except ValueError:
+        index = pd.to_datetime(days)
+    df.index = pd.DatetimeIndex(index)
+    cuts = [0, *(i for i in range(1, len(names)) if names[i] != names[i - 1]), len(names)]
+    return {names[a]: df.iloc[a:b] for a, b in itertools.pairwise(cuts)}
+
+
 # B20 : le temps d'un calcul d'ensemble (aperçu de /fonds), chaque symbole n'est lu (et rafraîchi) qu'une fois, même s'il sert à
 # plusieurs stratégies (change, ETF communs). Propre au fil d'exécution (variable de contexte) ; les barres ne sont jamais modifiées sur
 # place par le moteur, elles se partagent sans copie.
@@ -148,20 +170,56 @@ def ensure_bars(conn: sqlite3.Connection, symbol: str, *, max_age_hours: float =
     return memo[key]
 
 
+def ensure_many(conn: sqlite3.Connection, symbols: list[str], since: str | None = None) -> dict[str, BarsResult]:
+    """`ensure_bars` de plusieurs symboles, mêmes résultats : une seule lecture de la base (OP3), et les symboles à rafraîchir téléchargés
+    `REFRESH_THREADS` à la fois (OP20). Seule l'attente du réseau est partagée entre fils ; toutes les écritures restent dans celui-ci."""
+    memo = _BARS_MEMO.get()
+    known = {} if memo is None else memo
+    todo = [s for s in dict.fromkeys(symbols) if (s, MAX_AGE_HOURS, since) not in known]
+    if todo:
+        now = dt.datetime.now(dt.UTC)
+        stored = load_many(conn, todo, since)
+        metas = {s: get_meta(conn, s) for s in todo}
+        late = [s for s in todo if not _is_fresh(stored.get(s), metas[s], MAX_AGE_HOURS, now) and not _failed_recently(s, now)]
+        ahead: dict[str, tuple] = {}
+        if len(late) > 1:
+            with ThreadPoolExecutor(max_workers=min(REFRESH_THREADS, len(late))) as pool:
+                ahead = dict(zip(late, pool.map(lambda s: download_bars(s, _refresh_start(stored.get(s))), late), strict=True))
+        for s in todo:
+            known[(s, MAX_AGE_HOURS, since)] = _refreshed(conn, s, stored.get(s), metas[s], MAX_AGE_HOURS, now, since, ahead.get(s))
+    return {s: known[(s, MAX_AGE_HOURS, since)] for s in symbols}
+
+
+def _is_fresh(stored: pd.DataFrame | None, meta: dict | None, max_age_hours: float, now: dt.datetime) -> bool:
+    if stored is None or not meta or not meta["refreshed_at"]:
+        return False
+    age = now - dt.datetime.strptime(meta["refreshed_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.UTC)
+    return age < dt.timedelta(hours=max_age_hours)
+
+
+def _failed_recently(symbol: str, now: dt.datetime) -> bool:
+    until = _FAILED_UNTIL.get(symbol)
+    return until is not None and now < until
+
+
+def _refresh_start(stored: pd.DataFrame | None) -> str | None:
+    return (stored.index[-1] - pd.Timedelta(days=7)).date().isoformat() if stored is not None else None
+
+
 def _ensure_bars(conn: sqlite3.Connection, symbol: str, *, max_age_hours: float, now: dt.datetime | None,
                  since: str | None = None) -> BarsResult:
-    now = now or dt.datetime.now(dt.UTC)
-    stored, meta = load_bars(conn, symbol, since), get_meta(conn, symbol)
-    if stored is not None and meta and meta["refreshed_at"]:
-        age = now - dt.datetime.strptime(meta["refreshed_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.UTC)
-        if age < dt.timedelta(hours=max_age_hours):
-            return BarsResult(stored, meta["currency"], "fresh")
-    start = (stored.index[-1] - pd.Timedelta(days=7)).date().isoformat() if stored is not None else None
-    skip_until = _FAILED_UNTIL.get(symbol)
-    if skip_until is not None and now < skip_until:
+    return _refreshed(conn, symbol, load_bars(conn, symbol, since), get_meta(conn, symbol), max_age_hours, now or dt.datetime.now(dt.UTC), since)
+
+
+def _refreshed(conn: sqlite3.Connection, symbol: str, stored: pd.DataFrame | None, meta: dict | None, max_age_hours: float, now: dt.datetime,
+               since: str | None, ahead: tuple | None = None) -> BarsResult:
+    """Barres à jour de `symbol`. `ahead` : téléchargement déjà fait par `ensure_many`."""
+    if _is_fresh(stored, meta, max_age_hours, now):
+        return BarsResult(stored, meta["currency"], "fresh")
+    if _failed_recently(symbol, now):
         fetched, raw_ccy = None, None           # échec récent : on ne harcèle pas Yahoo à chaque page
     else:
-        fetched, raw_ccy = download_bars(symbol, start)
+        fetched, raw_ccy = ahead if ahead is not None else download_bars(symbol, _refresh_start(stored))
         if fetched is None or fetched.empty:
             _FAILED_UNTIL[symbol] = now + dt.timedelta(minutes=NEGATIVE_CACHE_MINUTES)
         else:
@@ -192,9 +250,9 @@ def fx_symbol(base: str, currency: str) -> str:
     return f"{base}{currency}=X"
 
 
-def fx_series(conn: sqlite3.Connection, base: str, currency: str, since: str | None = None) -> pd.Series | None:
+def fx_series(conn: sqlite3.Connection, base: str, currency: str, since: str | None = None, res: BarsResult | None = None) -> pd.Series | None:
     """Unités de `base` par unité de `currency` (inverse du cours Yahoo EURUSD=X)."""
-    res = ensure_bars(conn, fx_symbol(base, currency), since=since)
+    res = res or ensure_bars(conn, fx_symbol(base, currency), since=since)
     if res.df is None or res.df.empty:
         return None
     return (1.0 / res.df["close"]).rename(currency)
@@ -274,10 +332,11 @@ def build_market(conn: sqlite3.Connection, orders: list[dict], base: str = "EUR"
     notes: list[str] = []
     currencies: set[str] = set()
     cfd_currencies: set[str] = set()
+    bars = ensure_many(conn, [o["symbol"] for o in orders], since)
     for o in orders:
         sym = o["symbol"]
         if sym not in market.bars:
-            res = ensure_bars(conn, sym, since=since)
+            res = bars[sym]
             if res.df is None:
                 notes.append(f"{sym} : aucune cotation disponible")
                 continue
@@ -287,8 +346,10 @@ def build_market(conn: sqlite3.Connection, orders: list[dict], base: str = "EUR"
         currencies.add(o["currency"])
         if o["instrument_kind"] == "cfd":
             cfd_currencies.add(o["currency"])
-    for ccy in sorted(currencies - {base}):
-        s = fx_series(conn, base, ccy, since=since)
+    foreign = sorted(currencies - {base})
+    rates = ensure_many(conn, [fx_symbol(base, ccy) for ccy in foreign], since)
+    for ccy in foreign:
+        s = fx_series(conn, base, ccy, since=since, res=rates[fx_symbol(base, ccy)])
         if s is None:
             notes.append(f"change {base}/{ccy} indisponible")
         else:

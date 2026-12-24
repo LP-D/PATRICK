@@ -76,7 +76,7 @@ def test_known_tasks_are_asked_by_name_and_the_others_found_in_the_background(mo
 def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert set(items) == {"tasks", "backup", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift",
+    assert set(items) == {"tasks", "backup", "providers", "growth", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift",
                           "disk"}
     assert items["signals"]["status"] == "unknown" and items["live_failures"]["status"] == "ok" and items["job_errors"]["status"] == "ok"
     assert items["worker"]["status"] == "ok" and items["pooled"]["status"] == "warning" and items["drift"]["status"] == "unknown"
@@ -166,7 +166,7 @@ def test_a_failing_check_never_hides_the_others(conn, monkeypatch, tmp_path):
 
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 10
+    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 12
 
 
 # --------------------------------------------------------------------------- rapport hebdomadaire

@@ -19,10 +19,13 @@ import numpy as np
 import pandas as pd
 
 from patrick.analysis import stats_core as sc
+from patrick.core import paths
+from patrick.tracking import prediction_archive
 
 EVAL_SPLITS = ("test", "test_path", "holdout", "live")
 DISPLAY_SPLIT = {"test": "test", "test_path": "test", "holdout": "holdout", "live": "live"}
-PRED_SQL = ("SELECT ts, fold_index, split, y_true, y_pred, y_proba, p_up, p_up_calibrated, path_id "
+PRED_COLUMNS = ("ts", "fold_index", "split", "y_true", "y_pred", "y_proba", "p_up", "p_up_calibrated", "path_id")
+PRED_SQL = (f"SELECT {', '.join(PRED_COLUMNS)} "
             "FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? ORDER BY ts, path_id")
 
 
@@ -97,6 +100,13 @@ def predictions_frame(conn: sqlite3.Connection, trial_id: int) -> pd.DataFrame:
     0..3, NaN si inconnue ou live), ut (direction réelle : 1.0 hausse, 0.0 baisse, NaN si inconnue), yp (classe prédite), up (direction
     prédite, booléen), conf (probabilité de la classe prédite), p_up (P(hausse)), p_cal (1 si P(hausse) est calibrée, sinon 0)."""
     rows = conn.execute(PRED_SQL, (trial_id,)).fetchall()
+    try:
+        archived = prediction_archive.read_archived(conn, trial_id, PRED_COLUMNS)
+    except paths.DataRootUnavailable:                   # disque des données absent : la base seule
+        archived = []
+    if archived:                                        # OP24 : essai hors tête, prédictions de scan dans le Parquet du run (ADR 0009)
+        seen = {(r[0], r[2], r[8]) for r in rows}
+        rows = sorted([*rows, *(r for r in archived if (r[0], r[2], r[8]) not in seen)], key=lambda r: (str(r[0]), r[8] if r[8] is not None else -1))
     cols = ["ts_raw", "fold", "split", "y_true", "yp", "conf", "p_up", "p_cal", "path"]
     df = pd.DataFrame(rows, columns=cols)
     if df.empty:

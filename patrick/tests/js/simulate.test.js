@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const STATIC = path.join(__dirname, "..", "..", "patrick", "webapp", "static");
-const SOURCE = ["plural.js", "simulate.js"].map((f) => fs.readFileSync(path.join(STATIC, f), "utf8"));
+const SOURCE = ["plural.js", "send_key.js", "simulate.js"].map((f) => fs.readFileSync(path.join(STATIC, f), "utf8"));
 
 class El {
     constructor(tag) {
@@ -30,7 +30,7 @@ class El {
     remove() {} focus() {} scrollIntoView() {} closest() { return null; }
 }
 
-function page() {
+function page(setup) {
     const ids = {}, el = (id, tag) => (ids[id] = Object.assign(new El(tag || "div"), { id }));
     ["fund-flash", "ticket-preview", "ticket-preview-body", "ticket-preview-status", "ticket-submit", "f-root", "f-contract", "f-leverage", "f-leverage-hint",
      "f-symbol-pick", "f-symbol-manual", "f-symbol-list"].forEach((id) => el(id));
@@ -41,6 +41,9 @@ function page() {
     form.symbol = new El("input");
     form.date = new El("input");
     form.limit_price = new El("input");
+    form.quantity = new El("input");
+    form.amount = new El("input");
+    form.price = new El("input"); form.fees = new El("input");
     form.strategy_id = { options: [], selectedIndex: 0 };
     const short = new El("input"); short.parentElement = new El("label");
     form.querySelector = (sel) => (sel.includes(":checked") ? { value: fields.instrument_kind } : short);
@@ -49,6 +52,7 @@ function page() {
     let nextTimer = 0, now = 0;
     const window = {
         I18N: { fund_pv_updating: "mise à jour…", fund_preview_empty: "vide", fund_pv_quote_today: "aujourd'hui", fund_pv_quote_age: "il y a {n} jour(s)",
+                fund_rule_name_funds: "Liquidités", fund_max_quantity: "passerait {q}", fund_max_quantity_use: "Utiliser",
                 fund_pv_quote_day: "Date du cours", fund_pv_quote_read: "relevé à {h}" }, location: { href: "" },
         setTimeout: (f, ms) => { timers.set(++nextTimer, { f, at: now + ms }); return nextTimer; },
         clearTimeout: (id) => timers.delete(id),
@@ -68,10 +72,14 @@ function page() {
         }),
     };
     window.document = sandbox.document;
+    const store = {};
+    window.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    form.setAttribute("data-today", "2026-01-16");
+    if (setup) setup({ el, store, form });
     vm.createContext(sandbox);
     SOURCE.forEach((s) => vm.runInContext(s, sandbox));
     const p = {
-        ids, form, fields, requests, window,
+        ids, form, fields, requests, window, store,
         restore: () => onWindow.pageshow({ persisted: true }),
         submit: ids["ticket-submit"], status: ids["ticket-preview-status"], body: ids["ticket-preview-body"], options: ids["f-symbol-list"],
         text: () => ids["ticket-preview-body"].textContent.replace(/\u2011/g, "-"),
@@ -144,6 +152,18 @@ const tests = {
         await shown(p, 3);
         assert.equal(p.quotes()[1].body.position_id, undefined);
         assert.equal(p.submit.disabled, false);
+    },
+    async "CO4 : un nouvel essai après une coupure garde la clé d'envoi, une autre saisie en prend une autre"() {
+        const p = page();
+        await shown(p, 3);
+        p.form.fire("submit"); await settle(); await p.orders()[0].reply({ detail: "coupure" }, 503);
+        p.form.fire("submit"); await settle(); await p.orders()[1].reply({ detail: "coupure" }, 503);
+        await shown(p, 4);
+        p.form.fire("submit"); await settle();
+        const keys = p.orders().map((o) => o.body.request_id);
+        assert.match(keys[0], /^[0-9a-f]{32}$/);
+        assert.equal(keys[0], keys[1]);
+        assert.notEqual(keys[0], keys[2]);
     },
     async "RA1 : une frappe annule l'aperçu en vol, sans message d'erreur"() {
         page.ignoreAbort = false;
@@ -240,6 +260,55 @@ const tests = {
         assert.match(p.text(), /relevé à \d\d:05/);
         await p.type("5"); await p.tick(300); await p.quotes()[4].reply(quote(5, { price_source: "manual", quote_day: null, quote_age_days: null }));
         assert.ok(!/Date du cours/.test(p.text()));
+    },
+    async "AM1 : un refus nomme sa règle et propose la quantité qui passerait"() {
+        const p = page();
+        await p.type("90"); await p.tick(300);
+        await p.quotes()[0].reply(Object.assign(quote(90), { ok: false, blocking: ["trop cher"], max_quantity: 14,
+            details: [{ rule: "funds", message: "trop cher", day: "2026-01-16" }] }));
+        assert.match(p.text(), /Liquidités : trop cher/);
+        assert.match(p.text(), /passerait 14 /);
+        const button = p.body.children.flatMap((c) => c.children).find((c) => c.tagName === "button");
+        p.form.amount.value = "5000";
+        await button.fire("click");
+        assert.equal(p.form.quantity.value, "14");
+        assert.equal(p.form.amount.value, "");
+    },
+    async "IM1 : le ticket non envoyé est gardé, proposé au retour, effacé après l'envoi"() {
+        const p = page();
+        await p.type("7");
+        const draft = JSON.parse(p.store["patrick-ticket-draft"]);
+        assert.equal(draft.symbol, "MC.PA"); assert.equal(draft.quantity, "7"); assert.equal(draft.saved_on, "2026-01-16");
+        const back = page(({ el, store }) => {
+            store["patrick-ticket-draft"] = JSON.stringify(Object.assign({}, draft, { saved_on: "2026-01-15", date: "2026-01-15" }));
+            ["ticket-draft", "ticket-draft-text", "ticket-draft-use", "ticket-draft-drop", "f-manual-price"].forEach((id) => el(id));
+        });
+        assert.equal(back.ids["ticket-draft"].hidden, false);
+        assert.equal(back.requests.length, 0);                                       // proposé, jamais rempli d'office
+        await back.ids["ticket-draft-use"].fire("click");
+        assert.equal(back.form.quantity.value, "7");
+        assert.equal(back.form.date.value, "2026-01-16");                            // brouillon du jour : repris à la date du jour
+        assert.equal(back.ids["ticket-draft"].hidden, true);
+        await shown(p, 7); p.form.fire("submit"); await settle(); await p.orders()[0].reply({});
+        assert.equal(p.store["patrick-ticket-draft"], undefined);
+    },
+    async "IM3 : la taille calculée par le serveur est celle envoyée"() {
+        const p = page();
+        p.fields.max_loss = "500"; p.fields.loss_stop = "650";
+        await p.type(""); await p.tick(300);
+        assert.equal(p.quotes()[0].body.max_loss, "500"); assert.equal(p.quotes()[0].body.loss_stop, "650");
+        await p.quotes()[0].reply(quote(9, { planned_loss: 480 }));
+        p.form.fire("submit"); await settle();
+        assert.equal(p.orders()[0].body.quantity, 9);
+    },
+    async "AF1 : les parts avant et après, liquidités comprises"() {
+        const p = page();
+        await p.type("1"); await p.tick(300);
+        await p.quotes()[0].reply(quote(1, { allocation: { before: [{ symbol: "A", value: 25 }, { symbol: null, value: 75 }],
+            after: [{ symbol: "A", value: 25 }, { symbol: "MC.PA", value: 50 }, { symbol: null, value: 25 }] } }));
+        assert.match(p.text(), /MC.PA : 0,0 % → 50,0 %/);
+        assert.match(p.text(), /A : 25,0 % → 25,0 %/);
+        assert.match(p.text(), /fund_alloc_cash : 75,0 % → 25,0 %/);
     },
 };
 

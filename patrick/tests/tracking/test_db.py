@@ -37,8 +37,7 @@ def test_migrate_is_idempotent(tmp_path):
     version2 = conn2.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
     assert version1 == version2
     row_count = conn2.execute("SELECT count(*) FROM schema_version").fetchone()[0]
-    n_migrations = len(list(db.MIGRATIONS_DIR.glob("*.sql")))
-    assert row_count == n_migrations  # une ligne par migration, aucune rejouée deux fois
+    assert row_count == len(db._migration_versions())  # une ligne par migration, aucune rejouée deux fois
     conn2.close()
 
 
@@ -83,8 +82,7 @@ def test_migrate_tolerates_tables_created_under_a_prior_migration_numbering(tmp_
 
     conn = db.connect(path)  # must not raise sqlite3.OperationalError: table phase9_snapshot already exists
     applied = {r[0] for r in conn.execute("SELECT version FROM schema_version")}
-    n_migrations = len(list(db.MIGRATIONS_DIR.glob("*.sql")))
-    assert applied == set(range(1, n_migrations + 1))  # every version now recorded, none skipped forever
+    assert applied == set(db._migration_versions())  # every version now recorded, none skipped forever
     # dm_result went through its real 0010 rebuild (kind column present) --
     # not silently skipped just because phase9's table-existence check fired.
     cols = {r[1] for r in conn.execute("PRAGMA table_info(dm_result)")}
@@ -227,8 +225,7 @@ def test_migrate_repairs_dm_result_kind_when_watermark_absorbed_it_under_old_pha
     cols = {r[1] for r in conn.execute("PRAGMA table_info(dm_result)")}
     assert "kind" in cols
     applied = {r[0] for r in conn.execute("SELECT version FROM schema_version")}
-    n_migrations = len(list(db.MIGRATIONS_DIR.glob("*.sql")))
-    assert applied == set(range(1, n_migrations + 1))
+    assert applied == set(db._migration_versions())
     conn.close()
 
 
@@ -288,8 +285,7 @@ def test_migrate_concurrent_calls_on_fresh_db_do_not_raise(tmp_path):
 
     conn = db.connect(path)
     applied = {r[0] for r in conn.execute("SELECT version FROM schema_version")}
-    n_migrations = len(list(db.MIGRATIONS_DIR.glob("*.sql")))
-    assert applied == set(range(1, n_migrations + 1))  # every version applied exactly once
+    assert applied == set(db._migration_versions())  # every version applied exactly once
     conn.close()
 
 

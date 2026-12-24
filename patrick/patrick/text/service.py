@@ -62,7 +62,9 @@ def lexicon_coverage(conn: sqlite3.Connection, lex: lexicon.Lexicon) -> tuple[in
 
 
 def _text(row) -> str:
-    return f"{row['title']}. {row['summary'] or ''}".strip()
+    """Titre puis résumé. Un résumé absent revient de la base en NaN, qui est « vrai » en Python : `summary or ''` ajoutait le mot « nan » au texte noté."""
+    summary = row["summary"]
+    return f"{row['title']}. {summary if isinstance(summary, str) else ''}".strip()
 
 
 def score_pending(conn: sqlite3.Connection, linker: EntityLinker | None = None, settings: dict | None = None) -> int:

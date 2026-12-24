@@ -24,13 +24,14 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
 stats = lazy_module("scipy.stats")
 special = lazy_module("scipy.special")
 optimize = lazy_module("scipy.optimize")
 
-MIN_OBS = 200
+MIN_OBS = MINIMUM["arfima"]
 MAX_N = 4000
 MAX_ORDER = 2
 D_BOUND = 0.49
@@ -307,8 +308,7 @@ def fit_arfima(x: pd.Series, p: int = 0, q: int = 0, *, max_n: int = MAX_N, d_st
         raise ValueError(f"p et q doivent être entre 0 et {MAX_ORDER}.")
     s = pd.Series(x).replace([np.inf, -np.inf], np.nan).dropna()
     n_total = len(s)
-    if n_total < MIN_OBS:
-        raise ValueError(f"Pas assez d'observations pour un ARFIMA exact (minimum {MIN_OBS}, reçu {n_total}).")
+    require(n_total, MIN_OBS, "un ARFIMA exact")
     if float(s.std(ddof=1)) == 0.0:
         raise ValueError("Série constante : rien à estimer.")
     s = s.iloc[-max_n:]

@@ -22,7 +22,7 @@ MAX_FLAT_FEE = 100.0                  # € par ordre : au-delà, c'est une faut
 ACTIONS = ("open", "increase", "reduce", "close", "modify")
 INSTRUMENT_KINDS = ("equity", "etf", "future", "cfd")
 _STRATEGY_COLUMNS = ("strategy_id", "name", "wrapper", "base_currency", "initial_capital", "opened_on",
-                     "archived", "created_at", "category", "fee_flat")
+                     "archived", "created_at", "category", "fee_flat", "impact_coef")
 _ORDER_COLUMNS = ("order_id", "strategy_id", "position_id", "ts", "action", "instrument_kind", "symbol", "side",
                   "quantity", "price", "price_source", "currency", "fx_rate", "fees", "fees_source", "fee_seed",
                   "spec_json", "note")
@@ -122,6 +122,26 @@ def _check_capital(initial_capital, wrapper: str) -> float:
     return capital
 
 
+def set_impact(conn: sqlite3.Connection, strategy_id: str, coef) -> None:
+    """QT1 : coefficient d'impact de marché d'un fonds du laboratoire (vide ou 0 : éteint). Il compte dans les ordres suivants ; les frais
+    des ordres déjà passés ne sont jamais refaits."""
+    from patrick.fund import fees
+
+    strategy = get_strategy(conn, strategy_id)
+    if strategy is None:
+        raise FundError("stratégie introuvable")
+    value = None if coef in (None, "") else finite_number(coef, "coefficient d'impact")
+    if value is not None and not 0 <= value <= fees.MAX_IMPACT:
+        raise FundError(f"coefficient d'impact hors bornes (0 à {fees.MAX_IMPACT:g})")
+    if value and strategy["category"] != "lab":
+        raise FundError("l'impact de marché ne se règle que sur un fonds du laboratoire")
+    if value and strategy["fee_flat"] is not None:
+        raise FundError("ce fonds a des frais forfaitaires, tout compris : l'impact ne s'y ajoute pas")
+    with conn:
+        conn.execute("UPDATE fund_strategy SET impact_coef = ? WHERE strategy_id = ?", (value or None, strategy_id))
+        touch_strategy(conn, strategy_id)
+
+
 def set_terms(conn: sqlite3.Connection, strategy_id: str, *, category: str, fee_flat, initial_capital) -> bool:
     """Aligne une stratégie sur les conditions de sa gamme (catégorie, frais forfaitaires, capital). Sans ordre, tout change ; avec des ordres,
     seule la catégorie peut changer (frais et capital font l'historique : le changer réécrirait le passé). Renvoie True si quelque chose a changé,
@@ -196,6 +216,18 @@ def set_autopilot(conn: sqlite3.Connection, strategy_id: str, config: dict | Non
         touch_strategy(conn, strategy_id)
 
 
+def get_study(conn: sqlite3.Connection, strategy_id: str) -> dict | None:
+    """IM15 : étude du laboratoire suivie par ce fonds et avancement de son suivi (`None` : aucune), voir `fund/study.py`."""
+    row = conn.execute("SELECT study_json FROM fund_strategy WHERE strategy_id = ?", (strategy_id,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def set_study(conn: sqlite3.Connection, strategy_id: str, study: dict) -> None:
+    with conn:
+        conn.execute("UPDATE fund_strategy SET study_json = ? WHERE strategy_id = ?", (json.dumps(study, sort_keys=True, ensure_ascii=False), strategy_id))
+        touch_strategy(conn, strategy_id)
+
+
 def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
     with conn:
         if conn.execute("DELETE FROM fund_strategy WHERE strategy_id = ?", (strategy_id,)).rowcount:
@@ -217,14 +249,26 @@ def _parse_order(row: tuple) -> dict:
     return o
 
 
-def insert_order(conn: sqlite3.Connection, raw: dict) -> int:
+def insert_order(conn: sqlite3.Connection, raw: dict, also=None) -> int:
+    """`also(order_id)` (facultatif) s'exécute dans la même transaction : s'il échoue, l'ordre n'est pas écrit."""
     r = _order_row(raw)
     cols = list(r)
     with conn:
         cur = conn.execute(f"INSERT INTO fund_order ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
                            tuple(r[c] for c in cols))
         touch_strategy(conn, r["strategy_id"])
-    return int(cur.lastrowid)
+        order_id = int(cur.lastrowid)
+        if also is not None:
+            also(order_id)
+    return order_id
+
+
+def insert_orders(conn: sqlite3.Connection, raws: list[dict]) -> None:
+    """Plusieurs ordres d'un même fonds en UNE transaction : tous écrits, ou aucun."""
+    with conn:
+        for r in map(_order_row, raws):
+            conn.execute(f"INSERT INTO fund_order ({', '.join(r)}) VALUES ({', '.join('?' for _ in r)})", tuple(r.values()))
+        touch_strategy(conn, raws[0]["strategy_id"])
 
 
 def update_order(conn: sqlite3.Connection, order_id: int, raw: dict) -> None:

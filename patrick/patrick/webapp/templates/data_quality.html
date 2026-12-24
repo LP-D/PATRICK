@@ -41,6 +41,29 @@
 {% endfor %}
 </section>
 
+{# AM20 : absent d'une vue gardée par une version précédente, le temps de son recalcul #}
+{% set ex = o.get('exclusions') %}
+{% if ex %}
+<section class="card">
+<h2>{{ t('dq_ex_title') }}</h2>
+{% if ex.rows %}
+<p class="hint">{{ t('dq_ex_intro', n=ex.n_runs, days=ex.days) }}</p>
+<div class="table-scroll dq-scroll">
+<table class="data-table" aria-label="{{ t('dq_ex_title') }}">
+    <thead><tr><th scope="col">{{ t('dq_col_series') }}</th><th scope="col">{{ t('dq_ex_reason') }}</th><th scope="col" class="num">{{ t('dq_ex_share') }}</th><th scope="col">{{ t('dq_col_last') }}</th></tr></thead>
+    <tbody>
+    {% for r in ex.rows[:100] %}
+    <tr><th scope="row" title="{{ r.series }}">{{ r.series | iname }}</th><td>{{ r.title }}<div class="hint">{{ r.detail }}</div></td>
+        <td class="num">{{ (100 * r.share) | round(0) | int }} %<div class="hint">{{ t('dq_ex_runs', n=r.n_runs) }}</div></td><td>{{ r.last }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% if ex.rows | length > 100 %}<p class="hint">… {{ ex.rows | length - 100 }}</p>{% endif %}
+{% else %}<p class="hint">{{ t('dq_ex_none', days=ex.days) }}</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card">
 <h2>{{ t('dq_issues_title') }}</h2>
 {{ glossary_terms(['frozen_prices', 'aberrant_return', 'history_depth'], t) }}
@@ -51,8 +74,8 @@
     <p class="hint">{{ g.meaning }}</p>
     {% if g.effect %}<p class="dq-status"><b>{{ t('dq_effect') }} :</b> {{ g.effect }}</p>{% endif %}
     <div class="table-scroll dq-scroll">
-    <table class="data-table">
-        <thead><tr><th>{{ t('dq_col_series') }}</th><th>{{ t('dq_col_detail') }}</th><th class="num">{{ t('dq_col_seen') }}</th><th>{{ t('dq_col_last') }}</th></tr></thead>
+    <table class="data-table" aria-label="{{ g.title }}">
+        <thead><tr><th scope="col">{{ t('dq_col_series') }}</th><th scope="col">{{ t('dq_col_detail') }}</th><th scope="col" class="num">{{ t('dq_col_seen') }}</th><th scope="col">{{ t('dq_col_last') }}</th></tr></thead>
         <tbody>
         {% for i in g.series[:60] %}
         <tr><td class="pk-mono">{{ i.series }}</td><td>{{ i.detail }}</td><td class="num pk-mono">{{ t('dq_snapshots', n=i.n_snapshots) }}</td><td>{{ i.last_seen }}</td></tr>
@@ -77,8 +100,8 @@
 <p class="hint">{{ t('dq_suspect_empty') }}</p>
 {% else %}
 <div class="table-scroll">
-<table class="data-table">
-    <thead><tr><th>{{ t('dq_col_run') }}</th><th>{{ t('dq_col_target') }}</th><th>{{ t('dq_col_horizon') }}</th><th class="num">F1_dir</th><th class="num">AUC</th><th>{{ t('dq_col_cause') }}</th></tr></thead>
+<table class="data-table" aria-label="{{ t('dq_suspect_title') }}">
+    <thead><tr><th scope="col">{{ t('dq_col_run') }}</th><th scope="col">{{ t('dq_col_target') }}</th><th scope="col">{{ t('dq_col_horizon') }}</th><th scope="col" class="num">F1_dir</th><th scope="col" class="num">AUC</th><th scope="col">{{ t('dq_col_cause') }}</th></tr></thead>
     <tbody>
     {% for s in o.suspects %}
     <tr><td class="pk-mono"><a href="/runs/{{ s.run_id }}/detail">{{ s.run_id }}</a></td><td title="{{ s.target }}">{{ s.target | iname }}</td><td>{{ s.horizon | hlabel }}</td>
@@ -109,8 +132,8 @@
         {% if n_short %}{{ status_badge(t('dq_status_short') ~ ' · ' ~ n_short, 'warning') }}{% endif %}
     </summary>
     <div class="table-scroll dq-scroll">
-    <table class="data-table">
-        <thead><tr><th>{{ t('dq_col_target') }}</th><th>{{ t('dq_col_first') }}</th><th class="num">{{ t('dq_col_years') }}</th><th class="num">{{ t('dq_col_obs') }}</th><th>{{ t('dq_col_status') }}</th><th>{{ t('dq_col_source') }}</th></tr></thead>
+    <table class="data-table" aria-label="{{ g.grouper }}">
+        <thead><tr><th scope="col">{{ t('dq_col_target') }}</th><th scope="col">{{ t('dq_col_first') }}</th><th scope="col" class="num">{{ t('dq_col_years') }}</th><th scope="col" class="num">{{ t('dq_col_obs') }}</th><th scope="col">{{ t('dq_col_status') }}</th><th scope="col">{{ t('dq_col_source') }}</th></tr></thead>
         <tbody>
         {% for r in g.list %}
         <tr class="{{ 'dq-row-short' if r.status == 'short' else '' }}">

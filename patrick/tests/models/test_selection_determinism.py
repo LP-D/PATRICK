@@ -122,7 +122,8 @@ def test_lasso_uses_a_fixed_thread_count(monkeypatch):
     monkeypatch.setattr(lasso_select, "prefilter_pool", lambda *a, **k: np.arange(5))
     with pytest.raises(RuntimeError, match="stop"):
         lasso_select.lasso_rank(np.zeros((20, 5)), np.arange(20) % 4, 3, prefilter=10)
-    assert seen == [_common.SELECTION_N_JOBS]
+    # scikit-learn 1.10 a retiré `n_jobs` de la régression logistique : il ne doit alors plus être passé du tout
+    assert seen == [None if lasso_select._SKLEARN >= (1, 10) else _common.SELECTION_N_JOBS]
 
 
 def _rows(order):

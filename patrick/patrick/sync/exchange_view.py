@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from patrick.core import clock
-from patrick.sync import core, packets
+from patrick.sync import champion_check, core, packets
 
 RECENT_LOTS = 5
 # Passages d'autres sortes (lancement, tâche horaire) pris ensemble : ceux notés moins de six heures avant le plus récent. Un report plus
@@ -148,6 +148,36 @@ def _reports(passes: dict, folder_found: bool, now: datetime) -> tuple[list[dict
     return out, last
 
 
+def next_lot(folder: str | None, db_path: str) -> dict | None:
+    """Contenu du prochain lot (`packets.preview`), lu dans la base et le cache d'ici ; None si le partage n'a encore rien appris à ce PC."""
+    cache = _cache(folder) if folder else None
+    conn = _connect_ro(db_path) if cache is not None else None
+    if conn is None:
+        return None
+    try:
+        return packets.preview(conn, packets.shared_from_cache(cache, core.pc_name()))
+    except (sqlite3.Error, KeyError, TypeError, ValueError, AttributeError, OSError) as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        conn.close()
+
+
+def _links(out: dict, conn: sqlite3.Connection, now: datetime) -> list[dict]:
+    """AF44 : un trait par autre PC, avec la date du dernier lot arrivé de lui ; l'envoi d'ici va au partage, donc à tous."""
+    try:
+        rows = conn.execute("SELECT pc, MAX(received_at) FROM sync_received GROUP BY pc ORDER BY pc").fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [{"pc": pc, "in": when(at, now), "out": out["sent"]["when"] if out["sent"] else None} for pc, at in rows]
+
+
+def _checked(now: datetime) -> dict | None:
+    found = champion_check.last_result()
+    if not found.get("peers"):
+        return None
+    return {"when": when(found.get("at"), now), "peers": [{**p, "when": when(p.get("created_at"), now)} for p in found["peers"]]}
+
+
 def overview(folder: str | None, db_path: str, *, now: datetime | None = None) -> dict:
     """Tout ce qu'affiche Réglages > Partage sur l'échange par lots et la publication complète. Lecture seule, en quelques millisecondes."""
     now = now or datetime.now(UTC)
@@ -161,6 +191,7 @@ def overview(folder: str | None, db_path: str, *, now: datetime | None = None) -
                  "full": {"last": when(state.get("pushed_at"), now), "every_hours": round(hours, 1),
                           "next": when(core.next_full_push(state, hours), now)},
                  "sent": None, "sent_lots": 0, "waiting": None, "received": {"total": 0, "runs": 0, "pending_champions": 0, "recent": []}}
+    out.update(own=core.pc_name(), links=[], check=_checked(now))
     out["reports"], out["last_pass"] = _reports(core.load_passes(), folder_found, now)
     cache = _cache(folder)
     if cache is not None:
@@ -173,6 +204,7 @@ def overview(folder: str | None, db_path: str, *, now: datetime | None = None) -
         if shared is not None:
             out["waiting"] = _waiting(conn, shared, now)
         out["received"] = _received(conn, now)
+        out["links"] = _links(out, conn, now)
     except sqlite3.Error as exc:                             # base verrouillée longtemps ou abîmée : la page s'ouvre quand même
         out["error"] = str(exc)
     finally:

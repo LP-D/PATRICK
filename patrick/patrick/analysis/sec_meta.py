@@ -190,6 +190,7 @@ def trials(ctx: Ctx) -> dict:
 # -------------------------------------------------------------------------------------------------------------- variables
 _FAMILIES = (
     ("interaction", re.compile(r"__(prod|minus|plus|ratio|div)__")),
+    ("optional", re.compile(r"_mx_")),
     ("volatility_model", re.compile(r"(heston|egarch|garch|semivar|kalman|vrp)")),
     ("momentum", re.compile(r"_ret_\d+d$")),
     ("zscore", re.compile(r"_zscore_\d+d$")),

@@ -616,6 +616,7 @@
             else {
                 var wantArea = fin && o.area !== false && (o.area === true || visible.length === 1);
                 visible.forEach(function (s, k) { drawLine(ctx, s, X, Y, vx0, vx1, pw, k === 0 ? trendCol : null, wantArea && k === 0, padT + ph); });
+                if (visible.length) drawPoints(ctx, visible[0], X, Y, vx0, vx1);
             }
             ctx.restore();
             if (isBar) { ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(padL, Math.round(Y(0)) + 0.5); ctx.lineTo(W - padR, Math.round(Y(0)) + 0.5); ctx.stroke(); }
@@ -684,6 +685,19 @@
                 ctx.moveTo(x - t, y - l); ctx.lineTo(x + t, y - l); ctx.lineTo(x + t, y - t); ctx.lineTo(x + l, y - t); ctx.lineTo(x + l, y + t); ctx.lineTo(x + t, y + t);
                 ctx.lineTo(x + t, y + l); ctx.lineTo(x - t, y + l); ctx.lineTo(x - t, y + t); ctx.lineTo(x - l, y + t); ctx.lineTo(x - l, y - t); ctx.lineTo(x - t, y - t); ctx.closePath();
             } else ctx.arc(x, y, a, 0, Math.PI * 2);
+        }
+        // `options.points` : évènements datés posés sur la première courbe ({ x, up, down, text }), triangle vers le haut et / ou vers le bas.
+        function drawPoints(ctx, s, X, Y, vx0, vx1) {
+            visibleMarkers(o.points, vx0, vx1).forEach(function (p) {
+                var at = nearestIndex(s.xs, p.x), v = s.ys[at];
+                if (v === null || v === undefined || !isFinite(v)) return;
+                ctx.strokeStyle = token("--chart-bg"); ctx.lineWidth = 1.5;
+                [["up", "triangle", 9, "--pos"], ["down", "down", -9, "--neg"]].forEach(function (k) {
+                    if (!p[k[0]]) return;
+                    ctx.fillStyle = token(k[3]);
+                    drawShape(ctx, k[1], X(s.xs[at]), Y(v) + k[2], 4.5); ctx.stroke(); ctx.fill();
+                });
+            });
         }
         function drawLine(ctx, s, X, Y, vx0, vx1, pw, override, area, baseY) {
             var n = s.xs.length;
@@ -865,6 +879,11 @@
                 vr.appendChild(el("span", "pp-tip-k", { text: tr("chart_volume", "Vol.") })); vr.appendChild(el("span", null, { text: numFmt(o.volume[ri], 0) }));
                 tip.appendChild(vr);
             }
+            if (from === null) (o.points || []).forEach(function (p) {
+                if (nearestIndex(ref.xs, p.x) !== ri || !p.text) return;
+                var pr = el("div", "pp-tip-row");
+                pr.appendChild(el("span", null, { text: p.text })); tip.appendChild(pr);
+            });
             tip.classList.remove("hidden");
             var tw = tip.offsetWidth, th = tip.offsetHeight;
             var left = sx + 12; if (left + tw > W - geo.padR - 4) left = sx - tw - 12;

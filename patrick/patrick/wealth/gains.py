@@ -11,6 +11,7 @@ from __future__ import annotations
 import pandas as pd
 
 from patrick.core.clock import utc_today
+from patrick.wealth import corporate
 from patrick.wealth.ledger import LedgerState, apply_movement
 from patrick.wealth.performance import PriceProvider, position_value
 
@@ -19,17 +20,18 @@ def _account_years(movements: list[dict], prices: PriceProvider, today: pd.Times
     mvs = sorted((m for m in movements if pd.Timestamp(m["ts"]) <= today), key=lambda m: (m["ts"], m.get("movement_id") or 0))
     if not mvs:
         return []
+    prices = corporate.unadjusted(prices, mvs)
     state, out, i = LedgerState(), [], 0
     for year in range(pd.Timestamp(mvs[0]["ts"]).year, today.year + 1):
         end = min(pd.Timestamp(year=year, month=12, day=31), today)
         realized, income = 0.0, state.income
         while i < len(mvs) and pd.Timestamp(mvs[i]["ts"]) <= end:
             mv = mvs[i]
-            held = state.positions.get(mv["symbol"])
-            before = held.realized if held else 0.0
+            sold = mv["kind"] == "sell" or mv["kind"] in corporate.KINDS       # une opération sur titres réalise les espèces reçues
+            before = sum(p.realized for p in state.positions.values()) if sold else 0.0
             apply_movement(state, mv)
-            if mv["kind"] == "sell":
-                realized += state.positions[mv["symbol"]].realized - before
+            if sold:
+                realized += sum(p.realized for p in state.positions.values()) - before
             i += 1
         latent = sum(position_value(p, None if p.is_term_deposit else prices(s), end)["value"] - p.cost
                      for s, p in state.positions.items() if p.quantity > 1e-9)

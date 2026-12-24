@@ -46,10 +46,6 @@ def run_tables(conn: sqlite3.Connection, run_id: str) -> dict[str, pd.DataFrame]
     return out
 
 
-def run_digests(conn: sqlite3.Connection, run_id: str) -> dict[str, str]:
-    return {name: _df_digest(df) for name, df in run_tables(conn, run_id).items()}
-
-
 def compare_runs(conn_a: sqlite3.Connection, run_a: str, conn_b: sqlite3.Connection, run_b: str) -> dict:
     a, b = run_tables(conn_a, run_a), run_tables(conn_b, run_b)
     diffs = []

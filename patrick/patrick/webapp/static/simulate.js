@@ -95,6 +95,7 @@
     var symbolList = document.getElementById("f-symbol-list");
     var lastQuote = null;           // aperçu de la saisie ACTUELLE (null dès qu'elle change) : seul lui autorise l'envoi
     var quotedKey = null;           // saisie dont l'aperçu est affiché, demandé ou en attente (null après une erreur : à redemander)
+    var sendKey = window.patrickSendKey();                   // CO4 : un nouvel essai du même ordre porte la même clé
     var sending = false;            // un ordre est parti : pas de second envoi avant la réponse
     var timer = null, seq = 0, quoteAbort = null;
     var searchTimer = null, searchSeq = 0, searchAbort = null;
@@ -192,6 +193,9 @@
             req.spec.stop = fd.get("stop");
             req.spec.target = fd.get("target");
         }
+        // IM3 : la perte acceptée fixe la taille quand aucune quantité (ni montant) n'est saisie
+        if (present(fd.get("max_loss"))) req.max_loss = fd.get("max_loss");
+        if ((k === "equity" || k === "etf") && present(fd.get("loss_stop"))) req.loss_stop = fd.get("loss_stop");
         if (ticketPosition) req.position_id = ticketPosition;
         if (fd.get("manual_price") && present(fd.get("price"))) req.price = fd.get("price");
         if (req.fees_mode === "manual") req.fees = fd.get("fees");
@@ -244,6 +248,11 @@
         box.appendChild(p);
         syncSubmit();
     }
+    var RULE_NAMES = {          // AM1 : codes de fund/rules.py et fund/engine.py
+        date: "fund_rule_name_date", quantity: "fund_rule_name_quantity", price: "fund_rule_name_price", short_cash: "fund_rule_name_short_cash",
+        pea: "fund_rule_name_pea", leverage: "fund_rule_name_leverage", funds: "fund_rule_name_funds", oversell: "fund_rule_name_oversell",
+        position: "fund_rule_name_position", before_opening: "fund_rule_name_before_opening", after_end: "fund_rule_name_after_end",
+    };
     function renderPreview(q) {
         lastQuote = q;
         setUpdating(false);
@@ -264,15 +273,18 @@
             }
             if (p.margin_required !== null) row(dl, tr("fund_pv_margin"), money(p.margin_required));
             row(dl, tr("fund_pv_fees"), money(p.fees.total));
+            if (p.planned_loss !== null && p.planned_loss !== undefined) row(dl, tr("fund_pv_planned_loss"), money(p.planned_loss));
             row(dl, tr("fund_pv_cash_after"), money(p.cash_after));
             row(dl, tr("fund_pv_power_after"), money(p.buying_power_after));
             box.appendChild(dl);
+            if (p.allocation) renderAllocation(p.allocation);
             ticketPosition = p.position_id;
             if (p.fees.source === "estimated") {
                 var detail = document.createElement("p");
                 detail.className = "hint";
                 detail.textContent = tr("fund_pv_fees_detail", "", { c: money(p.fees.commission), s: money(p.fees.spread), x: money(p.fees.fx) });
                 box.appendChild(detail);
+                if (p.fees.impact) detail.textContent += " · " + tr("fund_pv_impact", "", { i: money(p.fees.impact) });
             }
             if (p.leverage_cap) {
                 levInput.max = p.leverage_cap;
@@ -280,9 +292,83 @@
                     (cfdClasses[p.underlying_class] ? " · " + cfdClasses[p.underlying_class] : "");
             }
         }
-        messages("banner-error", tr("fund_blocking_title"), q.blocking);
+        // AM1 : le nom de la règle devant chaque refus, puis la quantité qu'elle laisserait passer
+        messages("banner-error", tr("fund_blocking_title"), q.details && q.details.length ?
+            q.details.map(function (d) { return tr(RULE_NAMES[d.rule]) + " : " + d.message; }) : q.blocking);
+        if (q.max_quantity !== null && q.max_quantity !== undefined) renderMaxQuantity(q.max_quantity);
         messages("banner-warning", tr("fund_warnings_title"), q.warnings);
         syncSubmit();
+    }
+    /* AF1 : deux barres, la répartition d'aujourd'hui sans l'ordre puis avec ; la légende donne les mêmes parts en chiffres. */
+    var ALLOC_SHOWN = 5;
+    function renderAllocation(a) {
+        function shares(items) {
+            var total = items.reduce(function (s, x) { return s + Math.max(0, x.value); }, 0), out = {};
+            items.forEach(function (x) { out[x.symbol || ""] = total > 0 ? Math.max(0, x.value) / total : 0; });
+            return out;
+        }
+        var before = shares(a.before), after = shares(a.after);
+        var names = Object.keys(after).filter(function (s) { return s; }).sort(function (x, y) { return after[y] - after[x]; });
+        var top = names.slice(0, ALLOC_SHOWN), rest = names.slice(ALLOC_SHOWN);
+        function sum(list, from) { return list.reduce(function (s, n) { return s + (from[n] || 0); }, 0); }
+        var parts = top.map(function (s, i) {
+            return { label: window.PatrickNames ? window.PatrickNames.name(s) : s, tone: "alloc-" + i, b: before[s] || 0, a: after[s] };
+        });
+        if (rest.length) parts.push({ label: tr("fund_alloc_others", "", { n: rest.length }), tone: "alloc-other", b: sum(rest, before), a: sum(rest, after) });
+        parts.push({ label: tr("fund_alloc_cash"), tone: "alloc-cash", b: before[""] || 0, a: after[""] || 0 });
+        function pct(v) { return num(100 * v, 1) + " %"; }
+        var wrap = document.createElement("div");
+        wrap.className = "fund-alloc";
+        [["fund_alloc_before", "b"], ["fund_alloc_after", "a"]].forEach(function (side) {
+            var label = document.createElement("span"), bar = document.createElement("div");
+            label.textContent = tr(side[0]);
+            bar.className = "fund-alloc-bar";
+            bar.setAttribute("aria-hidden", "true");
+            parts.forEach(function (p) {
+                if (p[side[1]] < 0.0005) return;
+                var seg = document.createElement("span");
+                seg.className = p.tone;
+                seg.style.width = 100 * p[side[1]] + "%";
+                bar.appendChild(seg);
+            });
+            wrap.appendChild(label);
+            wrap.appendChild(bar);
+        });
+        var list = document.createElement("ul");
+        list.className = "fund-alloc-legend";
+        parts.forEach(function (p) {
+            var li = document.createElement("li"), dot = document.createElement("i");
+            dot.className = p.tone;
+            li.appendChild(dot);
+            var text = document.createElement("span");
+            text.textContent = p.label + " : " + pct(p.b) + " → " + pct(p.a);
+            li.appendChild(text);
+            list.appendChild(li);
+        });
+        box.appendChild(wrap);
+        box.appendChild(list);
+    }
+    function renderMaxQuantity(quantity) {
+        var p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = quantity > 0 ? tr("fund_max_quantity", "", { q: num(quantity, quantity % 1 ? 4 : 0) }) + " " : tr("fund_max_quantity_none");
+        if (quantity > 0) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-secondary";
+            btn.textContent = tr("fund_max_quantity_use");
+            btn.addEventListener("click", function () { useQuantity(quantity); });
+            p.appendChild(btn);
+        }
+        box.appendChild(p);
+    }
+    /* Remplit le champ de taille du type d'instrument choisi, comme si la personne l'avait tapé. */
+    function useQuantity(quantity) {
+        var k = kind(), field = k === "future" ? form.contracts : k === "cfd" ? form.units : form.quantity;
+        field.value = String(quantity);
+        if (field === form.quantity) form.amount.value = "";
+        schedule();
+        field.focus();
     }
     function renderError(message) {
         renderPreview({ ok: false, blocking: [message], warnings: [], preview: null });
@@ -319,8 +405,75 @@
         lastQuote = null;
         syncSubmit();
         if (!req) { renderEmpty(); return; }
+        saveDraft();
         setUpdating(true);
         timer = window.setTimeout(function () { refresh(req); }, 300);
+    }
+
+    /* ---- brouillon (IM1) : le dernier ticket non envoyé reste dans ce navigateur, et nulle part ailleurs ---- */
+    var DRAFT_KEY = "patrick-ticket-draft", draftBox = document.getElementById("ticket-draft");
+    var DRAFT_FIELDS = ["strategy_id", "instrument_kind", "side", "root", "contract", "quantity", "amount", "contracts", "units", "leverage", "stop", "target",
+                        "max_loss", "loss_stop", "date", "manual_price", "price", "limit_price", "expires_on", "fees_mode", "fees"];
+    function readDraft() {
+        try { return JSON.parse(window.localStorage.getItem(DRAFT_KEY)); } catch (e) { return null; }
+    }
+    function saveDraft() {
+        var fd = new FormData(form), values = { symbol: symbolValue(), saved_on: form.getAttribute("data-today") };
+        DRAFT_FIELDS.forEach(function (name) { if (present(fd.get(name))) values[name] = fd.get(name); });
+        try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify(values)); } catch (e) { /* stockage refusé : pas de brouillon */ }
+        if (draftBox) draftBox.hidden = true;
+    }
+    function dropDraft() {
+        try { window.localStorage.removeItem(DRAFT_KEY); } catch (e) { /* rien à effacer */ }
+        if (draftBox) draftBox.hidden = true;
+    }
+    function check(name, value) {
+        form.querySelectorAll('input[name="' + name + '"]').forEach(function (el) { el.checked = el.value === value; });
+    }
+    /* Remplit le ticket (brouillon ou ordre recopié), puis demande l'aperçu : rien n'est envoyé. */
+    function fillForm(v) {
+        if (v.instrument_kind) check("instrument_kind", v.instrument_kind);
+        applyKind();
+        if (v.side) check("side", v.side);
+        if (Array.prototype.some.call(form.strategy_id.options, function (o) { return o.value === v.strategy_id; })) form.strategy_id.value = v.strategy_id;
+        applyStrategy();
+        if (v.root) { rootSel.value = v.root; fillContracts(); }
+        if (v.contract && Array.prototype.some.call(contractSel.options, function (o) { return o.value === v.contract; })) contractSel.value = v.contract;
+        if (v.symbol) {
+            symbolPick.value = v.symbol;
+            if (symbolPick.value !== v.symbol) { symbolPick.value = "__other__"; form.symbol.value = v.symbol; }
+            syncTicker(false);
+        }
+        ["quantity", "amount", "contracts", "units", "leverage", "stop", "target", "max_loss", "loss_stop", "limit_price", "expires_on"].forEach(function (name) {
+            if (form[name]) form[name].value = present(v[name]) ? v[name] : "";
+        });
+        // un brouillon « du jour » reprend à la date du jour ; une date passée choisie exprès est gardée
+        form.date.value = v.date && v.date !== v.saved_on ? v.date : form.getAttribute("data-today");
+        document.getElementById("f-manual-price").checked = !!v.manual_price;
+        form.price.disabled = !v.manual_price;
+        form.price.value = present(v.price) ? v.price : "";
+        if (v.fees_mode) check("fees_mode", v.fees_mode);
+        form.fees.disabled = v.fees_mode !== "manual";
+        form.fees.value = present(v.fees) ? v.fees : "";
+        schedule();
+    }
+    function offerDraft() {
+        var prefill = document.getElementById("ticket-prefill"), draft = readDraft();
+        if (!draftBox) return;
+        var text = document.getElementById("ticket-draft-text"), use = document.getElementById("ticket-draft-use"), drop = document.getElementById("ticket-draft-drop");
+        if (prefill) {
+            var copy = JSON.parse(prefill.textContent);
+            fillForm(copy);
+            text.textContent = tr("fund_copy_note", "", { d: copy.copied_from });
+            use.hidden = drop.hidden = true;
+            draftBox.hidden = false;
+            return;
+        }
+        if (!draft || !(draft.symbol || draft.root)) return;
+        text.textContent = tr("fund_draft_found", "", { d: draft.saved_on, what: draft.symbol ? instrumentLabel(draft.symbol) : draft.root });
+        use.addEventListener("click", function () { fillForm(draft); draftBox.hidden = true; });
+        drop.addEventListener("click", dropDraft);
+        draftBox.hidden = false;
     }
 
     /* Suggestions de tickers (Yahoo) pendant la saisie : seule la réponse à la dernière frappe compte ; en erreur, la liste reste telle quelle. */
@@ -370,6 +523,7 @@
         if (!req) return;
         req.position_id = p.position_id;
         if (p.fees.source === "estimated") req.fee_seed = p.fees.seed;
+        if (req.max_loss && !present(req.quantity) && !present(req.amount)) req.quantity = p.quantity;      // la taille affichée est celle envoyée
         // A12 : prix limite renseigné -> ordre en attente, de la quantité de l'aperçu (un montant y est déjà converti)
         var limit = form.limit_price ? form.limit_price.value : "";
         if (present(limit)) {
@@ -378,10 +532,12 @@
             if (form.expires_on && present(form.expires_on.value)) req.expires_on = form.expires_on.value;
             delete req.price;
         }
+        req.request_id = sendKey.of(req);
         sending = true;
         syncSubmit();
         try {
             await call("/api/fund/strategies/" + encodeURIComponent(req.strategy_id) + "/orders", "POST", req);
+            dropDraft();
             window.location.href = "/simulate?strategy=" + encodeURIComponent(req.strategy_id) + "&placed=1";
         } catch (e) {
             say((e.blocking || [e.message]).join(" · "), "error");
@@ -395,6 +551,7 @@
         dropQuote();
         sending = false;
         quotedKey = ticketPosition = null;
+        sendKey.forget();
         renderEmpty();
     });
 
@@ -402,4 +559,5 @@
     applyKind();
     applyStrategy();
     renderEmpty();
+    offerDraft();
 })();

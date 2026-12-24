@@ -73,7 +73,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "kbd_help": _s("Afficher cette aide", "Show this help"),
     "kbd_in_pages": _s("Dans les pages", "Within pages"),
     "kbd_enter": _s("Entrée", "Enter"),
-    "kbd_space": _s("Espace", "Space"),
     "kbd_chart": _s("Graphique sélectionné (zoomable) : zoomer, dézoomer, lire un point ou se déplacer (Maj pour lire une fois zoomé), épingler avec Entrée, tout effacer (aussi Échap)", "Focused (zoomable) chart: zoom in, zoom out, read a point or pan (Shift to read once zoomed), pin with Enter, reset (also Esc)"),
     "kbd_tabs": _s("Onglets sélectionnés (Économétrie, Exploration) : onglet précédent ou suivant", "Focused tabs (Econometrics, Exploration): previous or next tab"),
     "kbd_rows": _s("Ligne de tableau cliquable sélectionnée : passer à une autre ligne, l'ouvrir", "Focused clickable table row: move to another row, open it"),
@@ -152,7 +151,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     "js_w_col_account": _s("Compte", "Account"),
     "js_w_col_status": _s("Statut", "Status"),
     "js_w_line": _s("ligne {n} : {msg}", "row {n}: {msg}"),
-    "js_w_chart_aria": _s("Valeur du compte du {from} au {to} : de {a} à {b}.", "Account value from {from} to {to}: from {a} to {b}."),
     "js_w_to_save": _s("à enregistrer", "to save"),
 }
 

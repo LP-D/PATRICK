@@ -13,6 +13,7 @@ ne crée ni `-wal` ni `-shm` à côté et n'écrit rien). Contrôles légers, en
 """
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -89,3 +90,40 @@ def verify(path: Path, live: sqlite3.Connection | None = None, full: bool = Fals
     finally:
         conn.close()
     return {"ok": all(c["ok"] for c in checks), "file": str(path), "checks": checks}
+
+
+def backups(dest_dir: Path | str | None = None) -> list[Path]:
+    """Sauvegardes complètes, la plus récente d'abord."""
+    try:
+        folder = Path(dest_dir) if dest_dir else paths.backups_dir()
+    except paths.DataRootUnavailable:
+        return []
+    return sorted((p for p in folder.glob("patrick_backup_*.db") if backup_mod.is_complete_backup(p)), key=lambda p: p.name, reverse=True)
+
+
+class RestoreRefused(RuntimeError):
+    pass
+
+
+def restore_copy(backup: Path, folder: Path, live_db: str | Path) -> dict:
+    """IM44 : recopie `backup` dans `folder/patrick.db` et contrôle la copie (`verify`, relecture complète comprise). La base vivante n'est jamais
+    ouverte ; la sauvegarde est seulement lue. Refuse un dossier qui contient déjà quelque chose, et celui de la base vivante."""
+    backup, folder, home = Path(backup), Path(folder).resolve(), Path(live_db).resolve().parent
+    if not backup_mod.is_complete_backup(backup):
+        raise RestoreRefused(f"{backup.name} n'est pas une sauvegarde complète.")
+    if folder == home or home in folder.parents or folder in home.parents:
+        raise RestoreRefused("Ce dossier contient ou touche la base de PATRICK : choisis un dossier à part.")
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise RestoreRefused(f"{folder} n'est pas un dossier vide.")
+    folder.mkdir(parents=True, exist_ok=True)
+    size = backup.stat().st_size
+    free = shutil.disk_usage(folder).free
+    if free < size + backup_mod.MIN_FREE_MARGIN_BYTES:
+        raise RestoreRefused(f"Espace libre insuffisant dans {folder} : {free / 1e9:.1f} Go pour une copie de {size / 1e9:.1f} Go.")
+    part, copy = folder / "patrick.db.part", folder / "patrick.db"
+    try:
+        shutil.copyfile(backup, part)
+        part.replace(copy)
+    finally:
+        part.unlink(missing_ok=True)                    # copie coupée : jamais prise pour une base
+    return verify(copy, full=True)

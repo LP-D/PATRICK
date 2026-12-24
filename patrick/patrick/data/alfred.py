@@ -41,7 +41,7 @@ MAX_VINTAGES_PER_REQUEST = 1500       # l'API refuse au-delà d'environ 2000
 LEVEL_BREAK_RATIO = 4.0               # 99e centile des sauts de la chaîne de premières publications / de la série actuelle
 FAR_PAST, FAR_FUTURE = "1776-07-04", "9999-12-31"
 CACHE_TTL_HOURS = 12.0
-_CACHE_PREFIX = "alfred_"
+CACHE_PREFIX = "alfred_"
 
 
 @dataclass
@@ -190,7 +190,7 @@ def load_series_data(series_id: str, start: str, api_key: str, *, ttl_hours: flo
                      ) -> tuple[pd.DataFrame, pd.Series, str | None]:
     """(premières publications, version actuelle, premier vintage) d'une série, depuis le cache ou l'API."""
     cache = cache or LocalCache()
-    key = f"{_CACHE_PREFIX}{series_id}"
+    key = f"{CACHE_PREFIX}{series_id}"
 
     def cached(ttl: float) -> dict | None:
         try:

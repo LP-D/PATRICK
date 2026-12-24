@@ -12,6 +12,7 @@ perdu ou une base restaurée se réparent tout seuls. Chaque PC n'écrit que dan
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -462,3 +463,46 @@ def status(folder: str, db_path: str) -> dict:
         finally:
             conn.close()
     return {"enabled": enabled(), "waiting_runs": waiting, "last_number": shared.last_number, "last_at": shared.last_at}
+
+
+def preview(conn: sqlite3.Connection, shared: Shared, *, models_roots: list[str] | None = None, store_root: str | None = None,
+            limit: int = MAX_RUNS) -> dict:
+    """AM44 : ce que contiendrait le prochain lot, sans le construire ni toucher au partage : `{"runs": [{"run_id", "target", "horizon", "status"}],
+    "jobs", "champions", "registers": {registre: lignes}, "models", "prices", "bytes", "missing", "waiting", "lots"}`. `bytes` : modèles et cours joints ;
+    un fichier déjà sur le partage ne repart pas, et la base du lot (compressée, connue seulement une fois construite) s'y ajoute."""
+    from patrick.data.store import snapshot_rel
+
+    sel = select(conn, "main", shared, limit)
+    roots = models_roots if models_roots is not None else core._default_models_roots()
+    root = Path(store_root or core._default_store_root())
+    files: dict[str, dict[Path, int]] = {"models": {}, "prices": {}}
+    runs, missing = [], 0
+    for run_id in sel.runs:
+        target, horizon, status_, snapshot_id = conn.execute("SELECT target, horizon, status, snapshot_id FROM run WHERE run_id = ?", (run_id,)).fetchone()
+        runs.append({"run_id": run_id, "target": target, "horizon": horizon, "status": status_})
+        found = [("prices", root / snapshot_rel(snapshot_id))] if snapshot_id else []
+        for (path,) in conn.execute("SELECT artifact_path FROM trial WHERE run_id = ? AND COALESCE(artifact_path, '') != ''", (run_id,)):
+            file = core._resolve_model(path, roots)
+            missing += file is None
+            found += [("models", file)] if file is not None else []
+        for kind, file in found:
+            with contextlib.suppress(OSError):
+                files[kind][file] = file.stat().st_size
+    registers = {table: conn.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM {table} s {_register_where(table, start)} LIMIT ?)", (MAX_REGISTER_ROWS,)).fetchone()[0]
+                 for table, start in sel.registers.items()}
+    waiting = len(waiting_runs(conn, "main", shared)) if len(sel.runs) >= limit else len(sel.runs)
+    return {"runs": runs, "jobs": len(sel.jobs), "champions": len(sel.champions), "registers": registers, "models": len(files["models"]),
+            "prices": len(files["prices"]), "bytes": sum(size for group in files.values() for size in group.values()), "missing": missing,
+            "waiting": waiting, "lots": -(-waiting // limit)}
+
+
+def shared_from_cache(cache: dict, own: str) -> Shared:
+    """Ce que le partage contient, d'après le cache de l'envoi seul (Drive arrêté compris)."""
+    shared = Shared()
+    if cache.get("share"):
+        shared.add(cache["share"])
+    for rel, info in sorted((cache.get("packets") or {}).items()):
+        shared.add(info)
+        if rel.startswith(own + "/"):
+            shared.marks, shared.last_at = info["marks"], info["created_at"]
+    return shared

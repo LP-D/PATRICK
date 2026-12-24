@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import sklearn
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
 LINEAR_ALGO = "LogisticRegression"
@@ -59,7 +60,7 @@ def build_linear(seed: int = 42, **overrides) -> LinearClassifier:
 ORDINAL_ALGO = "OrdinalLogit"
 
 
-class OrdinalClassifier:
+class OrdinalClassifier(ClassifierMixin, BaseEstimator):
     """I2 (200 idées, 2026-12-11) : les 4 classes (baisse forte < baisse < hausse < hausse forte) sont ORDONNÉES, tous les autres
     algorithmes les traitent comme nominales. Méthode de Frank et Hall (2001) : K-1 régressions logistiques P(y > k), d'où
     P(y = k) = P(y > k-1) - P(y > k), ramenées à une loi de probabilité (bornées à 0, renormalisées). Une seule force de
