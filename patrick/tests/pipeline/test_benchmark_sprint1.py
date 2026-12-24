@@ -84,3 +84,16 @@ def test_instrumentation_does_not_change_results_and_run_is_reproducible(tmp_pat
         assert counters["fold_context.prepare"] > 0 and counters["fit_eval_full.calls"] > 0
     # l'instrumentation restaure le moteur
     assert not hasattr(engine._FoldContext.prepare, "__wrapped__")
+
+
+def test_profiler_counts_the_writes_of_a_tracking_connection(tmp_path):
+    """`db.connect` nomme sa classe de connexion (chronométrage des pages) : le compteur du banc doit quand même prendre sa place."""
+    prof_ = profiler.Profiler()
+    with profiler.install(prof_):
+        conn = trackdb.connect(str(tmp_path / "t.db"))
+        conn.execute("CREATE TABLE essai (x)")
+        with conn:
+            conn.execute("INSERT INTO essai VALUES (1)")
+        conn.close()
+    counters = prof_.summary()["counter_totals"]
+    assert counters["sqlite.commit"] > 0 and counters["sqlite.execute"] > 0
