@@ -8,19 +8,22 @@ from __future__ import annotations
 
 import re
 import threading
+from urllib.parse import urlencode
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 
-from patrick.text import aggregate, service
+from patrick.text import aggregate, reliability, service, statement_diff, topic_map
 from patrick.tracking import db as trackdb
 
 WINDOWS = (1, 7, 30)
 DEFAULT_WINDOW = 7
-FEED_LIMIT = 60
+CENTRAL_LIMIT = 60
+COMPARE_CAP = 40            # phrases montrées par rubrique
 MIN_EVENTS = 10
 WARN_EVENTS = 30
 BENCHMARK = "^GSPC"
+_CURSOR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\|\d{1,12}$")
 _SYMBOL = re.compile(r"^[A-Za-z0-9.^=\-_]{1,20}$")
 
 _lock = threading.Lock()
@@ -99,28 +102,69 @@ def register(app: FastAPI, templates, i18n_context) -> None:
         return templates.TemplateResponse(request, "_news_assets.html", {"rows": rows, "window": window, **i18n_context(request)})
 
     @app.get("/fragments/news-feed")
-    def news_feed_fragment(request: Request, symbol: str | None = None):
+    def news_feed_fragment(request: Request, symbol: str | None = None, before: str | None = None):
         symbol = _check_symbol(symbol)
+        if before is not None and not _CURSOR.match(before):
+            raise HTTPException(status_code=400, detail="curseur invalide")
         conn = trackdb.connect()
         try:
-            items = service.item_feed(conn, symbol=symbol, limit=FEED_LIMIT)
+            page = service.event_feed(conn, symbol=symbol, before=before)
         finally:
             conn.close()
-        for it in items:
-            it["known_at_label"] = _fmt_ts(it["known_at"])
-            it["published_label"] = _fmt_ts(it["published_at"])
-        return templates.TemplateResponse(request, "_news_feed.html", {"items": items, "symbol": symbol, **i18n_context(request)})
+        for group in page["groups"]:
+            for it in (group, *group["others"]):
+                it["known_at_label"] = _fmt_ts(it["known_at"])
+                it["published_label"] = _fmt_ts(it["published_at"])
+        more = None
+        if page["next"]:
+            more = "/fragments/news-feed?" + urlencode({"before": page["next"], **({"symbol": symbol} if symbol else {})})
+        return templates.TemplateResponse(request, "_news_feed.html", {"items": page["groups"], "more": more, "page_size": service.FEED_PAGE,
+                                                                       "symbol": symbol, **i18n_context(request)})
 
     @app.get("/fragments/news-central")
     def news_central_fragment(request: Request):
         conn = trackdb.connect()
         try:
-            items = service.item_feed(conn, limit=FEED_LIMIT, kinds=["central_bank"])
+            items = service.item_feed(conn, limit=CENTRAL_LIMIT, kinds=["central_bank"])
         finally:
             conn.close()
         for it in items:
             it["known_at_label"] = _fmt_ts(it["known_at"])
         return templates.TemplateResponse(request, "_news_central.html", {"items": items, **i18n_context(request)})
+
+    @app.get("/fragments/news-compare")
+    def news_compare_fragment(request: Request, doc: int | None = None):
+        conn = trackdb.connect()
+        try:
+            out = statement_diff.compare_document(conn, doc) if doc is not None else None
+            pairs = statement_diff.pairs(conn) if doc is None else []
+        finally:
+            conn.close()
+        if doc is not None and out is None:
+            raise HTTPException(status_code=404, detail="document sans précédent comparable")
+        return templates.TemplateResponse(request, "_news_compare.html", {"out": out, "pairs": pairs, "cap": COMPARE_CAP, **i18n_context(request)})
+
+    @app.get("/fragments/news-topics")
+    def news_topics_fragment(request: Request):
+        conn = trackdb.connect()
+        try:
+            topics = topic_map.build(conn)
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_news_topics.html", {"map": topics, "min_events": topic_map.MIN_EVENTS, **i18n_context(request)})
+
+    @app.get("/fragments/news-sources")
+    def news_sources_fragment(request: Request):
+        ctx = i18n_context(request)
+        conn = trackdb.connect()
+        try:
+            rows = reliability.by_source(conn)
+        finally:
+            conn.close()
+        for r in rows:
+            lag = r["median_lag_hours"]
+            r["lag_label"] = None if lag is None else f"{lag:.1f} h".replace(".", "," if ctx.get("lang") != "en" else ".")
+        return templates.TemplateResponse(request, "_news_sources.html", {"rows": rows, **ctx})
 
     @app.get("/fragments/news-agenda")
     def news_agenda_fragment(request: Request):

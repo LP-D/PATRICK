@@ -1,7 +1,10 @@
 """Markdown -> HTML pour les cours (sous-ensemble : titres, paragraphes, gras / italique / code, liens, listes, tableaux, citations, blocs de code, règles,
-formules `$..$` et `$$..$$` converties en MathML par `latex_lite`). Pas de dépendance externe.
+formules `$..$` et `$$..$$` converties en MathML par `latex_lite`, réponses masquées `<details>` / `<summary>`). Pas de dépendance externe.
 
-Sécurité : TOUT texte est échappé ; seules les balises `<sup>` et `<sub>` sont conservées ; un lien n'est cliquable que s'il pointe vers `http(s)://` ou une ancre
+Une réponse masquée (IM41) s'écrit sur des lignes à part, sans attribut : `<details>`, puis `<summary>titre</summary>`, le contenu Markdown, `</details>`. Le
+fichier reste ainsi lisible tel quel sur GitHub. Un bloc mal formé ou jamais refermé redevient du texte échappé.
+
+Sécurité : TOUT texte est échappé ; hors ce bloc, seules les balises `<sup>` et `<sub>` sont conservées ; un lien n'est cliquable que s'il pointe vers `http(s)://` ou une ancre
 `#...` (un lien vers un fichier du dépôt devient du code, jamais un lien mort ; `javascript:` n'est jamais un lien).
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _HR = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 _UL = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _OL = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
+_SUMMARY = re.compile(r"^<summary>(.+)</summary>$")
 _SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 
@@ -133,6 +137,8 @@ class _Doc:
                 self.i += 1
             elif line.lstrip().startswith(">"):
                 self.quote()
+            elif self.details_end() is not None:
+                self.details()
             elif line.lstrip().startswith("|") and self.i + 1 < len(self.lines) and _SEPARATOR.match(self.lines[self.i + 1]):
                 self.table()
             elif _UL.match(line) or _OL.match(line):
@@ -178,6 +184,21 @@ class _Doc:
             body = "\n".join(body_lines)
         self.html.append(f'<div class="math-block">{latex_lite.math_element(body, display=True)}</div>')
 
+    def details_end(self) -> int | None:
+        """Ligne du `</details>` qui ferme le bloc ouvert à la ligne courante ; None si ce n'est pas un bloc de réponse bien formé."""
+        if self.lines[self.i].strip() != "<details>" or self.i + 1 >= len(self.lines) or not _SUMMARY.match(self.lines[self.i + 1].strip()):
+            return None
+        return next((j for j in range(self.i + 2, len(self.lines)) if self.lines[j].strip() == "</details>"), None)
+
+    def details(self) -> None:
+        end = self.details_end()
+        summary = _SUMMARY.match(self.lines[self.i + 1].strip()).group(1)
+        sub = _Doc("\n".join(self.lines[self.i + 2:end]))
+        sub.ids = self.ids
+        sub.run()
+        self.html.append(f'<details class="kb-answer"><summary>{inline(summary)}</summary>' + "".join(sub.html) + "</details>")
+        self.i = end + 1
+
     def quote(self) -> None:
         body = []
         while self.i < len(self.lines) and self.lines[self.i].lstrip().startswith(">"):
@@ -222,7 +243,7 @@ class _Doc:
         body = []
         while self.i < len(self.lines):
             line = self.lines[self.i]
-            starts_block = (not line.strip() or _FENCE.match(line) or _HEADING.match(line) or _HR.match(line) or line.lstrip().startswith((">", "$$"))
+            starts_block = (not line.strip() or line.strip() == "<details>" or _FENCE.match(line) or _HEADING.match(line) or _HR.match(line) or line.lstrip().startswith((">", "$$"))
                             or _UL.match(line) or _OL.match(line)
                             or (line.lstrip().startswith("|") and self.i + 1 < len(self.lines) and _SEPARATOR.match(self.lines[self.i + 1])))
             if body and starts_block:

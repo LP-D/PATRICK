@@ -52,7 +52,7 @@ TERMS = [
     d(T, "intervalle_de_confiance", "Intervalle de confiance", "Confidence interval", 2,
       "Plage de valeurs qui contient le vrai paramètre dans, par exemple, 95 % des échantillons possibles. Un intervalle étroit signale une estimation précise ; il se resserre en 1/√n quand on ajoute des données.",
       "Range of values containing the true parameter in, say, 95% of possible samples. A narrow interval signals a precise estimate; it tightens as 1/√n when data are added.",
-      formula=r"\bar x \pm 1{,}96\,\frac{s}{\sqrt n}", see="erreur_type theoreme_central_limite"),
+      formula=r"\bar x \pm 1{,}96\,\frac{s}{\sqrt n}", see="erreur_type theoreme_central_limite", course="lire-un-run#6-combien-de-predictions-vraiment"),
     d(T, "erreur_type", "Erreur-type", "Standard error", 2,
       "Écart-type d'un estimateur (et non des données) : il mesure l'incertitude de l'estimation. L'estimateur divisé par son erreur-type donne la statistique t ; une valeur supérieure à 2 en valeur absolue est « significative » à 5 %.",
       "Standard deviation of an estimator (not of the data): it measures the estimation uncertainty. The estimator divided by its standard error gives the t-statistic; an absolute value above 2 is 'significant' at 5%.",

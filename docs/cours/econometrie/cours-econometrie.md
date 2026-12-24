@@ -920,6 +920,64 @@ Cadrage de la conception : `docs/superpowers/specs/2026-11-03-econometrie-serie-
 
 ## 12. Exercices avec la page
 
+**Exercices chiffrés.** Une calculatrice suffit. Chercher d'abord, ouvrir le corrigé ensuite.
+
+**Exercice A. Log-rendement (§1.1).** Un cours passe de 100 à 105, puis revient à 100. Quels sont les deux log-rendements, et leur somme ? Même question avec les rendements simples.
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* `ln(105/100)` = 4,88 %, puis `ln(100/105)` = −4,88 % : la somme est nulle, comme le chemin parcouru. En rendements simples : +5,00 % puis −4,76 %, dont la somme (+0,24 %) ne dit rien de juste. C'est l'intérêt de l'additivité.
+
+</details>
+
+**Exercice B. Parkinson (§1.3).** Dans la journée, le plus haut est 102 et le plus bas 99. Quelle volatilité du jour l'estimateur de Parkinson donne-t-il ?
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* `ln(102/99)` = 0,02985 ; au carré, 0,000891 ; divisé par `4 ln 2` = 2,773, il reste 0,000321. La racine carrée donne 1,79 % pour la journée (hors nuit).
+
+</details>
+
+**Exercice C. Ljung-Box (§3.2).** Sur 500 rendements, la première autocorrélation vaut 0,10. Le test à un seul retard rejette-t-il l'absence d'autocorrélation à 5 % (seuil du χ²(1) : 3,84) ? L'effet est-il gros ?
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* `Q = n(n + 2) · ρ̂² / (n − 1)` = 500 × 502 × 0,01 / 499 = 5,03 : le test rejette. Pourtant la veille n'explique que `0,10²` = 1 % de la variance du lendemain. Significatif ne veut pas dire important, et rien ne dit que les frais seraient couverts.
+
+</details>
+
+**Exercice D. GARCH (§5.1).** Un GARCH(1,1) sur des rendements en % a `ω = 0,02`, `α = 0,08`, `β = 0,90`. (a) Quelle est la volatilité quotidienne de long terme ? (b) La demi-vie d'un choc ?
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* (a) `σ̄² = 0,02 / (1 − 0,98)` = 1, donc 1 % par jour. (b) `ln(0,5) / ln(0,98)` = 34,3 séances : un choc met environ un mois et demi de bourse à perdre la moitié de son effet.
+
+</details>
+
+**Exercice E. Après un choc (§5.1).** Même modèle. Hier la variance était à son niveau de long terme (1) et le rendement a été de −3 %. Quelle variance le modèle prévoit-il pour aujourd'hui, puis à cinq jours ?
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* Aujourd'hui (`h = 1`) : `0,02 + 0,08 × 9 + 0,90 × 1` = 1,64, soit une volatilité de 1,28 %. À `h = 5` : `1 + 0,98⁴ × (1,64 − 1)` = 1,59. La variance redescend lentement : c'est le regroupement de volatilité. Le signe du rendement n'a pas compté ; il compterait dans un GJR ou un EGARCH (§5.2).
+
+</details>
+
+**Exercice F. Kupiec (§7.6).** Une VaR à 1 % est dépassée 6 fois en 250 jours. Le modèle est-il rejeté à 5 % ?
+
+<details>
+<summary>Voir le corrigé</summary>
+
+*Corrigé.* On attendait 2,5 dépassements. La formule donne `LR_pof` = 3,56, sous le seuil 3,84 (p = 0,059) : pas rejeté, de justesse. Avec un an de données, le test distingue mal une VaR correcte d'une VaR dépassée deux fois trop souvent : « non rejeté » ne veut pas dire « validé ».
+
+</details>
+
+**Exercices sur la page.** Ils se font dans l'application, sans corrigé : le résultat dépend des données du jour.
+
 1. **Marche aléatoire contre rendement.** Chargez `^GSPC`, transformation « log-rendement », onglet Stationnarité : lisez le tableau (quatre tests) et le verdict. Passez ensuite la transformation à « différence fractionnaire » avec `d = 0,4` : comparez.
 2. **Les trois faits stylisés.** Onglet Dépendance sur un indice : relevez `ρ̂_1` (proche de 0), l'ACF de `x²` (positive sur de nombreux retards), le rejet ARCH-LM. Refaites sur une série FRED mensuelle : que devient le regroupement de volatilité ?
 3. **La constante est dure à battre.** Onglet Moyenne sur 5 actifs différents : combien « battent » la constante ? Regardez la colonne « p corrigé » : combien survivent à la correction ?

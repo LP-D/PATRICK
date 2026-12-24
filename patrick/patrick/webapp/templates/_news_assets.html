@@ -13,13 +13,17 @@
 {% set _ = out.append([
     symbol_cell,
     r.n_items,
+    r.n_events,
     r.n_scored,
     score_cell,
+    r.event_mean_score | num(2, signed=true),
     ('%.0f %%' | format(r.share_positive * 100)) if r.share_positive is not none else '—',
     ('%.2f' | format(r.mean_novelty)) if r.mean_novelty is not none else '—',
     r.last_known_at,
 ]) %}
 {% endfor %}
-{{ data_table([t('news_col_asset'), t('news_col_n'), t('news_col_scored'), t('news_col_mean'), t('news_col_pos'), t('news_col_nov'), t('news_col_last')],
-              out, num_cols=[1, 2, 3, 4, 5]) }}
+{{ data_table([t('news_col_asset'), t('news_col_n'), t('news_col_n_events'), t('news_col_scored'), t('news_col_mean'), t('news_col_event_mean'),
+               t('news_col_pos'), t('news_col_nov'), t('news_col_last')],
+              out, num_cols=[1, 2, 3, 4, 5, 6, 7]) }}
+<p class="hint">{{ t('news_assets_events_note') }}</p>
 {% endif %}

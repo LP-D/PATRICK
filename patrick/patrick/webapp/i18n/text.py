@@ -69,6 +69,7 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_refresh_failed": _s("La collecte a échoué : {e}", "Collection failed: {e}"),
     "news_k_total": _s("Nouvelles en base", "Stored stories"),
     "news_k_total_rel": _s("{n} depuis 24 h ; {s} anciennes écartées", "{n} in the last 24 h; {s} stale ones set aside"),
+    "news_k_set_aside": _s("{n} mise(s) à part (date future ou sans fuseau)", "{n} set aside (future date or no time zone)"),
     "news_k_linked": _s("Rattachées à un actif", "Linked to an asset"),
     "news_k_linked_rel": _s("{n} actif(s) concerné(s)", "{n} asset(s) concerned"),
     "news_k_sources": _s("Sources", "Sources"),
@@ -91,13 +92,24 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_col_n": _s("Nouvelles", "Stories"),
     "news_col_scored": _s("Notées", "Scored"),
     "news_col_mean": _s("Note moyenne", "Mean score"),
+    "news_col_n_events": _s("Événements distincts", "Distinct events"),
+    "news_col_event_mean": _s("Note par événement", "Score per event"),
     "news_col_pos": _s("Part positive", "Positive share"),
+    "news_assets_events_note": _s(
+        "Une dépêche reprise plusieurs fois ne compte qu'une fois dans « événements distincts » et « note par événement » (titres presque "
+        "identiques à moins de 72 h). Lecture seulement : les variables des modèles n'en dépendent pas.",
+        "A story carried several times counts once in \"distinct events\" and \"score per event\" (near-identical headlines within 72 h). "
+        "Display only: model variables do not depend on it."),
     "news_col_nov": _s("Nouveauté moy.", "Mean novelty"),
     "news_col_last": _s("Dernière", "Latest"),
     "news_feed_title": _s("Flux", "Feed"),
     "news_feed_filter": _s("Actif : {s}", "Asset: {s}"),
     "news_feed_all": _s("Tout afficher", "Show all"),
     "news_feed_empty": _s("Aucune nouvelle.", "No story."),
+    "news_group": _s("{n} dépêche(s), {s} source(s)", "{n} stor(ies), {s} source(s)"),
+    "news_feed_more": _s("Afficher {n} événements de plus", "Show {n} more events"),
+    "news_feed_more_done": _s("{n} événement(s) ajouté(s).", "{n} event(s) added."),
+    "news_feed_more_failed": _s("Suite non chargée : réessaie.", "Could not load more: try again."),
     "news_published": _s("publiée {d}", "published {d}"),
     "news_col_time": _s("Connue à", "Known at"),
     "news_col_title": _s("Titre", "Headline"),
@@ -147,6 +159,52 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
     "news_agenda_col_what": _s("Publication", "Release"),
     "news_agenda_col_when": _s("Échéance", "When"),
     "news_agenda_col_bank": _s("Banque", "Bank"),
+    "news_load_failed": _s("Calcul non reçu : réessaie.", "No result received: try again."),
+    "news_cmp_title": _s("Comparer deux communiqués", "Compare two statements"),
+    "news_cmp_none": _s("Aucun couple de documents du même genre pour l'instant : il en faut deux, pages lues.",
+                        "No pair of same-type documents yet: two are needed, with their pages read."),
+    "news_cmp_label": _s("Document et le précédent du même genre", "Document and the previous one of the same type"),
+    "news_cmp_run": _s("Comparer", "Compare"),
+    "news_cmp_kind_decision": _s("décision de taux", "rate decision"),
+    "news_cmp_kind_statement": _s("conférence de presse", "press conference"),
+    "news_cmp_kind_minutes": _s("procès-verbal", "minutes"),
+    "news_cmp_kind_stability": _s("stabilité financière", "financial stability"),
+    "news_cmp_between": _s("Du", "From"),
+    "news_cmp_kept": _s("{n} phrase(s) identique(s)", "{n} identical sentence(s)"),
+    "news_cmp_changed_n": _s("{n} modifiée(s)", "{n} changed"),
+    "news_cmp_added_n": _s("{n} ajoutée(s)", "{n} added"),
+    "news_cmp_removed_n": _s("{n} retirée(s)", "{n} removed"),
+    "news_cmp_changed": _s("Phrases modifiées", "Changed sentences"),
+    "news_cmp_added": _s("Phrases ajoutées", "Added sentences"),
+    "news_cmp_removed": _s("Phrases retirées", "Removed sentences"),
+    "news_cmp_more": _s("{n} autre(s) non affichée(s) : ouvre les originaux par leur date.", "{n} more not shown: open the originals from their dates."),
+    "news_cmp_qa": _s("Une version avec questions et réponses est plus longue : les phrases ajoutées peuvent venir de là.",
+                      "A version with questions and answers is longer: added sentences may come from there."),
+    "news_top_title": _s("Thèmes par semaine et par actif", "Topics by week and by asset"),
+    "news_top_run": _s("Afficher la carte", "Show the map"),
+    "news_top_few": _s("Trop peu d'événements pour dégager des thèmes (minimum {n}).", "Too few events to find topics (minimum {n})."),
+    "news_top_weeks": _s("Part des événements de la semaine", "Share of the week's events"),
+    "news_top_assets": _s("Part des événements de l'actif", "Share of the asset's events"),
+    "news_top_topic": _s("Thème (mots principaux)", "Topic (main words)"),
+    "news_top_events": _s("Événements", "Events"),
+    "news_top_cell": _s("{n} sur {m}", "{n} of {m}"),
+    "news_top_partial": _s("* semaine en cours, incomplète.", "* current week, incomplete."),
+    "news_top_note": _s(
+        "Chaque événement compte dans son thème principal. Les thèmes sont trouvés d'un coup sur toute la période : lecture de ce qui s'est "
+        "dit, jamais une variable de modèle.",
+        "Each event counts in its main topic. Topics are found once over the whole period: a reading of what was said, never a model variable."),
+    "news_src_title": _s("Fiabilité par source", "Reliability by source"),
+    "news_src_lag": _s("Retard médian", "Median delay"),
+    "news_src_repeat": _s("Déjà parues", "Already out"),
+    "news_src_stale": _s("Anciennes", "Stale"),
+    "news_src_aside": _s("Mises à part", "Set aside"),
+    "news_src_note": _s(
+        "Retard : de la publication annoncée à la première lecture par PATRICK, il dépend surtout de l'heure des collectes. "
+        "Déjà parues : titre presque identique à une dépêche connue avant. Anciennes : lues plus de 72 h après leur publication. "
+        "Mises à part : date future ou sans fuseau.",
+        "Delay: from the announced publication to PATRICK's first read; it mostly depends on when collections run. "
+        "Already out: headline nearly identical to a story known earlier. Stale: read more than 72 h after publication. "
+        "Set aside: future date or no time zone."),
     "news_central_title": _s("Banques centrales", "Central banks"),
     "news_central_empty": _s("Aucun communiqué ni discours de banque centrale collecté.",
                              "No central bank statement or speech collected."),
@@ -167,4 +225,5 @@ TEXT_STRINGS: dict[str, dict[str, str]] = {
 
 TEXT_STRINGS.update(LABEL_STRINGS)
 
-TEXT_JS_KEYS: list[str] = ["news_refreshing", "news_refresh_done", "news_refresh_errors", "news_refresh_failed", "news_refresh"]
+TEXT_JS_KEYS: list[str] = ["news_refreshing", "news_refresh_done", "news_refresh_errors", "news_refresh_failed", "news_refresh",
+                          "news_feed_more_done", "news_feed_more_failed", "news_load_failed"]

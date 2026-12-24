@@ -134,3 +134,74 @@ def spark(values: list[float], width: int = 90, height: int = 22) -> Markup:
     lo, hi = _axis(finite, 0.15)
     pts = " ".join(f"{2 + (width - 4) * i / (len(finite) - 1):.1f},{2 + (height - 4) * (1 - (v - lo) / (hi - lo)):.1f}" for i, v in enumerate(finite))
     return Markup(f'<svg class="earn-spark" viewBox="0 0 {width} {height}" aria-hidden="true"><polyline points="{pts}" fill="none" stroke="var(--brand)" stroke-width="1.6"/></svg>')
+
+
+MAX_SURPRISE_EVENTS = 20
+
+
+def _both(h: dict) -> bool:
+    return _num(h.get("surprise_pct")) and _num(h.get("car"))
+
+
+def surprise_agreement(history: list[dict]) -> tuple[int, int]:
+    """(annonces où la réaction a suivi le sens de la surprise, annonces où les deux sont connues et non nulles), sur les annonces dessinées."""
+    known = [h for h in history[:MAX_SURPRISE_EVENTS] if _both(h) and h["surprise_pct"] and h["car"]]
+    return sum((h["surprise_pct"] > 0) == (h["car"] > 0) for h in known), len(known)
+
+
+def surprise_reaction_svg(history: list[dict], labels: dict, width: int = 640) -> Markup:
+    """Surprise de BPA (haut) et réaction du cours (bas), une colonne par annonce, de la plus ancienne à la plus récente (AF42).
+
+    Deux échelles sur un même axe feraient croire à un lien selon le réglage choisi : les deux mesures partagent les colonnes, chacune garde son
+    échelle. Une surprise extrême (BPA attendu proche de zéro) est coupée à 3 fois la surprise médiane et marquée d'une pointe."""
+    rows = list(reversed(history[:MAX_SURPRISE_EVENTS]))                      # `history` est du plus récent au plus ancien
+    sizes = sorted(abs(h["surprise_pct"]) for h in rows if _num(h.get("surprise_pct")))
+    if not sizes:
+        return Markup("")
+    left, right, panel, gap = 60, 12, 92, 26
+    height = 2 * panel + gap + 26
+    col = (width - left - right) / len(rows)
+    median = sizes[len(sizes) // 2]
+    s_max = min(sizes[-1], 3 * median) if median else sizes[-1]
+    r_max = max((abs(h["car"]) for h in rows if _num(h.get("car"))), default=0)
+    parts = [f'<svg class="earn-chart" viewBox="0 0 {width} {height}" role="img" aria-label="{escape(labels["title"])}">']
+    for top, bound, text, name in ((0, s_max, f"{s_max:.0f} %", labels["surprise"]), (panel + gap, r_max, f"{r_max * 100:.0f} %", labels["reaction"])):
+        mid = top + panel / 2 + 8
+        parts.append(f'<text x="{left}" y="{top + 11}" class="earn-tick">{escape(name)}</text>'
+                     f'<line x1="{left}" x2="{width - right}" y1="{mid:.1f}" y2="{mid:.1f}" stroke="var(--line-strong)"/>')
+        if bound:
+            parts.append(f'<text x="{left - 6}" y="{mid - 26:.1f}" text-anchor="end" class="earn-tick">+{text}</text>'
+                         f'<text x="{left - 6}" y="{mid + 34:.1f}" text-anchor="end" class="earn-tick">−{text}</text>')
+
+    def bar(x: float, top: float, value: float, bound: float, part: str) -> str:
+        mid = top + panel / 2 + 8
+        cut = abs(value) > bound
+        h = max(34 * min(abs(value), bound) / bound, 1) if bound else 1
+        w = min(col * 0.6, 24)
+        y = mid - h if value >= 0 else mid
+        out = (f'<rect data-part="{part}" x="{x - w / 2:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
+               f'fill="var(--{"pos" if value >= 0 else "neg"})" opacity="0.8"/>')
+        if cut:
+            tip, base = (y - 6, y - 1) if value >= 0 else (y + h + 6, y + h + 1)
+            out += (f'<path data-cut="1" d="M{x - 4:.1f} {base:.1f}L{x + 4:.1f} {base:.1f}L{x:.1f} {tip:.1f}Z" '
+                    f'fill="var(--{"pos" if value >= 0 else "neg"})"/>')
+        return out
+
+    step = max(1, math.ceil(len(rows) / 8))
+    for k, h in enumerate(rows):
+        x = left + col * (k + 0.5)
+        s = float(h["surprise_pct"]) if _num(h.get("surprise_pct")) else None
+        r = float(h["car"]) if _num(h.get("car")) else None
+        s_text = f"{s:+.1f} %" if s is not None else "—"
+        r_text = f"{r * 100:+.2f} %" if r is not None else "—"
+        parts.append(f'<g><title>{escape(h["ann_date"])} · {escape(labels["surprise"])} {s_text} · {escape(labels["reaction"])} {r_text}</title>'
+                     f'<rect x="{left + col * k:.1f}" y="0" width="{col:.1f}" height="{height - 20}" fill="transparent"/>')
+        if s is not None:
+            parts.append(bar(x, 0, s, s_max, "surprise"))
+        if r is not None:
+            parts.append(bar(x, panel + gap, r, r_max, "reaction"))
+        if (len(rows) - 1 - k) % step == 0:
+            parts.append(f'<text x="{x:.1f}" y="{height - 6}" text-anchor="middle" class="earn-tick">{escape(h["ann_date"][:7])}</text>')
+        parts.append("</g>")
+    parts.append("</svg>")
+    return Markup("".join(parts))

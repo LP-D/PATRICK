@@ -21,6 +21,7 @@ from patrick.analysis.context import iso
 APP_ROOT = Path(__file__).resolve().parents[2]
 SECTIONS = ("overview", "folds", "equity", "returns", "stats", "features", "notes")
 MAX_POINTS = 1500
+MAX_MOVES = 60
 
 
 class RLRun:
@@ -92,8 +93,10 @@ def load_run(conn: sqlite3.Connection, job_id: str) -> RLRun | None:
     config: dict = {}
     with contextlib.suppress(TypeError, ValueError):
         config = json.loads(r["config_json"]) or {}
-    run = RLRun(r, result, config)
-    return run
+    if result is None and r["status"] == "error":           # run arrêté : ses plis terminés, annoncés comme partiels (CO36)
+        from patrick.rl import partial
+        result = partial.load(config, job_id)
+    return RLRun(r, result, config)
 
 
 def _summ(net, pos, cost, dates) -> dict:
@@ -146,6 +149,16 @@ def folds(run: RLRun) -> dict:
             "range": [min(i["train_start"] or i["test_start"] for i in items), max(i["test_end"] for i in items)]}
 
 
+def _moves(dates, pos, net, cost, asset) -> list[dict]:
+    """Journal lisible : un changement de position par ligne, et ce qui a suivi jusqu'au changement suivant."""
+    at = np.flatnonzero(np.abs(np.diff(np.r_[0.0, pos])) > 1e-9)
+    out = []
+    for i, j in zip(at, [*at[1:], len(pos)], strict=True):
+        out.append({"date": iso(dates[i]), "from": float(pos[i - 1]) if i else 0.0, "to": float(pos[i]), "bars": int(j - i), "cost": float(cost[i]),
+                    "net": float(np.prod(1 + net[i:j]) - 1), "asset": float(np.prod(1 + asset[i:j]) - 1)})
+    return out
+
+
 def equity(run: RLRun) -> dict:
     """Courbes d'équité (départ 1) de l'agent, d'acheter-garder, de momentum et de « à plat », drawdowns, Sharpe glissant (252 jours),
     positions, rendements mensuels. Les coûts de transaction sont déjà déduits du rendement net de l'agent."""
@@ -185,6 +198,8 @@ def equity(run: RLRun) -> dict:
     r_a = pd.Series(net, index=dates)
     monthly = (1.0 + r_a).groupby([dates.year, dates.month]).prod() - 1.0
     changes = np.abs(np.diff(np.r_[0.0, pos]))
+    asset = d["buy_hold"].to_numpy(dtype=float) if "buy_hold" in d else np.full(len(d), np.nan)
+    moves = [] if run.notes else _moves(dates, pos, net, cost, asset)      # courbes amincies : les changements n'y sont pas tous
     holding = []
     start = 0
     for i in range(1, len(pos) + 1):
@@ -193,6 +208,7 @@ def equity(run: RLRun) -> dict:
                 holding.append(i - start)
             start = i
     return {"available": True, "dates": [iso(t) for t in dates[idx]], "idx": idx.tolist(), "n": len(d), "notes": run.notes,
+            "moves": moves[-MAX_MOVES:][::-1], "n_moves": len(moves),
             "curves": {k: v[idx] for k, v in curves.items()}, "drawdown": {k: v[idx] for k, v in dd.items()},
             "rolling_sharpe": {k: v[idx] for k, v in roll.items()}, "position": pos[idx], "stats": stats,
             "controls": controls[idx] if controls is not None else None,
@@ -267,7 +283,10 @@ def build(conn: sqlite3.Connection, job_id: str, section: str) -> dict | None:
         ids = {n["note_id"] for n in mine}
         related = [n for n in research_notes.list_notes(conn, target=target, horizon=horizon) if n["note_id"] not in ids]
         return sc.jsonable({"available": True, "run_id": job_id, "target": target, "horizon": horizon, "notes": mine, "related": related[:50]})
-    return sc.jsonable(_BUILDERS[section](run))
+    out = _BUILDERS[section](run)
+    if run.result and run.result.get("partial"):
+        out["partial"] = {"k": run.result.get("folds_done"), "n": run.result.get("n_folds")}
+    return sc.jsonable(out)
 
 
 def is_rl_job(conn: sqlite3.Connection, job_id: str) -> bool:

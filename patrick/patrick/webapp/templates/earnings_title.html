@@ -4,6 +4,7 @@
 
 {# Fiche titre : le cadre est immédiat, l'historique et les graphiques arrivent par fragment. #}
 {% block content %}
+<link rel="stylesheet" href="{{ asset('earnings.css') }}">
 <h1 class="page-title">{{ t('earn_t_title') }} · {{ symbol }}</h1>
 <p class="hint"><a href="/resultats">{{ t('earn_back') }}</a> · <a href="/targets/{{ symbol | urlencode }}">{{ t('earn_t_asset_page') }}</a></p>
 <div id="earn-title-body" data-symbol="{{ symbol }}">

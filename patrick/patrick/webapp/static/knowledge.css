@@ -62,6 +62,11 @@
 .kb-toc-item a { display: block; padding: 4px 8px; border-radius: var(--radius-sm); font-size: var(--fs-sm); line-height: 1.35; color: var(--text-2); text-decoration: none; }
 .kb-toc-item a:hover { color: var(--text); background: var(--surface-2); }
 .kb-toc-item a.is-current { color: var(--text); background: var(--surface-2); font-weight: 500; }
+.kb-toc-item a.is-read::after { content: " ✓"; color: var(--text-3); }
+.kb-read-bar { display: block; width: 100%; height: 4px; margin: 4px 0 8px; accent-color: var(--text-2); }
+.kb-read-bar[hidden], .kb-resume[hidden] { display: none; }
+.kb-resume { margin: 0 0 16px; }
+.kb-resume .btn-secondary { max-width: 100%; height: auto; padding-block: 8px; border-radius: var(--radius-card); white-space: normal; text-align: left; }
 .kb-toc-indent-1 a { padding-left: 20px; font-size: var(--fs-xs); }
 .kb-toc-indent-2 a { padding-left: 32px; font-size: var(--fs-xs); }
 @media (max-width: 960px) { .kb-reader { grid-template-columns: 1fr; } .kb-toc { position: static; max-height: none; } }
@@ -91,6 +96,11 @@
 .kb-course-body math[display="block"] { display: block math; margin: 8px 0; }
 .tex-boxed { padding: 4px 8px; border: 1px solid var(--text-2); }
 .tex-unknown { color: var(--neg); }
+/* Corrigé d'un exercice : fermé au départ. */
+.kb-answer { margin: 0 0 24px; padding: 8px 16px; border-radius: var(--radius-lg); background: var(--surface); }
+.kb-answer > summary { padding: 4px 0; font-weight: 500; color: var(--text-2); cursor: pointer; }
+.kb-answer > summary:hover { color: var(--text); }
+.kb-answer[open] > summary { margin-bottom: 8px; }
 .kb-course-terms { margin-top: 40px; }
 .kb-term-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 

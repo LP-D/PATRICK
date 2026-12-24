@@ -5,6 +5,7 @@
 {# Page /resultats : le cadre (titre, chiffres de tête, zone de collage) s'affiche tout de suite ; la confirmation, la vue semaine, la
    bibliothèque et le verdict FDR arrivent par fragments (`static/lazy.js`), chaque carte d'étude seulement au clic. #}
 {% block content %}
+<link rel="stylesheet" href="{{ asset('earnings.css') }}">
 <h1 class="page-title">{{ t('earn_title') }}
     {{ help_icon('earn_event_study', t('gl_t_earn_event_study'), t('glossary_open_aria', term=t('gl_t_earn_event_study'))) }}
 </h1>
@@ -15,6 +16,12 @@
 {{ metric(t('earn_k_batches'), summary.n_batches, '', "neutral") }}
 {{ metric(t('earn_k_snap'), summary.n_snapshots, t('earn_k_snap_rel'), "neutral") }}
 </div>
+
+<section class="card" id="earn-mine-card">
+<h2>{{ t('earn_mine_title') }}</h2>
+{{ lazy_block('/fragments/earn-mine', 3, t('sb_loading'), t('lazy_retry')) }}
+<p id="earn-mine-status" role="status" aria-live="polite" data-keep></p>
+</section>
 
 <section class="card">
 <h2>{{ t('earn_paste_title') }}</h2>

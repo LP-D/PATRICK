@@ -63,6 +63,13 @@ def test_a_full_run_writes_its_result_and_every_metric_is_finite_or_none(tmp_pat
     assert any(line.startswith("[RL-PROGRESS] 2/2") for line in lines)
 
 
+def test_a_run_cheaper_than_a_fund_says_so_in_its_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
+    cfg = _config(tmp_path, cost_bps=0.0, slippage_bps=0.0, total_timesteps=1000)
+    result = rl_run.run_rl(cfg, store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
+    assert any("Frais supposés trop bas" in w for w in result["warnings"])
+
+
 def test_the_run_is_reproducible(tmp_path, monkeypatch):
     monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
     cfg = _config(tmp_path)
@@ -82,11 +89,11 @@ def test_a_continuous_sac_run_and_a_two_seed_ensemble_work_end_to_end(tmp_path, 
 def test_prior_runs_on_the_same_target_count_as_trials(tmp_path):
     db = tmp_path / "patrick.db"
     conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE job (job_id TEXT, status TEXT, config_json TEXT)")
+    conn.execute("CREATE TABLE job (job_id TEXT, status TEXT, config_json TEXT, phase TEXT DEFAULT '')")
     rl = '{"kind":"rl","objective":{"target_symbol":"^TEST","target_source":"yfinance"}}'
     ml = '{"objective":{"target_symbol":"^TEST","target_kind":"raw"}}'
     other = '{"kind":"rl","objective":{"target_symbol":"AAPL"}}'
-    conn.executemany("INSERT INTO job VALUES (?, ?, ?)", [("1", "done", rl), ("2", "error", rl), ("3", "queued", rl), ("4", "done", ml),
+    conn.executemany("INSERT INTO job (job_id, status, config_json) VALUES (?, ?, ?)", [("1", "done", rl), ("2", "error", rl), ("3", "queued", rl), ("4", "done", ml),
                                                          ("5", "done", other), ("6", "done", rl), ("7", "running", rl)])
     conn.commit()
     conn.close()
@@ -135,3 +142,30 @@ def test_a_ruined_strategy_is_flagged_in_the_warnings_and_a_healthy_one_is_not()
     assert "baisse de plus de 50 %" in rl_run.ruin_warning(ruined, 2.0)                       # levier 2 : -50 % suffit
     assert rl_run.ruin_warning({"strategy": {"ruined": False}, "folds": [{"fold": 1, "strategy": {"ruined": False}}]}, 1.0) is None
     assert rl_run.ruin_warning({}, 1.0) is None
+
+
+def test_the_comparison_command_reads_the_same_data_as_a_run(tmp_path, monkeypatch, capsys):
+    """QT44 / QT45 : `python -m patrick.rl.experiments` charge les données comme `run_rl`, puis compte les runs déjà faits sur la cible."""
+    from patrick.data import ingest as ingest_module
+    from patrick.rl import experiments as ex
+
+    seen = {}
+
+    def spy(data, config, *a, **k):
+        seen["run"] = data
+        raise InterruptedError
+    monkeypatch.setattr(rl_run, "ingest", lambda *a, **k: _raw())
+    monkeypatch.setattr(rl_run.walkforward, "run_walkforward", spy)
+    with pytest.raises(InterruptedError):
+        rl_run.run_rl(_config(tmp_path), store=DataStore(root=str(tmp_path / "store")), progress=lambda line: None)
+    monkeypatch.setattr(ingest_module, "ingest", lambda *a, **k: _raw())
+    mine = ex.load_data(_config(tmp_path))
+    pd.testing.assert_frame_equal(mine.features, seen["run"].features)
+    np.testing.assert_array_equal(mine.fwd_ret, seen["run"].fwd_ret)
+
+    monkeypatch.setattr(ex, "load_data", lambda config: mine)
+    monkeypatch.setattr(ex, "compare", lambda data, config, variants, agents, prior, progress: {
+        "steps": config.rl.total_timesteps, "envs": config.rl.n_envs, "variants": list(variants), "prior": prior})
+    assert ex.main(["recompense", "--targets", "^TEST", "--steps", "5000", "--envs", "8"]) == [
+        {"steps": 5000, "envs": 8, "variants": ["excess", "dsr"], "prior": 0}]
+    assert '"variants"' in capsys.readouterr().out

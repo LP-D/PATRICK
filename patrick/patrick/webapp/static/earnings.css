@@ -1,0 +1,2 @@
+/* Pages /resultats : un tableau large défile dans sa carte au lieu d'élargir la page (à 320 px, elle passait à 452 ou 864 px). */
+.table-wrap { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
