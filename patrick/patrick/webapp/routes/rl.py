@@ -21,7 +21,12 @@ from patrick.rl import agents
 from patrick.rl import partial as rl_partial
 from patrick.rl import reading as rl_reading
 from patrick.rl.config import RLRunConfig
-from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER, RL_JOB_SQL, is_deleted_rl_job
+from patrick.rl.history import (
+    DELETED_PHASE,
+    RL_JOB_FILTER,
+    RL_JOB_SQL,
+    is_deleted_rl_job,
+)
 from patrick.tracking import db as trackdb
 from patrick.webapp import forms, forms_rl, run_manager
 from patrick.webapp.rl_compare import dig

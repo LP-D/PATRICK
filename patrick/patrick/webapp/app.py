@@ -498,6 +498,8 @@ def _on_startup() -> None:
         if os.environ.get("PATRICK_LIVE_REFRESH", "1") != "0":
             # Tableau de /predictions : calculé ici, en tâche de fond, s'il manque ou date de plus de 24 h -- jamais à l'ouverture de la page.
             predictions_snapshot.get(live_running=True)
+            # RA23 : /runs relit ~190 Mo de résultats RL à sa première ouverture (jusqu'à 5 s, disque froid) ; gardés en mémoire ensuite.
+            threading.Thread(target=rl_routes.list_rl_history, name="rl-history-warm", daemon=True).start()
             cached_views.warm_async()                    # les autres pages lourdes : prêtes avant leur première ouverture
 
     if delay == 0:
