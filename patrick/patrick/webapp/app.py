@@ -2306,6 +2306,7 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
         preds = trackhistory.latest_predictions_by_target_and_horizon(conn, all_symbols, horizons)
         step("Mesures de direction")
         metrics = trackhistory.direction_metrics_by_target_and_horizon(conn, all_symbols, horizons)
+        before = trackhistory.previous_signals(conn, preds)          # AF30 : ce qui a changé depuis la séance précédente
         step("Fiabilité live")
         live_hit_rates = trackhistory.live_hit_rate_by_target_and_horizon(conn, all_symbols, horizons)
         step("Suivi par mouvement")
@@ -2369,6 +2370,7 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                     "no_signal": no_signal.reason(pred, trained=(sym, h) in trained_pairs, suspect=suspect, signal=signal,
                                                   last_value=last_values.get(sym), stale=sym in stale, frozen=sym in frozen),
                     "horizon": h,
+                    "change": _signal_change(pred, before.get((sym, h)), signals) if signal else None,
                     "direction": pred["direction"] if pred else None,
                     "signal": signal,
                     "confidence": pred["confidence"] if pred else None,
@@ -2387,6 +2389,16 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
             assets.append({"symbol": sym, "label": label, "cells": cells, "trail": price_trails.get(sym)})
         groups.append({"group": group_name, "assets": assets})
     return {"groups": groups, "horizons": horizons, "kind": kind, "n_alpha": n_alpha}
+
+
+def _signal_change(pred: dict, before: dict | None, signals: dict) -> dict | None:
+    """AF30 : le signal de la séance précédente, et en quoi celui du jour diffère : `direction` (hausse / baisse), `strength` (même sens,
+    autre intensité) ou None (inchangé). Sans signal récent à comparer : None."""
+    label = signals.get((before["direction"], before["amplitude"])) if before else None
+    if label is None:
+        return None
+    kind = "direction" if before["direction"] != pred["direction"] else "strength" if before["amplitude"] != pred["amplitude"] else None
+    return {"kind": kind, "date": before["date"], "before": label, "same_model": before["same_model"]}
 
 
 # (direction, amplitude) -> (libelle, fleches, etat du badge) : les 4 mouvements du modele. Une baisse est rouge (`error` = `--neg`) :

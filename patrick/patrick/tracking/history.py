@@ -1034,6 +1034,34 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
     return out
 
 
+PREVIOUS_SIGNAL_DAYS = 10            # au-delà, le signal d'avant n'est plus celui de « la séance précédente »
+
+
+def previous_signals(conn: sqlite3.Connection, latest: dict[tuple[str, int], dict]) -> dict[tuple[str, int], dict]:
+    """AF30 : pour chaque case de `latest_predictions_by_target_and_horizon` tenue par un signal réel, celui de la séance d'avant : la dernière
+    date plus ancienne qui a un signal, pas la veille du calendrier (week-end, jour férié). `{(cible, horizon): {date, direction, amplitude,
+    same_model}}` ; `same_model` faux = un autre modèle tenait la case (nouveau champion). Le même modèle l'emporte s'il a un signal ce jour-là.
+    UNE requête, bornée par la date (index des lignes live)."""
+    live = {pair: p for pair, p in latest.items() if p["split"] == "live"}
+    if not live:
+        return {}
+    newest = max(str(p["ts"])[:10] for p in live.values())
+    since = (date.fromisoformat(newest) - timedelta(days=PREVIOUS_SIGNAL_DAYS)).isoformat()
+    found: dict[tuple[str, int], tuple] = {}
+    for target, horizon, trial_id, ts, y_pred in conn.execute(
+            "SELECT run.target, run.horizon, p.trial_id, p.ts, p.y_pred FROM prediction p "
+            "JOIN trial ON trial.trial_id = p.trial_id AND trial.is_best = 1 JOIN run ON run.run_id = trial.run_id "
+            "WHERE p.split = 'live' AND p.ts >= ?", (since,)):
+        now = live.get((target, horizon))
+        if now is None or str(ts)[:10] >= str(now["ts"])[:10]:
+            continue
+        rank = (str(ts)[:10], trial_id == now["trial_id"], str(ts), trial_id, y_pred)
+        if rank > found.get((target, horizon), ("",)):
+            found[(target, horizon)] = rank
+    return {pair: {"date": day, "direction": _CLASS_DIRECTION.get(round(y_pred), "?"), "amplitude": _CLASS_AMPLITUDE.get(round(y_pred), "?"),
+                   "same_model": same} for pair, (day, same, _ts, _trial, y_pred) in found.items()}
+
+
 RELIABILITY_MIN_ROWS = 30
 
 
