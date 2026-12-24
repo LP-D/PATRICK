@@ -1654,6 +1654,8 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .exp-panel h3:first-child { margin-top: 0; }
 .exp-panel h4 { margin: 16px 0 8px; font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
 .exp-params { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; margin: 8px 0 12px; }
+.exp-params > label { min-width: 0; max-width: 100%; }
+.exp-params > label > select { max-width: 100%; }
 .exp-out { min-height: 24px; }
 .exp-check { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 8px; font-size: var(--fs-base); color: var(--text-2); }
 .exp-loading { color: var(--text-3); font-size: var(--fs-sm); }

@@ -74,10 +74,24 @@
             </div>
         </div>
         <button type="button" class="primary" id="eco-load">{{ t('eco_load') }}</button>
+        <button type="button" class="queue-action" id="eco-share">{{ t('eco_share') }}</button>
     </div>
+    <p class="exp-status" id="eco-share-status" role="status" aria-live="polite" data-keep></p>
     <p class="exp-status" id="eco-status" role="status" aria-live="polite" data-keep></p>
     <ul class="exp-warnings" id="eco-warnings" data-keep></ul>
     <div class="exp-out" id="eco-series-out"></div>
+</section>
+
+<section class="card" aria-labelledby="eco-guide-title">
+    <h2 id="eco-guide-title">{{ t('eco_guide_title') }}</h2>
+    <div class="exp-params">
+        <label>{{ t('eco_guide_question') }}
+            <select id="eco-guide" data-minimum='{{ minimum | tojson }}'>
+                <option value="">{{ t('eco_guide_pick') }}</option>
+            </select>
+        </label>
+    </div>
+    <div class="exp-out" id="eco-guide-out"></div>
 </section>
 
 <div class="exp-tabs" role="tablist" aria-label="{{ t('eco_title') }}">
@@ -305,5 +319,6 @@
 </section>
 
 <script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('econometrics_guide.js') }}" defer></script>
 <script src="{{ asset('econometrics.js') }}" defer></script>
 {% endblock %}

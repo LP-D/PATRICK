@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core.lazy import lazy_module
-from patrick.econometrics.sample_size import SeriesTooShort, require
+from patrick.econometrics.sample_size import MINIMUM, SeriesTooShort, require
 from patrick.webapp import econometrics_cache as EC
 from patrick.webapp import forms
 from patrick.webapp.routes import exploration as E
@@ -340,7 +340,8 @@ def register(app: FastAPI, templates, context) -> None:
     def econometrics_page(request: Request):
         ctx = context(request)
         return templates.TemplateResponse(request, "econometrics.html", {**ctx, "catalog": E.catalog(ctx["group_labels"]), "transforms": T.TRANSFORMS,
-                                                                       "models": V.MODELS, "dists": V.DISTS})
+                                                                       "models": V.MODELS, "dists": V.DISTS,
+                                                                       "minimum": {**MINIMUM, "forecast": F.MIN_TRAIN + 11}})
 
     @app.get("/api/econometrics/{study}")
     async def econometrics_study(study: str, request: Request):
