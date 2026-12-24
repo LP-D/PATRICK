@@ -26,6 +26,7 @@ from patrick.features.target import non_flat_mask, spec_for
 from patrick.models import calibration as calibration_lib
 from patrick.models.fit_options import fit_options, native
 from patrick.models.registry import STACK_ALGO, get_classifier
+from patrick.selection.preselect import options_of
 from patrick.selection.registry import select_features
 from patrick.tuning.optuna_runner import safe_resample
 
@@ -128,9 +129,10 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
     sc = RobustScaler()
     X = finite_scaled(sc.fit_transform(finite_features(X_pool_df.values[sel], "export")), "export")
 
+    pre = options_of(config.selection)                  # CO31, OP33 : mêmes options que la sélection des plis
     cols = select_features(config.selection.method, X, y, n_feat, config.features.pool_prefilter,
                             seed=seed, shap_sample=config.selection.shap_sample,
-                            shap_recent=config.validation.method_version >= 2)
+                            shap_recent=config.validation.method_version >= 2, **({"pre": pre} if pre else {}))
     X_n = X[:, cols]
     feat_names = [feature_pool[c] for c in cols]
     options = fit_options(config, horizon, feat_names)

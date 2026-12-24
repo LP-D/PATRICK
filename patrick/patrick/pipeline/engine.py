@@ -131,16 +131,16 @@ from patrick.pipeline.identity import (  # noqa: F401 -- réexport : engine._con
     _fracdiff_levels,
 )
 from patrick.pipeline.leaderboard import Leaderboard
-from patrick.selection import universe_reduction
+from patrick.selection import preselect, universe_reduction
 from patrick.selection._common import RANKING_VERSION
 from patrick.selection.registry import select_features
 from patrick.selection.shap_select import shap_order
 from patrick.selection.stability import feature_selection_stability
+from patrick.tracking import champions, phase_timing_log
 from patrick.tracking import db as trackdb
 from patrick.tracking import history as trackhistory
 from patrick.tracking import holdout_diagnostic as trackholdout
 from patrick.tracking import kpi_summary as trackkpi
-from patrick.tracking import phase_timing_log
 from patrick.tracking import stats as trackstats
 from patrick.tracking.export import export_best_model
 from patrick.tuning.bounds import bounds_note
@@ -963,6 +963,12 @@ class _FoldContext:
                          value=_value_data(cfg, target_series, tr_mask, te_mask, horizon))
 
 
+def _pre(config: RunConfig) -> dict:
+    """`{"pre": ...}` des options de présélection (CO31, OP33), vide pour un run qui n'en utilise pas."""
+    options = preselect.options_of(config.selection)
+    return {"pre": options} if options else {}
+
+
 def _selector_config_hash(config: RunConfig, n_feat: int, seed: int) -> str:
     """S2: only the selector parameters that actually reach `select_features`/
     `shap_rank` -- method, the requested N, `shap_sample`, `pool_prefilter`,
@@ -982,6 +988,7 @@ def _selector_config_hash(config: RunConfig, n_feat: int, seed: int) -> str:
         "pool_prefilter": config.features.pool_prefilter, "seed": seed,
         "ranking": RANKING_VERSION,
         **({"shap_recent": True} if config.validation.method_version >= 2 else {}),
+        **_pre(config),
     }, sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -1018,7 +1025,20 @@ def _remember_shap_order(key: tuple[str, str], order: np.ndarray) -> None:
 
 def _shap_order_args(config: RunConfig, X_tr: np.ndarray, y_tr: np.ndarray, seed: int) -> tuple[tuple, dict]:
     return ((X_tr, y_tr, config.features.pool_prefilter),
-            {"shap_sample": config.selection.shap_sample, "seed": seed, "recent": config.validation.method_version >= 2})
+            {"shap_sample": config.selection.shap_sample, "seed": seed, "recent": config.validation.method_version >= 2, **_pre(config)})
+
+
+_CONSTANT_NOTED: dict[str, None] = {}        # jeux d'entraînement déjà signalés (une ligne de journal par pli, pas par N)
+
+
+def _note_constants(config: RunConfig, X_tr: np.ndarray, data_hash: str) -> None:
+    if data_hash in _CONSTANT_NOTED:
+        return
+    _CONSTANT_NOTED[data_hash] = None
+    while len(_CONSTANT_NOTED) > _SHAP_ORDERS_MAX:
+        _CONSTANT_NOTED.pop(next(iter(_CONSTANT_NOTED)))
+    if note := preselect.constant_note(X_tr, None, config.selection.drop_constant):
+        print(note)
 
 
 def _select(conn, target: str, horizon: int, snapshot_id: str,
@@ -1029,6 +1049,7 @@ def _select(conn, target: str, horizon: int, snapshot_id: str,
     cached = trackdb.get_cached_selection(conn, target, horizon, snapshot_id, data_hash, selector_hash)
     if cached is not None:
         return cached
+    _note_constants(config, X_tr, data_hash)
     if config.selection.method == "shap":
         key = _shap_order_key(config, seed, data_hash)
         order = _SHAP_ORDERS.get(key)
@@ -1041,7 +1062,7 @@ def _select(conn, target: str, horizon: int, snapshot_id: str,
         cols = [int(c) for c in select_features(config.selection.method, X_tr, y_tr, n_feat,
                                                  config.features.pool_prefilter, seed=seed,
                                                  shap_sample=config.selection.shap_sample,
-                                                 shap_recent=config.validation.method_version >= 2)]
+                                                 shap_recent=config.validation.method_version >= 2, **_pre(config))]
     trackdb.save_cached_selection(conn, target, horizon, snapshot_id, data_hash, selector_hash, cols)
     return cols
 
@@ -1065,6 +1086,7 @@ def _select_batch(conn, target: str, horizon: int, snapshot_id: str, config: Run
             found[key] = cached
         elif all(keys[j] != key for j in todo):
             todo.append(i)
+            _note_constants(config, items[i][0], key[0])
     if config.selection.method == "shap":
         # Un classement complet par jeu d'entraînement distinct (et pas par N), calculé dans les processus ; chaque N en est le début.
         order_keys = [_shap_order_key(config, seed, keys[i][0]) for i in todo]
@@ -1078,7 +1100,7 @@ def _select_batch(conn, target: str, horizon: int, snapshot_id: str, config: Run
         tasks = [("select_features", (config.selection.method, items[i][0], items[i][1], items[i][2],
                                     config.features.pool_prefilter),
                   {"seed": seed, "shap_sample": config.selection.shap_sample,
-                   "shap_recent": config.validation.method_version >= 2}) for i in todo]
+                   "shap_recent": config.validation.method_version >= 2, **_pre(config)}) for i in todo]
         computed = [[int(c) for c in cols] for cols in parallel.run_ordered(tasks, jobs)]
     for i, cols in zip(todo, computed, strict=True):
         trackdb.save_cached_selection(conn, target, horizon, snapshot_id, keys[i][0], keys[i][1], cols)
@@ -2377,6 +2399,16 @@ def _without_stack(board: Leaderboard) -> Leaderboard:
     return out
 
 
+def _champion_params(st: _RunState, horizon: int, algo: str) -> dict | None:
+    """OP31 : réglages du champion de (cible, horizon) s'il est du même algorithme. Ils ont été choisis sur l'entraînement du champion, mais il
+    a gagné son duel sur un contrôle final qui peut recouvrir celui de ce run : le léger avantage que cela donne ne se voit pas ici."""
+    champion = champions.current(st.conn, st.config.objective.run_label(), horizon, exclude_run_ids=list(st.run_ids.values()))
+    trial = champions.best_trial(st.conn, champion["run_id"]) if champion else None
+    if trial is None or trial["algo"] != algo or not trial["params_json"]:
+        return None
+    return _parse_params(trial["params_json"])
+
+
 def _tune_inputs(st: _RunState, cfg: dict, optuna_storage_path: str) -> dict | None:
     """Ce que l'étude Optuna d'une config reçoit (lu dans le parent : préparation du pli, sélection, nom d'étude) ; None si le
     dernier pli est trop court."""
@@ -2391,6 +2423,8 @@ def _tune_inputs(st: _RunState, cfg: dict, optuna_storage_path: str) -> dict | N
     options = fit_options(config, horizon, _names_of(fd, st.feature_pool, cols))
     return {
         **({"fixed_params": options} if options else {}),
+        **({"patience": config.tuning.patience} if config.tuning.patience else {}),
+        **({"start_params": _champion_params(st, horizon, algo)} if config.tuning.warm_start else {}),
         "X": fd.X_tr[:, cols], "y": fd.y_tr, "algo": algo, "sampler_name": sampler_name, "n_trials": config.tuning.n_trials,
         "r": fd.value.r_tr if fd.value is not None else None,
         "cv_splits": config.tuning.cv_splits, "seed": st.seed, "storage_path": optuna_storage_path,

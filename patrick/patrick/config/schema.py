@@ -344,6 +344,17 @@ class SelectionConfig(BaseModel):
     # Objectif « valeur exacte » : `IC` (corrélation de rang entre rendement prédit et réalisé, défaut) ou `R2_oos` (part de l'erreur
     # quadratique gagnée sur la prévision « rendement nul ») ; un critère de direction y est remplacé par `IC` (`engine._criterion`).
     criterion: Literal["F1_dir", "AUC_dir", "IC", "R2_oos"] = "AUC_dir"
+    # CO31 et OP33 (`selection/preselect.py`) : faux = sélection d'avant, absents du JSON et du hachage.
+    drop_constant: bool = False
+    correlation_prefilter: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_inactive(self, handler):
+        data = handler(self)
+        for name in ("drop_constant", "correlation_prefilter"):
+            if isinstance(data, dict) and not data.get(name):
+                data.pop(name, None)
+        return data
 
 
 class SamplerConfig(BaseModel):
@@ -466,6 +477,10 @@ class TuningConfig(BaseModel):
     cv_splits: int = D.DEFAULT_TUNING_CV_SPLITS
     # A37 (200 idées) : élagage des essais, « median » (défaut, hors du hachage : tout run d'avant le champ) ou « hyperband ».
     pruner: str = D.DEFAULT_TUNING_PRUNER
+    # OP30 : l'étude s'arrête après N essais sans gain. OP31 : elle commence par les réglages du champion (même algorithme). 0 et faux = réglage
+    # d'avant, absents du JSON et du hachage.
+    patience: int = Field(0, ge=0, le=1000)
+    warm_start: bool = False
     # True (default) = select `top_k` independently for each horizon. Since
     # scores across horizons are not directly comparable, this guarantees each
     # horizon gets its own tuning budget. `top_k=1` tunes only its best scan
@@ -487,6 +502,14 @@ class TuningConfig(BaseModel):
     optuna_bounds: dict[str, dict[str, list[float]]] = Field(
         default_factory=lambda: {a: dict(p) for a, p in D.DEFAULT_OPTUNA_BOUNDS.items()}
     )
+
+    @model_serializer(mode="wrap")
+    def _omit_inactive(self, handler):
+        data = handler(self)
+        for name in ("patience", "warm_start"):
+            if isinstance(data, dict) and not data.get(name):
+                data.pop(name, None)
+        return data
 
     @model_validator(mode="after")
     def _known_pruner(self) -> TuningConfig:
