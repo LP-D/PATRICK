@@ -130,7 +130,6 @@ def _avg_metric(conn: sqlite3.Connection, trial_id: int, splits: tuple[str, ...]
 # Display order of the fold-level metrics: the metric panel first (ADR 0023: AUC_dir, Brier_up, MCC_4cls, Acc_dir_p), then the rest by family.
 METRIC_ORDER = (*metric_panel.PANEL_KEYS, "F1_dir_p", "ECE_up", "ECE_up_q", "RPS_4cls", "LogLoss_4cls", "AUC_ovr_4cls", "BalAcc_4cls", "Acc_dir", "F1_dir", "F1_4cls",
                 "F1_DOWN_FORT", "F1_UP_FORT")
-N_HEADLINE = len(metric_panel.PANEL_KEYS)
 SPLIT_ORDER = ("test", "test_path", "holdout", "valid")
 
 

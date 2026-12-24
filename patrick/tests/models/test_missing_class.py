@@ -64,3 +64,18 @@ def test_align_proba_places_each_column_on_its_class():
     assert align_proba(None, [0, 1]) is None
     full = np.array([[0.1, 0.2, 0.3, 0.4]])
     assert align_proba(full, [0, 1, 2, 3]).tolist() == full.tolist()
+
+
+@pytest.mark.parametrize("options", [{}, {"cost_loss": 1.0}])
+@pytest.mark.parametrize("labels", [[0, 3], [0, 1], [1, 2]])
+def test_xgboost_trains_on_two_classes_only(labels, options):
+    """Un pli à deux classes : XGBoost ne transmettait pas leur nombre et refusait l'ajustement."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(400, 5))
+    y = np.array(labels)[(X[:, 0] > 0).astype(int)]
+    clf = get_classifier("XGBoost", seed=0, options=options, n_estimators=20) if options else get_classifier("XGBoost", seed=0, n_estimators=20)
+    clf.fit(X, y)
+    proba, pred = clf.predict_proba(X), clf.predict(X)
+    assert list(clf.classes_) == labels and proba.shape == (400, 2) and np.allclose(proba.sum(axis=1), 1.0)
+    assert pred.shape == (400,) and (pred == y).mean() > 0.95
+    assert (pred == np.array(labels)[proba.argmax(axis=1)]).all()

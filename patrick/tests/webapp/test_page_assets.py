@@ -15,8 +15,6 @@ from patrick.webapp.i18n import core as i18n
 
 WEBAPP = Path(web.__file__).resolve().parent
 TEMPLATES, STATIC = WEBAPP / "templates", WEBAPP / "static"
-# Gabarits qu'une autre branche modifie au 23/12/2026 : leurs scripts gardent l'ancienne forme, à passer en `defer` ensuite.
-STILL_BLOCKING = {"simulate.html", "donnees.html"}
 PAGES = ["/", "/runs", "/runs?vue=analyses", "/predictions", "/fonds", "/simulate", "/risque", "/donnees", "/ml", "/dl", "/rl", "/news", "/resultats",
          "/exploration", "/econometrie", "/garde-fous", "/connaissances/dictionnaire", "/reglages", "/commodities", "/targets/AAPL", "/a-faire/failures"]
 
@@ -60,7 +58,7 @@ def test_dependencies_run_before_the_scripts_that_use_them(client, url):
 def test_no_page_script_blocks_the_display():
     blocking = {p.name for p in TEMPLATES.glob("*.html") if p.name != "base_v2.html"
                 and re.search(r'<script src="[^"]+"></script>', p.read_text(encoding="utf-8"))}
-    assert blocking <= STILL_BLOCKING
+    assert not blocking
 
 
 def test_a_blocking_script_gets_its_dependencies_first_and_blocking_too(client):
