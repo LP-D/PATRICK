@@ -78,6 +78,18 @@ def test_the_champion_page_lists_its_rivals_with_a_holm_correction(seeded):
         assert r["p_holm"] >= r["p_value"]
 
 
+def test_the_final_check_crps_comes_from_the_run_itself(tmp_path, monkeypatch):
+    registry.clear_cache()
+    conn, info = seed_run(tmp_path, monkeypatch, live=0, horizon=1)
+    assert build(conn, info["run_id"])["crps_holdout"] == {"available": False}         # run d'avant : rien n'a été gardé
+    trackdb.add_fold_metrics(conn, info["trial_id"], 0, "holdout", {"CRPS": 0.004, "CRPS_ref": 0.005})
+    registry.clear_cache()
+    out = build(conn, info["run_id"])["crps_holdout"]
+    assert out["available"] and out["skill"] == pytest.approx(0.2)
+    registry.clear_cache()
+    conn.close()
+
+
 def test_live_crps_waits_for_fifteen_blocks_then_compares_with_history(tmp_path, monkeypatch):
     registry.clear_cache()
     conn, info = seed_run(tmp_path, monkeypatch, live=0, horizon=1)

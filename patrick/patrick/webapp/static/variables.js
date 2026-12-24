@@ -25,15 +25,15 @@
         PK.clear(document.getElementById("av-fam")).appendChild(hbars(d.families.map(function (f) { return { label: T("ra_fam_" + f.family), value: f.share, color: famCol[f.family] }; }), function (v) { return pct(v, 0); }));
     }
     function series(d) {
-        PK.clear(document.getElementById("av-series")).appendChild(PK.table([T("av_c_series"), T("av_c_runs"), T("av_c_nfeat"), T("av_c_weight")],
-            d.series.map(function (s) { return [{ cell: s.series, cls: "pk-mono" }, int(s.runs), int(s.features), num(s.weight, 1)]; }), { num: [1, 2, 3] }));
+        PK.clear(document.getElementById("av-series")).appendChild(titled(T("av_s_series_caption"), PK.table([T("av_c_series"), T("av_c_runs"), T("av_c_nfeat"), T("av_c_weight")],
+            d.series.map(function (s) { return [{ cell: s.series, cls: "pk-mono" }, int(s.runs), int(s.features), num(s.weight, 1)]; }), { num: [1, 2, 3] })));
     }
     function matrix(d) {
         var m = d.matrix, host = PK.clear(document.getElementById("av-matrix"));
-        host.appendChild(PK.heat(m.rows.map(function (r) { return PK.inst(r.target); }), m.families.map(function (f) { return T("ra_fam_" + f); }), function (r, c) {
+        host.appendChild(titled(T("av_s_matrix"), PK.heat(m.rows.map(function (r) { return PK.inst(r.target); }), m.families.map(function (f) { return T("ra_fam_" + f); }), function (r, c) {
             var v = m.rows[r].shares[m.families[c]] || 0;
             return { text: v >= 0.005 ? pct(v, 0) : "", intensity: Math.min(1, v * 2.5), base: "var(--brand)", href: "/targets/" + encodeURIComponent(m.rows[r].target) };
-        }, { corner: T("av_m_corner") }));
+        }, { corner: T("av_m_corner") })));
         host.appendChild(PK.note(T("av_m_hint")));
     }
 
@@ -67,7 +67,7 @@
             return th;
         }));
         var tbody = h("tbody", {}, slice.map(function (r) { return h("tr", {}, COLS.map(function (c) { var td = h("td", { class: c.num ? "num pk-mono" : "" }), v = c.cell(r); if (v && v.nodeType) td.appendChild(v); else td.textContent = v; return td; })); }));
-        PK.clear(host).appendChild(h("div", { class: "table-scroll" }, [h("table", { class: "data-table ra-sortable" }, [h("thead", {}, [thead]), tbody])]));
+        PK.clear(host).appendChild(h("div", { class: "table-scroll" }, [h("table", { class: "data-table ra-sortable" }, [h("caption", { class: "visually-hidden", text: T("av_s_list") }), h("thead", {}, [thead]), tbody])]));
         host.appendChild(PK.info(T("av_rows", { n: int(rows.length), total: int(st.rows.length) })));
         var pager = PK.clear(document.getElementById("av-pager"));
         if (pages > 1) {
@@ -77,6 +77,25 @@
             pager.appendChild(prev); pager.appendChild(h("span", { class: "pk-mono", text: (st.page + 1) + " / " + pages })); pager.appendChild(next);
         }
     }
+    /* Tableau du kit avec un titre lu par les lecteurs d'écran. */
+    function titled(title, wrapper, visible) {
+        wrapper.querySelector("table").prepend(h("caption", { class: visible ? "xchg-caption" : "visually-hidden", text: title }));
+        return wrapper;
+    }
+    function short(v) { return Math.abs(v) >= 1000 ? num(v, 0) : (Math.abs(v) >= 10 ? num(v, 2) : num(v, 4)); }
+    function card(c) {
+        var box = h("div", { });
+        box.appendChild(titled(T("av_card_def"), PK.table([T("av_card_member"), T("av_card_formula"), T("av_card_source"), T("av_card_delay")], c.parts.map(function (p) {
+            return [{ cell: PK.inst(p.series) }, T("av_f_" + p.formula, { w: p.window }), p.source.kind === "fred" ? T("av_src_fred", { id: p.source.id }) : T("av_src_market"),
+                p.source.kind === "fred" ? T("av_delay_bars", { n: p.source.delay }) : T("av_delay_close")];
+        })), true));
+        if (c.operator) box.appendChild(PK.info(T("av_op_" + c.operator)));
+        if (!c.values) { box.appendChild(PK.info(T("av_card_novalues"))); return box; }
+        box.appendChild(titled(T("av_card_values", { t: PK.inst(c.values.target) }), PK.table([T("av_card_date"), T("av_card_value")],
+            c.values.last.map(function (v) { return [v.date, short(v.value)]; }), { num: [1] }), true));
+        box.appendChild(PK.info(T("av_card_range", { m: short(c.values.median), a: short(c.values.low), b: short(c.values.high) })));
+        return box;
+    }
     function detail(feature) {
         var host = PK.clear(document.getElementById("av-detail"));
         host.appendChild(h("div", { class: "ra-skeleton" }, [h("div", { class: "skeleton-line", style: { width: "60%" } })]));
@@ -84,8 +103,9 @@
             PK.clear(host);
             host.appendChild(h("h3", { class: "pk-mono", text: d.feature }));
             host.appendChild(h("div", { class: "ra-chips" }, [PK.chip(T("ra_fam_" + d.family)), PK.chip(T("av_c_series") + " : " + PK.inst(d.series)), PK.chip(T("av_d_runs", { n: int(d.n_runs), t: int(d.targets.length) }))]));
-            host.appendChild(PK.table([T("ah_c_name"), T("ah_c_target"), T("ah_c_horizon"), T("ah_c_algo"), T("ah_c_nfeat"), T("av_c_freq"), T("pm_AUC_dir"), T("pm_Brier_up")],
-                d.runs.map(function (r) { return [{ cell: h("a", { href: "/runs/" + encodeURIComponent(r.run_id) + "/analyse", text: r.run_id }) }, PK.inst(r.target), r.horizon, r.algo || "—", r.n_features === null ? "—" : r.n_features, pct(r.freq, 0), isNum(r.auc_dir) ? num(r.auc_dir, 3) : "—", isNum(r.brier) ? num(r.brier, 3) : "—"]; }), { num: [2, 4, 5, 6, 7] }));
+            host.appendChild(card(d.card));
+            host.appendChild(titled(T("av_card_runs", { f: d.feature }), PK.table([T("ah_c_name"), T("ah_c_target"), T("ah_c_horizon"), T("ah_c_algo"), T("ah_c_nfeat"), T("av_c_freq"), T("pm_AUC_dir"), T("pm_Brier_up")],
+                d.runs.map(function (r) { return [{ cell: h("a", { href: "/runs/" + encodeURIComponent(r.run_id) + "/analyse", text: r.run_id }) }, PK.inst(r.target), r.horizon, r.algo || "—", r.n_features === null ? "—" : r.n_features, pct(r.freq, 0), isNum(r.auc_dir) ? num(r.auc_dir, 3) : "—", isNum(r.brier) ? num(r.brier, 3) : "—"]; }), { num: [2, 4, 5, 6, 7] })));
             host.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
             host.scrollIntoView({ block: "nearest" });
         }).catch(function (e) { PK.clear(host).appendChild(PK.empty(T("ra_error") + " " + e.message)); });

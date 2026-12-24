@@ -11,10 +11,11 @@ import sqlite3
 
 import numpy as np
 
+from patrick.analysis import feature_card
 from patrick.analysis import stats_core as sc
 from patrick.analysis.sec_meta import feature_family
 
-_CUT = re.compile(r"(_ret_\d|_zscore_\d|_vs_ma\d|_ma\d|_vol_\d|_rv_\d|_lag\d|_rsi|_hurst|_semivar|_heston|_egarch|_kalman|_garch|_macd|_atr|_skew|_kurt|_roc|_stoch|_bb_|_acf|_entropy|__)")
+_CUT = re.compile(r"(_ret_\d|_zscore_\d|_vs_ma\d|_ma\d|_vol_\d|_rv_\d|_lag\d|_rsi|_hurst|_semivar|_heston|_egarch|_kalman|_garch|_macd|_atr|_skew|_kurt|_roc|_stoch|_bb_|_acf|_entropy|_mx_|__)")
 TOP_FEATURES = 400
 
 
@@ -96,5 +97,6 @@ def feature_detail(conn: sqlite3.Connection, feature: str, limit: int = 120) -> 
     items = [{"run_id": rid, "target": runs[rid][0], "horizon": runs[rid][1], "freq": freq, "algo": (meta.get(rid) or (None,) * 4)[0],
               "n_features": (meta.get(rid) or (None,) * 4)[1], "auc_dir": (meta.get(rid) or (None,) * 4)[2],
               "brier": (meta.get(rid) or (None,) * 4)[3]} for rid, freq in rows if rid in runs][:limit]
-    return sc.jsonable({"feature": feature, "family": feature_family(feature), "series": base_series(feature), "runs": items,
+    targets = list(dict.fromkeys(i["target"] for i in items))
+    return sc.jsonable({"feature": feature, "card": feature_card.card(feature, targets), "family": feature_family(feature), "series": base_series(feature), "runs": items,
                         "n_runs": sum(1 for r in rows if r[0] in runs), "targets": sorted({i["target"] for i in items})})

@@ -41,9 +41,10 @@ _FAMILIES: list[tuple[str, re.Pattern]] = [
     ("long_cycle", re.compile(r"^lc_\w+$")),
     ("spike", re.compile(r"^(hurst\w*|semivar\w*|skew\w*|kurt\w*|jump\w*|spike\w*)$")),
     ("technical", re.compile(r"^(ret_\w+|zscore_\w+|rsi_\w+|macd\w*|bb_\w+|vs_ma\w*|ma_\w+|vol_\w+|pk_\w+|gk_\w+|rs_\w+|yz_\w+|roc_\w+|atr_\w+)$")),
+    ("optional", re.compile(r"^mx_\w+$")),              # familles sur option (QT26 à QT33)
     ("macro", re.compile(r"^(lag\d+|level|chg\w*|yoy\w*|mom\w*|diff\w*)$")),
 ]
-FAMILY_ORDER = ("technical", "volatility_model", "long_cycle", "spike", "macro", "interaction", "other")
+FAMILY_ORDER = ("technical", "volatility_model", "long_cycle", "spike", "optional", "macro", "interaction", "other")
 
 
 def artifact_roots() -> list[Path]:

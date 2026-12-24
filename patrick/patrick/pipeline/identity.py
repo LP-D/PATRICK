@@ -68,6 +68,9 @@ def _features_payload(config: RunConfig) -> dict:
     )
     if set(config.features.vol_models) & set(kalman_variants.MODELS):
         extra["kalman_code"] = kalman_variants.CODE_HASH
+    from patrick.features import optional_families
+    if optional_families.chosen(config.features.families):
+        extra["optional_families_code"] = optional_families.CODE_HASH
     return {"features": features,
             "fred": sorted(config.universe.fred_series), "target": config.objective.target_symbol,
             **({"raw_level": "fracdiff"} if _fracdiff_levels(config) else {}), **extra}

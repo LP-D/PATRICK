@@ -949,6 +949,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "an_families_hint": _s("Part de chaque famille parmi les features retenues.", "Share of each family among the features kept."),
     "an_fam_technical": _s("Technique", "Technical"), "an_fam_volatility_model": _s("Modèles de volatilité", "Volatility models"),
     "an_fam_long_cycle": _s("Cycle long", "Long cycle"), "an_fam_spike": _s("Chocs / sauts", "Spikes / jumps"),
+    "an_fam_optional": _s("Familles sur option", "Optional families"),
     "an_fam_macro": _s("Macro / niveau", "Macro / level"), "an_fam_interaction": _s("Interaction (croisement)", "Interaction (crossing)"),
     "an_fam_other": _s("Autre", "Other"),
     "an_model_list": _s("Tous les modèles finaux", "All final models"),

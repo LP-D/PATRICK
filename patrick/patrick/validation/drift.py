@@ -234,3 +234,58 @@ def adwin_test(hits: Sequence[int], delta: float = ADWIN_DELTA, min_side: int = 
                        rate_after=round(float(m1[k]), 4))
             break
     return out
+
+
+# ------------------------------------------------------------------------------------------------------- validation adverse (QT38)
+ADVERSARIAL_BLOCKS = 4                 # chaque côté est coupé en blocs de dates consécutives : des lignes voisines ne sont pas des témoins
+ADVERSARIAL_REFERENCE = 3              # la référence couvre trois fois la fenêtre récente
+ADVERSARIAL_MIN_NULL = 10
+ADVERSARIAL_MAX_NULL = 40
+
+
+def _separation(X: np.ndarray, is_recent: np.ndarray, blocks: np.ndarray, seed: int) -> tuple[float, np.ndarray]:
+    """AUC hors échantillon d'un petit modèle qui devine si une ligne est récente, et l'importance qu'il donne à chaque variable."""
+    from lightgbm import LGBMClassifier
+    from sklearn.metrics import roc_auc_score
+
+    score, importance = np.zeros(len(X)), np.zeros(X.shape[1])
+    for b in range(ADVERSARIAL_BLOCKS):
+        out = blocks == b
+        model = LGBMClassifier(n_estimators=30, max_depth=3, num_leaves=7, learning_rate=0.1, min_child_samples=5, class_weight="balanced",
+                               importance_type="gain", random_state=seed, n_jobs=1, verbose=-1)
+        model.fit(X[~out], is_recent[~out])
+        score[out] = model.predict_proba(X[out])[:, 1]
+        importance += model.feature_importances_
+    aucs = [roc_auc_score(is_recent[blocks == b], score[blocks == b]) for b in range(ADVERSARIAL_BLOCKS)]
+    return float(np.mean(aucs)), importance / max(importance.sum(), 1e-12)
+
+
+def adversarial_validation(X: np.ndarray, window: int, names: Sequence[str] | None = None, alpha: float = 0.05, seed: int = 0,
+                           top: int = 5) -> dict | None:
+    """Un modèle sait-il distinguer les `window` dernières lignes des précédentes ? Le PSI lit une variable à la fois ; celui-ci voit aussi un
+    changement qui ne se lit que dans leur combinaison. `X` : variables du modèle, dans l'ordre des dates.
+
+    Des variables persistantes rendent TOUTE période reconnaissable : une AUC de 0,9 ne prouve rien. Elle est donc comparée à celles de fenêtres
+    passées de même longueur, chacune contre ce qui la précède. `p_value` = part (corrigée) de ces fenêtres au moins aussi reconnaissables ;
+    `shifted` quand elle ne dépasse pas `alpha`. Avec moins de 19 fenêtres passées, 5 % est hors d'atteinte : `shifted` reste faux.
+
+    None quand l'historique est trop court. INFORMATIF : un décalage des variables n'est pas une perte de précision."""
+    X = np.asarray(X, dtype=float)
+    span = window * (1 + ADVERSARIAL_REFERENCE)
+    # fenêtres passées sans recouvrement avec la fenêtre récente ni entre elles
+    ends = [len(X) - window * k for k in range(1, ADVERSARIAL_MAX_NULL + 1) if len(X) - window * k >= span]
+    if window < 5 * ADVERSARIAL_BLOCKS or len(X) < span or len(ends) < ADVERSARIAL_MIN_NULL:
+        return None
+    reference = window * ADVERSARIAL_REFERENCE
+    is_recent = np.r_[np.zeros(reference), np.ones(window)].astype(int)
+    blocks = np.r_[np.arange(reference) * ADVERSARIAL_BLOCKS // reference, np.arange(window) * ADVERSARIAL_BLOCKS // window]
+
+    def at(end: int) -> tuple[float, np.ndarray]:
+        return _separation(X[end - span:end], is_recent, blocks, seed)
+
+    auc, importance = at(len(X))
+    null = np.array([at(end)[0] for end in ends])
+    p_value = float((1 + (null >= auc).sum()) / (1 + len(null)))
+    order = np.argsort(-importance, kind="stable")[:top]
+    return {"auc": auc, "usual_auc": float(np.median(null)), "p_value": p_value, "shifted": p_value <= alpha, "n_past_windows": len(null),
+            "top": [{"feature": names[i] if names is not None else int(i), "share": float(importance[i])} for i in order if importance[i] > 0]}

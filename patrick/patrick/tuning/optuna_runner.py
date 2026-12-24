@@ -22,6 +22,8 @@ from patrick.config import defaults as D
 from patrick.models.registry import get_classifier
 from patrick.models.samplers import get_sampler
 from patrick.pipeline import pause
+from patrick.tuning import patience as patience_lib
+from patrick.tuning.bounds import search_space
 from patrick.validation.metrics import metrics
 
 logger = logging.getLogger(__name__)
@@ -153,7 +155,8 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
                  embargo_bars: int | None = None, purge: bool = False,
                  embargo_enabled: bool = True, registry=None, criterion: str = "F1_dir",
                  r: np.ndarray | None = None, metric_digits: int | None = 4, pruner: str = "median",
-                 storage_timeout_s: float | None = None) -> tuple[dict, float]:
+                 storage_timeout_s: float | None = None, fixed_params: dict | None = None,
+                 patience: int = 0, start_params: dict | None = None) -> tuple[dict, float]:
     """`storage_path`/`study_name` (Phase 3.2, `patrick resume`): persists
     the study in a dedicated SQLite file (`optuna.db`, never `patrick.db` —
     Optuna's internal schema changes between versions, must not be coupled
@@ -181,8 +184,18 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
     `criterion` : `F1_dir` (défaut, le comportement d'avant) ou `AUC_dir` -- l'AUC de P(hausse) contre la direction réelle sur le bloc de
     validation (`validation/direction.py`), sans seuil ; un bloc à une seule direction vaut 0,5 (neutre).
 
-    `metric_digits` (A11) : décimales des mesures notées (4 : règle de tout run enregistré ; `None` : aucun arrondi, run neuf)."""
+    `metric_digits` (A11) : décimales des mesures notées (4 : règle de tout run enregistré ; `None` : aucun arrondi, run neuf).
+
+    `fixed_params` : arguments du modèle communs à tous les essais (options d'ajustement du run, `models/fit_options.py`) ; jamais dans
+    les paramètres rendus.
+
+    `patience` (OP30) : l'étude s'arrête après ce nombre d'essais finis sans gain (0 = jamais) ; relu à la reprise. `start_params` (OP31) :
+    réglages essayés en premier dans une étude vide (ceux du champion), sans changer le nombre d'essais."""
+    fixed = fixed_params or {}
     callbacks = [registry] if registry is not None else None
+    if patience:
+        callbacks = [*(callbacks or []), patience_lib.stopper(patience)]
+    first = patience_lib.starting_point(algo, start_params, {k: (lo, hi) for k, (lo, hi, _s) in search_space(algo, bounds).items()})
     gap = inner_cv_gap(horizon, embargo_bars, purge, embargo_enabled)
     n_splits = feasible_inner_splits(len(X), cv_splits, gap)
 
@@ -198,7 +211,7 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
                 # Objectif « valeur exacte » : régresseur nu (la distribution des erreurs ne change pas le classement), noté sur
                 # l'IC ou le R² hors échantillon du bloc de validation.
                 from patrick.models import value as value_lib
-                reg = value_lib.get_regressor(algo, seed=seed, **params)
+                reg = value_lib.get_regressor(algo, seed=seed, **fixed, **params)
                 reg.fit(X_tr, r[tr_idx])
                 vm = value_lib.value_metrics(r[va_idx], np.asarray(reg.predict(X_va)).ravel())
                 key = criterion if criterion in ("IC", "R2_oos") else "IC"
@@ -208,7 +221,7 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
                     raise optuna.TrialPruned()
                 continue
             Xr, yr = safe_resample(sampler_name, seed, X_tr, y_tr)
-            clf = get_classifier(algo, seed=seed, **params)
+            clf = get_classifier(algo, seed=seed, **fixed, **params)
             clf.fit(Xr, yr)
             if criterion == "AUC_dir":
                 scores.append(_direction_auc(clf, X_va, y_va, metric_digits))
@@ -241,10 +254,14 @@ def tune_config(X: np.ndarray, y: np.ndarray, algo: str, sampler_name: str,
         for number in stale:
             study.tell(number, state=optuna.trial.TrialState.FAIL)
         n_remaining = max(n_trials - (len(study.trials) - len(stale)), 0)
-        if n_remaining:
+        if first and not study.trials:
+            study.enqueue_trial(first)
+        if n_remaining and not patience_lib.exhausted(study, patience):
             study.optimize(objective, n_trials=n_remaining, show_progress_bar=False, callbacks=callbacks)
     else:
         study = optuna.create_study(direction="maximize", sampler=sampler, pruner=pruner_obj)
+        if first:
+            study.enqueue_trial(first)
         study.optimize(objective, n_trials=n_trials, show_progress_bar=False, callbacks=callbacks)
     return study.best_params, study.best_value
 

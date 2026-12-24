@@ -14,7 +14,12 @@ SELECTION_METHODS = ("shap", "rfe", "lasso", "mda_cluster", "knockoff")      # I
 
 def select_features(method: str, X_tr: np.ndarray, y_tr: np.ndarray, top_n: int,
                      prefilter: int, seed: int = 42, shap_sample: int = 500,
-                     shap_recent: bool = False) -> list[int]:
+                     shap_recent: bool = False, pre: dict | None = None) -> list[int]:
+    if pre:
+        from patrick.selection.preselect import kept_columns
+        first = kept_columns(X_tr, y_tr, prefilter, **pre)
+        chosen = select_features(method, X_tr[:, first], y_tr, top_n, prefilter, seed=seed, shap_sample=shap_sample, shap_recent=shap_recent)
+        return [int(first[c]) for c in chosen]
     if method == "shap":
         return shap_rank(X_tr, y_tr, [], top_n, prefilter, shap_sample=shap_sample, seed=seed, recent=shap_recent)
     if method == "rfe":
