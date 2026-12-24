@@ -889,7 +889,7 @@ def _read_after_close(conn: sqlite3.Connection, symbol: str, day: pd.Timestamp, 
 
 
 def _settled_session(conn: sqlite3.Connection, req: dict, orders: list[dict], today: dt.date, *, opened: str | None = None,
-                     sessions: int = 1) -> str | None:
+                     sessions: int = 1, refresh: bool = True) -> str | None:
     """Séance (AAAA-MM-JJ) où s'exécute un ordre automatique, ou `None` : il attend le cycle suivant (ADR 0051).
 
     C'est la première barre du titre à partir du jour demandé (`req["date"]`), jamais après `today`. Pour une fermeture (`opened` : séance
@@ -899,14 +899,17 @@ def _settled_session(conn: sqlite3.Connection, req: dict, orders: list[dict], to
     la dernière seulement si elle a été lue après la fin de sa séance (`_read_after_close`). Sinon `None` : le cycle de la nuit passait
     l'ordre au dernier cours connu, celui de la veille (vente au cours de l'achat, achat au cours du jour du signal que le modèle venait de
     lire). Une série arrêtée depuis plus de `service.MAX_STALE_DAYS`, ou introuvable, rend le jour demandé : `place_order` refuse alors
-    avec son motif au lieu d'une attente sans fin."""
+    avec son motif au lieu d'une attente sans fin. `refresh=False` : cotations stockées seulement, sans réseau (recalage de l'historique,
+    `resettle`)."""
     fallback = req["date"] if opened is None else max(req["date"], (pd.Timestamp(opened) + pd.Timedelta(days=1)).date().isoformat())
     symbol = service.order_symbol(req, orders)
     since = (pd.Timestamp(min(req["date"], opened or req["date"])) - pd.Timedelta(days=14)).date().isoformat()
-    bars = prices.ensure_bars(conn, symbol, since=since) if symbol else None
-    if bars is None or bars.df is None or bars.df.empty:
+    if not symbol:
         return fallback
-    stored = bars.df.index
+    df = prices.ensure_bars(conn, symbol, since=since).df if refresh else prices.load_bars(conn, symbol, since)
+    if df is None or df.empty:
+        return fallback
+    stored = df.index
     known = stored[stored <= pd.Timestamp(today)]
     eligible = known[known >= pd.Timestamp(req["date"])]
     if opened is not None:

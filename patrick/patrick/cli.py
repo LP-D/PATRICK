@@ -2082,6 +2082,60 @@ def fund_repair_cmd(
         conn.close()
 
 
+@fund_app.command(name="resettle")
+def fund_resettle_cmd(
+    strategy: str = typer.Option(None, "--strategy", help="Identifiant de la stratégie (str_...)"),
+    category: str = typer.Option(None, "--category", help="real (reproductibles), quant, ou rien : toutes"),
+    apply: bool = typer.Option(False, "--apply", help="Écrit le recalage (sans : aperçu seul, rien n'est modifié)"),
+    today: str = typer.Option(None, "--today", help="Date AAAA-MM-JJ (défaut : aujourd'hui)"),
+) -> None:
+    """Recale les ordres automatiques passés trop tôt (ADR 0051) sur la séance où le cycle corrigé les exécute, puis rejoue chaque
+    fonds. Aperçu par défaut ; `--apply` : sauvegarde JSON de chaque fonds modifié puis écriture, sous le verrou du cycle, et seulement
+    sur le PC qui pilote les fonds. À lancer après la mise à jour de PATRICK : l'ancien cycle repasserait au mauvais cours les ordres
+    retirés (séance pas encore close)."""
+    from patrick.fund import resettle
+    from patrick.fund import service as fund_service
+    from patrick.fund import store as fund_store
+
+    if category not in (None, "real", "quant"):
+        raise typer.BadParameter("--category : real ou quant")
+    day = fund_service._today(_fund_day(today))
+    conn = trackdb.connect()
+    try:
+        ids = [strategy] if strategy else [s["strategy_id"] for s in fund_store.list_strategies(conn)
+                                           if category is None or s.get("category") == category]
+        totals = {"updates": 0, "deletions": 0, "before": 0.0, "after": 0.0, "same_before": 0, "same_after": 0, "funds": 0}
+        stats: dict[str, int] = {}
+        for sid in ids:
+            try:
+                out = resettle.resettle(conn, sid, day, apply=apply)
+            except fund_store.FundError as exc:
+                typer.echo(f"{sid} : refusé ({exc})")
+                if "ne pilote pas" in str(exc):
+                    raise typer.Exit(1) from exc
+                continue
+            b, a = out["before"], out["after"]
+            typer.echo(f"{out['name'][:40]:40s} {len(out['updates']):4d} recalé(s) {len(out['deletions']):3d} retiré(s)  "
+                       f"P&L {b['pnl']:+12.2f} -> {a['pnl']:+12.2f}  même séance {b['same_session']} -> {a['same_session']}  "
+                       f"violations {b['violations']} -> {a['violations']}" + (f"  sauvegarde {out['backup']}" if out.get("backup") else ""))
+            totals["updates"] += len(out["updates"])
+            totals["deletions"] += len(out["deletions"])
+            totals["before"] += b["pnl"]
+            totals["after"] += a["pnl"]
+            totals["same_before"] += b["same_session"]
+            totals["same_after"] += a["same_session"]
+            totals["funds"] += 1 if out["updates"] or out["deletions"] else 0
+            for key, n in out["stats"].items():
+                stats[key] = stats.get(key, 0) + n
+        for key in sorted(stats):
+            typer.echo(f"  {key} : {stats[key]}")
+        verb = "recalé" if apply else "à recaler (aperçu : relancer avec --apply)"
+        typer.echo(f"Total {verb} : {totals['funds']} fonds, {totals['updates']} ordre(s) recalé(s), {totals['deletions']} retiré(s) ; "
+                   f"P&L {totals['before']:+.2f} -> {totals['after']:+.2f} ; même séance {totals['same_before']} -> {totals['same_after']}.")
+    finally:
+        conn.close()
+
+
 @fund_app.command(name="autopilot-select")
 def fund_autopilot_select_cmd(
     strategy: str = typer.Option(None, "--strategy", help="Stratégie (str_...) : ajoute instruments et tailles"),
