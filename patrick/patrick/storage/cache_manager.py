@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
 import time
+from collections.abc import Iterable
 from datetime import timedelta
 from pathlib import Path
 
@@ -131,3 +133,25 @@ class LocalCache:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
+
+def duplicate_files(files: Iterable[Path]) -> list[tuple[int, list[Path]]]:
+    """OP25 : fichiers au contenu identique, `[(octets d'un exemplaire, chemins)]`, les plus lourds d'abord. Seuls ceux qui ont exactement le même
+    poids sont lus. Deux noms d'un même fichier sur le disque comptent pour un. Rien n'est modifié."""
+    by_size: dict[int, dict[tuple[int, int], Path]] = {}
+    for path in files:
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        by_size.setdefault(st.st_size, {}).setdefault((st.st_dev, st.st_ino), Path(path))
+    out = []
+    for size, same in by_size.items():
+        groups: dict[str, list[Path]] = {}
+        for path in same.values() if size and len(same) > 1 else ():
+            try:
+                with open(path, "rb") as f:
+                    groups.setdefault(hashlib.file_digest(f, "sha256").hexdigest(), []).append(path)
+            except OSError:
+                continue
+        out += [(size, sorted(paths_)) for paths_ in groups.values() if len(paths_) > 1]
+    return sorted(out, key=lambda g: (-g[0] * (len(g[1]) - 1), str(g[1][0])))
