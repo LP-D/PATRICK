@@ -46,6 +46,21 @@ def test_size_from_an_accepted_loss_is_the_largest_that_fits(conn, sid, kw, leve
     assert _loss(q2["preview"], level, mult) > budget
 
 
+@pytest.mark.parametrize("rate", [0.0, 0.0072, 0.00732, 0.02])
+def test_size_from_a_loss_never_stops_one_unit_short(rate):
+    """Les frais dépendent d'un tirage propre au fonds. Le saut vers le bas retirait ceux de la taille refusée, plus élevés : 2 fonds sur 150
+    recevaient 112 titres quand 113 tenaient dans la perte acceptée."""
+    def fees(q):
+        return round(q * 778.5 * rate / 10, 2)
+
+    def loss(q):
+        return q * 78.5 + 2 * fees(q)
+
+    for budget in range(500, 12_000, 7):
+        n = service._size_from_loss(budget, 78.5, fees, True)
+        assert (n == 0 or loss(n) <= budget + 1e-9) and loss(n + 1) > budget, budget
+
+
 def test_a_typed_quantity_wins_and_its_loss_is_shown(conn, sid):
     p = service.quote(conn, _req(sid, quantity=3, max_loss=9000, loss_stop=700), today=fs.TODAY)["preview"]
     assert p["quantity"] == 3 and p["planned_loss"] == pytest.approx(_loss(p, 700))
