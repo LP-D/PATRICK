@@ -306,15 +306,6 @@ def _close_pauses(conn: sqlite3.Connection, job_id: str) -> None:
     conn.execute("UPDATE machine_idle SET ended_at = datetime('now') WHERE job_id = ? AND reason = 'pause' AND ended_at IS NULL", (job_id,))
 
 
-def close_job_pauses(conn: sqlite3.Connection, job_id: str) -> None:
-    """Referme une pause restée ouverte (job terminé, arrêté ou repris par un autre worker)."""
-    try:
-        with conn:
-            _close_pauses(conn, job_id)
-    except sqlite3.OperationalError:
-        pass
-
-
 def _utc(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -525,27 +516,6 @@ def recover_interrupted_jobs(conn: sqlite3.Connection, max_resumes: int = MAX_AU
                     pass
                 out[bucket].append(job_id)
     return out
-
-
-def reap_stale_running_jobs(conn: sqlite3.Connection, max_age_s: float = 3600.0) -> int:
-    """Jobs left 'running' whose worker process no longer exists (kill -9,
-    crash, power loss) are switched to error rather than left blocking the
-    queue indefinitely -- as soon as the worker is gone, however recent the
-    job. A job whose worker is still alive is never touched, however old: a
-    reference run lasts hours, and the former "older than `max_age_s`" rule
-    alone marked a live job as dead (2026-09-27, GSPC_62). `max_age_s` only
-    still applies to legacy rows without a recorded `worker_pid`.
-    Called at `run_worker_loop` startup, never during an ongoing execution."""
-    dead = [job_id for job_id, _resume_count in dead_running_jobs(conn, max_age_s)]
-    with conn:
-        for job_id in dead:
-            conn.execute(
-                "UPDATE job SET status = 'error', finished_at = datetime('now'), "
-                "error = 'worker interrupted (process died)' "
-                "WHERE job_id = ? AND status = 'running'",
-                (job_id,),
-            )
-    return len(dead)
 
 
 def write_heartbeat(conn: sqlite3.Connection, pid: int) -> None:

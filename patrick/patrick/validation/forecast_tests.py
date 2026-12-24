@@ -88,39 +88,6 @@ def delong_test(y_up, p_a, p_b, h: int = 1) -> dict:
     return out
 
 
-def pesaran_timmermann(y_up, pred_up, h: int = 1) -> dict:
-    """Test de Pesaran-Timmermann (1992) : H0 = direction prédite et réalisée indépendantes ; unilatéral (le prédicteur fait MIEUX).
-
-    Rend `hit_rate`, `expected_hit_rate` (sous l'indépendance), `stat`, `p_value`, `n`. NaN sous `MIN_BLOCKS` blocs indépendants ou
-    quand l'une des deux séries est constante (le test n'a alors pas de variance)."""
-    y = np.asarray(y_up, dtype=float).ravel()
-    x = np.asarray(pred_up, dtype=float).ravel()
-    out = {"hit_rate": _NAN, "expected_hit_rate": _NAN, "stat": _NAN, "p_value": _NAN, "n": 0}
-    if len(y) != len(x):
-        return out
-    keep = np.isfinite(y) & np.isfinite(x)
-    y, x = (y[keep] > 0.5).astype(float), (x[keep] > 0.5).astype(float)
-    n = len(y)
-    out["n"] = n
-    if n == 0:
-        return out
-    p_hat = float((y == x).mean())
-    py, px = float(y.mean()), float(x.mean())
-    p_star = py * px + (1 - py) * (1 - px)
-    out["hit_rate"], out["expected_hit_rate"] = round(p_hat, 4), round(p_star, 4)
-    if _blocks(n, h) < MIN_BLOCKS:
-        return out
-    var_hat = p_star * (1 - p_star) / n
-    var_star = ((2 * py - 1) ** 2 * px * (1 - px) / n + (2 * px - 1) ** 2 * py * (1 - py) / n
-                + 4 * py * px * (1 - py) * (1 - px) / n ** 2)
-    var = (var_hat - var_star) * max(int(h), 1)
-    if var <= 0:
-        return out
-    stat = (p_hat - p_star) / np.sqrt(var)
-    out["stat"], out["p_value"] = round(float(stat), 4), round(float(stats.norm.sf(stat)), 6)
-    return out
-
-
 def _aligned(*arrays) -> list[np.ndarray] | None:
     cols = [np.asarray(a, dtype=float).ravel() for a in arrays]
     if len({len(c) for c in cols}) != 1:

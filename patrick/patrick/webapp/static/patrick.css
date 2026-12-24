@@ -307,8 +307,6 @@ code { font-size: 0.92em; padding: 1px 4px; border-radius: var(--radius-sm); bac
 h1, h2, h3, h4 { letter-spacing: -0.015em; }
 
 .icon { width: 16px; height: 16px; flex: none; stroke-width: 1.5; }
-.icon-sm { width: 14px; height: 14px; }
-.icon-lg { width: 20px; height: 20px; }
 
 /* ============ App shell ============ */
 /* Coque v5 : la barre latérale et la barre du haut sont posées sur le même fond que la page, sans filet ; seules les tuiles ressortent.
@@ -777,21 +775,8 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
 .page-subtitle a { font-weight: 500; }
 .page-subtitle a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-}
-
 /* ============ Layout helpers ============ */
 
-.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); margin-bottom: var(--gutter); }
-.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gutter); margin-bottom: var(--gutter); }
-.grid-2 > .card, .grid-3 > .card { margin-bottom: 0; }
 .stack > * + * { margin-top: var(--space-md); }
 .row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .spacer { flex: 1; }
@@ -875,8 +860,8 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   box-shadow: var(--shadow-card);
 }
 /* Tuile entièrement cliquable : le fond monte d'un ton au survol, la flèche en bas à droite dit qu'elle s'ouvre. */
-a.card, .card.is-link { transition: background-color 120ms var(--ease-out); }
-a.card:hover, .card.is-link:hover { background: var(--surface-2); }
+a.card { transition: background-color 120ms var(--ease-out); }
+a.card:hover { background: var(--surface-2); }
 .card h2 {
   display: flex;
   align-items: center;
@@ -1148,7 +1133,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .run-form select, .run-form textarea,
 .filter-bar select, .filter-bar input,
 .form input[type="text"], .form input[type="number"], .form input[type="date"], .form select, .form textarea,
-.input, .shap-controls select, .example-picker select {
+.input, .shap-controls select {
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
@@ -1247,7 +1232,7 @@ form + .section-index, .inline-form + .section-index { margin-top: var(--space-m
 .run-form input:focus, .run-form select:focus, .run-form textarea:focus,
 .filter-bar select:focus, .filter-bar input:focus,
 .form input:focus, .form select:focus, .form textarea:focus, .input:focus,
-.shap-controls select:focus, .example-picker select:focus {
+.shap-controls select:focus {
   outline: none;
   box-shadow: 0 0 0 2px var(--brand);
 }
@@ -1266,17 +1251,6 @@ legend {
 }
 .subgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 var(--space-md); }
 .subfieldset { margin: 8px 0 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-
-.example-picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-bottom: var(--space-md);
-  font-size: var(--fs-base);
-}
-.example-picker label { color: var(--text-2); white-space: nowrap; }
-.example-picker select { flex: 1 1 200px; margin-top: 0; }
 
 .launch-profiles {
   display: grid;
@@ -1585,7 +1559,7 @@ legend {
     forced-color-adjust: none; background: Highlight !important; color: HighlightText !important;
   }
   :is(.pp-dot, .cmp-swatch, .ng-swatch, .pl-swatch, .ha-dot, .mc-dot, .rl-dot, .sc-dot, .range-dot, .progress-fill, .refresh-bar-fill, .an-bar-fill, .ms-bar,
-      .pbo-hist-bar, .risk-seg, .phase-seg, .pl-stack-seg, .sh-bar, .nq-bar, .funnel-bar, .corr-grid td, .ph-grid td, .dcc-table td, .fund-tree > div, .ha-key) { forced-color-adjust: none; }
+      .pbo-hist-bar, .risk-seg, .phase-seg, .pl-stack-seg, .sh-bar, .nq-bar, .funnel-bar, .corr-grid td, .ph-grid td, .dcc-table td, .fund-treemap > div, .ha-key) { forced-color-adjust: none; }
   /* pastilles d'état : peintes par un fond, que ce mode efface */
   :is(.status-badge, .kind-badge, .exp-chip, .run-toast, .home-action > a, .algo-tag, .tag)::before { forced-color-adjust: none; }
 }

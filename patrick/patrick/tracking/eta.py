@@ -33,8 +33,6 @@ from patrick.config import defaults as D
 
 TRIM = 0.10
 MIN_TRIM_N = 5
-PHASES_ML = ("ingestion", "features", "scan", "tuning", "export")
-PHASES_RL = ("rl_data", "rl_train", "rl_eval", "rl_save")
 # Une étape qui dépasse sa moyenne n'est pas supposée finie : on lui laisse encore cette fraction de sa moyenne.
 OVERRUN_TAIL = 0.05
 

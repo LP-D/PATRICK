@@ -163,4 +163,3 @@ def merge_series(old: pd.Series | None, new: pd.Series) -> tuple[pd.Series, dict
 
 # Alias publics : les autres modules d'import (événements des stratégies) lisent des dates et des nombres de la même façon.
 to_dates = _to_dates
-to_number = _to_number

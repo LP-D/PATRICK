@@ -8,7 +8,6 @@ from scipy import stats
 from patrick.validation.forecast_tests import (
     MIN_BLOCKS,
     delong_test,
-    pesaran_timmermann,
 )
 
 
@@ -57,22 +56,3 @@ def test_delong_is_undefined_for_identical_scores_or_a_single_direction():
     y, a = rng.integers(0, 2, 200), rng.normal(0, 1, 200)
     assert np.isnan(delong_test(y, a, a)["p_value"])
     assert np.isnan(delong_test(np.ones(200), a, -a)["p_value"])
-
-
-def test_pesaran_timmermann_reference_values():
-    rng = np.random.default_rng(5)
-    y = (rng.random(400) < 0.7).astype(int)
-    x = np.where(rng.random(400) < 0.65, y, 1 - y)
-    out = pesaran_timmermann(y, x)
-    py, px, n = y.mean(), x.mean(), 400
-    p_hat, p_star = (y == x).mean(), py * px + (1 - py) * (1 - px)
-    v = p_star * (1 - p_star) / n - ((2 * py - 1) ** 2 * px * (1 - px) / n + (2 * px - 1) ** 2 * py * (1 - py) / n
-                                     + 4 * py * px * (1 - py) * (1 - px) / n ** 2)
-    assert out["stat"] == pytest.approx((p_hat - p_star) / np.sqrt(v), abs=1e-3)
-    assert out["p_value"] < 0.01
-
-
-def test_pesaran_timmermann_does_not_reward_a_constant_forecast_on_an_imbalanced_target():
-    y = (np.random.default_rng(6).random(400) < 0.8).astype(int)
-    out = pesaran_timmermann(y, np.ones(400))
-    assert out["hit_rate"] == pytest.approx(y.mean(), abs=1e-4) and np.isnan(out["p_value"])
