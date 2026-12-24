@@ -351,3 +351,22 @@ def test_a_pilot_still_takes_the_newer_version_of_a_fund_without_autopilot_and_n
 
     assert a.merge(b, keep_piloted=True)["replaced"] == [manual]
     assert a.merge(b)["replaced"] == [piloted]          # PC qui ne pilote pas : la version la plus récente l'emporte, comme avant
+
+
+def test_the_pilot_pc_keeps_a_fund_that_follows_a_study(pcs):
+    """IM15 : une copie plus ancienne, renommée sur l'autre PC, ferait reculer `last_session` : les séances déjà traitées seraient rejouées."""
+    a, b = pcs
+    sid = a.strategy("Étude", stamp=OLD)
+    study = {"run_id": "x", "enabled": True, "last_session": "2026-01-06"}
+    store.set_study(a.conn, sid, study)
+    a.stamp(sid, OLD)
+    b.merge(a)
+    assert store.get_study(b.conn, sid) == study                       # l'étude suivie voyage avec le fonds
+    store.set_study(a.conn, sid, {**study, "last_session": "2026-01-09"})
+    b.stamp(sid, "2099-01-01 00:00:00.000")
+
+    assert a.merge(b, keep_piloted=True)["kept"] == [sid]
+    assert store.get_study(a.conn, sid)["last_session"] == "2026-01-09"
+
+    store.set_study(a.conn, sid, {**study, "enabled": False})           # suivi arrêté : la version la plus récente gagne, comme partout
+    assert a.merge(b, keep_piloted=True)["replaced"] == [sid]
