@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from patrick.fund import autopilot, service, store, study
+from patrick.fund import autopilot, fees, service, store, study
 from patrick.strategylab import jobs
 from patrick.strategylab import service as lab
 
@@ -58,6 +58,8 @@ def _orders(conn, sid):
 
 
 def test_a_night_by_night_follow_and_a_single_catch_up_place_the_same_orders(conn, sid, monkeypatch):
+    # Les frais estimés se tirent d'après l'identifiant, aléatoire, du fonds : quelques centimes d'écart font ou non acheter un titre de plus.
+    monkeypatch.setattr(fees, "make_seed", lambda *parts: 1)
     days = [d.date() for d in fs.IDX if START <= d.date() <= dt.date(2026, 2, 10)]
     for day in days:
         study.run(conn, sid, day, fetch)
@@ -65,8 +67,7 @@ def test_a_night_by_night_follow_and_a_single_catch_up_place_the_same_orders(con
     store.set_study(conn, sid, {**store.get_study(conn, sid), "enabled": False})
     other = study.create(conn, RUN_ID, 50_000, START)
     study.run(conn, other, days[-1], fetch)
-    # même séances, mêmes titres, mêmes sens ; les quantités peuvent différer d'un titre, chaque fonds tirant ses propres frais estimés
-    assert [o[:4] for o in _orders(conn, other)] == [o[:4] for o in nightly] and len(nightly) > 10
+    assert _orders(conn, other) == nightly and len(nightly) > 10
     assert {o[2] for o in nightly} >= {"open", "close"}
     assert min(o[0] for o in nightly) == START.isoformat() and max(o[0] for o in nightly) < days[-1].isoformat()
     before = _orders(conn, other)
