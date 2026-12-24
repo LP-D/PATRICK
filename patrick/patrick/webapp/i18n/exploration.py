@@ -200,6 +200,40 @@ EXPLORATION_STRINGS: dict[str, dict[str, str]] = {
     "exp_dcc_s_dcc": _s("DCC", "DCC"), "exp_dcc_s_rolling": _s("glissante {w} périodes", "rolling {w} periods"),
     "exp_dcc_matrix_last": _s("Matrice de corrélation du dernier jour", "Correlation matrix on the last day"),
     "exp_dcc_matrix_next": _s("Matrice prévue pour la période suivante", "Matrix forecast for the next period"),
+    # --- copules (QT48) et indice de queue (QT50)
+    "exp_cop_title": _s("Krachs communs : trois copules comparées", "Joint crashes: three copulas compared"),
+    "exp_cop_hint": _s(
+        "Une copule décrit le lien entre deux actifs, sans la forme de chacun. La gaussienne suppose que les krachs communs disparaissent à l'extrême ; celle "
+        "de Student les garde en baisse et en hausse, celle de Clayton en baisse seulement. Le BIC le plus petit décrit le mieux les données. Lecture "
+        "descriptive : les dates sont supposées indépendantes, alors que les krachs se suivent.",
+        "A copula describes the link between two assets, without the shape of each. The Gaussian one assumes joint crashes vanish in the extreme; the Student "
+        "one keeps them in falls and rises, the Clayton one in falls only. The smallest BIC describes the data best. Descriptive reading: dates are assumed "
+        "independent, whereas crashes cluster."),
+    "exp_cop_v_student": _s("Les extrêmes restent liés, en baisse comme en hausse : {l} des jours extrêmes seraient communs à la limite (Student).",
+                            "Extremes stay linked, in falls and rises alike: {l} of extreme days would be shared in the limit (Student)."),
+    "exp_cop_v_clayton": _s("Les fortes baisses restent liées, pas les fortes hausses : {l} des pires jours seraient communs à la limite (Clayton).",
+                            "Large falls stay linked, large rises do not: {l} of the worst days would be shared in the limit (Clayton)."),
+    "exp_cop_v_gaussian": _s("Rien de plus que la corrélation : la copule gaussienne suffit, sans lien propre aux extrêmes.",
+                             "Nothing beyond correlation: the Gaussian copula is enough, with no link specific to extremes."),
+    "exp_cop_v_no_link": _s("Aucun lien mesurable entre les deux actifs.", "No measurable link between the two assets."),
+    "exp_cop_family": _s("Copule", "Copula"), "exp_cop_params": _s("Paramètres", "Parameters"),
+    "exp_cop_low": _s("Baisses liées à la limite", "Linked falls in the limit"), "exp_cop_high": _s("Hausses liées à la limite", "Linked rises in the limit"),
+    "exp_cop_joint": _s("Baisses communes prévues au seuil de {q}", "Joint falls implied at the {q} threshold"),
+    "exp_cop_f_gaussian": _s("Gaussienne", "Gaussian"), "exp_cop_f_student": _s("Student", "Student"), "exp_cop_f_clayton": _s("Clayton", "Clayton"),
+    "exp_cop_na": _s("sans objet : lien négatif ou nul", "not applicable: negative or no link"),
+    "exp_cop_seen": _s("Observé au seuil de {q} : {l} de baisses communes, {u} de hausses communes ({n} jours)", "Observed at the {q} threshold: {l} joint falls, {u} joint rises ({n} days)"),
+    "exp_hill_title": _s("Indice de queue", "Tail index"),
+    "exp_hill_hint": _s(
+        "Plus l'indice est petit, plus les mouvements extrêmes sont fréquents. Sous 4, le coefficient d'aplatissement (kurtosis) d'un échantillon ne veut plus "
+        "rien dire ; sous 2, la volatilité non plus. L'estimation est corrigée de son biais (Huisman). L'intervalle annoncé à 95 % a contenu la vraie valeur "
+        "dans 79 à 93 % des simulations : il est un peu trop étroit.",
+        "The smaller the index, the more frequent the extreme moves. Below 4, a sample's kurtosis no longer means anything; below 2, neither does volatility. "
+        "The estimate is bias-corrected (Huisman). The interval stated at 95% contained the true value in 79 to 93% of simulations: it is slightly too narrow."),
+    "exp_hill_side": _s("Côté", "Side"), "exp_hill_lower": _s("baisses", "falls"), "exp_hill_upper": _s("hausses", "rises"),
+    "exp_hill_alpha": _s("Indice", "Index"), "exp_hill_ci": _s("Intervalle à 95 %", "95% interval"), "exp_hill_raw": _s("Hill non corrigé", "Uncorrected Hill"),
+    "exp_hill_k": _s("Valeurs au-delà du seuil", "Values beyond the threshold"), "exp_hill_read": _s("Lecture", "Reading"),
+    "exp_hill_v_heavy": _s("queue épaisse (indice sous 4)", "heavy tail (index below 4)"), "exp_hill_v_light": _s("queue modérée (indice au-dessus de 4)", "moderate tail (index above 4)"),
+    "exp_hill_v_uncertain": _s("non tranché", "undecided"), "exp_hill_v_unknown": _s("intervalle non calculable", "interval not available"),
     "exp_dcc_max_pairs": _s("Graphiques limités aux {k} premières paires ; le tableau les donne toutes.", "Charts limited to the first {k} pairs; the table lists them all."),
 }
 

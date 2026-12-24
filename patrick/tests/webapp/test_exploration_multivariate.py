@@ -95,3 +95,12 @@ def test_dcc_bad_parameters_are_readable_errors(client, extra, fragment):
 
 def test_dcc_needs_two_assets(client):
     assert client.get("/api/exploration/dcc", params=_q(symbols="^GSPC")).status_code == 400
+
+
+def test_copulas_and_tail_index_answer_for_the_selection(client):
+    body = client.get("/api/exploration/copulas", params=_q(a="^GSPC", b=SYMS[1])).json()["result"]
+    assert {r["family"] for r in body["rows"]} == {"gaussian", "student", "clayton"} and body["verdict"] in ("gaussian", "student", "clayton")
+    rows = client.get("/api/exploration/tail_index", params=_q()).json()["result"]["rows"]
+    assert [r["symbol"] for r in rows] == [s for s in SYMS for _ in range(2)] and all(r["alpha"] is None or r["alpha"] > 0 for r in rows)
+    page = client.get("/exploration").text
+    assert 'id="exp-cop-out"' in page and 'id="exp-hill-out"' in page

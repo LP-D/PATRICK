@@ -407,6 +407,36 @@
             note(res.note || "")]);
     }
 
+    // `caption` : nom du tableau pour les lecteurs d'écran
+    function named(node, caption) { node.querySelector("table").setAttribute("aria-label", caption); return node; }
+
+    function renderCopulas(res) {
+        var box = h("div", {});
+        var best = res.chosen, lam = best ? pct(best.lower_tail, 0) : null;
+        box.appendChild(h("p", { class: "exp-meta" }, [chip(fmtStr(tr("exp_cop_v_" + res.verdict), { l: lam }), res.verdict === "student" || res.verdict === "clayton" ? "warn" : "neutral")]));
+        box.appendChild(named(table([tr("exp_cop_family"), tr("exp_cop_params"), "BIC", tr("exp_cop_low"), tr("exp_cop_high"), fmtStr(tr("exp_cop_joint"), { q: pct(res.q, 0) })], res.rows.map(function (r) {
+            var name = tr("exp_cop_f_" + r.family);
+            if (r.bic === null) return [name, { cell: tr("exp_cop_na") }, "—", "—", "—", "—"];
+            var par = r.family === "clayton" ? "θ = " + num(r.params.theta, 2) : "ρ = " + num(r.params.rho, 2);
+            if (r.family === "student") par += r.nu_at_bound ? ", ν > " + num(100, 0) : ", ν = " + num(r.params.nu, 1);
+            return [name, { cell: par, cls: "num pk-mono" }, { cell: num(r.bic, 1), cls: "num pk-mono" }, { cell: pct(r.lower_tail, 0), cls: "num pk-mono" },
+                { cell: pct(r.upper_tail, 0), cls: "num pk-mono" }, { cell: pct(r.joint_tail, 0), cls: "num pk-mono" }];
+        })), tr("exp_cop_title")));
+        box.appendChild(h("p", { class: "exp-meta", text: [fmtStr(tr("exp_cop_seen"), { l: pct(res.observed_lower, 0), u: pct(res.observed_upper, 0), n: res.observed_lower_n, q: pct(res.q, 0) }),
+            "τ = " + num(res.kendall_tau, 2), fmtStr(tr("exp_obs"), { n: res.n_obs })].join(" · ") }));
+        return box;
+    }
+
+    function renderHill(res) {
+        return h("div", {}, [named(table([tr("exp_col_asset"), tr("exp_hill_side"), tr("exp_hill_alpha"), tr("exp_hill_ci"), tr("exp_hill_raw"), tr("exp_hill_k"), tr("exp_hill_read")], res.rows.map(function (r) {
+            var side = tr("exp_hill_" + r.side);
+            if (r.error) return [PN.label(r.symbol), side, { cell: r.error }, "", "", "", ""];
+            var top = r.unbounded ? "∞" : num(r.high, 1);
+            return [PN.label(r.symbol), side, { cell: r.alpha === null ? "∞" : num(r.alpha, 1), cls: "num pk-mono" }, { cell: r.low === null ? "—" : num(r.low, 1) + " – " + top, cls: "num pk-mono" },
+                { cell: num(r.hill, 1), cls: "num pk-mono" }, { cell: r.k, cls: "num pk-mono" }, { cell: chip(tr("exp_hill_v_" + r.verdict), r.verdict === "heavy" ? "warn" : "neutral") }];
+        })), tr("exp_hill_title")), h("p", { class: "exp-meta", text: fmtStr(tr("exp_obs"), { n: res.n_obs }) })]);
+    }
+
     function renderPca(res) {
         var box = h("div", {});
         var labels = res.explained.map(function (_, i) { return "PC" + (i + 1); });
@@ -569,6 +599,7 @@
             loadGrangerMatrix();
         } else if (key === "dist") {
             job("exp-dist-out", "describe", {}, renderDescribe);
+            job("exp-hill-out", "tail_index", {}, renderHill);
         } else if (key === "memory") {
             job("exp-stat-out", "stationarity", {}, renderStationarity);
             loadMemory();
@@ -609,7 +640,7 @@
     function loadLink() {
         var p = pair("exp-link");
         if (!p.a || !p.b || p.a === p.b) {
-            ["exp-xcorr-out", "exp-granger-out", "exp-dcor-out", "exp-mi-out", "exp-coint-out", "exp-tail-out"].forEach(function (id) { needPair(id, p); });
+            ["exp-xcorr-out", "exp-granger-out", "exp-dcor-out", "exp-mi-out", "exp-coint-out", "exp-tail-out", "exp-cop-out"].forEach(function (id) { needPair(id, p); });
             return;
         }
         var lags = $("exp-link-lags").value, basis = $("exp-link-basis").value;
@@ -621,6 +652,7 @@
         });
         job("exp-coint-out", "cointegration", { a: p.a, b: p.b }, renderCoint);
         job("exp-tail-out", "tail", { a: p.a, b: p.b, q: $("exp-link-q").value }, renderTail);
+        job("exp-cop-out", "copulas", { a: p.a, b: p.b }, renderCopulas);
     }
     function loadBeta() {
         var p = pair("exp-beta");

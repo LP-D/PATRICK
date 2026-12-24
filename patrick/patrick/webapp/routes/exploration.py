@@ -22,14 +22,17 @@ from patrick.data.freshness import fred_periodicity
 from patrick.webapp import forms, market_data
 
 # A48 (200 idées, 2026-12-09) : statsmodels et les études ne sont chargés qu'à la première étude demandée.
+CO = lazy_module("patrick.econometrics.copulas")
 DCC = lazy_module("patrick.econometrics.dcc")
 MV = lazy_module("patrick.econometrics.multivariate")
 DEP = lazy_module("patrick.exploration.dependence")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
+TL = lazy_module("patrick.exploration.tails")
 
 STUDIES = ("correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag", "granger",
-           "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "seasonality", "var", "johansen", "dcc")
+           "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "copulas", "tail_index",
+           "seasonality", "var", "johansen", "dcc")
 PANEL_TTL_S = 900
 PANEL_CACHE_MAX = 12
 _cache: OrderedDict[tuple, tuple[float, P.Panel]] = OrderedDict()
@@ -202,6 +205,8 @@ def run_study(study: str, pan: P.Panel, params: dict) -> dict:
         return S.partial_correlation(ret)
     if study == "describe":
         return S.describe(ret, lev, pan.periods_per_year, pan.transforms)
+    if study == "tail_index":
+        return TL.tail_table(ret)
     if study == "stationarity":
         return S.stationarity(lev, ret)
     if study == "pca":
@@ -240,6 +245,8 @@ def run_study(study: str, pan: P.Panel, params: dict) -> dict:
         return S.cointegration(lev, a, b, int(params.get("zwindow", 60)))
     if study == "tail":
         return S.tail_dependence(ret, a, b, float(params.get("q", 0.05)))
+    if study == "copulas":
+        return CO.tail_copulas(ret, a, b)
     raise ValueError("étude inconnue")
 
 

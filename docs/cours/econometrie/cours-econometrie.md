@@ -202,6 +202,19 @@ Un changement de niveau peut faire passer une série stationnaire pour une march
 
 On répète la régression pour chaque date de rupture candidate (en excluant les 15 % extrêmes de l'échantillon) et on retient celle qui minimise le t de `γ̂`, c'est-à-dire celle qui rend la racine unitaire la moins plausible. `H0` : racine unitaire **sans** rupture. Rejeter signifie « stationnaire avec une rupture à la date donnée ». La page affiche la date et sa position dans l'échantillon. *Test du dépôt :* sur du bruit avec un saut de +4 écarts-types au milieu, la rupture est localisée à ±5 % du milieu.
 
+### 2.7 bis Ruptures vues au fil de l'eau : Adams et MacKay
+
+Zivot-Andrews et Bai-Perron lisent toute la série **après coup**. **Adams et MacKay (2007)** répondent à une autre question : *ce jour-là, sans connaître la suite, avait-on des raisons de penser qu'un nouveau régime commençait ?* On suit la probabilité de chaque durée `r_t` écoulée depuis la dernière rupture :
+
+```
+P(r_t = r+1, x_1..t) = P(r_{t-1} = r, x_1..t-1) · p(x_t | les r dernières valeurs) · (1 − 1/L)        le régime continue
+P(r_t = 0,   x_1..t) = Σ_r P(r_{t-1} = r, x_1..t-1) · p(x_t | les r dernières valeurs) · 1/L          une rupture suit x_t
+```
+
+`L` est la durée moyenne d'un régime (250 périodes par défaut). `P(r_t = 0)` vaut toujours `1/L`, quelles que soient les données : la page lit donc la probabilité d'une durée d'**au plus 20 périodes** et annonce une rupture quand elle passe 50 %. Les 60 premières valeurs règlent la loi de départ ; aucune annonce n'y est faite.
+
+*Mesures sur séries simulées (1 500 dates) :* un saut de moyenne de 1,5 écart-type est annoncé 8 fois sur 8, en 3 à 9 périodes ; une volatilité multipliée par 2,5, 8 fois sur 8, en 1 à 14 périodes. **Fausses annonces** en moyenne : 2 sur du bruit gaussien, 4 sur une Student 4 (10,5 sans borner les valeurs extrêmes), 5 sur un GARCH gaussien, 9 sur un GARCH à chocs de Student. Une annonce sur des rendements signale donc le plus souvent un simple changement de volatilité.
+
 ### 2.8 Ratio de variance et exposant de Hurst
 
 - **Ratio de variance (Lo et MacKinlay 1988).** Si les rendements sont imprévisibles, la variance du rendement sur `q` périodes vaut `q` fois celle d'une période :
@@ -861,6 +874,24 @@ La récurrence de `Q_t` est un filtre linéaire : la page la calcule d'un bloc p
 
 > **À retenir.** Le DCC donne une corrélation jour par jour, qui réagit aux chocs communs et revient vers sa moyenne. Lire d'abord le ΔBIC contre la corrélation constante, puis `a` (réaction), `a + b` (persistance) et la demi-vie. Tout est estimé sur l'échantillon entier : c'est une description, pas une prévision testée hors échantillon.
 
+### 8.7 Copules : les krachs sont-ils communs ?
+
+La corrélation dit si deux actifs bougent ensemble *en moyenne*. Une **copule** décrit le lien une fois retirée la forme de chaque série (on travaille sur les rangs). La **dépendance de queue** `λ` est la part des jours extrêmes de A qui sont aussi extrêmes pour B, à la limite :
+
+| Copule | `λ` en baisse | `λ` en hausse |
+|---|---|---|
+| Gaussienne (`ρ`) | 0 | 0 |
+| Student (`ρ`, `ν`) | `2·t_{ν+1}( −√((ν+1)(1−ρ)/(1+ρ)) )` | la même |
+| Clayton (`θ > 0`) | `2^(−1/θ)` | 0 |
+
+La page ajuste les trois par maximum de vraisemblance et les classe au BIC (moins de 2 points d'écart : la gaussienne est gardée). À côté, la fréquence observée au seuil de 5 %. *Tests du dépôt :* vraisemblances identiques à `statsmodels`, paramètres retrouvés sur des tirages de Student(0,5 ; 4) et de Clayton(2). La formule de `λ` de Student de `statsmodels` est fausse (parenthèses manquantes autour de `1 + ρ`) ; celle de la page est vérifiée par simulation. Limite : les dates sont supposées indépendantes, alors que la volatilité est groupée.
+
+### 8.8 Indice de queue : à quel point les extrêmes sont-ils fréquents ?
+
+`P(perte > x)` décroît comme `x^(−α)` : plus `α` est petit, plus les extrêmes sont fréquents, et les moments d'ordre supérieur à `α` sont infinis. **Hill (1975)** l'estime sur les `k` plus grandes valeurs ; `k` est choisi pour que la queue ajustée soit la plus proche de la queue observée (Clauset, Shalizi et Newman 2009). Cette estimation est biaisée vers le bas ; celle de la page est corrigée (**Huisman et al. 2001** : régression de `1/α(k)` sur `k`, lue en `k = 0`). L'intervalle vient d'un bootstrap par blocs.
+
+*Couverture mesurée* (100 tirages par cas, 1 000 et 2 500 dates, Student 3, 4, 6 et GARCH) : l'intervalle annoncé à 95 % contient la vraie valeur dans **79 à 93 %** des cas, contre 10 à 56 % pour la formule classique. Il est donc un peu trop étroit, et « non tranché » est la lecture la plus fréquente. Détail dans `tests/econometrics/test_tails.py`.
+
 ---
 
 ## 9. Pièges : la check-list
@@ -884,11 +915,10 @@ La récurrence de `Q_t` est un filtre linéaire : la page la calcule d'un bloc p
 
 | Élément | Raison |
 |---|---|
-| **Bai-Perron** (plusieurs ruptures) | N'existe pas dans `statsmodels` ; `ruptures` fait de la détection de points de changement, ce qui n'est pas le même test. Zivot-Andrews (une rupture) est proposé. |
 | **Un seul code pour le DCC** | Deux implémentations coexistent (§8.6) : `tracking/dcc.py` pour la covariance des fonds et la carte de la page Portefeuille, `econometrics/dcc.py` pour l'étude. Faire passer la première par la seconde (plus rapide, choix du GJR et de la Student, erreurs-types) changerait les covariances des fonds, même de peu : décision à prendre, avec ses effets sur les fonds et le golden master. Non fait. |
 | **Erreurs-types complètes du DCC** | Correction d'Engle et Sheppard (2001) pour l'incertitude de l'étape 1. Les erreurs-types affichées sont conditionnelles à l'étape 1. Non fait. |
 | **Pont vers l'apprentissage automatique** (variables GJR, APARCH, HAR, `d` de l'ARFIMA, prime du GARCH-M, corrélations DCC en walk-forward) | Ajouter des variables au pipeline change l'empreinte de configuration de tous les runs et invalide le golden master (régénération via une branche dédiée). À faire en option, hors de l'empreinte par défaut, comme l'interrupteur de l'ADR 0012. Non fait. |
-| **EVT (queues GPD), ondelettes, entropie** | Backlog du cadrage. |
+| **EVT (queues GPD), ondelettes, entropie** | Backlog du cadrage. L'indice de queue (§8.8) est fait, pas l'ajustement d'une loi GPD. |
 
 ---
 
@@ -901,6 +931,8 @@ Chemins relatifs à `patrick/`.
 | Processus simulés | `patrick/econometrics/simulate.py` (`garch11`, `arma`, `arfima`, `arfima_exact`, `garch_m`, `dcc`, `random_walk`) | `test_econometrics_basics.py` et les tests de chaque modèle |
 | Transformations | `econometrics/transforms.py` (`apply_transform`, `parkinson_variance`, `garman_klass_variance`) | `test_econometrics_basics.py` |
 | Stationnarité | `econometrics/unitroot.py` (`unit_root_tests`, `cross_verdict`, `zivot_andrews`) ; ratio de variance et Hurst : `exploration/studies.py` | `test_econometrics_basics.py` |
+| Ruptures | `econometrics/breaks.py` (`bai_perron`, `local_whittle_d`), `econometrics/online_breaks.py` (`online_breaks`) | `test_breaks.py`, `test_online_breaks.py` |
+| Copules et indice de queue | `econometrics/copulas.py` (`tail_copulas`), `exploration/tails.py` (`tail_index`) | `test_copulas.py`, `test_tails.py` |
 | Dépendance | `econometrics/serial.py` (`dependence_summary`, `bds_test`) ; ACF/Ljung-Box/ARCH-LM : `exploration/studies.py::memory` | `test_econometrics_basics.py` |
 | Moyenne | `econometrics/mean_models.py` (`fit_arma_grid`, `gph_d`) | `test_econometrics_mean.py` |
 | ARFIMA exact | `econometrics/arfima.py` (`fit_arfima`, `arfima_acvf`, `durbin_levinson`, `profile_loglik`) | `test_econometrics_arfima.py` |
@@ -996,6 +1028,7 @@ Cadrage de la conception : `docs/superpowers/specs/2026-11-03-econometrie-serie-
 
 Les références sont données par auteur et année, sans lien.
 
+- Adams, MacKay (2007). Bayesian online changepoint detection. *arXiv:0710.3742*.
 - Baillie, Bollerslev, Mikkelsen (1996). Fractionally integrated generalized autoregressive conditional heteroskedasticity. *Journal of Econometrics*.
 - Benjamini, Hochberg (1995). Controlling the false discovery rate. *Journal of the Royal Statistical Society B*.
 - Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. *Journal of Econometrics*.
@@ -1004,6 +1037,7 @@ Les références sont données par auteur et année, sans lien.
 - Brock, Dechert, Scheinkman, LeBaron (1996). A test for independence based on the correlation dimension. *Econometric Reviews*.
 - Chow, Denning (1993). A simple multiple variance ratio test. *Journal of Econometrics*.
 - Christoffersen (1998). Evaluating interval forecasts. *International Economic Review*.
+- Clauset, Shalizi, Newman (2009). Power-law distributions in empirical data. *SIAM Review*.
 - Cont (2001). Empirical properties of asset returns: stylized facts and statistical issues. *Quantitative Finance*.
 - Corsi (2009). A simple approximate long-memory model of realized volatility. *Journal of Financial Econometrics*.
 - Dickey, Fuller (1979). Distribution of the estimators for autoregressive time series with a unit root. *Journal of the American Statistical Association*.
@@ -1023,6 +1057,9 @@ Les références sont données par auteur et année, sans lien.
 - Geweke, Porter-Hudak (1983). The estimation and application of long memory time series models. *Journal of Time Series Analysis*.
 - Glosten, Jagannathan, Runkle (1993). On the relation between the expected value and the volatility of the nominal excess return on stocks. *Journal of Finance*.
 - Granger, Newbold (1974). Spurious regressions in econometrics. *Journal of Econometrics*.
+- Genest, Ghoudi, Rivest (1995). A semiparametric estimation procedure of dependence parameters in multivariate families of distributions. *Biometrika*.
+- Hill (1975). A simple general approach to inference about the tail of a distribution. *Annals of Statistics*.
+- Huisman, Koedijk, Kool, Palm (2001). Tail-index estimates in small samples. *Journal of Business and Economic Statistics*.
 - Hamilton (1989). A new approach to the economic analysis of nonstationary time series and the business cycle. *Econometrica*. Hamilton (1994), *Time Series Analysis*, Princeton University Press.
 - Hansen (1994). Autoregressive conditional density estimation. *International Economic Review*.
 - Hansen, Lunde, Nason (2011). The model confidence set. *Econometrica*.
