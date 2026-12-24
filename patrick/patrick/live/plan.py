@@ -51,7 +51,7 @@ class _DryLoop(refresh._PassLoop):
 
     def result(self) -> dict:
         outcomes = self.summary.outcomes
-        return {"total": self.total, "models": [{"run_id": c.run_id, "target": c.target, "horizon": c.horizon, "late": c.late} for c in self.planned],
+        return {"total": self.total, "models": [{"run_id": c.run_id, "target": c.target, "horizon": c.horizon, "late": c.late, "followed": c.followed} for c in self.planned],
                 "up_to_date": sum(o.up_to_date for o in outcomes), "paused": sum(o.paused for o in outcomes), "deferred": self.total - len(outcomes)}
 
 
@@ -64,6 +64,15 @@ def seconds_per_model(runs_dir: Path | None = None) -> float | None:
         spent += max(0.0, (last - begun).total_seconds())
         computed += s["ok"] + s["failed"] + s["skipped"]
     return spent / computed if computed and spent else None
+
+
+def _serve(shadows: list, clock: _Clock, until: datetime | None, seconds: float) -> list:
+    """Avance l'horloge d'une ombre à la fois jusqu'à `until` ; renvoie celles qui restent."""
+    for index, _ in enumerate(shadows):
+        if until is not None and clock() >= until:
+            return shadows[index:]
+        clock.now += timedelta(seconds=seconds)
+    return []
 
 
 def simulate(db_path: str | None = None, now: datetime | None = None, stop_at: datetime | None = None, seconds_per_model: float = 0.0,
@@ -80,16 +89,13 @@ def simulate(db_path: str | None = None, now: datetime | None = None, stop_at: d
             funds, rest = candidates, []
         first = _DryLoop(len(funds), db_path, conn, clock, seconds_per_model, None)
         first.run_once_per_close(funds)
+        shadows = {"n": 0, "deferred": 0}
+        waiting = [s for s in refresh.order_shadows(conn, refresh.shadows_to_predict(champions, conn)) if refresh.shadow_state(conn, s, clock()) == "due"]
+        shadows["n"] = len(waiting)
+        waiting = _serve(waiting, clock, refresh.shadow_slot_end(clock(), stop_at) or clock(), seconds_per_model)
         then = _DryLoop(len(rest), db_path, conn, clock, seconds_per_model, stop_at)
         then.run_once_per_close(refresh.order_stalest_first(rest, db_path))
-        shadows = {"n": 0, "deferred": 0}
-        for shadow in refresh.shadows_to_predict(champions, conn):
-            if refresh.shadow_state(conn, shadow, clock()) == "due":
-                shadows["n"] += 1
-                if stop_at is not None and clock() >= stop_at:
-                    shadows["deferred"] += 1
-                else:
-                    clock.now += timedelta(seconds=seconds_per_model)
+        shadows["deferred"] = len(_serve(waiting, clock, stop_at, seconds_per_model))
     finally:
         conn.close()
     return {"funds": first.result(), "rest": then.result(), "shadows": shadows, "seconds": (clock.now - now).total_seconds(),

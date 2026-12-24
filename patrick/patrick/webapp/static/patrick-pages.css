@@ -1340,6 +1340,12 @@ a.visually-hidden[href="#main"]:focus {
 .xchg-caption { caption-side: top; padding: 0 12px 8px; text-align: left; font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); }
 .xchg-lots { margin-bottom: var(--space-sm); }
 .xchg-pc, .xchg-when { white-space: nowrap; }   /* le tableau défile dans .table-scroll plutôt que couper un nom ou une date lettre par lettre */
+.xchg-map { list-style: none; margin: 0 0 var(--gutter); padding: 0; display: grid; gap: var(--space-sm); }
+.xchg-map li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.xchg-node { padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); font-weight: 600; overflow-wrap: anywhere; }
+.xchg-node small { display: block; font-weight: 400; color: var(--text-2); }
+.xchg-ways { display: grid; gap: 4px; }
+.xchg-way.is-late { color: var(--warn); }
 .xchg-last { margin-top: var(--space-sm); }
 
 /* ---- Qualité des données (/data-quality) ---------------------------------------------------------------------- */
@@ -2852,3 +2858,26 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .vocab-body > section, #vocab-body > section { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 
 .fund-verdicts { margin: 12px 0 16px; }
+
+/* Santé : place des disques (AF5), 30 derniers jours de chaque contrôle (AM6), âge des signaux par marché (AF6), remède (AM5). */
+.hl-table th[scope="row"] { text-align: left; font-weight: 500; white-space: normal; }
+.hl-gauge { width: 100%; max-width: 240px; height: 8px; margin: 6px 0 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.hl-gauge > span { display: block; width: var(--w); height: 100%; border-radius: 4px; background: var(--text-3); }
+.hl-gauge.is-warning > span { background: var(--warn); }
+.hl-gauge.is-error > span { background: var(--neg); }
+.hl-strip { display: flex; gap: 1px; width: 120px; height: 12px; margin-top: 8px; }
+.hl-strip > span { flex: 1; border-radius: 1px; background: var(--surface-3); }
+.hl-strip > .is-ok { background: var(--pos); }
+.hl-strip > .is-warning { background: var(--warn); }
+.hl-strip > .is-error { background: var(--neg); }
+.hl-strip > .is-unknown { background: var(--text-3); }
+.hl-age { background: linear-gradient(to top, var(--line-strong) var(--h), transparent var(--h)); }
+.hl-age.is-late { background: linear-gradient(to top, var(--neg-soft) var(--h), transparent var(--h)); }
+.hl-ages { margin-top: 6px; }
+.hl-fix { margin: 6px 0 0; }
+@media (max-width: 640px) {                      /* contrôle, état et constat l'un sous l'autre : le constat ne se cache plus à droite */
+  .hl-table, .hl-table > tbody, .hl-table > tbody > tr, .hl-table > tbody > tr > * { display: block; width: 100%; box-sizing: border-box; }
+  .hl-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hl-table > tbody > tr > * { border-bottom: 0; padding-block: 4px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .hl-table > tbody > tr { padding-block: var(--space-sm); border-bottom: 1px solid var(--line); }
+}

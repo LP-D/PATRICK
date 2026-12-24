@@ -31,7 +31,13 @@ from patrick.analysis import (
 from patrick.config import defaults as D
 from patrick.core.clock import local_now, utc_now
 from patrick.tracking import db as trackdb
-from patrick.tracking import health, live_pause, research_notes, weekly_report
+from patrick.tracking import (
+    health,
+    health_history,
+    live_pause,
+    research_notes,
+    weekly_report,
+)
 from patrick.tracking import journal as journal_mod
 from patrick.validation import feasibility
 from patrick.webapp import cached_views
@@ -372,18 +378,36 @@ def register(app: FastAPI, templates, context) -> None:
         from patrick.system import night_status
         return templates.TemplateResponse(request, "sante.html", {
             **context(request), "reports": weekly_report.list_reports(),
-            "report_name": name, "report_text": text, "night": night_status.night_status()})
+            "report_name": name, "report_text": text, "night": night_status.night_status(),
+            "health_keys": health.KEYS, "limits": health_history.thresholds(), "limits_range": health_history.LIMITS})
 
     @app.get("/fragments/health-checks")
     async def health_checks_fragment(request: Request):
         def work():
             conn = trackdb.connect()
             try:
-                return health.checks(conn)
+                items = health.checks(conn)
             finally:
                 conn.close()
-        items = await run_in_threadpool(work)
-        return templates.TemplateResponse(request, "_health_checks.html", {**context(request), "checks": items, "overall": health.overall(items)})
+            health_history.record(items, complete=True)
+            return items, health_history.strips()
+        items, strips = await run_in_threadpool(work)
+        return templates.TemplateResponse(request, "_health_checks.html", {**context(request), "checks": items, "overall": health.overall(items),
+                                                                           "strips": strips, "remedies": health.REMEDIES})
+
+    @app.get("/fragments/health-checks/{key}")
+    def health_check_fragment(request: Request, key: str):
+        """Un seul contrôle (RA4) : sa ligne de tableau, ou rien quand il n'a pas lieu d'être (données sur le disque de la base)."""
+        if key not in health.KEYS:
+            raise HTTPException(status_code=404, detail="Contrôle inconnu")
+        conn = trackdb.connect()
+        try:
+            items = health.checks(conn, only=(key,))
+        finally:
+            conn.close()
+        health_history.record(items)
+        return templates.TemplateResponse(request, "_health_check.html", {**context(request), "checks": items, "strips": health_history.strips(),
+                                                                          "remedies": health.REMEDIES})
 
     @app.get("/fragments/night-queue")
     async def night_queue_fragment(request: Request):

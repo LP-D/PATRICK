@@ -62,12 +62,14 @@ from patrick.live.refresh import (  # noqa: F401  (la logique vit dans le packag
     find_predictable_candidates,
     order_stalest_first,
     predict_for_funds,
+    refresh_health_state,
     refresh_metric_panel,
     refresh_pooled_signal,
     refresh_predictions_snapshot,
     run_autopilots,
     run_daily_predictions,
     shadow_round,
+    shadow_slot,
     split_for_funds,
     summary_figures,
     tracked_pass,
@@ -246,10 +248,14 @@ def main(argv: list[str] | None = None) -> int:
     # Le 29/11, PATRICK fermé (donc aucun worker pour tenir le PC éveillé), Windows s'est mis en veille à 21 h 26 au milieu de cette tâche :
     # ni cycle des fonds, ni dérive, ni vues ce soir-là, et la sauvegarde de 22 h 30 est partie le lendemain à 13 h 30.
     with keep_awake():
+        redo = {"once_per_close": False} if args.force_predictions else {}
+        tried: dict[str, str] = {}
+        if args.skip_funds:                               # les fonds sont déjà servis : un créneau pour les ombres avant la longue file
+            shadow_slot(args.db_path, args.stop_at, tried, **redo)
         code = _predict_and_report(args, candidates)
         if code != EXIT_DISK_FULL and not args.funds_only:
-            # I35 : les challengers en ombre prédisent après les champions (jamais avant les fonds) ; une erreur n'est que journalisée.
-            done = shadow_round(args.db_path, stop_at=args.stop_at, **({"once_per_close": False} if args.force_predictions else {}))
+            # I35 : les autres challengers en ombre prédisent après les champions (jamais avant les fonds) ; une erreur n'est que journalisée.
+            done = shadow_round(args.db_path, stop_at=args.stop_at, tried=tried, **redo)
             shadows = done["shadows"]
             if shadows["n"]:
                 logger.info("Challengers en ombre : %d signal(aux), %d échec(s), %d reporté(s), %d déjà à jour, %d en pause", shadows["ok"],
@@ -261,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
             # 18/12/2026 : l'ombre alignée d'un champion d'avant une correction d'alignement prend son titre (rattrapage des relances battues).
             for p in done["replaced"]:
                 print(f"Champion d'avant correction remplacé par son ombre : {p['target']} h={p['horizon']} ({p['replaced']} -> {p['run_id']})")
+        if not args.funds_only:
+            refresh_health_state(args.db_path)
         refresh_predictions_snapshot(args.db_path, background=False)   # le tableau de /predictions est prêt le matin, calculé ici et non à l'ouverture de la page
         trim_feature_cache()                              # une fois par exécution : le cache de variables ne dépend plus de la fin d'un entraînement
     return code

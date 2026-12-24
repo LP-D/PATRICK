@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import typer
 
 from patrick.core import paths, settings
-from patrick.storage import cache_eviction
+from patrick.storage import cache_eviction, store_index
 from patrick.sync import feature_cache_share
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
@@ -79,7 +81,7 @@ def archive_predictions_cmd(
 ) -> None:
     """Archive en Parquet puis retire de la base les prédictions de scan des essais hors tête (le meilleur et le top-K restent).
     `--archived-runs` (A49) : pour les runs archivés, toutes les prédictions sauf `live` ; champions et ombres jamais touchés."""
-    conn = _connect_idle()
+    conn = _read_only_db() if dry_run and not restore else _connect_idle()      # compter ne dérange personne, même worker vivant
     try:
         if restore:
             for run_id in restore:
@@ -456,24 +458,166 @@ def prune_share_cmd(
         conn.close()
 
 
+BACKUP_MAX_AGE_DAYS = 8                         # une base ne se réécrit pas sans sauvegarde récente et relue
+
+
+def _compact_need(db: Path, live_bytes: int) -> list[tuple[Path, int]]:
+    """Place demandée, par disque : VACUUM écrit la nouvelle base dans le dossier temporaire, puis dans le journal à côté de la base."""
+    need: dict[int, tuple[Path, int]] = {}
+    for folder in (db.resolve().parent, Path(tempfile.gettempdir())):
+        dev = folder.stat().st_dev
+        need[dev] = (need[dev][0] if dev in need else folder, (need[dev][1] if dev in need else 0) + int(live_bytes * 1.1))
+    return list(need.values())
+
+
+def _compact_checks(db: str) -> tuple[list[tuple[bool, str]], int]:
+    """Contrôles d'avant compactage, en lecture seule : `[(réussi, phrase)]` et l'espace récupérable."""
+    from patrick.desktop import runtime
+    from patrick.tracking import backup, backup_verify
+
+    conn = _read_only_db()
+    try:
+        pages, free, page = (conn.execute(f"PRAGMA {name}").fetchone()[0] for name in ("page_count", "freelist_count", "page_size"))
+        out = [(True, f"pages libres : {100 * free / max(pages, 1):.0f} % ({_gb(free * page)} récupérables)")]
+        for folder, need in _compact_need(Path(db), (pages - free) * page):
+            have = shutil.disk_usage(folder).free
+            out.append((have >= need, f"espace libre sur {folder.anchor or folder} : {_gb(have)} pour {_gb(need)} nécessaires"))
+        why = _why_not_now(in_nightly=False) or ("PATRICK est ouvert" if runtime.server_processes() else None)
+        out.append((why is None, "aucun programme ne tient la base" if why is None else f"{why} : ferme PATRICK et attends la fin"))
+        path, age = backup_verify.latest_backup(), backup.latest_backup_age()
+        if path is None or age is None or age.days >= BACKUP_MAX_AGE_DAYS:
+            out.append((False, f"pas de sauvegarde complète de moins de {BACKUP_MAX_AGE_DAYS} jours : lance d'abord une sauvegarde (Réglages)"))
+        else:
+            report = backup_verify.verify(path, conn)
+            out.append((report["ok"], f"sauvegarde {path.name} " + ("restaurable" if report["ok"] else "en PROBLÈME (patrick storage verify-backup)")))
+    finally:
+        conn.close()
+    return out, free * page
+
+
+def _table_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    names = [n for (n,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    return {name: conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in names}
+
+
 @storage_app.command(name="vacuum")
-def vacuum_cmd(yes: bool = typer.Option(False, "--yes", help="Confirme (réécrit tout le fichier ; arrêter aussi `patrick serve`)")) -> None:
-    """Rend l'espace libéré au disque (VACUUM). Réécrit toute la base : demande autant d'espace libre que son poids."""
+def vacuum_cmd(yes: bool = typer.Option(False, "--yes", help="Compacte vraiment ; sans cette option : contrôles seulement, rien n'est écrit")) -> None:
+    """Compacte la base (OP23) : contrôles, VACUUM, puis nouveaux contrôles (relecture complète, même nombre de lignes dans chaque table).
+    Sans `--yes`, montre seulement les contrôles d'avant. Un contrôle en échec empêche le compactage."""
     db = trackdb.default_db_path()
-    size = _db_files(db)
-    free = shutil.disk_usage(Path(db).parent).free
-    if free < size * 1.1:
-        typer.echo(f"Espace libre insuffisant : {_gb(free)} pour une base de {_gb(size)} (il en faut {_gb(size * 1.1)}).", err=True)
+    if not Path(db).is_file():
+        typer.echo(f"Aucune base dans {db}.", err=True)
         raise typer.Exit(code=1)
+    size = _db_files(db)
+    checks, gain = _compact_checks(db)
+    typer.echo(f"base : {_gb(size)} ({db})")
+    for ok, line in checks:
+        typer.echo(f"  {'OK ' if ok else 'KO '} {line}")
+    if not all(ok for ok, _ in checks):
+        typer.echo("Compactage impossible pour l'instant : corrige les lignes KO.", err=True)
+        raise typer.Exit(code=1 if yes else 0)
     if not yes:
-        typer.echo(f"VACUUM réécrit {_gb(size)} et bloque la base le temps qu'il dure. Relance avec --yes (worker et `patrick serve` arrêtés).")
-        raise typer.Exit(code=0)
+        typer.echo(f"Prêt : environ {_gb(gain)} seraient rendus au disque. Relance avec --yes ; la base est bloquée pendant l'opération.")
+        return
     conn = _connect_idle()
     try:
+        found = conn.execute("PRAGMA quick_check").fetchone()[0]
+        if found != "ok":
+            typer.echo(f"La base a un défaut AVANT compactage, rien n'est fait : {found}", err=True)
+            raise typer.Exit(code=1)
+        before = _table_counts(conn)
         conn.execute("VACUUM")
         # En mode WAL, VACUUM écrit d'abord la nouvelle base dans le journal : sans cette troncature, la taille lue juste après
         # compte encore le journal (44 Go affichés le 29/10 pour une base qui n'en faisait plus que 13).
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        found, after = conn.execute("PRAGMA quick_check").fetchone()[0], _table_counts(conn)
     finally:
         conn.close()
     typer.echo(f"base après VACUUM : {_gb(_db_files(db))} (avant : {_gb(size)})")
+    changed = [f"{t} : {before.get(t)} -> {after.get(t)}" for t in sorted(before.keys() | after.keys()) if before.get(t) != after.get(t)]
+    if found != "ok" or changed:
+        typer.echo(f"PROBLÈME après compactage ({'; '.join(changed) or found}). Ne relance pas PATRICK : la sauvegarde citée plus haut est intacte.", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Contrôles d'après : fichier sain, {len(after)} tables, {_n(sum(after.values()))} lignes, aucune perdue.")
+
+
+def _apart_env(copy: Path) -> dict[str, str]:
+    """Variables qui ouvrent PATRICK sur `copy` sans qu'un cache, un cours, un réglage ou un raccourci du vrai PATRICK soit touché."""
+    folders = {"DATA_ROOT": "data", "CACHE_ROOT": "cache", "FEATURE_CACHE_ROOT": "feature_cache", "FEATURE_CACHE_SHARED_ROOT": "shared",
+               "STORE_ROOT": "store", "SETTINGS_PATH": "settings.json", "SHORTCUTS_ROOT": "shortcuts"}
+    return {"PATRICK_DB_PATH": str(copy), **{f"PATRICK_{name}": str(copy.with_name(folder)) for name, folder in folders.items()},
+            "PATRICK_LIVE_REFRESH": "0", "PATRICK_NO_AUTO_WORKER": "1", "PATRICK_ADVICE_PREWARM": "0", "PATRICK_INSTRUMENT_LOOKUP": "0"}
+
+
+@storage_app.command(name="restore-backup")
+def restore_backup_cmd(
+    to: str = typer.Option(None, "--to", help="Dossier vide où recopier la sauvegarde ; sans cette option : liste des sauvegardes"),
+    backup: str = typer.Option(None, "--backup", help="Nom d'une sauvegarde de la liste (défaut : la plus récente)"),
+) -> None:
+    """Restaure une sauvegarde dans un dossier à part (IM44), pour la consulter. La vraie base n'est ni lue, ni remplacée."""
+    from patrick.tracking import backup_verify
+
+    found = backup_verify.backups()
+    if not found:
+        typer.echo("Aucune sauvegarde complète trouvée.", err=True)
+        raise typer.Exit(code=1)
+    if to is None:
+        for path in found:
+            typer.echo(f"  {path.name}  {_gb(path.stat().st_size)}")
+        typer.echo("Pour en ouvrir une : patrick storage restore-backup --to <dossier vide> [--backup <nom>]")
+        return
+    chosen = next((p for p in found if p.name == backup), None) if backup else found[0]
+    if chosen is None:
+        typer.echo(f"{backup} n'est pas dans la liste (patrick storage restore-backup).", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Copie de {chosen.name} ({_gb(chosen.stat().st_size)}) vers {to}, puis relecture complète…")
+    try:
+        report = backup_verify.restore_copy(chosen, Path(to), trackdb.default_db_path())
+    except (backup_verify.RestoreRefused, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    for c in report["checks"]:
+        typer.echo(f"  {'OK ' if c['ok'] else 'KO '} {c['name']:<20} {c['detail']}")
+    if not report["ok"]:
+        typer.echo("La copie a un défaut : ne t'en sers pas, essaie une sauvegarde plus ancienne.", err=True)
+        raise typer.Exit(code=1)
+    copy = Path(report["file"])
+    typer.echo(f"Copie prête : {copy}\nPour la consulter sans toucher à la vraie base (PowerShell, une fenêtre à part) :")
+    for name, value in _apart_env(copy).items():
+        typer.echo(f"  $env:{name} = '{value}'")
+    typer.echo("  patrick serve --port 8766")
+
+
+@storage_app.command(name="duplicate-models")
+def duplicate_models_cmd() -> None:
+    """Modèles exportés au contenu identique, avec la place qu'ils prennent en trop (OP25). Lecture seule."""
+    from patrick.storage.cache_manager import duplicate_files
+    from patrick.tracking import usage
+
+    conn = _read_only_db()
+    try:
+        rows = conn.execute("SELECT DISTINCT artifact_path FROM trial WHERE COALESCE(artifact_path, '') != ''").fetchall()
+    finally:
+        conn.close()
+    roots = usage.artifact_roots()
+    files = {f for (path,) in rows if (f := usage.find_model(path, roots)) is not None}
+    groups = duplicate_files(files)
+    for size, same in groups[:20]:
+        typer.echo(f"  {_gb(size)} × {len(same)} : {', '.join(p.name for p in same)}")
+    extra, total = sum(size * (len(same) - 1) for size, same in groups), sum(f.stat().st_size for f in files)
+    typer.echo(f"{_n(len(files))} modèles ({_gb(total)}) : {_n(sum(len(same) - 1 for _, same in groups))} en double, {extra / 1e6:.1f} Mo en trop.")
+
+
+@storage_app.command(name="unread-prices")
+def unread_prices_cmd(days: int = typer.Option(store_index.UNREAD_DAYS, "--days", min=1, help="Âge minimal de la dernière lecture")) -> None:
+    """Versions de cours jamais relues depuis `--days` jours, avec leur poids (OP26). Rien n'est supprimé."""
+    from patrick.data.store import DataStore
+
+    if store_index.access_dates_kept() is False:
+        typer.echo("Windows ne note pas la date de lecture des fichiers sur ce PC : seule la date d'écriture compte ici.")
+    rows = store_index.unread(DataStore(), days)
+    for r in rows[:40]:
+        typer.echo(f"  {r['key']:<24} {_n(r['files']):>7} fichiers  {r['bytes'] / 1e6:>9.1f} Mo  lu le {datetime.fromtimestamp(r['last_read'], UTC):%d/%m/%Y}")
+    if len(rows) > 40:
+        typer.echo(f"  … et {len(rows) - 40} autres séries")
+    typer.echo(f"{_n(sum(r['files'] for r in rows))} fichiers non lus depuis {days} jours, {_gb(sum(r['bytes'] for r in rows))}. Rien n'a été supprimé.")

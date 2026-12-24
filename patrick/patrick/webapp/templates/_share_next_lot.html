@@ -1,0 +1,22 @@
+{# Réglages > Partage : contenu du prochain lot (AM44, `sync/packets.preview`), lu sur ce PC sans rien construire ni envoyer. #}
+{% if lot is none %}<p class="hint">{{ t('app_xchg_next_unknown') }}</p>
+{% elif lot.error %}<p class="hint">{{ t('app_xchg_error', error=lot.error) }}</p>
+{% elif not (lot.runs or lot.jobs or lot.champions or lot.registers) %}<p class="hint">{{ t('app_xchg_next_none') }}</p>
+{% else %}
+<p>{{ t('app_xchg_next_sum', runs=lot.runs | length, models=lot.models, prices=lot.prices, mb=(lot.bytes / 1e6) | num(1)) }}</p>
+<ul>
+  {% if lot.lots > 1 %}<li>{{ t('app_xchg_next_more', waiting=lot.waiting, lots=lot.lots) }}</li>{% endif %}
+  {% if lot.jobs %}<li>{{ t('app_xchg_next_jobs', n=lot.jobs) }}</li>{% endif %}
+  {% if lot.champions %}<li>{{ t('app_xchg_next_champions', n=lot.champions) }}</li>{% endif %}
+  {% if lot.registers %}<li>{{ t('app_xchg_next_rows', n=lot.registers.values() | sum) }}</li>{% endif %}
+  {% if lot.missing %}<li class="neg">{{ t('app_xchg_next_missing', n=lot.missing) }}</li>{% endif %}
+</ul>
+{% if lot.runs %}
+<div class="table-scroll">
+  <table class="data-table" aria-label="{{ t('app_xchg_next_table') }}">
+    <thead><tr><th scope="col">{{ t('dq_col_run') }}</th><th scope="col">{{ t('dq_col_target') }}</th><th scope="col">{{ t('dq_col_horizon') }}</th></tr></thead>
+    <tbody>{% for r in lot.runs %}<tr><td class="pk-mono"><a href="/runs/{{ r.run_id | urlencode }}/detail">{{ r.run_id }}</a></td><td title="{{ r.target }}">{{ r.target | iname }}</td><td>{{ r.horizon | hlabel }}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}

@@ -108,6 +108,19 @@ def _live_line(label: str, stat: dict | None) -> str:
             f"apport des modèles {_pts(stat['edge'])}.")
 
 
+def health_lines(items: list[dict]) -> list[str]:
+    """Une ligne par contrôle en défaut. Les signaux disent combien de champions sont en retard ; la date du dernier signal seule laissait croire
+    que tout allait bien."""
+    lines = []
+    for c in items:
+        fact, detail = c["value"], c["detail"]
+        if c["key"] == "signals" and isinstance(detail, dict):
+            late = detail["late"] + detail["never"]
+            fact = f"{late} champion{'s' if late > 1 else ''} sur {detail['total']} en retard, dernier signal le {c['value'] or 'n.d.'}"
+        lines.append(f"- {c['key']} : {c['status']}" + (f" ({fact})" if fact is not None else ""))
+    return lines
+
+
 def render(report: dict) -> str:
     """Le rapport en Markdown."""
     lines = [f"# Rapport hebdomadaire — semaine du {report['start']} au {report['end']}", "",
@@ -148,7 +161,7 @@ def render(report: dict) -> str:
         lines.append("- Aucune série d'entrée perdue.")
     lines += ["", "## Points d'attention", ""]
     if report["health"]:
-        lines += [f"- {c['key']} : {c['status']}" + (f" ({c['value']})" if c["value"] is not None else "") for c in report["health"]]
+        lines += health_lines(report["health"])
     else:
         lines.append("- Aucun.")
     return "\n".join(lines) + "\n"

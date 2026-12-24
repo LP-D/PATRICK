@@ -30,7 +30,7 @@
 <tbody>
 {% for r in target_rows %}
 <tr><td class="pk-mono">{{ r.series }}</td>
-<td>{% if r.dropped %}<span class="neg">{{ t('la_m_dropped') }}</span>{% elif r.audit %}{{ t('la_m_audit') }}{% elif r.alfred %}{{ t('la_m_alfred') }}{% elif r.publication %}{{ t('la_m_publication') }}{% endif %}</td>
+<td>{% if r.dropped %}<span class="neg">{{ t('la_m_dropped') }}</span>{% elif r.audit %}{{ t('la_m_audit') }}{% elif r.alfred %}{{ t('la_m_alfred') }}{% elif r.publication %}{{ t('la_m_publication') }}{% elif r.unchecked %}{{ t('la_m_unchecked') }}{% endif %}</td>
 <td class="num pk-mono">{{ (r.max_abs_corr | num(2)) }}</td>
 <td class="hint">{{ r.detail }}</td></tr>
 {% endfor %}
@@ -42,6 +42,7 @@
 <section class="card" aria-labelledby="la-series">
 <h2 id="la-series" class="flush-top">{{ t('la_series_title') }}</h2>
 <p class="hint">{{ t('la_series_hint') }}</p>
+{% if la.by_mechanism.unchecked %}<p>{{ t('la_unchecked', n=la.by_mechanism.unchecked) }}</p>{% endif %}
 {% if la.series %}
 <table class="data-table" aria-label="{{ t('la_series_title') }}">
 <thead><tr><th scope="col">{{ t('la_col_series') }}</th><th scope="col" class="num">{{ t('la_col_targets') }}</th><th scope="col" class="num">{{ t('la_m_audit') }}</th><th scope="col" class="num">{{ t('la_col_corr') }}</th><th scope="col" class="num">{{ t('la_m_alfred') }}</th><th scope="col" class="num">{{ t('la_m_publication') }}</th><th scope="col" class="num">{{ t('la_m_dropped') }}</th><th scope="col">{{ t('la_col_examples') }}</th></tr></thead>

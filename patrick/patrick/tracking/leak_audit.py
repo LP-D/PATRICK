@@ -3,11 +3,12 @@ pour quelles cibles, et pourquoi.
 
 Source : les décisions déjà écrites à chaque run dans `data_quality_issue` (motif `alignement_temporel`, `db.add_alignment_issues`), une
 ligne par série touchée et par instantané. Seul le DERNIER instantané de chaque cible compte (les décisions changent avec les données).
-Trois mécanismes, lus dans le motif :
+Quatre cas, lus dans le motif :
 - `publication` : cible FRED publiée en différé, toute série de marché attend la même publication ;
 - `alfred` : série FRED quotidienne connue après la clôture d'une cible qui ferme avant les États-Unis ;
 - `audit` : corrélation de rang (Spearman) du rendement du jour de la série avec le rendement futur de la cible au-delà du seuil
   statistique ; la corrélation est relevée dans le motif.
+- `unchecked` : colonne d'un fichier importé qui varie trop rarement pour être auditée ; gardée telle quelle, son délai saisi la protège seul.
 Une série `retirée` l'est quand les retards d'audit n'ont pas suffi.
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ def classify(detail: str) -> dict:
     corrs = [float(c.replace(",", ".")) for c in _CORR.findall(text)]
     lag = _LAG.search(text)
     return {"publication": "cible FRED publiée" in text, "alfred": "ALFRED" in text, "audit": bool(corrs), "corr": corrs,
-            "max_abs_corr": max((abs(c) for c in corrs), default=None), "dropped": text.startswith("retirée"),
+            "max_abs_corr": max((abs(c) for c in corrs), default=None), "dropped": text.startswith("retirée"), "unchecked": text.startswith("non vérifiée"),
             "lag": int(lag.group(1)) if lag else 0}
 
 
@@ -64,12 +65,13 @@ def overview(conn: sqlite3.Connection) -> dict:
     for target, rows in per_target.items():
         for r in rows:
             a = agg.setdefault(r["series"], {"series": r["series"], "n_targets": 0, "n_audit": 0, "n_alfred": 0, "n_publication": 0,
-                                             "n_dropped": 0, "max_abs_corr": None, "targets": []})
+                                             "n_dropped": 0, "n_unchecked": 0, "max_abs_corr": None, "targets": []})
             a["n_targets"] += 1
             a["n_audit"] += r["audit"]
             a["n_alfred"] += r["alfred"]
             a["n_publication"] += r["publication"]
             a["n_dropped"] += r["dropped"]
+            a["n_unchecked"] += r["unchecked"]
             if r["max_abs_corr"] is not None:
                 a["max_abs_corr"] = max(a["max_abs_corr"] or 0.0, r["max_abs_corr"])
             a["targets"].append(target)
@@ -79,7 +81,8 @@ def overview(conn: sqlite3.Connection) -> dict:
     flat = [r for rows in per_target.values() for r in rows]
     return {"series": series, "n_targets": len(per_target), "n_series": len(series), "targets": sorted(per_target),
             "by_mechanism": {"audit": sum(r["audit"] for r in flat), "alfred": sum(r["alfred"] for r in flat),
-                             "publication": sum(r["publication"] for r in flat), "dropped": sum(r["dropped"] for r in flat)}}
+                             "publication": sum(r["publication"] for r in flat), "dropped": sum(r["dropped"] for r in flat),
+                             "unchecked": sum(r["unchecked"] for r in flat)}}
 
 
 def for_target(conn: sqlite3.Connection, target: str) -> list[dict]:

@@ -1,7 +1,7 @@
 {# Réglages > Partage : échange par lots et publication complète (ADR 0047). `x` = `sync/exchange_view.overview` : fichiers d'état de ce PC et
    deux petites tables lues en lecture seule, jamais le dossier partagé. `ago(date)` = « il y a 3 h » (`routes/settings.ago_text`). Chargé après
    l'affichage de la page (lazy.js). Un motif connu se dit par une phrase traduite ; un autre, produit par le moteur, passe par `tx`. #}
-{% from "_components.html" import metric %}
+{% from "_components.html" import lazy_block, metric %}
 {% if x.folder %}
 {% set reasons = {'share_missing': t('app_xchg_code_share_missing'), 'training': t('app_xchg_code_training'),
                   'not_merged': t('app_xchg_code_not_merged'), 'busy': t('app_xchg_code_busy')} %}
@@ -21,6 +21,22 @@
     {% endfor %}
   </ul>
 </div>
+{% endif %}
+
+{# AF44 : ce PC, les autres, et la date du dernier échange réussi dans chaque sens #}
+{% if x.links %}
+<ul class="xchg-map" aria-label="{{ t('app_xchg_map') }}">
+  {% for l in x.links %}
+  <li>
+    <span class="xchg-node">{{ x.own }}<small>{{ t('app_xchg_this_pc') }}</small></span>
+    <span class="xchg-ways">
+      <span class="xchg-way{{ ' is-late' if not l.out or l.out.age_min > 48 * 60 }}"><span aria-hidden="true">→</span> {{ t('app_xchg_way_out', ago=ago(l.out)) }}</span>
+      <span class="xchg-way{{ ' is-late' if not l.in or l.in.age_min > 48 * 60 }}"><span aria-hidden="true">←</span> {{ t('app_xchg_way_in', ago=ago(l.in)) }}</span>
+    </span>
+    <span class="xchg-node">{{ l.pc }}</span>
+  </li>
+  {% endfor %}
+</ul>
 {% endif %}
 
 <div class="metric-grid xchg-grid">
@@ -86,6 +102,35 @@
     </tbody>
   </table>
 </div>
+{% endif %}
+
+{# IM43 : contrôle croisé des champions (`sync/champion_check.py`) #}
+{% if x.check %}
+{% for p in x.check.peers %}
+<div class="table-scroll xchg-lots">
+  <table class="data-table">
+    <caption class="xchg-caption">{{ t('app_xchg_check', pc=p.pc, ago=ago(p.when)) }}</caption>
+    <thead><tr><th scope="col">{{ t('app_xchg_check_what') }}</th><th scope="col" class="num">{{ t('app_xchg_col_champions') }}</th><th scope="col">{{ t('app_xchg_check_ex') }}</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">{{ t('app_xchg_check_same') }}</th><td class="num">{{ p.same }} / {{ p.n }}</td><td></td></tr>
+      {% for kind in ('other_champion', 'other_signal', 'other_model') %}{% if p[kind] %}
+      <tr><th scope="row">{{ t('app_xchg_check_' ~ kind) }}</th><td class="num neg">{{ p[kind] }}</td><td>{{ p.examples[kind] | join(', ') }}</td></tr>
+      {% endif %}{% endfor %}
+      {% for kind in ('older_signal', 'unknown_model', 'only_here', 'only_there') %}{% if p[kind] %}
+      <tr><th scope="row">{{ t('app_xchg_check_' ~ kind) }}</th><td class="num">{{ p[kind] }}</td><td></td></tr>
+      {% endif %}{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+{% endif %}
+
+{# AM44 : contenu du prochain lot, demandé seulement à l'ouverture #}
+{% if x.packets_on %}
+<details class="fold-more">
+  <summary>{{ t('app_xchg_next') }}</summary>
+  {{ lazy_block('/fragments/reglages/prochain-lot', 3, t('sb_loading'), t('lazy_retry'), on_open=true) }}
+</details>
 {% endif %}
 
 <p class="hint xchg-last" data-keep>
