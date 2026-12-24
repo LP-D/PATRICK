@@ -9,7 +9,11 @@ d'enveloppe, frais et valorisation que les ordres manuels. Spécification :
 
 Garanties :
 - retard : un signal du jour *t* est exécuté à la première séance du titre
-  négocié à partir de *t + 1 jour* (jamais le jour du signal);
+  négocié à partir de *t + 1 jour* (jamais le jour du signal), au cours de
+  clôture de cette séance : tant qu'elle n'est pas cotée et close, l'ordre
+  attend le cycle suivant (`_settled_session`, ADR 0051) ; une fermeture
+  ne s'exécute jamais sur la séance de l'ouverture, ni, à l'horizon, avant
+  la N-ième séance qui la suit;
 - idempotence : chaque ordre généré porte la note `auto:<règle>:<date>:<action>`
   et un identifiant de position déterministe; `apply` ignore ce qui existe déjà;
 - honnêteté statistique : créer une règle compte les seuils comme une
@@ -32,6 +36,7 @@ from patrick.config.schema import RunConfig
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core.sequences import chunked
+from patrick.data import session_calendar
 from patrick.features import alpha_target
 from patrick.fund import instruments, prices, service, store
 from patrick.simulate import engine as sim_engine
@@ -871,6 +876,81 @@ def orphan_closes(conn: sqlite3.Connection, rule: dict) -> list[dict]:
     return out
 
 
+def _read_after_close(conn: sqlite3.Connection, symbol: str, day: pd.Timestamp, today: dt.date) -> bool:
+    """La DERNIÈRE barre stockée de `symbol` (datée `day`) est-elle la clôture ? Oui si les cours ont été relus après la fin de la séance
+    (`session_calendar.bar_is_final` à l'heure du relevé, pas à l'heure du cycle : une lecture de 15 h servie à 23 h reste un cours de 15 h).
+    Heure du relevé inconnue : seule une séance d'avant aujourd'hui compte comme close."""
+    read_at = (prices.get_meta(conn, symbol) or {}).get("refreshed_at")
+    try:
+        read = dt.datetime.strptime(read_at or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.UTC)    # stocké en UTC sans fuseau
+    except ValueError:
+        return day.date() < today
+    return session_calendar.bar_is_final(session_calendar.classify_asset_class(symbol), day.date(), read, symbol)
+
+
+def _settled_session(conn: sqlite3.Connection, req: dict, orders: list[dict], today: dt.date, *, opened: str | None = None,
+                     sessions: int = 1) -> str | None:
+    """Séance (AAAA-MM-JJ) où s'exécute un ordre automatique, ou `None` : il attend le cycle suivant (ADR 0051).
+
+    C'est la première barre du titre à partir du jour demandé (`req["date"]`), jamais après `today`. Pour une fermeture (`opened` : séance
+    de l'ouverture), c'est aussi au plus tôt la `sessions`-ième barre qui suit l'ouverture : jamais de vente sur la séance de l'achat (un
+    signal du vendredi est demandé le samedi, samedi + 1 séance = lundi, le jour où l'achat s'exécute), et l'horizon se compte depuis
+    l'exécution quand un jour sans séance l'a retardée. Cette barre doit porter le cours de clôture : une barre suivie d'une autre le porte,
+    la dernière seulement si elle a été lue après la fin de sa séance (`_read_after_close`). Sinon `None` : le cycle de la nuit passait
+    l'ordre au dernier cours connu, celui de la veille (vente au cours de l'achat, achat au cours du jour du signal que le modèle venait de
+    lire). Une série arrêtée depuis plus de `service.MAX_STALE_DAYS`, ou introuvable, rend le jour demandé : `place_order` refuse alors
+    avec son motif au lieu d'une attente sans fin."""
+    fallback = req["date"] if opened is None else max(req["date"], (pd.Timestamp(opened) + pd.Timedelta(days=1)).date().isoformat())
+    symbol = service.order_symbol(req, orders)
+    since = (pd.Timestamp(min(req["date"], opened or req["date"])) - pd.Timedelta(days=14)).date().isoformat()
+    bars = prices.ensure_bars(conn, symbol, since=since) if symbol else None
+    if bars is None or bars.df is None or bars.df.empty:
+        return fallback
+    stored = bars.df.index
+    known = stored[stored <= pd.Timestamp(today)]
+    eligible = known[known >= pd.Timestamp(req["date"])]
+    if opened is not None:
+        following = known[known > pd.Timestamp(opened)]
+        eligible = eligible[eligible >= following[sessions - 1]] if len(following) >= sessions else eligible[:0]
+    if eligible.empty:
+        frozen = known.empty or (pd.Timestamp(today) - known[-1]).days > service.MAX_STALE_DAYS
+        return fallback if frozen else None
+    day = eligible[0]
+    if day == stored[-1] and not _read_after_close(conn, symbol, day, today):
+        return None
+    return day.date().isoformat()
+
+
+def _opening_day(orders: list[dict], position_id: str) -> str | None:
+    opening = next((o for o in orders if o["position_id"] == position_id and o["action"] == "open"), None)
+    return str(opening["ts"])[:10] if opening else None
+
+
+def _at_settled_session(conn: sqlite3.Connection, rule: dict, item: dict, orders: list[dict], today: dt.date, hedged: bool) -> dict | None:
+    """`item` dont chaque jambe est datée de sa séance d'exécution (`_settled_session`), ou `None` si l'une d'elles attend encore : une paire
+    couverte part entière ou pas du tout. Une fermeture à l'horizon compte ses séances depuis l'ouverture, les autres au moins une."""
+    hold = rule["config"].get("hold") or {}
+    sessions = int(hold["sessions"]) if item.get("reason") == "horizon" and hold.get("mode") == "horizon" and hold.get("sessions") else 1
+
+    def leg(req: dict) -> dict | None:
+        opened = _opening_day(orders, req["position_id"]) if req.get("action") == "close" else None
+        day = _settled_session(conn, req, orders, today, opened=opened, sessions=sessions)
+        return None if day is None else {**req, "date": day}
+
+    out = {**item, "request": leg(item["request"])}
+    if out["request"] is None:
+        return None
+    if "hedge_request" in item:                                   # fermeture d'une paire
+        out["hedge_request"] = leg(item["hedge_request"])
+        if out["hedge_request"] is None:
+            return None
+    elif hedged and item["action"] == "open":                     # ouverture d'une paire : la couverture part à la séance de l'actif ou après
+        out["requested"] = out["request"]["date"]
+        if leg(_hedge_request(rule, out, "long", 1)) is None:
+            return None
+    return out
+
+
 def apply(conn: sqlite3.Connection, rule_id: str, today: dt.date | None = None) -> dict:
     """Place les ordres de la règle qui n'existent pas encore.
 
@@ -892,13 +972,14 @@ def apply(conn: sqlite3.Connection, rule_id: str, today: dt.date | None = None) 
         planned, orphan = orphan_closes(conn, rule), True   # retirée et sans plan : ses positions se ferment quand même
     hedged = "hedge" in rule["config"] and not orphan
     prefix = f"{NOTE_PREFIX}:{rule_id}:"
-    existing = {o["note"] for o in store.list_orders(conn, rule["strategy_id"])
-                if o.get("note") and o["note"].startswith(prefix)}
+    orders = store.list_orders(conn, rule["strategy_id"])
+    existing = {o["note"] for o in orders if o.get("note") and o["note"].startswith(prefix)}
     planned_notes = {p["note"] for p in planned} | {p["hedge_note"] for p in planned if "hedge_note" in p}
     result: dict = {"placed": [], "refused": [], "skipped": [], "pending": [], "already": 0,
                     "drift": sorted(existing - planned_notes),
                     "segment_warning": sim_engine.SEGMENT_WARNINGS.get(rule["config"]["segment"])}
     unopened: set[str] = set()
+    waiting: set[str] = set()                    # ouvertures qui attendent leur séance : leurs fermetures aussi
     for item in planned:
         brief = {k: item[k] for k in ("signal", "action", "side", "requested")}
         if item["note"] in existing:
@@ -911,6 +992,14 @@ def apply(conn: sqlite3.Connection, rule_id: str, today: dt.date | None = None) 
         if item["action"] == "close" and req["position_id"] in unopened:
             result["skipped"].append({**brief, "reason": "ouverture refusée : rien à fermer"})
             continue
+        settled = None if item["action"] == "close" and req["position_id"] in waiting else \
+            _at_settled_session(conn, rule, item, orders, today, hedged)
+        if settled is None:                      # séance pas encore cotée ou pas encore close : le cycle suivant la passera
+            result["pending"].append(brief)
+            if item["action"] == "open":
+                waiting.add(req["position_id"])
+            continue
+        item, req = settled, settled["request"]
         try:
             if not hedged:
                 order_ids = [service.place_order(conn, req, today)["order_id"]]
@@ -924,6 +1013,7 @@ def apply(conn: sqlite3.Connection, rule_id: str, today: dt.date | None = None) 
             result["refused"].append({**brief, "reasons": [str(exc)]})
         else:
             result["placed"].append({**brief, "order_id": order_ids[0], "order_ids": order_ids})
+            orders.extend(o for o in (store.get_order(conn, i) for i in order_ids) if o)   # sa fermeture, plus loin, voit l'ouverture
             continue
         if item["action"] == "open":
             unopened.add(req["position_id"])
