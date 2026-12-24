@@ -8,6 +8,7 @@ from lightgbm import LGBMClassifier
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 
 from patrick.config import defaults as D
+from patrick.models import additive as additive_module
 from patrick.models import linear as linear_module
 from patrick.models import stacking as stacking_module
 from patrick.models.fit_options import apply_options
@@ -100,12 +101,16 @@ def _with_model_params(algo: str, options: dict, overrides: dict) -> dict:
     """`overrides` plus les options qui sont des paramètres du modèle lui-même."""
     if algo == "LightGBM" and options.get("lgbm_subsample_freq"):
         return {"subsample_freq": int(options["lgbm_subsample_freq"]), **overrides}
+    if algo == "XGBoost" and options.get("cost_loss"):                            # QT37 ; ignoré d'un régresseur (`models/value.py`)
+        return {"cost_weight": float(options["cost_loss"]), **overrides}
     return overrides
 
 
 def _plain_classifier(algo: str, seed: int, overrides: dict):
     if algo == linear_module.ORDINAL_ALGO:
         return linear_module.build_ordinal(seed=seed, **overrides)
+    if algo in (additive_module.ADDITIVE_ALGO, additive_module.GP_ALGO):          # QT34, QT35
+        return additive_module.build(algo, seed=seed, **overrides)
     if algo in LINEAR_ALGOS:
         return linear_module.build_linear(seed=seed, **overrides)
     if algo == "XGBoost":
@@ -113,6 +118,9 @@ def _plain_classifier(algo: str, seed: int, overrides: dict):
                       "colsample_bytree": 0.8, "min_child_weight": 3, "eval_metric": "mlogloss",
                       "objective": "multi:softprob", "random_state": seed, "n_jobs": MODEL_N_JOBS, "verbosity": 0}
         params.update(overrides)
+        if "cost_weight" in params:
+            from patrick.models.cost_loss import CostAwareXGBClassifier
+            return CostAwareXGBClassifier(**params)
         return AnyLabelXGBClassifier(**params)
     if algo == "LightGBM":
         params = {"n_estimators": 200, "max_depth": 5, "learning_rate": 0.05, "num_leaves": 31,

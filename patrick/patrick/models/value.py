@@ -34,8 +34,8 @@ import numpy as np
 from sklearn.base import BaseEstimator
 
 from patrick.core.lazy import lazy_module
+from patrick.models import additive, registry
 from patrick.models import calibration as calibration_lib
-from patrick.models import registry
 from patrick.models.fit_options import apply_options, native
 
 _scipy_stats = lazy_module("scipy.stats")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
@@ -47,7 +47,7 @@ PSEUDO_COUNT = 0.5            # lissage : aucune classe à probabilité exacteme
 VALUE_METRICS = ("IC", "R2_oos", "MAE", "RMSE", "Hit_sign", "Cov80", "MAE_skill", "MZ_slope", "Gain_sign")
 INTERVAL_COVERAGE = 0.80      # intervalle de prévision dont `Cov80` mesure la couverture réelle
 
-_DROP_FOR_REGRESSION = ("sampler", "gap", "class_weight", "auto_class_weights", "eval_metric", "objective", "loss_function", "stack")
+_DROP_FOR_REGRESSION = ("sampler", "gap", "class_weight", "auto_class_weights", "eval_metric", "objective", "loss_function", "stack", "cost_weight")
 
 
 def get_regressor(algo: str, seed: int = 42, **overrides):
@@ -60,7 +60,10 @@ def get_regressor(algo: str, seed: int = 42, **overrides):
         gap = {"val_gap": int(options["gap"])} if options.get("deep_purged_validation") else {}
         return build_deep_regressor(algo, seed=seed, **{**registry._DEEP_ACTIVE, **(deep or {}), **gap, **overrides})
     if options:
-        return apply_options(algo, _plain_regressor(algo, seed, registry._with_model_params(algo, options, overrides)), options)
+        from patrick.models.monotone import constraint_params
+        options = {k: v for k, v in options.items() if k != "cost_loss"}              # QT37 : une perte de classes
+        params = {**constraint_params(algo, options.get("monotone")), **registry._with_model_params(algo, options, overrides)}
+        return apply_options(algo, _plain_regressor(algo, seed, params), options)
     return _plain_regressor(algo, seed, overrides)
 
 
@@ -105,6 +108,8 @@ def _plain_regressor(algo: str, seed: int, overrides: dict):
         # I2 : en « valeur exacte » il n'y a plus de classes à ordonner : régression ridge (même C).
         from sklearn.linear_model import Ridge
         return Ridge(alpha=1.0 / max(float(overrides.get("C", 1.0)), 1e-12), random_state=seed)
+    if algo in (additive.ADDITIVE_ALGO, additive.GP_ALGO):              # QT34, QT35
+        return additive.build(algo, seed=seed, regressor=True, **overrides)
     raise ValueError(f"Algorithme sans version « valeur exacte » : '{algo}'")
 
 

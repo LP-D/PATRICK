@@ -316,16 +316,22 @@ DL_DEFAULT_OPTUNA_BOUNDS: dict[str, dict[str, list[float]]] = {
 # Référence linéaire (I1 des 200 idées, `models/linear.py`) : régression logistique à filet élastique. Hors `ALL_ML_ALGOS`,
 # `OPTUNA_PARAM_SPECS` et `DEFAULT_OPTUNA_BOUNDS` pour la même raison que les réseaux (configuration par défaut et hachage de tout run).
 # ---------------------------------------------------------------------------------------------------------------------
-LINEAR_ALGOS = ["LogisticRegression", "OrdinalLogit"]      # I2 : logit ordinal (Frank et Hall), proposé, jamais coché
+LINEAR_ALGOS = ["LogisticRegression", "OrdinalLogit", "AdditiveModel", "GaussianProcess"]      # QT34, QT35 (`models/additive.py`) ; I2 : logit ordinal (Frank et Hall), proposé, jamais coché
 LINEAR_OPTUNA_PARAM_SPECS: dict[str, dict[str, dict]] = {
     "LogisticRegression": {
         "C": {"type": "float", "log": True, "min_allowed": 1e-5, "max_allowed": 1e3},
         "l1_ratio": {"type": "float", "min_allowed": 0.0, "max_allowed": 1.0},
     },
     "OrdinalLogit": {"C": {"type": "float", "log": True, "min_allowed": 1e-5, "max_allowed": 1e3}},
+    "AdditiveModel": {"C": {"type": "float", "log": True, "min_allowed": 1e-6, "max_allowed": 1e2},
+                      "n_knots": {"type": "int", "min_allowed": 1, "max_allowed": 12}},
+    "GaussianProcess": {"length_scale": {"type": "float", "log": True, "min_allowed": 0.05, "max_allowed": 20.0},
+                        "noise": {"type": "float", "log": True, "min_allowed": 1e-2, "max_allowed": 1e3}},
 }
 LINEAR_DEFAULT_OPTUNA_BOUNDS: dict[str, dict[str, list[float]]] = {"LogisticRegression": {"C": [1e-3, 10.0], "l1_ratio": [0.0, 1.0]},
-                                                              "OrdinalLogit": {"C": [1e-3, 10.0]}}
+                                                              "OrdinalLogit": {"C": [1e-3, 10.0]},
+                                                              "AdditiveModel": {"C": [1e-4, 1.0], "n_knots": [2, 8]},
+                                                              "GaussianProcess": {"length_scale": [0.3, 3.0], "noise": [0.3, 100.0]}}
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Reinforcement learning (patrick/rl/) : un agent apprend une POSITION (court / à plat / long, ou une fraction) sur la cible, par

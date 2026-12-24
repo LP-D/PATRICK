@@ -322,6 +322,14 @@ GLOSSARY: dict[str, dict[str, str]] = {
                "samples and averaged — robust, less prone to overfitting than "
                "other methods."),
     },
+    "AdditiveModel": {
+        "fr": "Modèle additif : une courbe par variable, le score est leur somme. Entre la logistique et les arbres ; aucune interaction. Désactivé par défaut.",
+        "en": "Additive model: one curve per variable, the score is their sum. Between logistic regression and trees; no interactions. Off by default.",
+    },
+    "GaussianProcess": {
+        "fr": "Processus gaussien sur 12 variables et 1 200 lignes au plus : sans exemple proche, il revient à la fréquence moyenne. Pensé pour les horizons longs. Désactivé par défaut.",
+        "en": "Gaussian process on at most 12 variables and 1,200 rows: with no similar example, it falls back to the average frequency. Meant for long horizons. Off by default.",
+    },
     "LogisticRegression": {
         "fr": ("Régression logistique multinomiale à filet élastique (pénalités L1 et L2) : la référence LINÉAIRE de la grille. "
                "Un modèle à arbres qui ne la bat pas sur les mêmes variables n'apporte rien de plus qu'une combinaison pondérée "
