@@ -350,6 +350,17 @@
         host.appendChild(PK.note(T("rk_fac_hint")));
     }
 
+    // IM10 : séances nécessaires pour vendre chaque ligne sans dépasser 10 % du volume moyen.
+    function renderLiquidity(d) {
+        var host = document.getElementById("rk-liq");
+        if (!d.available) { host.appendChild(PK.empty(T("rk_empty"))); return; }
+        host.appendChild(PK.info(T("rk_liq_head", { a: pct(d.sold["1"], 0), b: pct(d.sold["5"], 0), c: pct(d.sold["20"], 0), m: pct(d.measured_share, 0) })));
+        host.appendChild(table(T("rk_s_liq"), [T("rk_c_symbol"), T("rk_c_value"), T("rk_c_turnover_day"), T("rk_c_days")], d.rows.map(function (r) {
+            return [PK.inst(r.symbol), eur(r.value), isNum(r.volume_value) ? eur(r.volume_value) : "—", isNum(r.days) ? (r.days < 1 ? T("rk_liq_less") : num(r.days, 1)) : { cell: T("rk_liq_none"), cls: "hint" }];
+        }), { num: [1, 2, 3] }));
+        host.appendChild(PK.note(T("rk_liq_hint")));
+    }
+
     // ------------------------------------------------------------------------------------ simulation
     function renderBacktest(d) {
         st.bt_data = d;
@@ -428,10 +439,11 @@
     }
 
     // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
-    var LATE = ["rk-models", "rk-factors", "rk-bt", "rk-gaps"];
+    var LATE = ["rk-models", "rk-factors", "rk-liq", "rk-bt", "rk-gaps"];
     function loadLate() {
         loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
         loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
+        loadBlock("liq", "/api/risque/liquidity", { source: st.source }, ["rk-liq"], renderLiquidity);
         loadBacktest(); loadGaps();
     }
     function reload() {

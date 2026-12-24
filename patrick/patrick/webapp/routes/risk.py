@@ -104,6 +104,17 @@ def _factors(holdings: dict, prices) -> dict:
     return jsonable(risk_factors.factor_shocks(series, w, {symbol: prices(symbol) for _, symbol, _, _ in risk_factors.FACTORS} if series else {}))
 
 
+def _recent_bars(symbol: str):
+    """Séances récentes avec volume, sans rien écrire en base. Une panne du fournisseur rend None : « non mesurable »."""
+    from patrick.fund.prices import download_bars
+    return download_bars(symbol, (dt.date.today() - dt.timedelta(days=60)).isoformat())[0]
+
+
+def _liquidity(holdings: dict, prices) -> dict:
+    rows = [r for r in holdings["rows"] if not r["is_term_deposit"] and r["value"] > 0]
+    return jsonable(risk_factors.liquidity(rows, prices, _recent_bars))
+
+
 def register(app: FastAPI, templates, context) -> None:
     @app.get("/risque")
     def risk_page(request: Request):
@@ -136,6 +147,10 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/api/risque/factors")
     async def risk_factors_api(source: str = "real"):
         return JSONResponse(await run_in_threadpool(_cached, ("factors", source), lambda: _with_holdings(source, _factors)))
+
+    @app.get("/api/risque/liquidity")
+    async def risk_liquidity(source: str = "real"):
+        return JSONResponse(await run_in_threadpool(_cached, ("liquidity", source), lambda: _with_holdings(source, _liquidity)))
 
     @app.get("/api/risque/backtest")
     async def risk_backtest(source: str = "real", lookback: Annotated[int, Query(ge=60, le=1000)] = 252, rebalance: Annotated[int, Query(ge=1, le=252)] = 21,
