@@ -18,6 +18,23 @@
 </div>
 <p class="hint">{{ t('fund_panel_meta', start=s.opened_on, capital=(k.capital | eur)) }}</p>
 
+{# IM15 : étude du laboratoire suivie par ce fonds #}
+{% if study %}
+<div class="banner {{ 'banner-warning' if study.error else 'banner-info' }}" data-keep id="fund-study-state">
+  <span>{{ t('fund_study_follows' if study.enabled else 'fund_study_stopped', name=study.name, since=study.since) }}
+    {% if study.last_session %}{{ t('fund_study_last', day=study.last_session) }}{% elif study.enabled %}{{ t('fund_study_waiting') }}{% endif %}
+    {% if study.error %}{{ t('fund_study_error', why=study.error) }}{% endif %}</span>
+  {% if study.enabled %}<button type="button" class="btn-ghost" data-act="study-stop" data-strategy-id="{{ s.strategy_id }}"
+          data-confirm="{{ t('fund_study_confirm_stop') }}">{{ t('fund_study_stop') }}</button>{% endif %}
+</div>
+{% if study.refused %}
+<details class="fund-study-refused">
+  <summary>{{ t('fund_study_refused', n=study.refused | length) }}</summary>
+  <ul>{% for r in study.refused | reverse %}<li>{{ r.session }} · {{ r.symbol | iname }} · {{ t('fund_action_' ~ r.action) }} : {{ r.reasons | join(' · ') }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endif %}
+
 {% for n in snap.notes %}<div class="banner banner-warning">{{ t.tx(n) }}</div>{% endfor %}
 {% for v in snap.violations %}<div class="banner banner-error">{{ v }}</div>{% endfor %}
 {% if snap.alert_days %}<div class="banner banner-warning">{{ t('fund_alert_margin', n=snap.alert_days | length, first=snap.alert_days[0]) }}</div>{% endif %}

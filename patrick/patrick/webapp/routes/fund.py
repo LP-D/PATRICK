@@ -25,6 +25,7 @@ from patrick.fund import (
     real_funds,
     service,
     store,
+    study,
     systematic,
 )
 from patrick.tracking import db as trackdb
@@ -241,7 +242,7 @@ def register(app: FastAPI, templates, context) -> None:
             "class_defaults": asset_classes.DEFAULTS, "category": _category(categorie), "categories": store.CATEGORIES,
             "real_existing": real_existing, "real_defaults": real_funds.DEFAULTS, "pea_groups": envelopes.PEA_GROUPS,
             "pea_cap": store.PEA_DEPOSIT_CAP_EUR, "combo_existing": combo_existing, "combo_defaults": combo.DEFAULTS,
-            "combo_variants": list(combo.VARIANTS), **context(request)})
+            "combo_variants": list(combo.VARIANTS), "studies": study.candidates(), "study_min": study.MIN_CAPITAL, **context(request)})
 
     @app.get("/fragments/fund-overview")
     def fund_overview_fragment(request: Request, strategy: str | None = None, categorie: str | None = None):
@@ -305,11 +306,11 @@ def register(app: FastAPI, templates, context) -> None:
             snap = service.strategy_snapshot(conn, _require_strategy(conn, strategy_id), today)
             rules = systematic.rule_summaries(conn, strategy_id)
             return (snap, rules, autopilot.status(conn, strategy_id, rules), _insight(conn, strategy_id, snap, today),
-                    limit_orders.list_for(conn, strategy_id)[:20])
-        snap, rules, auto, seen, limits = _call(run)
+                    limit_orders.list_for(conn, strategy_id)[:20], store.get_study(conn, strategy_id))
+        snap, rules, auto, seen, limits, followed = _call(run)
         manual = [r for r in rules if not (r["config"].get("managed") or {}).get("by")]     # celles du pilote : dans son bloc
         return templates.TemplateResponse(request, "_fund_panel.html", {
-            "snap": snap, "rules": manual, "autopilot": auto, "insight": seen, "today": today.isoformat(), "limit_orders": limits,
+            "snap": snap, "study": followed, "rules": manual, "autopilot": auto, "insight": seen, "today": today.isoformat(), "limit_orders": limits,
             **context(request)})
 
     @app.get("/api/fund/strategies/{strategy_id}/vitrine.html")
@@ -760,6 +761,18 @@ def register(app: FastAPI, templates, context) -> None:
         return {"funds": [f for f in every if (f["proof"], f["band"]) == ("none", "all")], "range": every, "defaults": real_funds.DEFAULTS,
                 "pea": {"groups": list(envelopes.PEA_GROUPS), "euro_suffixes": list(envelopes.PEA_EURO_SUFFIXES),
                         "non_euro_suffixes": list(envelopes.PEA_NON_EURO_SUFFIXES)}}
+
+    @app.post("/api/fund/studies")
+    async def api_study_follow(request: Request):
+        """IM15 : crée le fonds de test qui suit une étude robuste du laboratoire de stratégies (`run_id`, `capital`)."""
+        b = await _json_body(request)
+        return {"strategy_id": await run_in_threadpool(_call, study.create, b.get("run_id"), b.get("capital"), service.current_date())}
+
+    @app.delete("/api/fund/strategies/{strategy_id}/study")
+    def api_study_stop(strategy_id: str):
+        """Arrête le suivi ; les ordres passés et les positions ouvertes restent."""
+        _call(study.stop, strategy_id)
+        return {"ok": True}
 
     @app.post("/api/fund/real")
     async def api_real_funds_create(request: Request):

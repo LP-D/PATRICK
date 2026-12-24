@@ -719,6 +719,11 @@ def run_all(conn: sqlite3.Connection, today: dt.date | None = None, needs_rl: bo
                             moved["filled_quantity"])
         except Exception:                          # un ordre limite en échec n'empêche jamais les cycles des fonds
             logger.exception("résolution des ordres limite en échec")
+        from patrick.fund import (
+            study,  # IM15 : fonds qui suivent une étude du laboratoire ; une erreur reste dans son compte rendu
+        )
+        for followed in study.run_all(conn, today):
+            logger.info("étude suivie par %s : %s", followed["strategy_id"], followed.get("error") or f"{followed['placed']} ordre(s) passé(s)")
     for strategy in store.list_strategies(conn):
         stored = store.get_autopilot(conn, strategy["strategy_id"])
         if not stored or not stored.get("enabled"):

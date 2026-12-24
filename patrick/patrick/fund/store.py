@@ -216,6 +216,18 @@ def set_autopilot(conn: sqlite3.Connection, strategy_id: str, config: dict | Non
         touch_strategy(conn, strategy_id)
 
 
+def get_study(conn: sqlite3.Connection, strategy_id: str) -> dict | None:
+    """IM15 : étude du laboratoire suivie par ce fonds et avancement de son suivi (`None` : aucune), voir `fund/study.py`."""
+    row = conn.execute("SELECT study_json FROM fund_strategy WHERE strategy_id = ?", (strategy_id,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def set_study(conn: sqlite3.Connection, strategy_id: str, study: dict) -> None:
+    with conn:
+        conn.execute("UPDATE fund_strategy SET study_json = ? WHERE strategy_id = ?", (json.dumps(study, sort_keys=True, ensure_ascii=False), strategy_id))
+        touch_strategy(conn, strategy_id)
+
+
 def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
     with conn:
         if conn.execute("DELETE FROM fund_strategy WHERE strategy_id = ?", (strategy_id,)).rowcount:

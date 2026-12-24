@@ -594,7 +594,7 @@
         classes.querySelectorAll("[data-split]").forEach(function (el) { el.hidden = el.getAttribute("data-split") !== mode; });
     }
     function applyFamily() {
-        var key = family.value, block = (key === "real" || key === "combo") ? key : "quant";
+        var key = family.value, block = (key === "real" || key === "combo" || key === "study") ? key : "quant";
         document.querySelectorAll("[data-create-block]").forEach(function (el) {
             el.hidden = el.getAttribute("data-create-block") !== block;
         });
@@ -677,6 +677,22 @@
             else out[el.name] = el.value.trim() === "" ? null : Number(el.value);
         });
         return out;
+    }
+    var studyForm = document.getElementById("fund-study-form");      // IM15 : suivre une étude du laboratoire
+    if (studyForm) {
+        studyForm.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            var btn = studyForm.querySelector("[type='submit']");
+            if (btn.disabled) return;
+            setBusy(btn, true);
+            try {
+                var made = await call("/api/fund/studies", "POST", { run_id: studyForm.elements.run_id.value, capital: Number(studyForm.elements.capital.value) });
+                window.location.href = "/fonds?categorie=lab&strategy=" + encodeURIComponent(made.strategy_id);
+            } catch (err) {
+                say((err.blocking || [err.message]).join(" · "), "error");
+                setBusy(btn, false);
+            }
+        });
     }
     if (real) {
         real.addEventListener("click", async function (e) {
@@ -797,6 +813,9 @@
                 await autoAct(btn, act);
             } else if (act === "delete-rule") {
                 await call("/api/fund/rules/" + encodeURIComponent(btn.getAttribute("data-rule-id")), "DELETE");
+                open(current);
+            } else if (act === "study-stop") {                 // IM15 : arrête le suivi, sans toucher aux ordres
+                await call("/api/fund/strategies/" + encodeURIComponent(btn.getAttribute("data-strategy-id")) + "/study", "DELETE");
                 open(current);
             } else if (act === "archive") {
                 await call("/api/fund/strategies/" + encodeURIComponent(btn.getAttribute("data-strategy-id")), "PATCH", { archived: true });
