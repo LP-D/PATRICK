@@ -16,7 +16,10 @@ pytestmark = pytest.mark.slow
 
 
 def _files(root):
-    return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()}
+    """Fichiers et dates, sans les verrous vides de `net.single_flight` : ils évitent deux téléchargements simultanés et ne portent aucune donnée."""
+    locks = root / "cache" / "locks"
+    return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in root.rglob("*")
+            if p.is_file() and not (p.parent == locks and p.suffix == ".lock" and p.stat().st_size == 0)}
 
 
 def test_two_seeds_of_a_small_real_training_stay_in_their_own_folder(tmp_path, monkeypatch):
