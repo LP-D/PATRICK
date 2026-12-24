@@ -7,7 +7,8 @@ pour changer d'algorithme). Mêmes plis, même nombre de variables, même graine
 option choisie dessus ne pourrait plus y être jugée.
 
 La vraie base et les instantanés sont lus en lecture seule ; base, cache et cache de variables d'écriture sont des dossiers temporaires, effacés
-à la fin. Un run de variables lourdes prend plusieurs minutes par cible : à lancer quand le PC est libre."""
+à la fin. Le champion a été choisi et réglé sur ces mêmes plis, l'option non : la comparaison est un peu défavorable à l'option, surtout avec
+`--algo` qui prend les réglages par défaut. Un run de variables lourdes prend plusieurs minutes par cible : à lancer quand le PC est libre."""
 from __future__ import annotations
 
 import argparse
@@ -22,9 +23,12 @@ from contextlib import contextmanager
 
 import numpy as np
 
+from patrick.features.optional_families import FAMILIES
+
 METRICS = ("AUC_dir", "Brier_up", "F1_dir", "IC", "R2_oos")
 LOWER_IS_BETTER = {"Brier_up"}
-_ISOLATED = ("PATRICK_DB_PATH", "PATRICK_CACHE_ROOT", "PATRICK_FEATURE_CACHE_ROOT", "PATRICK_SETTINGS_PATH", "PATRICK_FEATURE_CACHE_SHARED_ROOT")
+_ISOLATED = ("PATRICK_DB_PATH", "PATRICK_CACHE_ROOT", "PATRICK_FEATURE_CACHE_ROOT", "PATRICK_SETTINGS_PATH", "PATRICK_FEATURE_CACHE_SHARED_ROOT",
+             "PATRICK_DATA_ROOT")
 
 
 @contextmanager
@@ -37,7 +41,8 @@ def isolated() -> Iterator[None]:
         os.environ.update({"PATRICK_DB_PATH": os.path.join(tmp, "patrick.db"), "PATRICK_CACHE_ROOT": os.path.join(tmp, "cache"),
                            "PATRICK_FEATURE_CACHE_ROOT": os.path.join(tmp, "features"),
                            # réglages vides : aucun dossier partagé n'est configuré, rien n'y est publié
-                           "PATRICK_SETTINGS_PATH": os.path.join(tmp, "settings.json"), "PATRICK_FEATURE_CACHE_SHARED_ROOT": ""})
+                           "PATRICK_SETTINGS_PATH": os.path.join(tmp, "settings.json"), "PATRICK_FEATURE_CACHE_SHARED_ROOT": "",
+                           "PATRICK_DATA_ROOT": tmp})
         try:
             yield
         finally:
@@ -114,16 +119,23 @@ def evaluate(raw, config, case: dict, horizon: int) -> list[dict | None]:
         conn.close()
 
 
-def compare_target(raw, case: dict, horizon: int, patch: dict, algo: str | None = None, sampler: str | None = None) -> dict:
-    """Différence (option - origine) de chaque mesure sur chaque pli. `sampler` : imposé aux DEUX côtés."""
+def compare_target(raw, case: dict, horizon: int, patch: dict, algo: str | None = None, sampler: str | None = None,
+                   families: tuple[str, ...] = ()) -> dict:
+    """Différence (option - origine) de chaque mesure sur chaque pli. `sampler` : imposé aux DEUX côtés. `families` : ajoutées à
+    celles du champion, du second côté seulement."""
     from patrick.config.schema import RunConfig
 
     stored = json.loads(case["config_json"])
     if sampler:
         stored, case = merged(stored, {"sampler": {"candidates": [sampler]}}), {**case, "sampler": sampler}
-    base = evaluate(raw, RunConfig.model_validate(stored), case, horizon)
     changed = {**case, "algo": algo, "params_json": None} if algo else case
-    other = evaluate(raw, RunConfig.model_validate(merged(stored, patch)), changed, horizon)
+    # La grille du run d'origine contient d'autres algorithmes ; ne garder que celui qu'on rejoue évite qu'une option soit refusée à cause d'eux
+    patched = merged(merged(stored, {"models": {"algos": [changed["algo"]]}}), patch)
+    base = evaluate(raw, RunConfig.model_validate(merged(stored, {"models": {"algos": [case["algo"]]}})), case, horizon)
+    if families:
+        kept = RunConfig.model_validate(patched).features.families
+        patched = merged(patched, {"features": {"families": list(dict.fromkeys([*kept, *families]))}})
+    other = evaluate(raw, RunConfig.model_validate(patched), changed, horizon)
     pairs = [(a, b) for a, b in zip(base, other, strict=True) if a and b]
     return {m: [b[m] - a[m] for a, b in pairs if m in a and m in b] for m in METRICS}
 
@@ -150,9 +162,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--patch", type=json.loads, default={}, help="champs de configuration à changer (JSON)")
     parser.add_argument("--algo", help="algorithme du second côté, avec ses réglages par défaut")
     parser.add_argument("--sampler", help="rééchantillonnage imposé aux deux côtés (« none » pour les options de temps)")
+    parser.add_argument("--family", nargs="+", default=[], choices=FAMILIES, help="familles de variables ajoutées à celles du champion")
     args = parser.parse_args(argv)
-    if not args.patch and not args.algo:
-        parser.error("rien à comparer : donner --patch ou --algo")
+    if not args.patch and not args.algo and not args.family:
+        parser.error("rien à comparer : donner --patch, --algo ou --family")
 
     from patrick.config.schema import RunConfig
     from patrick.core import paths
@@ -171,7 +184,7 @@ def main(argv: list[str] | None = None) -> None:
             objective = RunConfig.model_validate_json(case["config_json"]).objective
             try:
                 raw = alignment.apply_spec(DataStore().load(objective.raw_cache_key(), snapshot_id=case["snapshot_id"]), objective.alignment)
-                results[target] = compare_target(raw, case, args.horizon, args.patch, args.algo, args.sampler)
+                results[target] = compare_target(raw, case, args.horizon, args.patch, args.algo, args.sampler, tuple(args.family))
             except (FileNotFoundError, ValueError) as exc:
                 print(f"{target} : non comparé ({exc})")
                 continue

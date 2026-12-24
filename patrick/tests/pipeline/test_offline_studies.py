@@ -48,6 +48,52 @@ def test_an_empty_patch_changes_nothing_and_an_option_changes_something(raw):
     assert any(swapped["AUC_dir"])
 
 
+def test_other_algorithms_of_the_run_do_not_block_an_option(raw, monkeypatch):
+    case = _case()
+    case["config_json"] = json.dumps(compare_options.merged(json.loads(case["config_json"]), {"models": {"algos": ["LightGBM", "GRU"]}}))
+    seen = []
+    monkeypatch.setattr(compare_options, "evaluate", lambda r, config, case, horizon: seen.append(config.models.algos) or [])
+    compare_options.compare_target(raw, case, 5, {"models": {"options": {"recency_half_life": 200}}})
+    assert seen == [["LightGBM"], ["LightGBM"]]
+
+
+def test_a_family_is_added_to_the_champion_ones_on_the_second_side_only(raw, monkeypatch):
+    seen = []
+    monkeypatch.setattr(compare_options, "evaluate", lambda r, config, case, horizon: seen.append(config.features.families) or [])
+    compare_options.compare_target(raw, _case(), 5, {}, families=("jumps", "technical"))
+    assert seen == [["technical"], ["technical", "jumps"]]
+
+
+def test_nothing_is_saved_in_the_store(raw, monkeypatch):
+    from patrick.data.store import DataStore
+    monkeypatch.setattr(DataStore, "save", lambda *a, **k: pytest.fail("écriture dans le magasin d'instantanés"))
+    assert compare_options.compare_target(raw, _case(), 5, {}, families=("jumps",))["AUC_dir"]
+
+
+@pytest.mark.parametrize("algo, patch, family", [
+    ("XGBoost", {"selection": {"correlation_prefilter": True}}, ()),
+    ("XGBoost", {"models": {"options": {"cost_loss": 5}}}, ()),
+    ("LightGBM", {"models": {"options": {"lgbm_subsample_freq": 1}}}, ()),
+    ("LightGBM", {"models": {"options": {"early_stopping_rounds": 5}}}, ()),
+    ("XGBoost", {}, ("jumps", "permutation_entropy")),
+    ("XGBoost", {"models": {"options": {"monotone": True}}}, ()),
+])
+def test_every_delivered_command_reaches_the_model(raw, monkeypatch, algo, patch, family):
+    """Un écart exactement nul voudrait dire que l'option n'est pas branchée."""
+    rng = np.random.default_rng(0)
+    wide = raw.assign(**{f"S{k}": 100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(raw)))) for k in range(8)})
+    case = _case(algo)
+    case["params_json"] = '{"n_estimators": 60, "subsample": 0.6}'
+    small = {"features": {"pool_prefilter": 20}}                        # la présélection n'agit que sur un pool plus grand que ce seuil
+    if "monotone" in str(patch):
+        from patrick.models import monotone
+        small["objective"] = {"task": "value"}                          # les vraies variables à signe connu manquent dans ces données d'essai
+        monkeypatch.setattr(monotone, "SIGNS", ((r"_\w+", True, False, 1, "essai"),))
+    case["config_json"] = json.dumps(compare_options.merged(json.loads(case["config_json"]), small))
+    got = compare_options.compare_target(wide, case, 5, patch, families=family)
+    assert any(any(values) for values in got.values()), got
+
+
 def test_the_final_check_is_never_read(raw):
     """Changer tout ce qui suit le début du contrôle final ne change aucune mesure."""
     from patrick.pipeline import engine
@@ -70,6 +116,7 @@ def test_real_folders_are_replaced_then_restored(monkeypatch, tmp_path):
     monkeypatch.delenv("PATRICK_CACHE_ROOT", raising=False)
     with compare_options.isolated():
         assert "patrick_compare_" in paths.db_path() and "patrick_compare_" in os.environ["PATRICK_CACHE_ROOT"]
+        assert "patrick_compare_" in str(paths.data_root())
         assert paths.feature_cache_shared_dir() is None                              # rien n'est publié sur le partage
         assert os.environ["PATRICK_STORE_ROOT"] == str(tmp_path / "store")
     assert paths.db_path() == str(tmp_path / "vraie.db") and "PATRICK_CACHE_ROOT" not in os.environ
