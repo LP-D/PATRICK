@@ -1002,6 +1002,7 @@ LAST_PASS_NAME = "sync_last_pass.json"
 # (morceau du message, code) : le premier qui correspond donne le code d'une ligne reportée ; l'interface traduit le code.
 _REPORT_CODES = (
     ("horloge de", "clock"),
+    ("contrôle des champions", "champion_check"),
     ("dossier de partage introuvable", "share_missing"),
     ("dossier partagé introuvable", "share_missing"),
     ("synchronisation reportée", "data_missing"),
@@ -1513,6 +1514,7 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
 
     if only in (None, "push") and os.path.exists(db_path):
         from patrick.sync import (  # importés ici : ils se servent de ce module
+            champion_check,
             packets,
             reception,
         )
@@ -1522,6 +1524,8 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
         if packets.enabled():
             packets.send(folder, db_path, out, store_root=store_root, models_roots=models_roots)
             reception.receive(folder, db_path, out, store_root=store_root, models_dir=models_dir, backup_dir=backup_dir)
+            if os.path.isdir(folder):
+                champion_check.run(folder, db_path, out)             # après la réception : les champions qui viennent d'arriver comptent
 
     if only in (None, "push") and os.path.exists(db_path):
         state, stamp = load_state(), remote_stamp(folder)

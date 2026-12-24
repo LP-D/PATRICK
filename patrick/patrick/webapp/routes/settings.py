@@ -247,6 +247,12 @@ def register(app: FastAPI, templates, context) -> None:
         return templates.TemplateResponse(request, "_share_exchange.html", {**ctx, "x": view, "ago": lambda w: ago_text(w, ctx["t"])})
 
     # --- relance / mise à jour -------------------------------------------------------------------------------------
+    @app.get("/fragments/reglages/prochain-lot", response_class=HTMLResponse)
+    def next_lot(request: Request):
+        """AM44 : ce que contiendra le prochain lot, lu sur ce PC seulement."""
+        from patrick.sync import exchange_view
+        return templates.TemplateResponse(request, "_share_next_lot.html", {**context(request), "lot": exchange_view.next_lot(sync.configured_folder(), _db_path())})
+
     @app.post("/api/app/sync-now")
     async def sync_now(request: Request):
         if not sync.configured_folder():
