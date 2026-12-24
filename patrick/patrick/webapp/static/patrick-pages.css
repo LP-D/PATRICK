@@ -103,11 +103,14 @@
   background: var(--surface-2);
   font-size: var(--fs-base);
 }
-.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* Passe à la ligne quand la carte est étroite : à 320 px, « Vider la file » sortait de l'écran et le résumé de la file n'avait plus de place. */
+.queue-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.queue-hold { min-width: 0; }
+.queue-hold input { max-width: 100%; }
 #clear-queue-btn { flex: none; white-space: nowrap; }
 .queue-toggle {
   display: inline-flex;
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
   align-items: center;
   gap: 8px;
@@ -179,6 +182,7 @@
 .history-model-actions form { display: flex; align-items: center; gap: var(--space-xs); }
 .history-model-actions input { min-width: 0; width: 8rem; }
 .queue-action.danger { background: var(--neg-soft); color: var(--neg); }
+.queue-action[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .queue-action[hidden] { display: none; }
 .run-controls { display: flex; gap: 8px; margin: 8px 0; }
 

@@ -154,6 +154,14 @@
             .finally(function () { btn.disabled = false; btn.textContent = tr("rlp_launch"); });
     });
 
+    // L'avancement est réécrit toutes les 2 s : il n'est lu à voix haute que lorsque l'état ou l'étape change (`#rl-voice`).
+    var saidRun = null;
+    function say(key, text) {
+        if (key === saidRun) return;
+        saidRun = key;
+        $("rl-voice").textContent = text;
+    }
+
     // ------------------------------------------------------------------ suivi d'un run
     // `follow` : la file est passée seule au run suivant ; le dernier résultat reste à l'écran jusqu'au prochain.
     function track(runId, follow) {
@@ -184,12 +192,15 @@
                     line.textContent = fmtStr(tr("rlp_status_running"), { phase: tr("rlp_phase_" + job.phase, job.phase || ""), done: done, total: total || "?" });
                 } else if (job.status === "error") line.textContent = fmtStr(tr("rlp_status_error"), { e: job.error || "" });
                 else if (job.status === "done") { line.textContent = tr("rlp_status_done") + " · " + fmtStr(tr("rlp_elapsed"), { t: fmtDuration(job.elapsed_s) }); }
+                say([id, job.status, job.status === "running" ? job.phase : ""].join("|"), job.status === "running"
+                    ? (job.name || id) + " : " + tr("rlp_phase_" + job.phase, job.phase || "") : (job.name || id) + " : " + line.textContent);
                 if (job.status === "done") { loadResult(id); refreshRuns(); return; }
                 if (job.status === "error") { refreshRuns(); return; }
                 pollTimer = setTimeout(poll, 2000);
             })
             .catch(function () {
                 $("rl-status-line").textContent = tr("rlp_status_lost");
+                say(id + "|lost", tr("rlp_status_lost"));
                 pollTimer = setTimeout(poll, 4000);
             });
     }
