@@ -362,3 +362,30 @@ def test_callers_that_do_not_show_the_class_balance_can_skip_it(tmp_path, monkey
     db.list_all_runs(conn)
     conn.close()
     assert calls == [1]                                              # par défaut la répartition est toujours lue
+
+
+# ---------------------------------------------------------------- OP22 : liste des runs RL
+def test_the_rl_list_uses_its_partial_index_and_reads_a_finished_result_only_once(tmp_path, monkeypatch):
+    from patrick.rl.history import RL_JOB_SQL
+    from patrick.webapp.routes import rl as rl_routes
+
+    path = tmp_path / "rl.db"
+    conn = db.connect(path)
+    monkeypatch.setattr(db, "default_db_path", lambda: path)
+    result = {"engine_version": 2, "strategy": {"sharpe": 0.4}, "baselines": {"buy_hold": {"sharpe": 0.3}}}
+    config = json.dumps({"kind": "rl", "name": "essai", "rl": {"algo": "PPO"}}, separators=(",", ":"))
+    conn.execute("INSERT INTO job (job_id, config_json, status, finished_at, result_json) VALUES ('a', ?, 'done', '2026-12-01 10:00:00', ?)", (config, json.dumps(result)))
+    conn.commit()
+    plan = " ".join(r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN SELECT job_id FROM job WHERE {RL_JOB_SQL} ORDER BY created_at DESC, rowid DESC"))
+    assert "idx_job_rl" in plan and "TEMP B-TREE" not in plan
+    assert rl_routes.list_rl_history()[0]["sharpe"] == 0.4
+
+    monkeypatch.setattr(rl_routes.rl_reading, "sql_columns", lambda *_a: pytest.fail("résultat déjà lu"))
+    assert rl_routes.list_rl_history()[0]["sharpe"] == 0.4
+    monkeypatch.undo()
+    monkeypatch.setattr(db, "default_db_path", lambda: path)
+    result["strategy"]["sharpe"] = 0.9
+    conn.execute("UPDATE job SET finished_at = '2026-12-02 10:00:00', result_json = ?", (json.dumps(result),))   # relancé
+    conn.commit()
+    assert rl_routes.list_rl_history()[0]["sharpe"] == 0.9
+    conn.close()

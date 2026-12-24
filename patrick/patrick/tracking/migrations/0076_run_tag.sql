@@ -6,3 +6,7 @@ CREATE TABLE IF NOT EXISTS run_tag (
     PRIMARY KEY (run_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_run_tag_tag ON run_tag(tag);
+
+-- OP22 : `/runs` relisait la configuration des 5 470 jobs (33 Mo) pour trouver les runs RL. Mesuré sur une copie de la base : 400 ms -> 5 ms, ~50 Ko,
+-- créé en 0,5 s. La condition doit rester mot pour mot celle de `rl.history.RL_JOB_SQL`, sinon SQLite ignore l'index.
+CREATE INDEX IF NOT EXISTS idx_job_rl ON job(created_at) WHERE config_json LIKE '%"kind":"rl"%' AND phase != 'deleted';

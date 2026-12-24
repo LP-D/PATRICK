@@ -1680,8 +1680,8 @@ def _history_scores(conn, runs: list[dict], family: str, mesure: str) -> dict[st
     else:
         ids = [r["run_id"] for r in runs]
         best = trackdb.best_trials(conn, ids)
-        headline = trackdb.batch_best_metrics(conn, ids, best_trial_by_run=best)
         split, key = HISTORY_MEASURES[mesure]
+        headline = trackdb.batch_best_metrics(conn, ids, metrics=(key,), best_trial_by_run=best)      # la seule mesure du classement
         scores = {run_id: (headline.get(run_id, {}).get(split) or {}).get(key) for run_id in ids}
     return {run_id: v for run_id, v in scores.items() if isinstance(v, (int, float)) and not math.isnan(v)}
 

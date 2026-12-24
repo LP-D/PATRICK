@@ -88,7 +88,7 @@ def main() -> None:
     from patrick.webapp import view_cache
     from patrick.webapp.app import app
 
-    view_cache.CachedView.get = lambda self, key=None, db_path=None, **_k: self.load(key, db_path)      # la copie affichée, sans attente
+    view_cache.CachedView.get = lambda self, key=None, db_path=None, *_a, **_k: self.load(key, db_path)      # la copie affichée, sans attente
     view_cache.CachedView.request_refresh = lambda *_a, **_k: False
     conn = trackdb.connect()
     todo = routes(conn)
