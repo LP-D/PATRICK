@@ -10,17 +10,19 @@ import pytest
 from patrick.econometrics import (
     arfima,
     breaks,
+    copulas,
     dcc,
     garch_m,
     mean_models,
     multivariate,
+    online_breaks,
     regimes,
     serial,
     unitroot,
     variance_models,
 )
 from patrick.econometrics.sample_size import MINIMUM, SeriesTooShort
-from patrick.exploration import dependence, studies
+from patrick.exploration import dependence, studies, tails
 from patrick.webapp.routes import econometrics as routes
 
 ASKED = re.compile(r"minimum (\d+) observations, reçu (\d+)")
@@ -41,6 +43,7 @@ FIXED = {
     "garch_m": garch_m.fit_garch_m, "har": lambda s: variance_models.fit_har(s ** 2), "regimes": regimes.markov_switching,
     "seasonality": studies.seasonality, "multivariate": lambda s: multivariate.var_analysis(_df(len(s))),
     "dcc": lambda s: dcc.fit_dcc(_df(len(s))), "nonlinear_dependence": lambda s: dependence.dependence_pair(_df(len(s)), "A0", "A1"),
+    "copulas": lambda s: copulas.tail_copulas(_df(len(s)), "A0", "A1"), "online_breaks": online_breaks.online_breaks, "tail_index": tails.tail_index,
 }
 
 

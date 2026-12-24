@@ -264,5 +264,5 @@ def test_partial_correlation_needs_three_assets_and_enough_observations(rng):
     with pytest.raises(ValueError, match="trois actifs"):
         S.partial_correlation(_frame(A=rng.normal(size=100), B=rng.normal(size=100)))
     wide = pd.DataFrame(rng.normal(size=(8, 10)), columns=list("ABCDEFGHIJ"))
-    with pytest.raises(ValueError, match="Pas assez"):
+    with pytest.raises(ValueError, match="trop courte.*minimum 13 observations, reçu 8"):
         S.partial_correlation(wide)

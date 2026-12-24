@@ -6,6 +6,7 @@ la remplacent sans réseau. Les panneaux alignés sont gardés en mémoire quelq
 retélécharge ni ne réaligne rien."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import OrderedDict
@@ -14,7 +15,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from patrick.core.lazy import lazy_module
@@ -30,10 +31,13 @@ P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
 TL = lazy_module("patrick.exploration.tails")
 
+log = logging.getLogger(__name__)
+
 STUDIES = ("correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag", "granger",
            "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "copulas", "tail_index",
            "seasonality", "var", "johansen", "dcc")
 PANEL_TTL_S = 900
+CLIENT_GONE = 499               # personne ne lit cette réponse : la page a coupé la requête
 PANEL_CACHE_MAX = 12
 _cache: OrderedDict[tuple, tuple[float, P.Panel]] = OrderedDict()
 _lock = threading.Lock()
@@ -272,13 +276,19 @@ def register(app: FastAPI, templates, context) -> None:
         transform = q.get("transform", "auto")
         start, end = _parse_date(q.get("start"), "start"), _parse_date(q.get("end"), "end")
 
-        def work() -> dict:
-            pan = get_panel(symbols, start, end, freq, transform)
-            result = run_study(study, pan, dict(q))
-            return {"study": study, "meta": pan.meta(), "result": result}
-
         try:
-            return await run_in_threadpool(work)
+            # RA35 : la page coupe les requêtes d'un réglage abandonné. Un calcul lancé va à son terme (un fil d'exécution ne s'interrompt pas),
+            # mais l'étude n'est pas commencée si la page est partie pendant l'attente ou le chargement des cours.
+            if await request.is_disconnected():
+                return Response(status_code=CLIENT_GONE)
+            pan = await run_in_threadpool(get_panel, symbols, start, end, freq, transform)
+            if await request.is_disconnected():
+                return Response(status_code=CLIENT_GONE)
+            result = await run_in_threadpool(run_study, study, pan, dict(q))
+            return {"study": study, "meta": pan.meta(), "result": result}
         except (P.PanelError, ValueError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            log.exception("exploration %s", study)
+            return JSONResponse({"error": f"Calcul impossible ({exc.__class__.__name__} : {str(exc)[:140]})"}, status_code=500)
 

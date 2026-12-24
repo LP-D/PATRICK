@@ -201,6 +201,7 @@ EXPLORATION_STRINGS: dict[str, dict[str, str]] = {
     "exp_dcc_matrix_last": _s("Matrice de corrélation du dernier jour", "Correlation matrix on the last day"),
     "exp_dcc_matrix_next": _s("Matrice prévue pour la période suivante", "Matrix forecast for the next period"),
     # --- copules (QT48) et indice de queue (QT50)
+    "exp_cancelled": _s("Calcul annulé : un réglage a changé. Relance-le pour voir le résultat.", "Computation cancelled: a setting changed. Run it again to see the result."),
     "exp_cop_title": _s("Krachs communs : trois copules comparées", "Joint crashes: three copulas compared"),
     "exp_cop_hint": _s(
         "Une copule décrit le lien entre deux actifs, sans la forme de chacun. La gaussienne suppose que les krachs communs disparaissent à l'extrême ; celle "

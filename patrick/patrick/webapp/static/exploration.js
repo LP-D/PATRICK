@@ -105,7 +105,7 @@
         });
     }
 
-    function onSelectionChange() { renderChips(); refreshAssetSelects(); }
+    function onSelectionChange() { cancelAll(); renderChips(); refreshAssetSelects(); }
 
     // ------------------------------------------------------------------ API
     function baseParams() {
@@ -117,10 +117,10 @@
         return p;
     }
 
-    function api(study, extra) {
+    function api(study, extra, signal) {
         var p = baseParams();
         Object.keys(extra || {}).forEach(function (k) { p.set(k, extra[k]); });
-        return fetch("/api/exploration/" + study + "?" + p.toString(), { headers: { Accept: "application/json" } })
+        return fetch("/api/exploration/" + study + "?" + p.toString(), { headers: { Accept: "application/json" }, signal: signal })
             .then(function (r) { return r.json().catch(function () { return { error: tr("exp_load_error") }; }).then(function (body) { return { ok: r.ok, body: body }; }); })
             .then(function (res) {
                 if (!res.ok) throw new Error((res.body && (res.body.error || res.body.detail)) || tr("exp_load_error"));
@@ -157,9 +157,35 @@
     // réponse arrivée en dernier ne doit pas écraser la dernière demande).
     function job(outId, study, extra, builder) {
         var out = $(outId), seq = (out._seq = (out._seq || 0) + 1), done = paint(out, builder), failed = fail(out);
-        return api(study, extra)
+        if (out._abort) out._abort.abort();
+        var abort = out._abort = new AbortController();
+        return api(study, extra, abort.signal)
             .then(function (result) { if (out._seq === seq) done(result); })
-            .catch(function (err) { if (out._seq === seq) failed(err); });
+            .catch(function (err) { if (out._seq === seq) failed(err); })
+            .then(function () { if (out._abort === abort) out._abort = null; });
+    }
+    // RA35 : un réglage changé rend inutiles les calculs en cours qui en dépendent. La requête est coupée (le serveur ne lance pas une étude
+    // que personne n'attend plus) et la zone le dit ; un résultat déjà affiché reste en place.
+    function cancel(outs) {
+        Array.prototype.forEach.call(outs, function (out) {
+            if (!out._abort) return;
+            out._seq += 1;
+            out._abort.abort();
+            out._abort = null;
+            out.replaceChildren(h("p", { class: "hint", "data-keep": "", role: "status", text: tr("exp_cancelled") }));
+            var panel = out.closest(".exp-panel");
+            if (panel) loaded[panel.id.replace("exp-panel-", "")] = undefined;       // rouvrir l'onglet relance le calcul
+        });
+    }
+    function cancelAll() { cancel(document.querySelectorAll(".exp-panel .exp-out")); }
+    // Zones de résultat qui dépendent d'un bloc de réglages : celles qui le suivent, jusqu'au bloc suivant.
+    function outputsOf(params) {
+        var outs = [], el = params.nextElementSibling;
+        while (el && !el.classList.contains("exp-params")) {
+            if (el.classList.contains("exp-out")) outs.push(el);
+            el = el.nextElementSibling;
+        }
+        return outs;
     }
     function pair(prefix) {
         var a = $(prefix + "-a"), b = $(prefix + "-b");
@@ -677,6 +703,7 @@
     function runAll() {
         var syms = selected();
         if (!syms.length) { $("exp-status").textContent = tr("exp_pick_one"); return; }
+        cancelAll();
         runId += 1; loaded = {}; lastMeta = null;
         $("exp-status").textContent = tr("exp_running");
         $("exp-warnings").replaceChildren();
@@ -685,6 +712,13 @@
     }
 
     // ------------------------------------------------------------------ câblage
+    // En phase de capture : l'annulation passe avant le relancement que certains réglages déclenchent eux-mêmes.
+    document.addEventListener("change", function (ev) {
+        if (ev.target.id === "exp-filter") return;
+        if (ev.target.closest(".exp-select")) { cancelAll(); return; }
+        var params = ev.target.closest(".exp-panel .exp-params");
+        if (params) cancel(outputsOf(params));
+    }, true);
     assets.addEventListener("change", onSelectionChange);
     $("exp-filter").addEventListener("input", function () {
         var q = this.value.trim().toLowerCase();
@@ -703,6 +737,7 @@
     });
     document.querySelectorAll(".exp-period-btns .range-btn").forEach(function (b) {
         b.addEventListener("click", function () {
+            cancelAll();
             document.querySelectorAll(".exp-period-btns .range-btn").forEach(function (x) { x.classList.toggle("active", x === b); });
             var years = parseInt(b.dataset.years, 10);
             if (!years) { $("exp-start").value = ""; return; }
