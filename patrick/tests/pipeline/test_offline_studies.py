@@ -16,7 +16,7 @@ DAYS = pd.bdate_range("2015-01-01", periods=1500)
 LONG = pd.bdate_range("2010-01-01", periods=2100)
 
 
-def _walk(seed, n=len(DAYS)):
+def _walk(seed, n=1500):
     return 100 * np.exp(np.cumsum(np.random.default_rng(seed).normal(0, 0.01, n)))
 
 
