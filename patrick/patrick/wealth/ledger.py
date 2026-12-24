@@ -74,9 +74,12 @@ def _tombstone(conn: sqlite3.Connection, kind: str, uid: str | None) -> None:
 
 def _iso_date(value) -> str:
     try:
-        return pd.Timestamp(value).date().isoformat()
+        day = pd.Timestamp(value)
     except (TypeError, ValueError) as exc:
         raise LedgerError(f"date invalide : {value!r}") from exc
+    if pd.isna(day):                                     # None, "" and "NaT" parse without error and used to be stored as "NaT"
+        raise LedgerError(f"date manquante ou invalide : {value!r}")
+    return day.date().isoformat()
 
 
 def _num(value, name: str, required: bool = False) -> float | None:

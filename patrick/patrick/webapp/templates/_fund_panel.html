@@ -119,7 +119,7 @@
 <div id="fund-chart-dd" class="chart-wrap" aria-label="{{ t('fund_chart_drawdown') }}"></div>
 {# VI5 (25/11) : rendements quotidiens des 12 derniers mois en calendrier (une case par séance, couleur et intensité selon le gain) #}
 <div id="fund-calendar" class="ret-calendar" role="img" aria-label="{{ t('fund_cal_title') }}" data-label-legend="{{ t('fund_cal_legend') }}"></div>
-<script id="fund-chart-data" type="application/json">{{ {"series": snap.series, "marks": insight.marks, "capital": k.capital, "labels": {"nav": t('fund_chart_nav'), "gross": t('fund_chart_gross'), "capital": t('fund_chart_capital'), "drawdown": t('fund_chart_drawdown'), "rebased": t('fund_chart_rebased'), "buys": t('fund_mark_buys'), "sells": t('fund_mark_sells')}} | tojson }}</script>
+<script id="fund-chart-data" type="application/json">{{ {"series": snap.series, "marks": insight.marks, "capital": k.capital, "labels": {"nav": t('fund_chart_nav'), "gross": t('fund_chart_gross'), "capital": t('fund_chart_capital'), "drawdown": t('fund_chart_drawdown'), "rebased": t('fund_chart_rebased'), "buys": t('fund_mark_buys', n='{n}'), "sells": t('fund_mark_sells', n='{n}')}} | tojson }}</script>
 
 <h3>{{ t('fund_pos_title') }} <span class="hint">({{ open_positions | length }})</span></h3>
 {# VI2 (26/11) : treemap des positions ouvertes : surface = exposition, couleur = sens du P&L, intensité = son ampleur #}

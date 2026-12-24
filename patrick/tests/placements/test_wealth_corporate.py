@@ -217,3 +217,13 @@ def test_the_account_page_offers_lists_and_deletes(tmp_path, monkeypatch):
     assert "Corporate actions" in TestClient(app, cookies={"patrick_lang": "en"}).get(page).text
     assert client.delete(f"/api/wealth/corporate-actions/{uid}").status_code == 200
     assert client.delete(f"/api/wealth/corporate-actions/{uid}").status_code == 400
+
+
+@pytest.mark.parametrize("day", [None, "", "NaT"])
+def test_a_movement_or_an_action_without_a_date_is_refused(conn, day):
+    """Une date absente s'écrivait « NaT » : la page du compte répondait ensuite 500."""
+    account = ledger.create_account(conn, "CTO", "CTO")
+    with pytest.raises(ledger.LedgerError, match="date"):
+        ledger.add_movement(conn, account, {"ts": day, "kind": "deposit", "amount": 100})
+    with pytest.raises(ledger.LedgerError, match="date"):
+        corporate.record(conn, account, {"ts": day, "kind": "split", "symbol": "OLD.PA", "ratio": 2})
