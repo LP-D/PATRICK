@@ -2806,3 +2806,17 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
   .hl-table > tbody > tr > * { border-bottom: 0; padding-block: 4px; height: auto; white-space: normal; overflow-wrap: anywhere; }
   .hl-table > tbody > tr { padding-block: var(--space-sm); border-bottom: 1px solid var(--line); }
 }
+
+/* Zoom des graphiques SVG (`svg_zoom.js`, ADR 0052) : mêmes boutons que `chart_kit.js`, sous le tracé au doigt. */
+.svgz { position: relative; max-width: 100%; }
+.svgz > svg { touch-action: pan-y; }
+.svgz[data-zoomed] > svg { touch-action: none; }
+.svgz-tools { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--surface-2); opacity: 0;
+  pointer-events: none; transition: opacity 120ms var(--ease-out); }
+.svgz:hover > .svgz-tools, .svgz:focus-within > .svgz-tools, .svgz[data-zoomed] > .svgz-tools { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .svgz > .svgz-tools { position: static; transform: none; width: max-content; opacity: 1; pointer-events: auto; background: transparent; } }
+.svgz-mark { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--brand); background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.ra-zoomed path, .ra-zoomed line, .ra-zoomed rect, .ra-zoomed polyline { vector-effect: non-scaling-stroke; }
+@media print { .svgz-tools { display: none !important; } }
+/* Onglets entre pages sœurs (`nav_registry.PAGE_TABS`), au-dessus du titre. */
+.page-tabs { margin-top: 4px; }

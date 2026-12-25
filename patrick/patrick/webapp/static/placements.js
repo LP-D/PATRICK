@@ -785,7 +785,7 @@
         var xs = [0].concat(monthly ? fan.mois : fan.annees);
         function vals(k) { return [0].concat(fan[k].map(function (v) { return v * 100; })); }
         root.setTimeout(function () {
-            paintChart(host, { type: "line", xKind: "index", xs: xs, xLabel: monthly ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false, zoomable: false,
+            paintChart(host, { type: "line", xKind: "index", xs: xs, xLabel: monthly ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false,
                 series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.6, values: vals("p05") }, { name: "P25", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p25") },
                          { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: vals("p50") }, { name: "P75", color: "--text-3", width: 1.2, dash: "4 3", values: vals("p75") },
                          { name: t("pl_traj_p95"), color: "--pos", width: 1.6, values: vals("p95") }],
@@ -1007,7 +1007,7 @@
         var xs = pr.fan.p50.map(function (_v, i) { return i; });
         root.setTimeout(function () {
             if (!root.PatrickPlot) return;
-            root.PatrickPlot.create(host, { type: "line", xKind: "index", xs: xs, xLabel: pr.fan_step === "month" ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false, zoomable: false,
+            root.PatrickPlot.create(host, { type: "line", xKind: "index", xs: xs, xLabel: pr.fan_step === "month" ? monthLabel : function (i) { return i === 0 ? "0" : t("pl_fan_year", { n: i }); }, height: 240, legend: true, markers: false, finance: false,
                 series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.5, values: fan.p05 }, { name: "P25", color: "--text-3", width: 1.1, dash: "4 3", values: fan.p25 },
                          { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: fan.p50 }, { name: "P75", color: "--text-3", width: 1.1, dash: "4 3", values: fan.p75 },
                          { name: t("pl_traj_p95"), color: "--pos", width: 1.5, values: fan.p95 }]
@@ -1017,7 +1017,7 @@
         }, 0);
         var costHost = cost ? h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_fee_cost_h") }) : null;
         if (cost) root.setTimeout(function () {
-            paintChart(costHost, { type: "line", xKind: "index", xs: xs, xLabel: monthLabel, height: 170, legend: false, markers: false, finance: false, zoomable: false,
+            paintChart(costHost, { type: "line", xKind: "index", xs: xs, xLabel: monthLabel, height: 170, legend: false, markers: false, finance: false,
                 series: [{ name: t("pl_fee_cost_s"), color: "--neg", width: 2, values: cost }], yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } });
         }, 0);
         var feeText = fees && fees.annual_fee > 0 ? t(fees.exceeds ? "pl_fee_warn" : "pl_fee_line", { f: pct(fees.annual_fee, 2), r: pct(fees.expected, 2) }) : null;
@@ -1167,7 +1167,7 @@
         function dd(values) { var peak = -Infinity; return values.map(function (v) { peak = Math.max(peak, v); return (v / peak - 1) * 100; }); }
         root.setTimeout(function () {
             paintChart(growth, { type: "line", xKind: "time", xs: xs, series: series, height: 280, legend: true, markers: false, finance: false, yFmt: function (v, d) { return fmt(v, d); }, tipFmt: function (v) { return fmt(v, 1); } });
-            paintChart(drawdown, { type: "line", xKind: "time", xs: xs, height: 200, legend: false, markers: false, finance: false, zoomable: true, sync: "pl-dd",
+            paintChart(drawdown, { type: "line", xKind: "time", xs: xs, height: 200, legend: "auto", markers: false, finance: false, sync: "pl-dd",
                 series: series.map(function (s) { return { name: s.name, color: s.color, width: s.width, dash: s.dash, values: dd(s.values) }; }),
                 yFmt: function (v, d) { return fmt(v, d) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
         }, 0);
@@ -1266,7 +1266,7 @@
     function trajectoryChart(fan, title, extra) {
         var host = h("div", { class: "pl-chart", role: "img", "aria-label": title });
         root.setTimeout(function () {
-            paintChart(host, Object.assign({ type: "line", xKind: "index", xs: fan.p50.map(function (_v, i) { return i; }), xLabel: monthLabel, height: 220, legend: true, markers: false, finance: false, zoomable: false,
+            paintChart(host, Object.assign({ type: "line", xKind: "index", xs: fan.p50.map(function (_v, i) { return i; }), xLabel: monthLabel, height: 220, legend: true, markers: false, finance: false,
                 series: [{ name: t("pl_traj_p05"), color: "--neg", width: 1.5, values: fan.p05 }, { name: t("pl_traj_p50"), color: "--brand", width: 2.6, values: fan.p50 }, { name: t("pl_traj_p95"), color: "--pos", width: 1.5, values: fan.p95 }],
                 yFmt: function (v) { return eur(v); }, tipFmt: function (v) { return eur(v); } }, extra || {}));
         }, 0);
@@ -1285,7 +1285,7 @@
         function lasting(q) { return duration(o.lasts[q]) || t("pl_wd_term", { n: o.years }); }
         var ruin = h("div", { class: "pl-chart", role: "img", "aria-label": t("pl_wd_ruin_h") });
         root.setTimeout(function () {
-            paintChart(ruin, { type: "line", xKind: "index", xs: o.ruin_by_year.map(function (_v, i) { return i; }), xLabel: function (i) { return t("pl_fan_year", { n: i + 1 }); }, height: 160, legend: false, markers: false, finance: false, zoomable: false,
+            paintChart(ruin, { type: "line", xKind: "index", xs: o.ruin_by_year.map(function (_v, i) { return i; }), xLabel: function (i) { return t("pl_fan_year", { n: i + 1 }); }, height: 160, legend: false, markers: false, finance: false,
                 series: [{ name: t("pl_wd_ruin_h"), color: "--neg", width: 2, values: o.ruin_by_year.map(function (v) { return v * 100; }) }], yFmt: function (v) { return fmt(v, 0) + " %"; }, tipFmt: function (v) { return fmt(v, 1) + " %"; } });
         }, 0);
         return h("div", {}, [

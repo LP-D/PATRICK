@@ -54,24 +54,25 @@ def test_every_term_has_a_category_a_translation_and_a_page_entry():
 
 
 @pytest.mark.parametrize("lang, needle", [("fr", "AUC (aire sous la courbe ROC)"), ("en", "AUC (area under the ROC curve)")])
-def test_the_vocabulary_page_lists_every_term_in_both_languages(lang, needle):
+def test_the_old_vocabulary_page_leads_to_the_dictionary_which_holds_every_term(lang, needle):
     client = TestClient(app)
     client.cookies.set("patrick_lang", lang)
+    moved = client.get("/vocabulary", follow_redirects=False)
+    assert moved.status_code == 308 and moved.headers["location"] == "/connaissances/dictionnaire"
     html = client.get("/vocabulary").text
     assert needle in html
-    assert len(re.findall(r'class="vocab-term"', html)) == len(GLOSSARY)
-    assert 'id="term-p_value"' in html and 'id="term-data_leak"' in html
+    assert not [term for term in GLOSSARY if f'id="term-{term}"' not in html]          # mêmes ancres : les anciens liens tombent juste
 
 
 def test_the_glossary_popover_links_to_the_vocabulary_page():
     assert 'id="glossary-popover-link"' in TestClient(app).get("/vocabulary").text
 
 
-def test_the_vocabulary_is_in_the_navigation_and_the_command_palette():
+def test_the_dictionary_is_in_the_navigation_and_the_command_palette():
     client = TestClient(app)
-    html = client.get("/vocabulary").text
-    assert 'href="/vocabulary"' in html
-    assert "/vocabulary" in [entry["url"] for entry in shared_data(client, html)["PATRICK_PALETTE"]]
+    html = client.get("/").text
+    assert 'href="/connaissances/dictionnaire"' in html and 'href="/vocabulary"' not in html
+    assert "/connaissances/dictionnaire" in [entry["url"] for entry in shared_data(client, html)["PATRICK_PALETTE"]]
 
 
 def _detail(**over):
