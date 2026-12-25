@@ -281,6 +281,23 @@ def update_order(conn: sqlite3.Connection, order_id: int, raw: dict) -> None:
             touch_strategy(conn, strategy_id)
 
 
+def rewrite_orders(conn: sqlite3.Connection, strategy_id: str, updates: dict[int, dict], deletions: list[int]) -> None:
+    """Recalage d'un fonds (`resettle`) en UNE transaction : `updates` = ordre -> nouvelles valeurs de `ts`, `price`, `fx_rate` ;
+    `deletions` = ordres retirés. Seuls les ordres de `strategy_id` sont touchés."""
+    allowed = {"ts", "price", "fx_rate"}
+    with conn:
+        for order_id, fields in updates.items():
+            unknown = set(fields) - allowed
+            if unknown:
+                raise FundError(f"champ(s) non recalable(s) : {sorted(unknown)}")
+            sets = ", ".join(f"{c} = ?" for c in fields)
+            conn.execute(f"UPDATE fund_order SET {sets} WHERE order_id = ? AND strategy_id = ?",
+                         (*fields.values(), order_id, strategy_id))
+        for order_id in deletions:
+            conn.execute("DELETE FROM fund_order WHERE order_id = ? AND strategy_id = ?", (order_id, strategy_id))
+        touch_strategy(conn, strategy_id)
+
+
 def get_order(conn: sqlite3.Connection, order_id: int) -> dict | None:
     row = conn.execute(f"SELECT {', '.join(_ORDER_COLUMNS)} FROM fund_order WHERE order_id = ?",
                        (order_id,)).fetchone()

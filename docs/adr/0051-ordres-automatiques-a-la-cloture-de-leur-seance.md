@@ -47,3 +47,26 @@ Rejeté :
 - Une position à 1 séance achetée sur un signal du vendredi est vendue le mardi.
 - **L'historique n'est pas réécrit par ce changement.** Les ordres déjà passés au mauvais cours restent tels quels. Leur correction est
   une opération à part, à valider par Léon (aperçu sur une copie de la base d'abord).
+
+## Recalage de l'historique (24/12/2026, validé par Léon pour les fonds reproductibles et quant)
+
+`patrick fund resettle [--category real|quant] [--strategy str_...] [--apply]` (`patrick/fund/resettle.py`) ramène chaque ordre
+automatique déjà passé sur la séance où le cycle corrigé l'aurait exécuté, avec la même règle (`systematic._settled_session`, sur les
+cotations stockées, sans réseau) :
+
+- jour demandé : celui du plan de la règle ; règle sans plan (retirée, run élagué) : lendemain du signal pour une ouverture, échéance
+  recalculée depuis l'ouverture corrigée pour une fermeture orpheline, et pour une autre fermeture à l'horizon, échéance ou signal
+  contraire, devinés depuis les notes. Mesuré sur les fermetures dont le plan se calcule encore, ce choix tombe juste 93 % du temps
+  (reproductibles) et 96 % (quant) ;
+- prix : clôture de la séance retenue, en titres d'alors (l'historique stocké est ajusté des fractionnements postérieurs), change du même
+  jour. Quantité et frais inchangés ;
+- séance pas encore close : l'ordre est retiré avec la fermeture de sa position, le cycle suivant le repasse ;
+- ouverture qu'il n'y a plus de quoi payer une fois les autres recalées : retirée avec sa fermeture (le cycle l'aurait refusée).
+
+Aperçu par défaut. `--apply` : seulement sur le PC qui pilote les fonds (ADR 0048), sous le verrou du cycle, après une sauvegarde JSON de
+chaque fonds modifié (`backups/fonds_recalage_<stratégie>_<date>.json`), en une transaction par fonds. À lancer une fois PATRICK mis à
+jour et relancé : l'ancien cycle repasserait au mauvais cours les ordres retirés.
+
+Aperçu du 24/12/2026 sur la base de ce PC : fonds reproductibles, 671 ordres recalés, 68 retirés, P&L total -336,04 € -> -4,43 €, 109
+positions à la même séance -> 0 ; fonds quant, 1 888 recalés, 239 retirés, -562 800 € -> -259 889 €, 414 -> 0. Aucune violation créée.
+Plusieurs fonds baissent : c'est une correction, pas une amélioration.
