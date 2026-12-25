@@ -242,6 +242,9 @@ FastAPI + Jinja2, système de design **v5 « Tuiles »** ([design/MASTER.md](des
   fréquence, jamais de recopie) servi par
   `webapp/routes/exploration.py` (`/api/exploration/<étude>`) ; graphiques SVG
   communs dans `static/charts.js`.
+  `overview.py` : courbes comparées (base 100, niveau, baisse, volatilité) et nuage de points. L'état de la page (sélection, période,
+  onglet, réglages) est dans son adresse ; l'historique et les favoris sont dans le navigateur (`static/exploration_state.js`, sans DOM,
+  testé sous Node). Un réglage d'affichage (`.exp-view`) redessine le résultat reçu, sans nouvelle requête.
 - **Une seule machine, une seule file** : `/ml`, `/dl` et `/rl` incluent la même carte « en cours et file d'attente »
   (`templates/_machine_card.html` + `static/machine.js`, alimentée par `/api/run-state` ; `_job_view` y ajoute `kind` ml/dl/rl et
   `target`). `app.js` (ML, DL) et `rl.js` s'y abonnent (`PatrickMachine.subscribe` / `onAction`) pour suivre le détail du run actif.
