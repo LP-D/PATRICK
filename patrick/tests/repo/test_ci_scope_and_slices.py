@@ -1,4 +1,4 @@
-"""CI (ADR 0057) : quand elle part, quand elle s'annule, ce que lance chaque tranche de la suite lente, et ce qui laisse avancer `stable`."""
+"""CI (docs/ops/integration-continue.md) : quand elle part, quand elle s'annule, ce que lance chaque tranche de la suite lente, et ce qui laisse avancer `stable`."""
 from __future__ import annotations
 
 import importlib.util

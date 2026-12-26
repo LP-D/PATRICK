@@ -1,7 +1,8 @@
-# ADR 0057 — CI : un passage par envoi, suite lente en tranches prouvées
+# Intégration continue : un passage par envoi, suite lente en tranches prouvées
 
-Date : 2026-12-26. Statut : proposée. Code : `.github/workflows/tests.yml`, `.github/scripts/slow_slices.py`, `.github/scripts/perimetre.py`.
-Tests : `tests/repo/test_ci_scope_and_slices.py`.
+Date : 2026-12-26. Code : `.github/workflows/tests.yml`, `.github/scripts/slow_slices.py`, `.github/scripts/perimetre.py`.
+Tests : `tests/repo/test_ci_scope_and_slices.py`. Suite de l'[ADR 0002](../adr/0002-mise-a-jour-sur-une-reference-validee.md)
+(`stable` n'avance que sur un commit validé).
 
 ## Constat (26/12/2026)
 
@@ -28,6 +29,14 @@ Rejeté :
 - `paths-ignore` : sur `main`, aucun passage, donc `stable` resterait en arrière ; sur une PR, une vérification exigée resterait en attente.
 - CI courte sur `main` quand seuls des documents changent : si le commit précédent est rouge, `stable` avancerait sur du code non validé.
 - `pytest-xdist` pour la suite lente : le golden et les entraînements parallèles se disputeraient les cœurs.
+
+## Mesure (26/12/2026, tranches lancées sur une branche jetable)
+
+| | Avant | Après |
+|---|---|---|
+| Suite lente, du début à la fin | 18 à 24 min | 12 min 9 s |
+| Tests lancés | 117 (112 réussis, 5 ignorés) | 117, les mêmes (112 réussis, 5 ignorés) |
+| Tranches 1, 2, reste ; inventaire | — | 9 min 42 s, 9 min 33 s, 11 min 56 s ; 1 min 32 s |
 
 ## Rééquilibrer
 

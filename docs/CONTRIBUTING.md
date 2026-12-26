@@ -31,7 +31,7 @@ vérifie la version du code et le chemin importé.
 - Un chantier = une branche = une pull request vers `main`. Jamais de fusion locale poussée sur `main`.
 - La CI part à l'ouverture d'une PR et à chaque envoi dessus ; une branche sans PR n'en a pas, une PR en conflit avec sa cible non plus. Un nouvel
   envoi annule le passage dépassé. Une PR de documents seuls (`docs/`, `idees/`, `README.md`) a une CI courte
-  ([ADR 0057](adr/0057-ci-un-passage-par-envoi-suite-lente-en-tranches.md)).
+  ([détail](ops/integration-continue.md)).
 - Une fusion attend que toute la CI soit verte. La branche `stable`, que suit l'application installée, n'avance qu'à ce moment-là.
 - Pendant une longue session, committer au plus tard toutes les 45 minutes ou tous les 5 fichiers modifiés. Un message `wip:` convient ; ces
   commits sont regroupés avant la pull request, jamais sur une branche déjà partagée.

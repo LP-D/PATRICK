@@ -1,6 +1,6 @@
 name: tests
 
-# Un seul passage par envoi (EF1, ADR 0057) : la PR pour une branche, le push pour `main`. Une branche sans PR n'a pas de CI ; une PR en
+# Un seul passage par envoi (EF1, docs/ops/integration-continue.md) : la PR pour une branche, le push pour `main`. Une branche sans PR n'a pas de CI ; une PR en
 # conflit avec sa cible non plus (GitHub ne peut pas construire la fusion à tester).
 on:
   push:
@@ -88,7 +88,7 @@ jobs:
         run: pytest $TESTS -q -m "not slow and not validity" -n auto
 
   slow-slices:
-    # EF3 (ADR 0057) : la suite lente en trois tranches parallèles, plus l'inventaire de la suite entière, tous dans le même environnement
+    # EF3 (docs/ops/integration-continue.md) : la suite lente en trois tranches parallèles, plus l'inventaire de la suite entière, tous dans le même environnement
     # figé. Répartition et preuve : .github/scripts/slow_slices.py. Chaque tranche reste en série (golden master exact).
     # The tests marked `slow` (CPCV/DM/PBO, real model training, full
     # pipeline runs, worker subprocess tests) are never run by `fast-suite`

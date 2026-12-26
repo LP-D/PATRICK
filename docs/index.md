@@ -26,6 +26,7 @@ Tous les documents du projet partent d'ici.
 | [passage-de-nuit.md](ops/passage-de-nuit.md) | la tâche de nuit, étape par étape |
 | [racine-de-donnees-sur-un-autre-disque.md](ops/racine-de-donnees-sur-un-autre-disque.md) | mettre les données sur un autre disque |
 | [veille-windows-runs-de-reference.md](ops/veille-windows-runs-de-reference.md) | empêcher la veille pendant un run |
+| [integration-continue.md](ops/integration-continue.md) | la CI : quand elle part, tranches de la suite lente, ce qui fait avancer `stable` |
 | [politique-derive.md](ops/politique-derive.md) | quand un modèle est dit en dérive |
 | [collecte-news.md](ops/collecte-news.md) | collecte des nouvelles |
 | [evenements-resultats.md](ops/evenements-resultats.md) | page `/resultats` et commande `patrick earnings` |

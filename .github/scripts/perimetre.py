@@ -1,4 +1,4 @@
-"""Une PR qui ne touche que des documents reçoit une CI courte (EF4 des 70 idées, ADR 0057).
+"""Une PR qui ne touche que des documents reçoit une CI courte (EF4 des 70 idées, docs/ops/integration-continue.md).
 
     python3 .github/scripts/perimetre.py            # écrit `documents=true|false` et `tests=...` dans $GITHUB_OUTPUT
 

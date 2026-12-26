@@ -1,4 +1,4 @@
-"""Suite lente coupée en tranches parallèles (EF3 des 70 idées, ADR 0057), et preuve que leur réunion est la suite entière.
+"""Suite lente coupée en tranches parallèles (EF3 des 70 idées, docs/ops/integration-continue.md), et preuve que leur réunion est la suite entière.
 
     python .github/scripts/slow_slices.py args 1             # arguments de pytest de la tranche 1 (ou 2, reste, inventaire)
     python .github/scripts/slow_slices.py check <dossier>    # compare les relevés des tranches à l'inventaire
