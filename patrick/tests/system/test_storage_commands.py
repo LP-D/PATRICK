@@ -35,6 +35,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_STORE_ROOT", str(tmp_path / "store"))
     monkeypatch.setattr(cli, "_why_not_now", lambda **_: None)
     monkeypatch.setattr(runtime, "server_processes", list)
+    monkeypatch.setattr(runtime, "backup_running", lambda: False)                            # pas la vraie sauvegarde de nuit de ce PC
     from patrick.core import paths
     monkeypatch.setattr(paths, "backups_dir", lambda: tmp_path / "sauvegardes")
     monkeypatch.setattr(paths, "archive_dir", lambda: tmp_path / "archive")
@@ -79,6 +80,16 @@ def test_compaction_refuses_without_a_recent_backup_or_while_patrick_runs(db, tm
         path.rename(path.with_name("patrick_backup_20200101_000000.db"))
     out = run(cli.storage_app, ["vacuum", "--yes"])
     assert out.exit_code == 1 and "pas de sauvegarde complète" in out.output and db.stat().st_size == size
+
+
+def test_compaction_waits_for_a_running_backup(db, monkeypatch):
+    # 25/12/2026 : « aucun programme ne tient la base » pendant que la sauvegarde de nuit la copiait.
+    size = db.stat().st_size
+    monkeypatch.setattr(runtime, "backup_running", lambda: True)
+    seen = run(cli.storage_app, ["vacuum"])
+    assert "KO  une sauvegarde de la base est en cours" in seen.output and "Relance avec --yes" not in seen.output
+    out = run(cli.storage_app, ["vacuum", "--yes"])
+    assert out.exit_code == 1 and "sauvegarde de la base est en cours" in out.output and db.stat().st_size == size
 
 
 def test_a_table_that_lost_rows_is_reported(db, monkeypatch):

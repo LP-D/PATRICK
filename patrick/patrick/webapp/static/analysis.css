@@ -26,7 +26,11 @@
 .ra-data-btn { right: 56px; }
 .ra-data-btn[hidden] { display: none; }
 .ra-chart-wrap:hover .ra-png, .ra-png:focus-visible, .ra-data-btn[aria-expanded="true"] { opacity: 1; }
-@media (hover: none) { .ra-png { opacity: 1; } }
+/* au doigt, les boutons restent affichés : `svg_zoom.js` les range sous le tracé, à côté du zoom */
+@media (hover: none) {
+  .ra-png { opacity: 1; }
+  .svgz-tools > .ra-png { position: static; align-self: center; }
+}
 .ra-data td, .ra-data th { white-space: nowrap; }
 .ra-data .table-scroll { max-height: 22rem; overflow: auto; }
 @media print { .ra-png, .section-index, .ra-controls, .ra-export { display: none !important; } .card { break-inside: avoid; } }
