@@ -2,8 +2,8 @@
 
 - **Scripts utiles seulement** (RA10). Le gabarit rend d'abord le contenu de la page, `for_page()` y lit les scripts posés et les repères
   HTML (`id="target_symbols"`, `asset-panel`…), puis suit les dépendances lues DANS les fichiers : un script qui nomme `PatrickPlot` ou
-  `PatrickCharts` amène `chart_kit.js`, un script qui nomme `PatrickNames` amène `names.js` et ses données. Rien à déclarer dans les gabarits,
-  donc rien à oublier.
+  `PatrickCharts` amène `chart_kit.js`, un script qui nomme `PatrickNames` amène `names.js` et ses données, `PatrickKit` amène `page_kit.js`
+  (fonctions communes) et `PatrickWatch` amène `watch.js` (suivi périodique). Rien à déclarer dans les gabarits, donc rien à oublier.
 - **Sans bloquer l'affichage** (RA11). Tout est en `defer` : le navigateur lance ces scripts dans l'ordre du document, page affichée. Un
   gabarit qui pose encore un script SANS `defer` (il s'exécute avant tous les autres) reçoit ses dépendances sans `defer` elles aussi.
 - **Données gardées par le navigateur** (RA14, RA15). Textes, glossaire, palette Ctrl K et noms d'instruments étaient recopiés dans chaque
@@ -24,9 +24,13 @@ from patrick.webapp.i18n.models import PAGE_JS_KEYS
 
 STATIC = Path(__file__).resolve().parent / "static"
 _SCRIPT = re.compile(r'<script\b([^>]*?)\bsrc="/static/([\w.-]+\.js)[^"]*"([^>]*)>')
-_USES = {"chart_kit.js": re.compile(r"\bPatrick(?:Plot|Charts)\b"), "names.js": re.compile(r"\bPatrickNames\b")}
+_USES = {"chart_kit.js": re.compile(r"\bPatrick(?:Plot|Charts)\b"), "names.js": re.compile(r"\bPatrickNames\b"),
+         "page_kit.js": re.compile(r"\bPatrickKit\b"), "watch.js": re.compile(r"\bPatrickWatch\b")}
 # Scripts de pied de page : posés seulement si le contenu porte le repère qu'ils cherchent (ils ne font rien sans lui).
 MARKERS = {"market.js": 'id="target_symbols"', "asset_stats.js": "asset-panel", "shap_waterfall.js": 'id="shap-waterfall-widget"'}
+# Contenu écrit dans la police à chasse fixe dès l'ouverture (PE8) : balises et classes de `patrick.css` et `patrick-pages.css` qui prennent
+# `--mono` (contrôlé par `test_page_assets.py`). Sans ce repère, la police n'est pas demandée d'avance.
+MONO = re.compile(r"<(?:code|pre|textarea)\b|<input\b[^>]*\breadonly\b|class=\"[^\"]*\b(?:log-tail|config-dump|session-context|earn-textarea)\b")
 # Pages qui ont leurs textes à elles : l'adresse de référence suffit à retrouver le lot (`i18n.js_strings`).
 TEXT_SETS = ("/analyses", "/news", "/resultats", "/a-faire/", *PAGE_JS_KEYS)
 _uses_cache: dict[str, tuple[int, frozenset[str]]] = {}
@@ -110,8 +114,9 @@ def _text_set(lang: str, strings: dict[str, str]) -> str | None:
 
 
 def for_page(content: str, lang: str, strings: dict[str, str] | None = None, *, ticker: bool = False) -> dict:
-    """Scripts de la page : `head` (dans l'ordre, avec `defer` ou non), `foot` (scripts de pied propres à la page) et `extra_texts`
-    (textes inconnus des lots, à poser dans la page ; vide en pratique)."""
+    """Scripts de la page : `head` (dans l'ordre, avec `defer` ou non), `foot` (scripts de pied propres à la page), `extra_texts`
+    (textes inconnus des lots, à poser dans la page ; vide en pratique) et `kit` (ce serveur sait placer `page_kit.js` et `watch.js`) et `mono`
+    (la page emploie la police à chasse fixe dès l'ouverture)."""
     placed = [(m.group(2), "defer" in m.group(1) + m.group(3)) for m in _SCRIPT.finditer(content)]
     foot = [name for name, marker in MARKERS.items() if marker in content]
     blocking = any(not deferred for _, deferred in placed)
@@ -132,9 +137,10 @@ def for_page(content: str, lang: str, strings: dict[str, str] | None = None, *, 
     elif own is None and strings:
         common = _texts(lang, "")
         extra = {k: v for k, v in strings.items() if common.get(k) != v}
+    head += [{"static": name, "defer": name not in now} for name in ("page_kit.js", "watch.js") if name in now | later]
     if "names.js" in now | later:
         defer = "names.js" not in now
         head += [{"url": data_url("noms", lang), "defer": defer}, {"static": "names.js", "defer": defer}]
     if "chart_kit.js" in now | later:
         head.append({"static": "chart_kit.js", "defer": "chart_kit.js" not in now})
-    return {"head": head, "foot": foot, "extra_texts": extra}
+    return {"head": head, "foot": foot, "extra_texts": extra, "kit": True, "mono": bool(MONO.search(content))}

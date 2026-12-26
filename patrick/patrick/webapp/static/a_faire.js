@@ -6,9 +6,7 @@
     var I18N = window.I18N || {};
     var status = document.getElementById("td-status");
 
-    function fmt(text, vars) {
-        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
-    }
+    function fmt(text, values) { return window.PatrickKit.fill(text, values); }
     function withLang(url) {
         var lang = new URLSearchParams(window.location.search).get("lang");
         return lang ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;

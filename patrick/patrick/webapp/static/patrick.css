@@ -45,6 +45,9 @@
   src: url("/static/fonts/jetbrainsmono-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
+/* Police de repli aux mêmes largeurs que JetBrains Mono (600 / 1000 par caractère, 550 pour Consolas) : quand la vraie police arrive, aucune
+   ligne ne se décale (PE8). */
+@font-face { font-family: "Mono repli"; src: local("Consolas"); size-adjust: 109.13%; ascent-override: 93.47%; descent-override: 27.49%; line-gap-override: 0%; }
 
 /* ============ Tokens ============
    v5 (2026-12-13, ADR 0039) : un espace de travail en tuiles. Formats repris de deux références choisies par Léon : l'espace de travail de
@@ -184,7 +187,7 @@
 
 :root {
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --mono: "JetBrains Mono", "Mono repli", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   --fs-scale: 1;               /* taille du texte choisie sur /reglages (AF20) : 1, 1,12 ou 1,25 ; les hauteurs de ligne suivent */
   /* échelle typographique (base 14 px) : toute taille de texte passe par ces jetons ; jamais sous 11 px */

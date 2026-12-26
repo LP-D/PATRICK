@@ -6,6 +6,7 @@ libellés, valeurs et boutons restent visibles à l'écran."""
 from __future__ import annotations
 
 from patrick.webapp.glossary.models import LABEL_STRINGS
+from patrick.webapp.i18n.browser import VITALS_JS_KEYS
 from patrick.webapp.i18n.dl import DL_STRINGS
 from patrick.webapp.i18n.econometrics import ECONOMETRICS_STRINGS
 from patrick.webapp.i18n.exploration import EXPLORATION_STRINGS
@@ -439,5 +440,6 @@ PAGE_JS_KEYS: dict[str, tuple[str, ...]] = {
     "/ml": _browser_keys("batch_js_"),
     "/dl": _browser_keys("batch_js_"),
     "/rl": (*_browser_keys("rlp_"), *_browser_keys("batch_js_")),
+    "/diagnostics": VITALS_JS_KEYS,
     "/compare-runs": ("exp_chart_aria", "rlp_c_equity"),
 }

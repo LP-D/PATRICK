@@ -10,9 +10,7 @@
     var form = document.getElementById("run-form") || document.getElementById("rl-form");
     var onlyMissing = false;       // « horizons jamais lancés » : le serveur ne crée que les couples cible × horizon sans run
 
-    function fmt(text, vars) {
-        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
-    }
+    function fmt(text, vars) { return window.PatrickKit.fill(text, vars); }
     function withLang(url) {
         var lang = new URLSearchParams(window.location.search).get("lang");
         return lang ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;
@@ -75,24 +73,21 @@
 
     // L'analyse de toutes les cibles dure plusieurs minutes : sans avancement affiché, le clic semblait ne rien faire.
     function watchProgress() {
-        return setInterval(async function () {
-            try {
-                var res = await fetch("/api/launch-batches/recommended/progress", { credentials: "same-origin", cache: "no-store" });
-                var p = await res.json();
-                if (p.running && p.total) say(fmt(I18N.batch_js_progress, { done: p.done, total: p.total }));
-            } catch (err) { /* le suivi n'est qu'un confort */ }
-        }, 1500);
+        return window.PatrickWatch.start({
+            url: "/api/launch-batches/recommended/progress", every: 1500, retries: Infinity,      // l'échec de l'analyse, lui, est dit plus bas
+            read: function (p) { if (p.running && p.total) say(fmt(I18N.batch_js_progress, { done: p.done, total: p.total })); }
+        });
     }
 
     async function recommended(button) {
         button.disabled = true;
         say(I18N.batch_js_analysing);
         status.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        var timer = watchProgress();
+        var progress = watchProgress();
         try {
             var res = await fetch(withLang("/api/launch-batches/recommended"), { credentials: "same-origin" });
             var plan = await res.json();
-            clearInterval(timer);
+            progress.stop();
             if (!res.ok) throw new Error((plan.errors || [res.status]).join(" · "));
             if (!plan.n) { say(I18N.batch_js_rec_none); return; }
             var yes = await window.patrickDialog.confirm(
@@ -111,7 +106,7 @@
         } catch (err) {
             say(fmt(I18N.batch_js_error, { msg: err.message }), "error");
         } finally {
-            clearInterval(timer);
+            progress.stop();
             button.disabled = false;
         }
     }

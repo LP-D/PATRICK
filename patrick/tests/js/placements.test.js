@@ -1,9 +1,10 @@
-// Tests des fonctions pures de la page Placements (static/placements.js) : choix de la meilleure allocation, CSV, couleurs de corrélation.
+// Tests des fonctions pures de la page Placements (static/placements.js et placements_results.js) : choix de la meilleure allocation, CSV, couleurs de corrélation.
 // Lancé par tests/webapp/test_placements_page.py ; sans DOM.
 "use strict";
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const P = require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "placements.js"));
+const STATIC = path.join(__dirname, "..", "..", "patrick", "webapp", "static");
+const P = Object.assign({}, require(path.join(STATIC, "placements.js")), require(path.join(STATIC, "placements_results.js")));
 
 const pf = (id, window, vol, cagr, sharpe, wf) => ({ id, window, metrics: { vol, cagr, sharpe }, walk_forward: { sharpe: wf } });
 const list = [

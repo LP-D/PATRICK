@@ -12,9 +12,7 @@
         return lang && url.indexOf("lang=") === -1 ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;
     }
 
-    function fmt(template, values) {
-        return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values && values[k] !== undefined ? values[k] : ""; });
-    }
+    function fmt(template, values) { return window.PatrickKit.fill(template, values, ""); }
     function $(id) { return document.getElementById(id); }
     function say(id, text) { var el = $(id); if (el) el.textContent = text || ""; }
     function announce(host) { document.dispatchEvent(new CustomEvent("patrick:content", { detail: host })); }
@@ -27,26 +25,30 @@
                 });
             });
     }
-    function poll(kind, onTick) {
+    // Suit le travail `kind` jusqu'à sa fin (`watch.js`). `id` : la ligne d'état, qui dit aussi une panne du serveur et ses nouveaux essais.
+    function poll(kind, id, onTick) {
         return new Promise(function (resolve, reject) {
-            var timer = setInterval(function () {
-                fetch("/api/earnings/status", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (all) {
+            window.PatrickWatch.start({
+                url: "/api/earnings/status", every: 1200,
+                read: function (all) {
                     var s = all[kind] || {};
-                    if (s.running) { if (onTick) onTick(s); return; }
-                    clearInterval(timer);
+                    if (s.running) { onTick(s); return true; }
                     if (s.error) reject(new Error(s.error)); else resolve(s.result || {});
-                }).catch(function (e) { clearInterval(timer); reject(e); });
-            }, 1200);
+                    return false;
+                },
+                miss: function (n, max) { say(id, fmt(I.watch_retry, { n: n, max: max })); },
+                lost: function () { reject(Object.assign(new Error(I.watch_lost), { plain: true })); }
+            });
         });
     }
-    function fail(id, e) { say(id, fmt(I.earn_error_generic, { e: e && e.message ? e.message : String(e) })); }
+    function fail(id, e) { say(id, e && e.plain ? e.message : fmt(I.earn_error_generic, { e: e && e.message ? e.message : String(e) })); }
 
     // ---------------------------------------------------------------------------------------------------- collage
     function onParse(form) {
         var btn = $("earn-parse");
         btn.disabled = true;
         post("/api/earnings/parse", { text: form.elements.text.value, anchor: form.elements.anchor.value }).then(function () {
-            return poll("parse", function (s) { say("earn-parse-status", fmt(I.earn_parse_running, { done: s.done, total: s.total })); });
+            return poll("parse", "earn-parse-status", function (s) { say("earn-parse-status", fmt(I.earn_parse_running, { done: s.done, total: s.total })); });
         }).then(function (res) {
             btn.disabled = false;
             if (!res.batch_id) { say("earn-parse-status", I.earn_parse_none); return; }
@@ -71,7 +73,7 @@
         var submit = form.querySelector("[type=submit]");
         submit.disabled = true;
         post("/api/earnings/confirm", { batch_id: parseInt(form.dataset.batch, 10), edits: edits }).then(function () {
-            return poll("process", function (s) { say("earn-process-status", fmt(I.earn_process_running, { done: s.done, total: s.total, label: s.label })); });
+            return poll("process", "earn-process-status", function (s) { say("earn-process-status", fmt(I.earn_process_running, { done: s.done, total: s.total, label: s.label })); });
         }).then(function (res) {
             var ing = res.ingest || {};
             var msg = fmt(I.earn_process_done, { events: ing.events || 0, symbols: ing.symbols || 0 });
@@ -108,7 +110,7 @@
     function onRecompute(btn) {
         btn.disabled = true;
         post("/api/earnings/recompute").then(function () {
-            return poll("recompute", function (s) { say("earn-config-status", fmt(I.earn_recompute_running, { done: s.done, total: s.total, label: s.label })); });
+            return poll("recompute", "earn-config-status", function (s) { say("earn-config-status", fmt(I.earn_recompute_running, { done: s.done, total: s.total, label: s.label })); });
         }).then(function (res) {
             btn.disabled = false;
             btn.hidden = true;
@@ -119,7 +121,7 @@
     function onSnapshot(btn) {
         btn.disabled = true;
         post("/api/earnings/snapshot").then(function () {
-            return poll("snapshot", function (s) { say("earn-snapshot-status", fmt(I.earn_snapshot_running, { done: s.done, total: s.total })); });
+            return poll("snapshot", "earn-snapshot-status", function (s) { say("earn-snapshot-status", fmt(I.earn_snapshot_running, { done: s.done, total: s.total })); });
         }).then(function (res) {
             btn.disabled = false;
             say("earn-snapshot-status", fmt(I.earn_snapshot_done, { consensus: res.consensus || 0, short: res.short || 0, options: res.options || 0 }));
@@ -129,7 +131,7 @@
     function onMine(btn) {
         btn.disabled = true;
         post("/api/earnings/personal").then(function () {
-            return poll("personal", function (s) { say("earn-mine-status", fmt(I.earn_mine_running, { done: s.done, total: s.total })); });
+            return poll("personal", "earn-mine-status", function (s) { say("earn-mine-status", fmt(I.earn_mine_running, { done: s.done, total: s.total })); });
         }).then(function (res) {
             return fetch(inLang("/fragments/earn-mine"), { credentials: "same-origin" }).then(function (r) { return r.text(); }).then(function (html) {
                 var host = $("earn-mine-card").querySelector(".lazy-block");

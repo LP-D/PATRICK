@@ -13,7 +13,8 @@
     </div>
 </div>
 
-<div id="pl-app">
+{# Code des résultats : demandé par placements.js au premier résultat affiché (PE5). #}
+<div id="pl-app" data-results="{{ asset('chart_kit.js') }} {{ asset('placements_results.js') }}">
     <section class="card pl-card" id="pl-data" aria-labelledby="pl-data-h">
         <h2 id="pl-data-h">{{ t('pl_s1') }}</h2>
         <div id="pl-data-body"><p class="hint" data-keep>{{ t('sb_loading') }}</p></div>

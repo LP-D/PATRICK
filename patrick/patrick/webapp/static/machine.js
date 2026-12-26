@@ -12,9 +12,7 @@
 
     var I18N = window.I18N || {};
     function tr(key, fallback) { return I18N[key] || fallback || key; }
-    function fmtStr(str, params) {
-        return window.PatrickPlural(str, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; });
-    }
+    function fmtStr(text, values) { return window.PatrickKit.fill(text, values); }
     function $(id) { return document.getElementById(id); }
 
     var POLL_MS = 4000;

@@ -8,15 +8,10 @@
     var NS = "http://www.w3.org/2000/svg";
 
     function tr(key, fallback) { return I18N[key] || fallback || key; }
-    function fmtStr(text, params) { return window.PatrickPlural(text, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }); }
+    function fmtStr(text, params) { return window.PatrickKit.fill(text, params); }
 
     // ------------------------------------------------------------------ formats
-    function num(v, d) {
-        if (v === null || v === undefined || !isFinite(v)) return "—";
-        d = d === undefined ? 2 : d;
-        return v.toLocaleString(LANG, { minimumFractionDigits: d, maximumFractionDigits: d });
-    }
-    function pct(v, d) { return v === null || v === undefined ? "—" : num(v * 100, d === undefined ? 1 : d) + " %"; }
+    var num = window.PatrickKit.num, pct = window.PatrickKit.pct;
     function pval(p) { return p === null || p === undefined ? "—" : (p < 0.001 ? "<" + num(0.001, 3) : num(p, 3)); }
 
     // ------------------------------------------------------------------ DOM

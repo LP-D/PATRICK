@@ -81,7 +81,7 @@ def test_every_script_that_fills_a_text_agrees_it():
     from patrick.webapp.i18n.core import STRINGS
 
     accorded = [k for k, e in STRINGS.items() if any(re.search(r"\w\((?:s|es|x|aux|ies)\)|\([^()|{}<>]+\|[^()|{}<>]+\)", t) for t in e.values())]
-    shared = re.compile(r"PK\.T\b|C\.fmtStr\b|window\.PatrickPlural")        # boîtes communes : analysis_kit.js, charts.js
+    shared = re.compile(r"PK\.T\b|C\.fmtStr\b|window\.PatrickPlural|PatrickKit\.fill\b|\bt = c\.t\b")   # boîtes communes : analysis_kit.js, charts.js, page_kit.js ; `t` prêté aux *_results.js
     missing = [f.name for f in sorted((JS_DIR.parents[1] / "patrick" / "webapp" / "static").glob("*.js"))
                if any(re.search(rf"[\"'.]{re.escape(k)}\b", text := f.read_text(encoding="utf-8")) for k in accorded) and not shared.search(text)]
     assert missing == []
