@@ -8,6 +8,7 @@ def _s(fr: str, en: str) -> dict[str, str]:
 
 
 CHART_STRINGS: dict[str, dict[str, str]] = {
+    "chart_zoom": _s("Zoom", "Zoom"),
     "chart_zoom_in": _s("Zoom avant", "Zoom in"),
     "chart_zoom_out": _s("Zoom arrière", "Zoom out"),
     "chart_log": _s("Échelle logarithmique", "Log scale"),

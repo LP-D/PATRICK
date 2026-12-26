@@ -167,10 +167,18 @@ def test_the_pre_update_backup_never_starts_a_second_copy_or_one_it_cannot_finis
     assert update._backup_database(tmp_path)[0] == 0 and len(launched) == 1
 
 
-def test_components_are_reinstalled_only_when_pyproject_changed(world):
+def test_components_are_reinstalled_when_pyproject_changed(world):
     world.publish("patrick/pyproject.toml", "deps = 2\n", "chore: nouvelle dépendance")
     result, calls = _apply(world)
     assert result["status"] == "updated" and result["deps"] is True and calls["pip"] == 1
+
+
+@pytest.mark.parametrize("applies", [True, False])
+def test_components_follow_the_lock_where_it_applies(world, monkeypatch, applies):
+    monkeypatch.setattr(update, "_lock_applies", lambda *_: applies)
+    world.publish(f"patrick/{update.WINDOWS_LOCK}", "scikit-learn==1.9.1\n", "build(deps): verrou")
+    result, calls = _apply(world)
+    assert result["status"] == "updated" and result["deps"] is applies and calls["pip"] == int(applies)
 
 
 def test_failed_pip_rolls_back_to_the_previous_version(world):

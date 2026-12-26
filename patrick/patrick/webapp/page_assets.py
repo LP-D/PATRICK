@@ -67,7 +67,7 @@ def palette(lang: str) -> list[dict]:
     out = [{"url": item["url"], "label": t(item["label_key"]) if item["label_key"] else item["label"], "group": t(section["label_key"]), "slug": item["slug"]}
            for section in nav_registry.nav_sections("") for item in section["entries"]]
     out += [{"url": u["url"], "label": t(u["label_key"]) if u["label_key"] else u["label"], "group": "PATRICK", "slug": u["slug"]}
-            for u in nav_registry.utility_links("")]
+            for u in (*nav_registry.tab_pages(), *nav_registry.utility_links(""))]
     return out
 
 

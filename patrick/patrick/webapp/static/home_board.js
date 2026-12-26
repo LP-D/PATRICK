@@ -11,7 +11,7 @@
         if (s.weeks.length < 2) { host.remove(); return; }
         host.setAttribute("data-drawn", "");
         window.PatrickPlot.create(host, {
-            type: "line", xKind: "time", xs: s.weeks.map(function (d) { return Date.parse(d); }), height: 280, zoomable: false, gaps: false, area: false,
+            type: "line", xKind: "time", xs: s.weeks.map(function (d) { return Date.parse(d); }), height: 280, gaps: false, area: false,
             markers: false, legend: true, title: host.getAttribute("aria-label") || "",
             series: [{ name: host.dataset.lRate, values: s.rate, color: "--brand", width: 2.2 },
                      { name: host.dataset.lNaive, values: s.naive, color: "--text-3", width: 1.5, dash: "4 4" }],

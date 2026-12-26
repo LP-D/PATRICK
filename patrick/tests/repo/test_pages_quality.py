@@ -51,7 +51,7 @@ def pages(tmp_path_factory):
     (root / "data_root").mkdir()
     analysis_routes._forget("live_board")
     client = FullPageClient(app)
-    urls = sorted({e.url for e in (*nav_registry.NAV_ENTRIES, *nav_registry.UTILITY_ENTRIES)})
+    urls = nav_registry.page_urls()
     out = {}
     for url in urls:
         client.get(url)                                   # premier passage : caches de vues et imports, comme au démarrage du serveur

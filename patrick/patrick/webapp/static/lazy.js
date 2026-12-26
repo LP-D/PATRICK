@@ -43,6 +43,7 @@
                 el.setAttribute("aria-busy", "false");
                 el.classList.add("lazy-ready");
                 el.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
+                toAnchor(el);
             })
             .catch(function (err) {
                 if (timer) clearTimeout(timer);
@@ -64,6 +65,21 @@
                     el.firstChild.appendChild(btn);
                 }
             });
+    }
+    /* `/analysis#features` : l'ancre vise un titre arrivé après la page ; le navigateur l'a cherché trop tôt. Une seule fois, et pas si
+       l'utilisateur a déjà fait défiler la page. */
+    var anchorDone = !window.location.hash;
+    window.addEventListener("wheel", function () { anchorDone = true; }, { once: true, passive: true });
+    window.addEventListener("touchmove", function () { anchorDone = true; }, { once: true, passive: true });
+    function toAnchor(el) {
+        if (anchorDone) return;
+        var id;
+        try { id = decodeURIComponent(window.location.hash.slice(1)); } catch (e) { return; }
+        var target = id && document.getElementById(id);
+        if (!target || !el.contains(target)) return;
+        anchorDone = true;
+        if (target.tagName === "DETAILS") target.open = true;
+        target.scrollIntoView();
     }
     /* Lance `fn` tout de suite si l'onglet est visible, sinon dès qu'il le redevient. */
     function whenVisible(fn) {
