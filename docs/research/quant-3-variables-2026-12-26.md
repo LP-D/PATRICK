@@ -12,6 +12,19 @@
 gain n'est détecté quatre fois sur cinq qu'à partir d'environ 0,009 d'AUC : un effet plus petit a pu passer inaperçu. Le résultat vaut pour des modèles simples, la direction à 5 et
 20 séances et des actifs surtout très liquides. Il ne dit rien de la volatilité, que `FE8`, `FE18` à `FE21` et `FE23` décrivent plus naturellement que la direction.
 
+## Décision (proposée, Léon décide)
+
+1. **Gardé : rien.** Aucun gain d'AUC ne résiste à la correction pour 25 essais (plus petite p de Holm : 0,66).
+2. **Sans avantage : les 25 codes.** Leur code n'entre pas dans `features/` ; il reste dans l'historique au commit `a4daa84f81`.
+3. **À brancher : rien.** Le registre des familles, le cache et la purge du CPCV ne changent pas.
+
+### Conséquences
+
+- Aucun run, champion, signal ou fonds ne change.
+- Ne pas reproposer ces familles pour la direction à 5 ou 20 séances sans élément nouveau. `FE14` et `FE24`, les deux meilleures, ne pourraient être rejugées que
+  sur d'autres cibles que ces 12, en les comptant comme deux essais : les reprendre ici reviendrait à choisir sur le résultat.
+- La mesure ne détecte bien que des gains d'environ 0,009 d'AUC. « Sans avantage » veut dire « pas de preuve d'un gain », pas « preuve de l'absence d'un gain ».
+
 ## Résultats
 
 Écart d'AUC = « référence + famille » moins « référence », logistique. « Cas positifs » : couples cible × horizon où l'écart est positif. `FE10` à `FE12` couvrent dix
