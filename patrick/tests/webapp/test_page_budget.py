@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_demo_db import TODAY, _module
 
-from patrick.webapp import nav_registry
+from patrick.webapp import cached_views, nav_registry, predictions_snapshot
 from patrick.webapp.app import app
 from patrick.webapp.routes import analysis as analysis_routes
 
@@ -58,12 +58,14 @@ def demo_path(tmp_path_factory):
 
 def test_no_page_outgrows_its_budget(demo_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", demo_path)
+    for module in (cached_views, predictions_snapshot):                    # machine lente : attendre le calcul, pas mesurer « en préparation » (202)
+        monkeypatch.setattr(module, "FIRST_BUILD_WAIT_S", 120.0)
     analysis_routes._forget("live_board")
     client = TestClient(app)
-    urls = sorted({e.url for e in (*nav_registry.NAV_ENTRIES, *nav_registry.UTILITY_ENTRIES)} | set(EXTRA_PAGES))
+    urls = sorted({*nav_registry.page_urls(), *EXTRA_PAGES})
     now = {}
     for url in urls:
-        response = client.get(url)
+        response = client.get(url)                                          # sans en-tête de navigateur : la page complète (ADR 0052)
         assert response.status_code == 200, url
         now[url] = measure(response.text)
     if os.environ.get("PATRICK_UPDATE_BUDGET"):
