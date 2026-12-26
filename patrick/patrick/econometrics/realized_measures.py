@@ -9,7 +9,8 @@ Aucune donnée intrajournalière gratuite n'est branchée : la variance réalis�
 
 Une barre sans amplitude (haut = bas) est une séance sans cotation réelle : elle est écartée, pas mise à zéro (un log et un QLIKE n'y ont pas de sens).
 Une amplitude plus de `SPIKE` fois supérieure à la médiane des 250 séances précédentes est une cotation fausse (EURUSD à 0,76 le 27/01/2012) :
-écartée aussi. Le krach éclair de mai 2010 reste loin sous ce seuil.
+écartée aussi, comme un écart d'ouverture de cette taille (division du titre mal ajustée : TTE.PA en 2005, qui faussait à elle seule tout
+l'apprentissage). Le krach éclair de mai 2010 reste loin sous ce seuil.
 Toutes les valeurs d'une date sont connues à la clôture de cette date ; les régresseurs sont décalés d'un jour.
 """
 from __future__ import annotations
@@ -45,8 +46,8 @@ def daily_measures(ohlc: pd.DataFrame) -> pd.DataFrame:
     logs = np.log(pd.concat([gk, pk, rs], axis=1).clip(lower=TINY))
     out["noise"] = logs.std(axis=1, ddof=0)
     span = np.log(high / low)
-    usual = span.shift(1).rolling(250, min_periods=60).median()
-    out = out[(high > low) & (gk > TINY) & ~(span > SPIKE * usual)].dropna()
+    usual = span.shift(1).rolling(250, min_periods=20).median()
+    out = out[(high > low) & (gk > TINY) & ~(span > SPIKE * usual) & ~(gap.abs() > SPIKE * usual)].dropna()
     require(len(out), MIN_FIT, "des mesures de variance quotidiennes")
     return out
 

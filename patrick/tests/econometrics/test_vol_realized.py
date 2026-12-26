@@ -53,8 +53,9 @@ def test_measures_drop_flat_bars_and_reject_bad_input():
     ohlc, _ = _ohlc(400)
     ohlc.iloc[200] = ohlc["Close"].iloc[200]
     ohlc.loc[ohlc.index[300], "Low"] *= 0.5                                       # plus bas faux, isolé
+    ohlc.iloc[350:] *= 4.0                                                       # division du titre mal ajustée : un faux écart d'ouverture
     kept = RM.daily_measures(ohlc).index
-    assert ohlc.index[200] not in kept and ohlc.index[300] not in kept and len(kept) == 397
+    assert not kept.isin(ohlc.index[[200, 300, 350]]).any() and len(kept) == 396
     with pytest.raises(ValueError, match="Colonnes absentes"):
         RM.daily_measures(ohlc.drop(columns="High"))
     with pytest.raises(SeriesTooShort):
