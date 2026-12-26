@@ -4,7 +4,7 @@
    premières, une short seul que des secondes) : moyennes des plis de test. L'écart sous chaque réussite la compare à « toujours parier
    dans ce sens ». Un horizon dont le modèle a été battu par celui en service n'a plus de page (run élagué) : sa ligne n'est pas un lien, ni
    le nom du lancement quand plus aucun de ses runs n'existe.
-   Posé dans la page quand les chiffres sont en mémoire, sinon par `/fragments/recent-results`. #}
+   Servi par `/fragments/recent-results`, après la page. #}
 {% from "_components.html" import status_badge %}
 {% macro value(v, key) %}<td class="n">{% if v is not none and v is defined %}{{ v | pmfmt(key) }}{% else %}<span class="na">—</span>{% endif %}</td>{% endmacro %}
 {% macro side(s, name) %}

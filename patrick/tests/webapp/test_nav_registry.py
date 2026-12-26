@@ -296,7 +296,7 @@ def test_folder_and_category_headings_are_buttons_that_control_their_list():
 
 def test_tree_labels_are_translated():
     side = _sidebar(TestClient(app).get("/?lang=en").text)
-    for label in ("Model tracking", "Signals", "Research", "Data", "Markets"):
+    for label in ("Model tracking", "Signals", "Research", "Markets"):
         assert f">{label}<" in side, label
 
 
@@ -306,3 +306,37 @@ def test_a_course_page_lights_only_the_courses_entry():
     for path, slug in (("/connaissances", "knowledge_hub"), ("/connaissances/cours/econometrie", "knowledge_courses"),
                        ("/connaissances/dictionnaire", "knowledge_dictionary"), ("/runs/run1/detail", "runs")):
         assert [e.slug for e in NAV_ENTRIES if is_active(e, path)] == [slug], path
+
+
+# ---------------------------------------------------------------------------
+# Onglets entre pages sœurs (ADR 0052) : une entrée de menu par sujet
+# ---------------------------------------------------------------------------
+
+def test_sister_pages_share_one_menu_entry_and_keep_their_address():
+    entries = {e.url: e for e in (*nav_registry.NAV_ENTRIES, *nav_registry.UTILITY_ENTRIES)}
+    for group in nav_registry.PAGE_TABS:
+        first, *others = [tab.url for tab in group]
+        assert first in entries and others, group
+        for url in others:
+            assert url not in entries and url in entries[first].child_routes, url
+            assert nav_registry.is_active(entries[first], url)
+
+
+@pytest.mark.parametrize("path", [tab.url for group in nav_registry.PAGE_TABS for tab in group])
+def test_a_page_with_sisters_shows_its_tabs_and_marks_the_current_one(path):
+    html = TestClient(app).get(path).text
+    tabs = re.search(r'<nav class="run-tabs page-tabs".*?</nav>', html, re.DOTALL).group(0)
+    group = next(g for g in nav_registry.PAGE_TABS if any(t.url == path for t in g))
+    assert re.findall(r'<a href="([^"]+)"', tabs) == [t.url for t in group]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page"', tabs) == [path]
+
+
+def test_a_page_reached_by_a_tab_stays_in_the_palette_and_in_split():
+    from patrick.webapp import page_assets
+    from patrick.webapp.routes import workbench
+    tabbed = {p["url"] for p in nav_registry.tab_pages()}
+    assert tabbed == {"/sante-statistique", "/variables", "/data-quality", "/audit-fuite", "/diagnostics"}
+    for listed in (page_assets.palette("fr"), workbench.split_pages("en")):
+        urls = [p["url"] for p in listed]
+        assert tabbed <= set(urls) and len(urls) == len(set(urls))
+    assert "run-tabs page-tabs" not in TestClient(app).get("/runs").text
