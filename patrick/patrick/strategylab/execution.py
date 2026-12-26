@@ -1,4 +1,4 @@
-"""Exécution (lot 8, ADR 0068) : rotation partielle vers la cible (SX22) et écart d'exécution (SX24)."""
+"""Exécution (lot 8, `docs/research/quant-8-strategies-2026-12-26.md`) : rotation partielle vers la cible (SX22) et écart d'exécution (SX24)."""
 from __future__ import annotations
 
 import math

@@ -1,5 +1,5 @@
-"""Outils de comparaison du lot 8 des idées quant (ADR 0068) : parité de risque convergente (SX13), double tri des signaux (SX15), avantage après
-publication (SX18). Les stratégies sans avantage ont été retirées ; leur code est au commit a1e7a71c."""
+"""Outils de comparaison du lot 8 des idées quant (`docs/research/quant-8-strategies-2026-12-26.md`) : parité de risque convergente (SX13),
+double tri des signaux (SX15), avantage après publication (SX18). Les stratégies sans avantage ont été retirées ; leur code est au commit a1e7a71c."""
 from __future__ import annotations
 
 import numpy as np

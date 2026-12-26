@@ -1,4 +1,5 @@
-"""Lot 8 des 200 idées quant (ADR 0068) : outils gardés. Chacun retrouve une réponse connue ; aucun ne lit l'avenir (résultat inchangé quand on
+"""Lot 8 des 200 idées quant (`docs/research/quant-8-strategies-2026-12-26.md`) : outils gardés.
+Chacun retrouve une réponse connue ; aucun ne lit l'avenir (résultat inchangé quand on
 tronque les cours)."""
 from __future__ import annotations
 
