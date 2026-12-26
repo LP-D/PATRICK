@@ -107,7 +107,7 @@ def test_tail_log_returns_last_lines_and_refuses_paths(home):
 
 def test_pages_and_api(home):
     c = TestClient(app)
-    assert c.get("/diagnostics").status_code == 200 and 'href="/diagnostics"' in c.get("/").text
+    assert c.get("/diagnostics").status_code == 200 and 'href="/diagnostics"' in c.get("/sante").text
     r = c.get("/api/diagnostics/system")
     assert r.status_code == 200 and set(r.json()) == {"system", "processes", "app"} and "NaN" not in r.text
     assert c.get("/api/diagnostics/storage").status_code == 200
