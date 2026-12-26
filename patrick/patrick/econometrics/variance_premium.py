@@ -17,15 +17,17 @@ from patrick.econometrics.sample_size import require
 HORIZONS = (1, 5, 21, 63)
 
 
-def variance_swap_returns(prices: pd.Series, implied: pd.Series, *, horizon: int = 21, cost_vol_points: float = 0.0, periods_per_year: int = 252) -> pd.DataFrame:
+def variance_swap_returns(prices: pd.Series, implied: pd.Series, *, horizon: int = 21, cost_vol_points: float = 0.0, periods_per_year: int = 252,
+                          offset: int = 0) -> pd.DataFrame:
     """Contrats SANS recouvrement : un contrat ouvert à la clôture t, réalisé de t+1 à t+`horizon`. `implied` en points de volatilité annualisée (20 = 20 %).
-    Le coût est retiré du strike reçu par le vendeur. Colonnes `strike`, `realized` (variances annualisées), `short_return`."""
+    Le coût est retiré du strike reçu par le vendeur. `offset` décale la date du premier contrat : un krach tombe ou non au milieu d'un contrat selon
+    ce choix arbitraire, d'où l'intérêt de comparer plusieurs départs. Colonnes `strike`, `realized` (variances annualisées), `short_return`."""
     d = pd.concat([pd.Series(prices).rename("p"), pd.Series(implied).rename("iv")], axis=1, join="inner").dropna()
     d = d[(d > 0).all(axis=1)]
     require(len(d), 12 * horizon, "un swap de variance synthétique")
     r2 = np.log(d["p"]).diff().to_numpy() ** 2
     rows = []
-    for t in range(0, len(d) - horizon, horizon):
+    for t in range(offset, len(d) - horizon, horizon):
         iv = float(d["iv"].iloc[t])
         strike, received = (iv / 100) ** 2, (max(iv - cost_vol_points, 0.0) / 100) ** 2
         realized = periods_per_year / horizon * float(r2[t + 1:t + 1 + horizon].sum())

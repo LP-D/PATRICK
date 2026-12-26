@@ -2,8 +2,6 @@
 
     python scripts/quant5_mesures.py forecasts --out DOSSIER [--assets AAPL,TLT]     prévisions de variance du panel (long : le lancer en arrière-plan)
     python scripts/quant5_mesures.py compare   --out DOSSIER                         QLIKE, Diebold-Mariano, combinaison, MCS par classe
-    python scripts/quant5_mesures.py size      --out DOSSIER --study bubbles         taille et puissance simulées
-    python scripts/quant5_mesures.py real      --out DOSSIER --study bubbles         exemple réel
 
 Protocole fixé avant la première mesure : `docs/research/quant-5-volatilite-2026-12-26.md`.
 """
@@ -66,7 +64,10 @@ def macro_growth(series: str = "INDPRO") -> pd.Series:
 # ---------------------------------------------------------------- volatilité
 def _models(m: pd.DataFrame) -> dict:
     from patrick.econometrics.realized_garch import realized_garch_forecasts
-    from patrick.econometrics.regime_vol import garch_midas_forecasts, ms_garch_forecasts
+    from patrick.econometrics.regime_vol import (
+        garch_midas_forecasts,
+        ms_garch_forecasts,
+    )
     from patrick.econometrics.rough_vol import rough_forecasts
     from patrick.econometrics.score_driven import gas_t_forecasts
     from patrick.econometrics.stochastic_vol import sv_forecasts

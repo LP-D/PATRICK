@@ -117,7 +117,10 @@ def _inner(k, w, m, s) -> tuple[SviParams, float]:
     y = (k - m) / s
     z = np.sqrt(y * y + 1)
     A = np.column_stack([np.ones(len(k)), z + y, z - y])
-    x = lsq_linear(A, w, bounds=([0.0, 0.0, 0.0], [max(float(w.max()), 1e-6), s, s])).x          # pente des ailes <= 2 (Lee 2004)
+    upper = np.array([max(float(w.max()), 1e-6), s, s])                                          # pente des ailes <= 2 (Lee 2004)
+    x = np.linalg.lstsq(A, w, rcond=None)[0]
+    if (x < 0).any() or (x > upper).any():                                                       # solution libre hors bornes : cas rare, cent fois plus lent
+        x = lsq_linear(A, w, bounds=(np.zeros(3), upper)).x
     c, d = x[1] + x[2], x[1] - x[2]
     return {"a": float(x[0]), "b": float(c / s), "rho": float(d / c) if c > 0 else 0.0, "m": float(m), "s": float(s)}, float(np.sum((A @ x - w) ** 2))
 
