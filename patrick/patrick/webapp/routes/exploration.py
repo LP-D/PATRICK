@@ -27,14 +27,15 @@ CO = lazy_module("patrick.econometrics.copulas")
 DCC = lazy_module("patrick.econometrics.dcc")
 MV = lazy_module("patrick.econometrics.multivariate")
 DEP = lazy_module("patrick.exploration.dependence")
+OV = lazy_module("patrick.exploration.overview")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
 TL = lazy_module("patrick.exploration.tails")
 
 log = logging.getLogger(__name__)
 
-STUDIES = ("correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag", "granger",
-           "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "copulas", "tail_index",
+STUDIES = ("overview", "scatter", "correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag",
+           "granger", "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "copulas", "tail_index",
            "seasonality", "var", "johansen", "dcc")
 PANEL_TTL_S = 900
 CLIENT_GONE = 499               # personne ne lit cette réponse : la page a coupé la requête
@@ -203,6 +204,8 @@ def _dcc(pan: P.Panel, params: dict) -> dict:
 def run_study(study: str, pan: P.Panel, params: dict) -> dict:
     cols = list(pan.returns.columns)
     ret, lev = pan.returns, pan.levels
+    if study == "overview":
+        return OV.curves(pan, params.get("view", "rebased"), _bounded(params, "window", 60, 10, 500))
     if study == "correlation":
         return S.correlation(ret, params.get("method", "pearson"))
     if study == "partial":
@@ -236,6 +239,8 @@ def run_study(study: str, pan: P.Panel, params: dict) -> dict:
         bench = _pick("bench", params.get("b"), cols, pan.dropped)
         return S.beta_alpha(ret, a, bench, int(params.get("window", 60)), pan.periods_per_year)
     b = _pick("b", params.get("b"), cols, pan.dropped)
+    if study == "scatter":
+        return OV.scatter(pan, a, b, _bounded(params, "lag", 0, 0, 20))
     if study == "rolling":
         return S.rolling_correlation(ret, a, b, int(params.get("window", 60)))
     if study == "leadlag":
@@ -260,7 +265,8 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/exploration")
     def exploration_page(request: Request):
         ctx = context(request)
-        return templates.TemplateResponse(request, "exploration.html", {**ctx, "catalog": catalog(ctx["group_labels"]), "presets": presets()})
+        return templates.TemplateResponse(request, "exploration.html", {
+            **ctx, "catalog": catalog(ctx["group_labels"]), "presets": presets(), "max_assets": P.MAX_ASSETS})
 
     @app.get("/api/exploration/catalog")
     def exploration_catalog(request: Request):
