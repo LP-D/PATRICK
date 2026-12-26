@@ -3,9 +3,7 @@
 Aucune donnée intrajournalière gratuite n'est branchée : la variance réalisée est remplacée par
 - `session` : variance de séance de Garman-Klass (ouverture à clôture) ;
 - `overnight` : carré du log-rendement entre la clôture de la veille et l'ouverture ;
-- `total` = `session` + `overnight` : même échelle que la variance clôture à clôture, donc comparable à un GARCH comme à un HAR ;
-- `down`, `up` : partage baisse / hausse de la variance, par les deux termes de Rogers et Satchell (1991), chacun d'espérance sigma²/2 sans dérive ;
-- `noise` : écart-type des logs de trois estimateurs (Parkinson, Garman-Klass, Rogers-Satchell), indice de l'erreur de mesure du jour.
+- `total` = `session` + `overnight` : même échelle que la variance clôture à clôture, donc comparable à un GARCH comme à un HAR.
 
 Une barre sans amplitude (haut = bas) est une séance sans cotation réelle : elle est écartée, pas mise à zéro (un log et un QLIKE n'y ont pas de sens).
 Une amplitude plus de `SPIKE` fois supérieure à la médiane des 250 séances précédentes est une cotation fausse (EURUSD à 0,76 le 27/01/2012) :
@@ -20,7 +18,7 @@ import pandas as pd
 
 from patrick.econometrics.forecast_eval import TINY
 from patrick.econometrics.sample_size import require
-from patrick.econometrics.transforms import garman_klass_variance, parkinson_variance
+from patrick.econometrics.transforms import garman_klass_variance
 
 WINDOWS = (1, 5, 22)
 MIN_FIT = 120
@@ -29,7 +27,7 @@ _COLUMNS = ("Open", "High", "Low", "Close")
 
 
 def daily_measures(ohlc: pd.DataFrame) -> pd.DataFrame:
-    """Table quotidienne : `ret` (log-rendement clôture à clôture), `overnight`, `session`, `total`, `down`, `up`, `noise`."""
+    """Table quotidienne : `ret` (log-rendement clôture à clôture), `overnight`, `session` et `total`."""
     missing = [c for c in _COLUMNS if c not in ohlc.columns]
     if missing:
         raise ValueError(f"Colonnes absentes : {', '.join(missing)} (ouverture, haut, bas et clôture attendus).")
@@ -38,13 +36,8 @@ def daily_measures(ohlc: pd.DataFrame) -> pd.DataFrame:
     high, low = px[list(_COLUMNS)].max(axis=1), px[list(_COLUMNS)].min(axis=1)      # une clôture hors de l'amplitude est une erreur de fournisseur
     o, c = px["Open"], px["Close"]
     gap = np.log(o / c.shift(1))
-    up_leg, down_leg, body = np.log(high / o), np.log(low / o), np.log(c / o)
-    rs_up, rs_down = up_leg * (up_leg - body), down_leg * (down_leg - body)
-    gk, pk, rs = garman_klass_variance(o, high, low, c), parkinson_variance(high, low), rs_up + rs_down
-    out = pd.DataFrame({"ret": np.log(c / c.shift(1)), "overnight": gap ** 2, "session": gk, "total": gk + gap ** 2,
-                        "down": rs_down + gap.clip(upper=0) ** 2, "up": rs_up + gap.clip(lower=0) ** 2})
-    logs = np.log(pd.concat([gk, pk, rs], axis=1).clip(lower=TINY))
-    out["noise"] = logs.std(axis=1, ddof=0)
+    gk = garman_klass_variance(o, high, low, c)
+    out = pd.DataFrame({"ret": np.log(c / c.shift(1)), "overnight": gap ** 2, "session": gk, "total": gk + gap ** 2})
     span = np.log(high / low)
     usual = span.shift(1).rolling(250, min_periods=20).median()
     out = out[(high > low) & (gk > TINY) & ~(span > SPIKE * usual) & ~(gap.abs() > SPIKE * usual)].dropna()

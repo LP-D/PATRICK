@@ -1,4 +1,4 @@
-"""VO1, VO2, VO6 à VO12 : modèles de volatilité quotidienne, jugés sur des séries dont la réponse est connue."""
+"""Mesures de variance quotidiennes, HAR étendus, combinaison et MCS par classe, jugés sur des séries dont la réponse est connue."""
 from __future__ import annotations
 
 import numpy as np
@@ -6,14 +6,9 @@ import pandas as pd
 import pytest
 
 from patrick.econometrics import har_extended as X
-from patrick.econometrics import realized_garch as RG
 from patrick.econometrics import realized_measures as RM
-from patrick.econometrics import rough_vol as RV
-from patrick.econometrics import score_driven as G
 from patrick.econometrics import vol_combination as C
 from patrick.econometrics.sample_size import SeriesTooShort
-
-TRUE_RG = {"omega": 0.05, "beta": 0.6, "gamma": 0.35, "xi": -0.1, "phi": 1.0, "tau1": -0.05, "tau2": 0.1, "s2": 0.2}
 
 
 def _ohlc(n=1500, seed=0, night=0.4, steps=60, down_vol=1.0):
@@ -40,13 +35,12 @@ def measures():
 
 
 # ---------------------------------------------------------------- mesures
-def test_measures_recover_the_true_variance_and_split():
+def test_measures_recover_the_true_variance():
     ohlc, true = _ohlc(3000, steps=400)
     m = RM.daily_measures(ohlc)
     ratio = (m["session"] / true.reindex(m.index)).mean()
     assert ratio == pytest.approx(0.90, abs=0.03)          # 400 pas par jour : l'amplitude observée est trop courte, -10 % attendus (Garman et Klass 1980)
     assert (m["overnight"] / true.reindex(m.index)).mean() == pytest.approx(0.16, abs=0.02)
-    assert m["down"].sum() == pytest.approx(m["up"].sum(), rel=0.08)
 
 
 def test_measures_drop_flat_bars_and_reject_bad_input():
@@ -99,63 +93,20 @@ def test_rescale_uses_only_the_past(measures):
     assert np.allclose(RM.rescale_to_target(f, r2 * 0.5, late, 100).iloc[:400], 2.0)
 
 
-# ---------------------------------------------------------------- VO1
-def test_realized_garch_recovers_its_parameters():
-    d = RG.simulate_realized_garch(4000, TRUE_RG, seed=3)
-    fit = RG.fit_realized_garch(d["r"], d["x"])
-    assert fit["converged"]
-    for name, tol in (("beta", 0.05), ("gamma", 0.05), ("phi", 0.08), ("tau2", 0.03), ("s2", 0.02)):
-        assert fit["params"][name] == pytest.approx(TRUE_RG[name], abs=tol), name
-    assert np.corrcoef(np.log(fit["variance"]), np.log(d["h"]))[0, 1] > 0.98
-
-
-def test_realized_garch_forecast_is_causal_and_close_to_truth():
-    d = RG.simulate_realized_garch(1500, TRUE_RG, seed=4)
-    f = RG.realized_garch_forecasts(d["r"], d["x"], 1000, 250)["var"]
-    assert np.corrcoef(np.log(f), np.log(d["h"].reindex(f.index)))[0, 1] > 0.97
-    changed = d.copy()
-    changed.iloc[1101:] *= 3
-    g = RG.realized_garch_forecasts(changed["r"], changed["x"], 1000, 250)["var"]
-    pd.testing.assert_series_equal(f.iloc[:102], g.iloc[:102])
-
-
-def test_realized_garch_degenerate_inputs():
-    idx = pd.bdate_range("2010-01-04", periods=400)
-    with pytest.raises(ValueError, match="constante"):
-        RG.fit_realized_garch(pd.Series(0.01, index=idx), pd.Series(1e-4, index=idx))
-    with pytest.raises(SeriesTooShort):
-        RG.fit_realized_garch(pd.Series(0.01, index=idx[:50]), pd.Series(1e-4, index=idx[:50]))
-    with pytest.raises(ValueError, match="beta"):
-        RG.simulate_realized_garch(10, {**TRUE_RG, "beta": 0.9})
-
-
-# ---------------------------------------------------------------- VO2
-def test_gas_recovers_its_parameters():
-    fit = G.fit_gas_t(G.simulate_gas_t(5000, 0.2, 0.08, 0.97, 6.0, seed=1))
-    assert fit["params"]["alpha"] == pytest.approx(0.08, abs=0.025)
-    assert fit["params"]["beta"] == pytest.approx(0.97, abs=0.015)
-    assert fit["params"]["nu"] == pytest.approx(6.0, abs=1.5)
-
-
-def test_gas_moves_less_than_garch_after_an_isolated_jump():
-    r = G.simulate_gas_t(1200, 0.0, 0.08, 0.97, 6.0, seed=2)
-    r.iloc[1100] = 0.15                                                          # 15 écarts-types
-    f = G.gas_t_forecasts(r, 1000, 250)["var"]
-    before, after = f.loc[r.index[1100]], f.loc[r.index[1101]]
-    assert after / before < np.exp(0.08 * 1.1 * 8.5)                               # borne du score : alpha fois nu environ
-    with pytest.raises(ValueError, match="constante"):
-        G.fit_gas_t(pd.Series(0.0, index=r.index))
-    with pytest.raises(SeriesTooShort):
-        G.fit_gas_t(r.iloc[:100])
-
-
-# ---------------------------------------------------------------- VO7, VO11, VO12
-def test_overnight_and_session_add_up_and_continuous_markets_are_refused(measures):
-    f = X.overnight_session_forecasts(measures, 500, 250)
-    assert np.allclose(f["overnight"] + f["session"], f["var"])
-    assert (f["overnight"] / f["var"]).mean() == pytest.approx(0.16 / 1.16, abs=0.06)
+# ---------------------------------------------------------------- nuit, annonces
+def test_night_regressors_help_when_the_night_leads_and_continuous_markets_are_refused(measures):
+    m = measures.copy()
+    lead = m["overnight"].rolling(5).mean().shift(1).bfill()
+    m["session"] = 20 * lead * np.exp(0.2 * np.random.default_rng(0).standard_normal(len(m)))       # la séance suit la nuit des 5 jours d'avant
+    m["total"] = m["session"] + m["overnight"]
+    f = X.night_har_forecasts(m, 500, 250)
+    loss = C.qlike_table(m["total"], {"nuit": f, "har": X.har_variant_forecasts(m, "har", 500, 250)}).mean()
+    assert loss["nuit"] < loss["har"]
+    later = m.copy()
+    later.iloc[901:] *= 7.0
+    pd.testing.assert_series_equal(f.loc[:m.index[901]], X.night_har_forecasts(later, 500, 250).loc[:m.index[901]])
     with pytest.raises(ValueError, match="nuit"):
-        X.overnight_session_forecasts(RM.daily_measures(_ohlc(800, night=0.0)[0]), 500, 250)
+        X.night_har_forecasts(RM.daily_measures(_ohlc(800, night=0.0)[0]), 500, 250)
 
 
 def test_calendar_effect_is_recovered(measures):
@@ -165,53 +116,12 @@ def test_calendar_effect_is_recovered(measures):
     effect = X.event_effect(m, {"emploi": days})
     assert effect["emploi"]["multiplier"] == pytest.approx(1.8, rel=0.15)
     assert effect["emploi_veille"]["p"] > 0.01
-    plain, cal = X.har_variant_forecasts(m, "har", 500, 250), X.calendar_har_forecasts(m, {"emploi": days}, 500, 250)
-    loss = C.qlike_table(m["total"], {"plain": plain, "cal": cal}).mean()
-    assert loss["cal"] < loss["plain"]
-    with pytest.raises(ValueError, match="10 annonces"):
-        X.calendar_har_forecasts(m, {"rare": days[:3]}, 500, 250)
 
 
 def test_event_on_a_closed_day_moves_to_the_next_session():
     idx = pd.bdate_range("2024-01-01", periods=10)
     d = X.event_dummies(idx, {"e": pd.DatetimeIndex(["2024-01-06"])})               # un samedi
     assert d["e"].idxmax() == pd.Timestamp("2024-01-08") and d["e_veille"].idxmax() == pd.Timestamp("2024-01-05")
-
-
-# ---------------------------------------------------------------- VO8
-@pytest.mark.parametrize("horizon", [1, 5])
-def test_rough_kernel_is_the_exact_gaussian_forecast(horizon):
-    """Comparé à l'espérance conditionnelle calculée directement sur la covariance du mouvement brownien fractionnaire, accroissements depuis x_0."""
-    h, m = 0.14, 12
-    t = np.arange(1, m + horizon, dtype=float)
-    cov = 0.5 * (t[:, None] ** (2 * h) + t[None, :] ** (2 * h) - np.abs(t[:, None] - t[None, :]) ** (2 * h))
-    beta = np.linalg.solve(cov[:m - 1, :m - 1], cov[:m - 1, -1])                       # poids de x_1..x_{m-1}, x_0 = 0
-    w = RV.kernel(h, horizon, m)
-    assert np.allclose(w[:-1][::-1], beta)
-    assert w.sum() == pytest.approx(1.0)
-
-
-def test_rough_recovers_hurst_and_beats_the_last_value():
-    x = RV.simulate_fbm(5000, 0.15, seed=1) * 0.5
-    assert RV.hurst_variogram(x) == pytest.approx(0.15, abs=0.03)
-    assert RV.fit_hurst(x) == pytest.approx(0.15, abs=0.04)
-    v = pd.Series(np.exp(x - 9), index=pd.bdate_range("2005-01-03", periods=len(x)))
-    f = RV.rough_forecasts(v, 2000, 1000)
-    err = np.log(v).reindex(f.index) - np.log(f["var"])
-    naive = np.log(v).diff().reindex(f.index)
-    assert err.std() < naive.std()
-    changed = v.copy()
-    changed.iloc[2501:] *= 5
-    assert np.allclose(f["var"].iloc[:502], RV.rough_forecasts(changed, 2000, 1000)["var"].iloc[:502])
-
-
-def test_rough_degenerate_inputs():
-    with pytest.raises(ValueError, match="constante"):
-        RV.fit_hurst(np.ones(800))
-    with pytest.raises(ValueError, match="trop courte"):
-        RV.fit_hurst(np.arange(100.0))
-    with pytest.raises(ValueError, match="H doit"):
-        RV.kernel(0.6)
 
 
 # ---------------------------------------------------------------- VO9, VO10

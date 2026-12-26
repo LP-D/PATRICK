@@ -1,7 +1,5 @@
-"""VAR bayésien de Minnesota (VO18), contagion de Diebold et Yilmaz (VO19), causalité de Granger variable dans le temps (VO20).
+"""Contagion de Diebold et Yilmaz (VO19), causalité de Granger variable dans le temps (VO20).
 
-- VO18 : a priori conjugué « chaque variable est une marche aléatoire » (coefficients nuls si les séries sont des variations). La force du resserrement est
-  choisie par la vraisemblance marginale sur le passé (Giannone, Lenza et Primiceri 2015), donc sans regarder les prévisions jugées.
 - VO19 : décomposition généralisée de la variance (Pesaran et Shin 1998), qui ne dépend pas de l'ordre des variables. L'indice n'est PAS nul entre séries
   indépendantes : l'erreur d'estimation du VAR le relève. `noise_floor` donne ce plancher ; un niveau ne se lit que contre lui.
 - VO20 : Shi, Phillips et Hurn (2018), fenêtres à début mobile. Seuils par bootstrap sous l'absence de causalité, chocs multipliés par des N(0,1).
@@ -12,8 +10,6 @@ import numpy as np
 import pandas as pd
 
 from patrick.econometrics.sample_size import require
-
-TIGHTNESS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0)
 
 
 def _values(df: pd.DataFrame, minimum: int, what: str) -> tuple[np.ndarray, pd.Index, list[str]]:
@@ -30,66 +26,6 @@ def _lagged(v: np.ndarray, p: int) -> tuple[np.ndarray, np.ndarray]:
     """Y et X = [1, y_{t-1}, ..., y_{t-p}]."""
     n = len(v)
     return v[p:], np.column_stack([np.ones(n - p), *[v[p - k:n - k] for k in range(1, p + 1)]])
-
-
-# ---------------------------------------------------------------- VO18
-def _posterior(v: np.ndarray, p: int, tightness: float, own_mean: float) -> tuple[np.ndarray, float]:
-    """Moyenne a posteriori des coefficients et log de la vraisemblance marginale, à une constante près (loi normale-Wishart inverse)."""
-    Y, X = _lagged(v, p)
-    n, k = Y.shape
-    sigma2 = np.array([np.var(np.diff(v[:, i]) if own_mean == 1 else v[:, i], ddof=1) for i in range(k)])
-    prior_var = np.concatenate([[1e4], *[(tightness / lag) ** 2 / sigma2 for lag in range(1, p + 1)]])
-    b0 = np.zeros((X.shape[1], k))
-    b0[1:k + 1] = own_mean * np.eye(k)
-    precision = np.diag(1 / prior_var)
-    post = X.T @ X + precision
-    b = np.linalg.solve(post, X.T @ Y + precision @ b0)
-    resid = Y - X @ b
-    dof = k + 2
-    scale = np.diag(sigma2) + resid.T @ resid + (b - b0).T @ precision @ (b - b0)
-    logml = -0.5 * k * (np.linalg.slogdet(post)[1] + np.sum(np.log(prior_var))) - 0.5 * (n + dof) * np.linalg.slogdet(scale)[1]
-    return b, float(logml)
-
-
-def fit_bvar(df: pd.DataFrame, lags: int = 4, tightness: float | None = None, own_mean: float = 0.0) -> dict:
-    """`own_mean` : 0 pour des variations, 1 pour des niveaux. `coefficients[l][i][j]` : effet de j au retard l+1 sur i."""
-    v, _, names = _values(df, 10 * lags + 30, "un VAR bayésien")
-    grid = TIGHTNESS if tightness is None else (tightness,)
-    fits = {t: _posterior(v, lags, t, own_mean) for t in grid}
-    best = max(fits, key=lambda t: fits[t][1])
-    b, k = fits[best][0], v.shape[1]
-    return {"names": names, "tightness": best, "log_marginal": {t: f[1] for t, f in fits.items()}, "intercept": b[0],
-            "coefficients": b[1:].reshape(lags, k, k).transpose(0, 2, 1), "lags": lags}
-
-
-def _iterate(v: np.ndarray, b: np.ndarray, p: int, horizon: int) -> np.ndarray:
-    hist = [row for row in v[-p:]]
-    total = np.zeros(v.shape[1])
-    for _ in range(horizon):
-        step = np.concatenate([[1.0], *hist[::-1][:p]]) @ b
-        total += step
-        hist.append(step)
-    return total
-
-
-def bvar_forecasts(changes: pd.DataFrame, *, lags: int = 4, horizon: int = 1, min_train: int = 260, refit_every: int = 26) -> dict[str, pd.DataFrame]:
-    """Variation cumulée prévue sur `horizon` périodes, hors échantillon : `bvar`, `ols` (VAR sans a priori), `drift` (moyenne passée), et `actual`.
-    La marche aléatoire prévoit zéro. La ligne d'une date est la prévision faite à cette date."""
-    v, index, names = _values(changes, min_train + 50, "une prévision par VAR bayésien")
-    ends = range(min_train, len(v) - horizon + 1)
-    out = {k: np.empty((len(ends), v.shape[1])) for k in ("bvar", "ols", "drift", "actual")}
-    b = ols = np.empty(0)
-    for i, end in enumerate(ends):
-        past = v[:end]
-        if i % refit_every == 0:
-            fits = [_posterior(past, lags, t, 0.0) for t in TIGHTNESS]
-            b = max(fits, key=lambda f: f[1])[0]
-            Y, X = _lagged(past, lags)
-            ols = np.linalg.lstsq(X, Y, rcond=None)[0]
-        out["bvar"][i], out["ols"][i] = _iterate(past, b, lags, horizon), _iterate(past, ols, lags, horizon)
-        out["drift"][i], out["actual"][i] = past.mean(axis=0) * horizon, v[end:end + horizon].sum(axis=0)
-    dates = index[[e - 1 for e in ends]]
-    return {k: pd.DataFrame(a, index=dates, columns=names) for k, a in out.items()}
 
 
 # ---------------------------------------------------------------- VO19

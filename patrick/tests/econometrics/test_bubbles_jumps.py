@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 
 from patrick.econometrics import bubbles as B
-from patrick.econometrics import hawkes as H
 from patrick.econometrics import threshold_coint as T
 from patrick.econometrics.sample_size import SeriesTooShort
 
@@ -58,39 +57,6 @@ def test_no_bubble_and_degenerate_inputs():
         B.gsadf_test(pd.Series(np.arange(100.0)))
     with pytest.raises(ValueError, match="trop longue"):
         B.gsadf_test(pd.Series(np.random.default_rng(0).standard_normal(2000)))
-
-
-# ---------------------------------------------------------------- Hawkes
-def test_hawkes_recovers_its_parameters_and_rejects_no_memory():
-    fit = H.fit_hawkes(H.simulate_hawkes(12000, 0.03, 0.5, 0.2, seed=1), reps=19)
-    assert fit["branching"] == pytest.approx(0.5, abs=0.12) and fit["decay"] == pytest.approx(0.2, abs=0.08)
-    assert fit["pvalue"] == 0.05
-    calm = H.fit_hawkes(H.simulate_hawkes(3000, 0.05, 0.0, 0.2, seed=2), reps=39)
-    assert calm["pvalue"] > 0.05
-
-
-def test_hawkes_intensity_and_forecasts_only_read_the_past():
-    e = H.simulate_hawkes(2000, 0.03, 0.5, 0.2, seed=3)
-    lam = H.intensity(e.to_numpy(float), 0.03, 0.5, 0.2)
-    first = int(np.flatnonzero(e)[0])
-    assert np.allclose(lam[:first + 1], 0.03) and lam[first + 1] == pytest.approx(0.03 + 0.5 * (1 - np.exp(-0.2)))
-    f = H.hawkes_forecasts(e, 1000, 500)
-    later = e.copy()
-    later.iloc[1101:] = (np.arange(899) % 3 == 0).astype(int)
-    assert np.allclose(f["hawkes"].iloc[:102], H.hawkes_forecasts(later, 1000, 500)["hawkes"].iloc[:102])
-
-
-def test_shock_threshold_uses_previous_days_only():
-    r = pd.Series(np.random.default_rng(0).standard_normal(1500), index=pd.bdate_range("2010-01-04", periods=1500))
-    e = H.shock_days(r, rate=0.05, window=500)
-    assert len(e) == 1000 and e.mean() == pytest.approx(0.05, abs=0.02)
-    r2 = r.copy()
-    r2.iloc[1000:] *= 10
-    assert (H.shock_days(r2).iloc[:500] == e.iloc[:500]).all()
-    with pytest.raises(ValueError, match="15 chocs"):
-        H.fit_hawkes(pd.Series(np.zeros(500)))
-    with pytest.raises(ValueError, match="0 et de 1"):
-        H.fit_hawkes(r)
 
 
 # ---------------------------------------------------------------- seuil

@@ -105,20 +105,3 @@ def test_variance_swap_recovers_a_known_premium():
     assert (np.diff(p.index.get_indexer(c.index)) == 21).all()
     with pytest.raises(SeriesTooShort):
         VP.variance_swap_returns(p.iloc[:100], pd.Series(20.0, index=p.index))
-
-
-# ---------------------------------------------------------------- VO14
-def test_event_study_finds_a_planted_effect_and_counts_episodes():
-    rng, n = np.random.default_rng(1), 3000
-    active = np.zeros(n, dtype=bool)
-    for s in range(100, 2900, 200):
-        active[s:s + 20] = True
-    r = 0.01 * rng.standard_normal(n)
-    r[2:] += 0.006 * active[:-2]                                                 # effet sur t+2 : le lendemain de la prise de position
-    idx = pd.bdate_range("2010-01-04", periods=n)
-    out = VP.signal_event_study(pd.Series(active, index=idx), pd.Series(np.exp(np.cumsum(r)), index=idx), horizons=(1,), reps=300)
-    assert out["n_episodes"] == 14 and out["rows"][0]["gap"] == pytest.approx(0.006, abs=0.002) and out["rows"][0]["pvalue"] < 0.02
-    first = VP.signal_event_study(pd.Series(active, index=idx), pd.Series(np.exp(np.cumsum(r)), index=idx), horizons=(1,), first_day_only=True, reps=50)
-    assert first["rows"][0]["n"] == 14
-    with pytest.raises(ValueError, match="impossible"):
-        VP.signal_event_study(pd.Series(False, index=idx), pd.Series(np.exp(np.cumsum(r)), index=idx))

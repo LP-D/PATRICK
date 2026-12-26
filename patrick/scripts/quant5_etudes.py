@@ -1,4 +1,4 @@
-"""Taille, puissance et exemples réels des tests et études du lot 5 (VO12 à VO25). Lecture seule des caches locaux.
+"""Taille, puissance et exemples réels des tests et études du lot 5 (VO12 à VO23). Lecture seule des caches locaux.
 
     python scripts/quant5_etudes.py ETUDE     (une des clés de `STUDIES`)
 """
@@ -15,12 +15,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from quant5_mesures import (
-    MIN_TRAIN,
     PANEL,
-    REFIT,
     cache_dir,
     fred,
-    macro_growth,
     ohlc,
 )
 
@@ -28,8 +25,6 @@ from patrick.core import paths
 from patrick.econometrics import har_extended as HX
 from patrick.econometrics import realized_measures as RM
 from patrick.econometrics import simulate as SIM
-from patrick.econometrics.forecast_eval import qlike
-from patrick.validation.diebold_mariano import diebold_mariano
 from patrick.validation.fdr import benjamini_hochberg
 
 
@@ -64,25 +59,13 @@ def rate(pvalues, level: float = 0.05) -> str:
 def calendar() -> None:
     """Emploi, IPC, ventes au détail : dates de publication ALFRED."""
     events = {k: pd.DatetimeIndex(fred(s)[1].dropna().unique()) for k, s in (("emploi", "PAYEMS"), ("ipc", "CPIAUCSL"), ("ventes", "RSAFS"))}
-    diffs, day_diffs = {}, {}
     for a in PANEL:
         m = RM.daily_measures(ohlc(a))
-        ev = {k: d[(d >= m.index[0]) & (d <= m.index[-1])] for k, d in events.items()}
-        plain, cal = HX.har_variant_forecasts(m, "har", MIN_TRAIN, REFIT), HX.calendar_har_forecasts(m, ev, MIN_TRAIN, REFIT)
-        d = pd.concat([m["total"], plain.rename("h"), cal.rename("c")], axis=1).dropna()
-        lh, lc = pd.Series(qlike(d["total"], d["h"]), d.index), pd.Series(qlike(d["total"], d["c"]), d.index)
-        on = HX.event_dummies(pd.DatetimeIndex(d.index), ev)[list(ev)].sum(axis=1) > 0
-        diffs[a], day_diffs[a] = lc - lh, (lc - lh)[on]
-        eff = HX.event_effect(m, ev)
-        print(f"{a:9s} QLIKE {lh.mean():.4f} -> {lc.mean():.4f} ({100 * (lc.mean() / lh.mean() - 1):+.1f} %) ; jours d'annonce {lh[on].mean():.4f} -> {lc[on].mean():.4f} | "
-              + " ".join(f"{k} x{eff[k]['multiplier']:.2f} (p {eff[k]['p']:.3f})" for k in ev))
-    for label, part in (("tous les jours", diffs), ("jours d'annonce", day_diffs)):
-        d = pd.DataFrame(part).mean(axis=1).to_numpy()
-        r = diebold_mariano(d, 0 * d, h=10 if label.startswith("tous") else 1)
-        print(label, "écart moyen", d.mean(), "DM", r["dm_stat"], "p", r["p_value"], "mieux :", sum(v.mean() < 0 for v in part.values()), "/", len(part))
+        eff = HX.event_effect(m, {k: d[(d >= m.index[0]) & (d <= m.index[-1])] for k, d in events.items()})
+        print(f"{a:9s} " + " ".join(f"{k} x{eff[k]['multiplier']:.2f} (p {eff[k]['p']:.3f})" for k in events))
 
 
-# ---------------------------------------------------------------- VO13, VO14
+# ---------------------------------------------------------------- VO13
 def premium() -> None:
     from patrick.econometrics.variance_premium import (
         premium_summary,
@@ -97,28 +80,6 @@ def premium() -> None:
             print(f"{px} / {iv} coût {cost:.0f} pt : moyenne {s['mean']:+.2f} IC95 [{s['ci95'][0]:+.2f} ; {s['ci95'][1]:+.2f}] médiane {s['median']:+.2f} gagnants {s['win_rate']:.0%} "
                   f"Sharpe {s['sharpe']:.2f} asymétrie {s['skew']:.1f} pire {s['worst']:+.1f} ({s['worst_date'].date()}) n {s['n']} depuis {c.index[0].date()} | "
                   f"moyenne selon le jour de départ (21 choix) : {min(means):+.2f} à {max(means):+.2f}, milieu {np.median(means):+.2f}")
-
-
-def vix_slope() -> None:
-    from patrick.econometrics.variance_premium import signal_event_study
-
-    rng = np.random.default_rng(0)
-    p_null = {1: [], 21: []}
-    for i in range(200):                                                        # taille : GARCH sans effet, signal persistant tiré à part
-        r = SIM.garch11(2500, 0.02, 0.09, 0.9, seed=i) / 100
-        state = np.zeros(2500)
-        for t in range(1, 2500):
-            state[t] = 0.95 * state[t - 1] + rng.standard_normal()
-        res = signal_event_study(pd.Series(state > 4.5, r.index), np.exp(r.cumsum()), horizons=(1, 21), reps=199, seed=i)
-        for row in res["rows"]:
-            p_null[row["horizon"]].append(row["pvalue"])
-    print("taille h1", rate(p_null[1]), "| h21", rate(p_null[21]))
-    slope = (index_close("^VIX") / index_close("^VIX3M")).dropna()
-    for symbol in ("^GSPC", "TLT", "EEM"):
-        for first in (False, True):
-            res = signal_event_study(slope > 1, close(symbol), first_day_only=first)
-            print(symbol, "premier jour" if first else "tous les jours", res["n_days"], "jours", res["n_episodes"], "épisodes depuis", slope.index[0].date())
-            print(pd.DataFrame(res["rows"]).round(4).to_string(index=False))
 
 
 # ---------------------------------------------------------------- VO17
@@ -156,29 +117,9 @@ def projections() -> None:
     print("réponse APRÈS la semaine du choc (h1 à h8), p corrigée :", {k: round(v["adjusted_p_value"], 3) for k, v in adj.items()})
 
 
-# ---------------------------------------------------------------- VO18
-def bvar() -> None:
-    from patrick.econometrics.large_var import bvar_forecasts
-
-    names = ("^GSPC", "TLT", "GC=F", "CL=F", "EURUSD=X", "EEM", "LQD", "HG=F")
-    d = pd.concat([np.log(weekly(close(a))).diff().rename(a) * 100 for a in names], axis=1).dropna()
-    print(len(d), "semaines depuis", d.index[0].date())
-    for h in (1, 4):
-        f = bvar_forecasts(d, horizon=h)
-        rows, p = {}, {}
-        for a in names:
-            err = {k: ((f[k][a] - f["actual"][a]) ** 2).to_numpy() for k in ("bvar", "ols", "drift")} | {"rw": f["actual"][a].to_numpy() ** 2}
-            dm = diebold_mariano(err["bvar"], err["rw"], h=h)
-            rows[a] = {k: np.sqrt(v.mean() / err["rw"].mean()) for k, v in err.items() if k != "rw"} | {"dm": dm["dm_stat"], "p": dm["p_value"]}
-            p[a] = dm["p_value"]
-        out = pd.DataFrame(rows).T
-        out["p_bh"] = [benjamini_hochberg(p)["results"][a]["adjusted_p_value"] for a in names]
-        print(f"h = {h} : RMSE rapportée à la marche aléatoire\n", out.round(4).to_string())
-
-
 # ---------------------------------------------------------------- VO19
 def contagion() -> None:
-    from patrick.econometrics.large_var import connectedness
+    from patrick.econometrics.spillovers import connectedness
 
     names = ("XLF", "EEM", "CL=F", "HG=F", "EURUSD=X", "TLT", "LQD")
     ret = pd.concat([np.log(weekly(close(a))).diff().rename(a) for a in names], axis=1).dropna()
@@ -196,7 +137,7 @@ def contagion() -> None:
 
 # ---------------------------------------------------------------- VO20
 def granger() -> None:
-    from patrick.econometrics.large_var import time_varying_granger
+    from patrick.econometrics.spillovers import time_varying_granger
 
     null, power = [], []
     for i in range(80):
@@ -251,30 +192,6 @@ def bubbles() -> None:
     print("corrigées :", {k: round(v["adjusted_p_value"], 3) for k, v in benjamini_hochberg(p)["results"].items()})
 
 
-# ---------------------------------------------------------------- VO22
-def hawkes() -> None:
-    from patrick.econometrics.hawkes import (
-        fit_hawkes,
-        hawkes_forecasts,
-        shock_days,
-        simulate_hawkes,
-    )
-
-    null = [fit_hawkes(simulate_hawkes(1500, 0.05, 0.0, 0.1, seed=i), reps=59, seed=i)["pvalue"] for i in range(60)]
-    power = [fit_hawkes(simulate_hawkes(1500, 0.035, 0.3, 0.1, seed=i), reps=59, seed=i)["pvalue"] for i in range(40)]
-    print("taille :", rate(null), "| puissance (n = 0,3) :", rate(power))
-    for a in ("AAPL", "XLF", "CL=F", "EURUSD=X", "TLT", "BTC_USD"):
-        m = RM.daily_measures(ohlc(a))
-        har = np.sqrt(HX.har_variant_forecasts(m, "har", 500, REFIT))
-        for label, vol in (("brut", None), ("relatif au HAR", har)):
-            e = shock_days(m["ret"], volatility=vol)
-            f = fit_hawkes(e, reps=99)
-            g = hawkes_forecasts(e, MIN_TRAIN, REFIT)
-            like = {k: -np.where(g["actual"] > 0, np.log(g[k]), np.log1p(-g[k])) for k in ("hawkes", "constant")}
-            dm = diebold_mariano(like["hawkes"], like["constant"], h=10)
-            print(f"{a:9s} {label:15s} branchement {f['branching']:.2f} demi-vie {f['half_life']:.1f} j p {f['pvalue']:.2f} | log-score {like['constant'].mean():.4f} -> {like['hawkes'].mean():.4f} DM {dm['dm_stat']} p {dm['p_value']}")
-
-
 # ---------------------------------------------------------------- VO23
 def threshold() -> None:
     from patrick.econometrics.threshold_coint import (
@@ -297,79 +214,6 @@ def threshold() -> None:
         p[f"{a}/{b}"] = r["pvalue"]
         print(f"{a}/{b} n {r['n_obs']} cointégration p {r['coint_pvalue']:.3f} seuil {r['threshold']:.3f} vitesse dedans {r['speed_inside']:+.4f} dehors {r['speed_outside']:+.4f} p seuil {r['pvalue']:.3f} hors bande {r['share_outside']:.0%}")
     print("corrigées :", {k: round(v["adjusted_p_value"], 3) for k, v in benjamini_hochberg(p)["results"].items()})
-
-
-# ---------------------------------------------------------------- VO24
-def activity() -> None:
-    from patrick.econometrics.activity_factor import fit_factor, nowcast
-
-    series = {"PAYEMS": "log", "INDPRO": "log", "RSAFS": "log", "HOUST": "log", "TCU": "diff", "UNRATE": "moins", "PCE": "log", "DSPIC96": "log"}
-    values, released = {}, {}
-    for s, how in series.items():
-        v, r = fred(s)
-        values[s] = np.log(v).diff() * 100 if how == "log" else v.diff() * (-1 if how == "moins" else 1)
-        released[s] = r
-    v = pd.DataFrame(values).loc["2000-02-01":]
-    v = v.clip(v.median() - 6 * (v - v.median()).abs().median() * 1.48, v.median() + 6 * (v - v.median()).abs().median() * 1.48, axis=1)
-    rel = pd.DataFrame(released).reindex(v.index)
-    fit = fit_factor(v)
-    print("charges", fit["loadings"].round(2).to_dict(), "phi", round(fit["phi"], 2), "convergé", fit["converged"])
-    f = fit["factor"]
-    print("creux du facteur :", [str(d.date()) for d in f.nsmallest(4).index])
-    p = {}
-    for target in ("INDPRO", "PAYEMS", "PCE", "RSAFS"):
-        months = v.index[(v.index >= "2008-01-01") & v[target].notna()]
-        days = pd.DatetimeIndex(rel.loc[months, target]) - pd.Timedelta(days=1)                # la veille de la publication
-        rows = []
-        order = np.argsort(days.to_numpy())
-        for i in order:
-            known = v[target].where(rel[target] <= days[i]).dropna()
-            x, y = known.to_numpy()[:-1], known.to_numpy()[1:]
-            b, a = np.polyfit(x, y, 1)
-            rows.append((months[i], a + b * known.iloc[-1], known.mean()))
-        base = pd.DataFrame(rows, columns=["m", "ar1", "moyenne"]).set_index("m").sort_index()
-        # le mois visé est celui de la publication, pas celui du jour : prévision du facteur pour ce mois
-        now = _nowcast_month(v, rel, months, days, target, nowcast)
-        actual = v.loc[months, target]
-        err = {"facteur": (now - actual) ** 2, "ar1": (base["ar1"] - actual) ** 2, "moyenne": (base["moyenne"] - actual) ** 2}
-        dm = diebold_mariano(err["facteur"].to_numpy(), err["ar1"].to_numpy(), h=1)
-        p[target] = dm["p_value"]
-        print(f"{target:7s} n {len(actual)} RMSE", {k: round(float(np.sqrt(e.mean())), 3) for k, e in err.items()}, "DM contre AR(1)", dm["dm_stat"], "p", dm["p_value"])
-    print("corrigées :", {k: round(r["adjusted_p_value"], 3) for k, r in benjamini_hochberg(p)["results"].items()})
-
-
-def _nowcast_month(v, rel, months, days, target, nowcast) -> pd.Series:
-    out = {}
-    for month, day in zip(months, days, strict=True):
-        masked = v.where(rel <= day).loc[:month]
-        fake = pd.DataFrame(pd.Timestamp("1990-01-01"), index=masked.index, columns=v.columns).where(masked.notna(), pd.Timestamp("2100-01-01"))
-        out[month] = nowcast(masked, fake, pd.DatetimeIndex([month + pd.offsets.MonthEnd(0)]))[target].iloc[0]
-    return pd.Series(out)
-
-
-# ---------------------------------------------------------------- VO25
-def midas() -> None:
-    from patrick.econometrics.midas import midas_forecasts
-
-    spx = close("^GSPC")
-    r = np.log(spx).diff().dropna()
-    rv = np.log((r ** 2).resample("MS").mean() * 252)
-    rv = rv[(r.resample("MS").size() >= 15)]
-    vix = np.log(index_close("^VIX") / 100) * 2
-    cases = {"log-variance mensuelle du S&P 500 <- VIX": (rv, vix, 44), "log-variance mensuelle du S&P 500 <- log r²": (rv, np.log((r ** 2).clip(lower=1e-7)), 66)}
-    indpro = macro_growth("INDPRO")
-    spread = (fred("DGS10")[0] - fred("DGS2")[0]).dropna()
-    cases["production industrielle <- rendement du S&P 500"] = (indpro, r * 100, 132)
-    cases["production industrielle <- pente des taux"] = (indpro, spread, 132)
-    p = {}
-    for name, (y, x, k) in cases.items():
-        ar = y.shift(1).rename("ar").to_frame()
-        f = midas_forecasts(y, x, k, controls=ar)
-        err = {c: (f[c] - f["actual"]) ** 2 for c in ("midas", "flat", "none")}
-        flat, none = (diebold_mariano(err["midas"].to_numpy(), err[b].to_numpy(), h=1) for b in ("flat", "none"))
-        p[name] = flat["p_value"]
-        print(f"{name} (n {len(f)}) RMSE", {c: round(float(np.sqrt(e.mean())), 4) for c, e in err.items()}, f"contre moyenne simple DM {flat['dm_stat']} p {flat['p_value']} ; contre AR seul DM {none['dm_stat']} p {none['p_value']}")
-    print("corrigées (contre moyenne simple) :", {k: round(r_["adjusted_p_value"], 3) for k, r_ in benjamini_hochberg(p)["results"].items()})
 
 
 # ---------------------------------------------------------------- VO15, VO16
@@ -403,7 +247,7 @@ def options() -> None:
     print("   masse", round(d["mass"], 4), "moyenne", round(d["mean"], 2), "part cotée", round(d["quoted_mass"], 3), "densité minimale", d["min_density"])
 
 
-STUDIES = {f.__name__: f for f in (calendar, premium, vix_slope, projections, bvar, contagion, granger, bubbles, hawkes, threshold, activity, midas, options)}
+STUDIES = {f.__name__: f for f in (calendar, premium, projections, contagion, granger, bubbles, threshold, options)}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
