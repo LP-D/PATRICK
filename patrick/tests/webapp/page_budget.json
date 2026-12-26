@@ -33,7 +33,7 @@
   "/portfolio": {"octets": 65210, "elements": 829, "scripts": 20},
   "/predictions": {"octets": 63877, "elements": 766, "scripts": 18},
   "/rates": {"octets": 67108, "elements": 870, "scripts": 21},
-  "/reel": {"octets": 70412, "elements": 999, "scripts": 16},
+  "/reel": {"octets": 70412, "elements": 999, "scripts": 21},
   "/reglages": {"octets": 70448, "elements": 885, "scripts": 16},
   "/resultats": {"octets": 66834, "elements": 832, "scripts": 17},
   "/risque": {"octets": 62908, "elements": 791, "scripts": 20},

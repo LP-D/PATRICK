@@ -72,7 +72,11 @@ def test_every_monospace_rule_is_known_to_the_early_font():
     assert selectors
     samples = {"code": "<code>", "pre": "<pre>", "textarea": "<textarea>", "readonly": '<input readonly>', ".log-tail": '<p class="log-tail">',
                ".config-dump": '<p class="config-dump">', ".session-context": '<p class="session-context">', ".earn-textarea": '<p class="earn-textarea">'}
+    on_demand = (".hc-run-id",)                                          # montré au survol, au focus ou à la sélection : rien à charger d'avance
     for selector in selectors:
+        if any(mark in selector for mark in on_demand):
+            assert ":hover" in selector, selector.strip()
+            continue
         known = [html for mark, html in samples.items() if mark in selector]
         assert known and all(page_assets.MONO.search(html) for html in known), selector.strip()
     assert not page_assets.MONO.search('<p class="pk-mono">12</p>')

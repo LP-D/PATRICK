@@ -3,11 +3,14 @@
 const assert = require("node:assert/strict");
 const { page, settle, Event } = require("./dom.js");
 
-const row = (id) => `<tr class="history-row" data-run-id="${id}" tabindex="0"><td class="hc-check"><input type="checkbox" class="compare-run-checkbox" form="cmp" value="${id}"></td>
-  <td><a href="/runs/${id}">lien</a><button data-rename="${id}" data-name="Nom ${id}">r</button><button data-tags-for="${id}" data-tags="x, y">t</button></td>
+const row = (id) => `<tr class="history-row" data-run-id="${id}" data-name="Nom ${id}" data-tags="x, y" tabindex="0"><td class="hc-check"><input type="checkbox" class="compare-run-checkbox" form="cmp" value="${id}"></td>
+  <td><a href="/runs/${id}">lien</a><button data-run-menu="${id === "c" ? "open" : "open rename tags delete"}" aria-expanded="false">…</button></td>
   <td>0,55</td><td>0,51</td><td>0,61</td></tr>`;
 const HTML = `
 <aside id="run-panel" hidden><button id="run-panel-close"></button><div id="run-panel-body"></div></aside>
+<div id="run-menu" role="menu" hidden data-label="Actions du run {r}"><a data-act="open" href="/runs">o</a><button type="button" data-act="rename">r</button>
+<button type="button" data-act="tags">t</button><button type="button" data-act="delete">s</button></div>
+<form id="run-delete-form" data-text-cls="Supprimer ?" data-text-rl="RL ?" data-text-rl-error="RL en erreur ?"></form>
 <dialog id="rename-dialog"><form id="rename-form"><input id="rename-input"><button type="button" id="rename-cancel"></button></form></dialog>
 <dialog id="tags-dialog"><form id="tags-form"><input id="tags-input"><button type="button" data-close-dialog></button></form></dialog>
 <dialog id="search-dialog"><form id="search-form"><input id="search-name"></form></dialog>
@@ -27,7 +30,8 @@ function load(opts = {}) {
     p.document.addEventListener("patrick:run-context", (ev) => contexts.push(ev.detail.runId));
     p.run("runs_panel.js");
     const tr = (id) => p.document.querySelectorAll(".history-row").find((x) => x.dataset.runId === id);
-    return Object.assign(p, { asked, bad, contexts, tr, sections: () => p.document.querySelectorAll(".run-panel-section").map((s) => s.dataset.runId) });
+    const act = (id, what) => { tr(id).querySelector("[data-run-menu]").click(); p.document.querySelector(`#run-menu [data-act=${what}]`).click(); };
+    return Object.assign(p, { asked, bad, contexts, tr, act, sections: () => p.document.querySelectorAll(".run-panel-section").map((s) => s.dataset.runId) });
 }
 
 (async () => {
@@ -49,7 +53,23 @@ function load(opts = {}) {
     // ---- clavier ; Échap ferme, sauf si une boîte de dialogue est ouverte
     assert.ok(p.key(p.tr("a"), " ").defaultPrevented);
     assert.deepEqual(p.sections(), ["c", "e/é"]);
-    p.tr("a").querySelector("[data-rename]").click();
+    const more = p.tr("a").querySelector("[data-run-menu]"), menu = p.$("run-menu"), shown = () => menu.children.filter((x) => !x.hidden).map((x) => x.dataset.act);
+    more.click();
+    assert.ok(!menu.hidden && more.getAttribute("aria-expanded") === "true");
+    assert.equal(menu.getAttribute("aria-label"), "Actions du run a");
+    assert.equal(p.$("run-delete-form").action, "/runs/a/delete");
+    assert.equal(p.$("run-delete-form").getAttribute("data-confirm"), "Supprimer ?");
+    assert.deepEqual(p.sections(), ["c", "e/é"], "le menu n'ouvre pas la fiche");
+    more.click();
+    assert.ok(menu.hidden && more.getAttribute("aria-expanded") === "false", "un second clic ferme le menu");
+    p.tr("c").querySelector("[data-run-menu]").click();
+    assert.deepEqual(shown(), ["open"], "seules les actions permises pour ce run");
+    p.tr("e/é").querySelector("[data-run-menu]").click();
+    assert.equal(p.document.querySelector("#run-menu [data-act=open]").href, "/runs/e%2F%C3%A9/analyse", "identifiant échappé dans l'adresse");
+    p.key(menu, "Escape");
+    assert.ok(menu.hidden && p.sections().length === 2, "Échap ferme le menu, pas la fiche");
+    p.act("a", "rename");
+    assert.ok(menu.hidden);
     assert.ok(p.$("rename-dialog").hasAttribute("open"));
     assert.equal(p.$("rename-form").action, "/runs/a/rename");
     assert.equal(p.$("rename-input").value, "Nom a");
@@ -60,7 +80,7 @@ function load(opts = {}) {
     assert.ok(p.$("run-panel").hidden && !p.document.body.classList.contains("has-run-panel"));
 
     // ---- étiquettes, groupe replié, fiche en erreur
-    p.tr("b").querySelector("[data-tags-for]").click();
+    p.act("b", "tags");
     assert.equal(p.$("tags-form").action, "/runs/b/tags");
     assert.equal(p.$("tags-input").value, "x, y");
     p.document.querySelector("[data-close-dialog]").click();

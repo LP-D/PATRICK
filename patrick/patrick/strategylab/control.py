@@ -8,9 +8,9 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab.robustness import stationary_bootstrap
 
-TD = 252
 
 
 def sharpe(x: np.ndarray, axis: int = -1) -> np.ndarray:

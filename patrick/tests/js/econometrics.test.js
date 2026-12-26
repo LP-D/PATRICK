@@ -29,7 +29,7 @@ function load({ hash = "", answers = {}, copy = async () => {} } = {}) {
     } });
     p.$("eco-series").innerHTML = SERIES;
     p.$("eco-series").value = "";
-    p.run("charts.js", "econometrics_guide.js", "econometrics.js");
+    p.run("page_kit.js", "charts.js", "econometrics_guide.js", "econometrics.js");
     return Object.assign(p, { calls, charts, text: (id) => p.$(id).textContent, pick: async (s) => { p.set(p.$("eco-series"), s); await settle(); } });
 }
 

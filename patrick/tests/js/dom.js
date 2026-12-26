@@ -106,6 +106,8 @@ class El {
         }
         return !ev.defaultPrevented;
     }
+    getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+    contains(el) { for (let n = el; n; n = n.parentNode) if (n === this) return true; return false; }
     click() {
         if (this.disabled) return;
         if (this.attrs.type === "checkbox") this.checked = !this.checked;
