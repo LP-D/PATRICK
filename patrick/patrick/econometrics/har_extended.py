@@ -14,7 +14,11 @@ import numpy as np
 import pandas as pd
 
 from patrick.econometrics.forecast_eval import TINY
-from patrick.econometrics.realized_measures import WINDOWS, har_columns, ols_log_forecasts
+from patrick.econometrics.realized_measures import (
+    WINDOWS,
+    har_columns,
+    ols_log_forecasts,
+)
 
 VARIANTS = ("har", "shar", "lhar", "harq")
 _FLOOR_SHARE = 1e-3

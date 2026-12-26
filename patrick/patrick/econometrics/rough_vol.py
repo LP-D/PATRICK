@@ -4,7 +4,7 @@ Si le log de la variance suit un mouvement brownien fractionnaire de paramètre 
 tout son passé, dont les poids ne dépendent que de H : ni constante, ni moyenne de long terme. H est le seul paramètre.
 
 L'article donne ces poids par une intégrale en temps continu. Appliquée telle quelle à des points quotidiens, elle donne trop de poids au dernier jour
-(0,69 au lieu de 0,55 à H = 0,15) et l'ajustement compense en poussant H vers 0. On utilise donc l'espérance conditionnelle exacte du processus
+(0,67 au lieu de 0,45 à H = 0,15) et l'ajustement compense en poussant H vers 0. On utilise donc l'espérance conditionnelle exacte du processus
 observé une fois par jour : système de Toeplitz sur les accroissements. H est choisi sur le passé par l'erreur de prévision ; `hurst_variogram` donne
 la lecture habituelle.
 """
