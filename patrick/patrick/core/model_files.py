@@ -40,11 +40,13 @@ def find_file(path: str | None, roots: list[Path] | None = None) -> Path | None:
     return next((root / rel for root in (artifact_roots() if roots is None else roots) if (root / rel).is_file()), None)
 
 
-def require_model(artifact_path: str) -> Path:
-    """Le fichier à charger ; `FileNotFoundError` avec les dossiers fouillés s'il n'est pas sur ce PC."""
+def require_model(artifact_path: str) -> str:
+    """Le fichier à charger. Un chemin absolu est rendu tel quel (son chargement dit s'il manque) ; un chemin relatif introuvable lève
+    `FileNotFoundError` avec les dossiers fouillés."""
+    if Path(artifact_path).is_absolute():
+        return artifact_path
     roots = artifact_roots()
     found = find_file(artifact_path, roots)
     if found is None:
-        where = "" if Path(artifact_path).is_absolute() else " (cherché dans " + ", ".join(map(str, roots)) + ")"
-        raise FileNotFoundError(f"Modèle introuvable sur ce PC : {artifact_path}{where}")
-    return found
+        raise FileNotFoundError(f"Modèle introuvable sur ce PC : {artifact_path} (cherché dans {', '.join(map(str, roots))})")
+    return str(found)

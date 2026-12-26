@@ -42,7 +42,7 @@ def elsewhere(tmp_path, monkeypatch):
 def test_every_reader_finds_a_relative_model_from_another_folder(elsewhere):
     root, _launch, _db, conn = elsewhere
     assert [c.run_id for c in refresh.find_predictable_candidates(conn)] == ["r"]
-    assert model_files.require_model(REL) == root / REL
+    assert Path(model_files.require_model(REL)) == root / REL
     assert usage.find_model(REL) == root / REL
     assert champions.model_meta(REL) == {"algo": "LightGBM"}
     assert journal.model_hash(REL) is not None

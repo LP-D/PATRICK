@@ -57,6 +57,7 @@ def test_predict_live_refuses_a_stopped_target_before_writing_anything(tmp_path,
                                        "universe": {"yf_tickers": [], "fred_series": {}, "start_date": "2000-01-01"}})
     monkeypatch.setattr(predict_module.trackdb, "get_run", lambda conn, run_id: {"config_json": config.model_dump_json(), "horizon": 5})
     monkeypatch.setattr(predict_module, "_find_best_trial", lambda conn, run_id: {"artifact_path": "model.joblib", "trial_id": 1})
+    monkeypatch.setattr(predict_module.model_files, "require_model", str)
     monkeypatch.setattr(predict_module.joblib, "load", lambda path: {"model": None, "scaler": None, "feature_pool": [], "feature_names": [],
                                                                      "target_col": "TFDEAD"})
     raw = pd.DataFrame({"TFDEAD": 1.0}, index=pd.bdate_range("2025-01-01", "2026-12-02"))     # reporté jusqu'au bout de l'univers
