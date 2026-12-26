@@ -183,6 +183,34 @@ def random_effects(effect, se) -> dict:
             "tau": math.sqrt(tau2), "i2": max(0.0, 1 - (k - 1) / q) if q > 0 else 0.0, "prediction": (mean - half, mean + half)}
 
 
+def panel_auc(assets: list[dict], h: int = 1) -> dict:
+    """AUC moyenne d'un groupe d'actifs et son intervalle à 95 %, sans supposer les actifs indépendants : ils partagent les mêmes dates de marché.
+    `assets` : `[{"dates", "y", "p"}]`, dates croissantes. Les erreurs des AUC sont additionnées date par date, puis la variance de long terme de
+    cette somme est jugée par la loi fixed-b. Rend `mean`, `se`, `ci`, `p_value` (bilatérale, H0 : 0,5), `k`, `design` = variance obtenue / variance
+    si les actifs étaient indépendants."""
+    from patrick.validation.small_sample import auc_influence, cosine_long_run_variance
+
+    dates = sorted({d for a in assets for d in a["dates"]})
+    where = {d: i for i, d in enumerate(dates)}
+    T, b = len(dates), cosine_count(len(dates), h)
+    out = {"k": len(assets), "mean": _NAN, "se": _NAN, "ci": None, "p_value": _NAN, "design": _NAN}
+    if not assets or b < MIN_COSINES:
+        return out
+    total, alone, aucs = np.zeros(T), 0.0, []
+    for a in assets:
+        auc, psi = auc_influence(a["y"], a["p"])
+        row = np.zeros(T)
+        row[[where[d] for d in a["dates"]]] = psi[0] / psi.shape[1] / len(assets)
+        total += row
+        alone += cosine_long_run_variance(row, b) * T
+        aucs.append(float(auc[0]))
+    var = cosine_long_run_variance(total, b) * T
+    mean, se = float(np.mean(aucs)), math.sqrt(var)
+    c = float(stats.t.ppf(0.975, b))
+    return {**out, "mean": mean, "se": se, "ci": (mean - c * se, mean + c * se), "p_value": float(2 * stats.t.sf(abs(mean - 0.5) / se, b)),
+            "design": var / alone}
+
+
 # ------------------------------------------------------------------------------------------------ VS19 : holdout réutilisable
 class Thresholdout:
     """Holdout réutilisable de Dwork et al. (2015) : rend la mesure d'entraînement tant qu'elle s'accorde au holdout à un seuil bruité près, sinon la
