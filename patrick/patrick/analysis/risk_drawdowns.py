@@ -84,9 +84,10 @@ def max_drawdown_tail(h: float, mu: float, sigma: float, horizon: float, terms: 
         return 1.0
     s2 = sigma * sigma
     a = mu * h / s2
-    if a < -20.0:                    # e^(-a) noierait la série dans les arrondis ; la réflexion ne compte plus : premier passage sans elle
+    if a < -20.0:                    # e^(-a) noierait la série dans les arrondis : premier passage sans réflexion, depuis le plus haut
+        h -= s2 / (2.0 * -mu)        # moyen que le mouvement atteint avant de plonger, sigma² / (2·|mu|)
         root = sigma * math.sqrt(horizon)
-        return float(min(1.0, special.ndtr((-mu * horizon - h) / root) + math.exp(-2.0 * a + special.log_ndtr((mu * horizon - h) / root))))
+        return float(min(1.0, special.ndtr((-mu * horizon - h) / root) + math.exp(-2.0 * mu * h / s2 + special.log_ndtr((mu * horizon - h) / root))))
     n = np.arange(1, terms + 1)
     if abs(a) < 1e-6:
         a, th = 0.0, (n - 0.5) * math.pi
