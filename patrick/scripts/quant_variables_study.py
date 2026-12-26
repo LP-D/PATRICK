@@ -23,7 +23,11 @@ from scipy.stats import norm
 from sklearn.linear_model import LogisticRegression
 
 from patrick.core import paths
-from patrick.data.session_calendar import CURRENT_SESSION_RULE, is_yahoo_fx_pair, session_lag_days
+from patrick.data.session_calendar import (
+    CURRENT_SESSION_RULE,
+    is_yahoo_fx_pair,
+    session_lag_days,
+)
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.features import (
     calendar,
@@ -175,14 +179,16 @@ def run(folder: Path, target: str) -> None:
     print(f"{target} : fini en {time.time() - start:.0f} s", flush=True)
 
 
-def weighted_auc(y: np.ndarray, p: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    """AUC de chaque ligne de poids `[tirage, observation]` ; les ex æquo comptent pour moitié."""
+def block_auc(y: np.ndarray, p: np.ndarray, block: np.ndarray, draws: np.ndarray) -> np.ndarray:
+    """AUC de chaque tirage de blocs `[tirage, bloc]` ; les ex æquo comptent pour moitié. L'AUC est une forme quadratique des poids des blocs :
+    la table des paires (hausse du bloc i, baisse du bloc j) bien classées se calcule une seule fois."""
     order = np.argsort(p, kind="stable")
-    w, up = weights[:, order], y[order] > 0
-    starts = np.flatnonzero(np.r_[True, np.diff(p[order]) > 0])
-    pos, neg = np.add.reduceat(w * up, starts, axis=1), np.add.reduceat(w * ~up, starts, axis=1)
-    below = np.cumsum(neg, axis=1) - neg
-    return (pos * (below + neg / 2)).sum(axis=1) / (pos.sum(axis=1) * neg.sum(axis=1))
+    y, p, member = y[order] > 0, p[order], np.eye(draws.shape[1])[block[order]]
+    starts = np.flatnonzero(np.r_[True, np.diff(p) > 0])
+    neg = np.add.reduceat(member * ~y[:, None], starts, axis=0)
+    pos = np.add.reduceat(member * y[:, None], starts, axis=0)
+    pairs = pos.T @ (np.cumsum(neg, axis=0) - neg / 2)
+    return ((draws @ pairs) * draws).sum(axis=1) / ((draws @ pos.sum(axis=0)) * (draws @ neg.sum(axis=0)))
 
 
 def stats(folder: Path) -> None:
@@ -196,12 +202,12 @@ def stats(folder: Path) -> None:
         pred = pd.read_parquet(folder / f"pred_{clean_symbol(target)}.parquet")
         for (model, h), part in pred.groupby(["model", "h"]):
             groups = {c: g.sort_values("date") for c, g in part.groupby("code")}
-            weights = draws[:, ((groups["base"]["date"] - first).dt.days // BLOCK_DAYS).to_numpy()]
-            ref = weighted_auc(groups["base"]["y"].to_numpy(), groups["base"]["p"].to_numpy(), weights)
+            block = ((groups["base"]["date"] - first).dt.days // BLOCK_DAYS).to_numpy()
+            ref = block_auc(groups["base"]["y"].to_numpy(), groups["base"]["p"].to_numpy(), block, draws)
             levels.append({"model": model, "h": h, "target": target, "auc": ref[0]})
             for code, g in groups.items():
                 if code != "base":
-                    cells[model, code, target, h] = weighted_auc(g["y"].to_numpy(), g["p"].to_numpy(), weights) - ref
+                    cells[model, code, target, h] = block_auc(g["y"].to_numpy(), g["p"].to_numpy(), block, draws) - ref
         print(target, flush=True)
     level = pd.DataFrame(levels)
     print(level.pivot_table(index="target", columns=["model", "h"], values="auc").round(4).to_string())
