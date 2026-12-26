@@ -447,7 +447,7 @@ def densite(folder: Path) -> None:
             y, sig = tail["r"].to_numpy(), tail["sig"].to_numpy()
             past = tr["r"].to_numpy()[-1000:]
             q = [LGBMRegressor(objective="quantile", alpha=a, n_estimators=150, num_leaves=7, min_child_samples=50, learning_rate=0.05, verbose=-1,
-                               n_jobs=2).fit(tr[X.columns], tr["r"]).predict(tail[X.columns]) for a in (alpha / 2, 1 - alpha / 2)]
+                               n_jobs=1).fit(tr[X.columns], tr["r"]).predict(tail[X.columns]) for a in (alpha / 2, 1 - alpha / 2)]
             lo, hi = np.minimum(*q), np.maximum(*q)
             c = np.quantile(past, [alpha / 2, 1 - alpha / 2])
             flat = (np.full(1000, c[0]), np.full(1000, c[1]))
