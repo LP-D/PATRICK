@@ -1,7 +1,7 @@
 # Lot quant 7 : allocation, règles d'épargne et taux (AL1 à AL25)
 
 Mesuré le 26/12/2026 sur des données publiques. Aucune donnée du patrimoine n'est lue ; tous les montants cités sont fictifs. Rien ici n'est un
-conseil d'achat ou de vente. Décision proposée et branchements possibles : en fin de rapport.
+conseil d'achat ou de vente. Décision et branchements possibles : en fin de rapport.
 
 ## Résultat
 
@@ -297,9 +297,9 @@ fréquence réelle des défauts. Elle n'a pas été comparée à des défauts ob
 [courbe de la Réserve fédérale](https://www.federalreserve.gov/data/nominal-yield-curve.htm) (Gürkaynak, Sack et Wright),
 [courbe AAA de la BCE](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html).
 
-## Décision proposée (texte réservé à l'ADR 0067)
+## Décision
 
-L'ADR 0067 sera écrit après la fusion des autres lots : `test_adr_index.py` refuse un numéro qui saute 0053 à 0066.
+Proposée, à valider par Léon. Les ADR des lots quant seront écrits dans une seule PR après les fusions.
 
 1. **Toute nouvelle méthode d'allocation passe par `oos_judge.judge`** avant d'être proposée : mêmes mois, frais, impôts, intervalle par blocs,
    correction de Holm, contre 1/N et HRP.
