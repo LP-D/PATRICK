@@ -2881,3 +2881,10 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 @media print { .svgz-tools { display: none !important; } }
 /* Onglets entre pages sœurs (`nav_registry.PAGE_TABS`), au-dessus du titre. */
 .page-tabs { margin-top: 4px; }
+
+/* /strategies, barre de lancement (VI10, docs/design/suivi-et-vitesse-ressentie.md) : une ligne qui reste à l'écran ; réglages et bibliothèque sont au-dessus, dans la page. */
+.st-spec { margin-top: 12px; }
+.st-run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; }
+.st-run-name { display: flex; white-space: nowrap; align-items: center; gap: 8px; min-width: 0; }
+.st-run-bar > [role="status"] { flex: 1 1 160px; min-width: 0; }
+@media (min-width: 1100px) { .st-run-bar { flex-wrap: nowrap; } .st-run-bar > button { flex: none; } }

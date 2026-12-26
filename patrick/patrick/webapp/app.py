@@ -7,6 +7,7 @@ web interface.
 from __future__ import annotations
 
 import contextlib
+import functools
 import gzip
 import hashlib
 import html
@@ -292,6 +293,14 @@ def asset(path: str) -> str:
     return f"/static/{path}?v={known[1]}"
 
 
+@functools.lru_cache(maxsize=1)
+def _app_build() -> str:
+    """Version en service, lue une fois par démarrage : elle range les mesures de vitesse du navigateur (`static/vitals.js`)."""
+    from patrick.desktop import update
+
+    return (update.installed_commit() or "?")[:8]
+
+
 @app.get("/api/ui-data/{name}.js", include_in_schema=False)
 def ui_data(name: str, lang: str = i18n.DEFAULT_LANG, page: str = "", v: str = ""):
     """Données communes des scripts (textes, glossaire, palette, noms) : `webapp/page_assets.py`. Gardées un an par le navigateur tant que
@@ -358,6 +367,7 @@ templates.env.globals["instrument_names"] = instruments.names_for_browser
 templates.env.globals["instr_name"] = instruments.display_instrument
 templates.env.globals["asset"] = asset
 templates.env.globals["page_scripts"] = page_assets.for_page
+templates.env.globals["app_build"] = _app_build
 templates.env.globals["page_layout"] = instant.layout
 templates.env.globals["nav_icon"] = icons.nav_icon
 # 252/504/756-day horizons are descriptive (decisions of 2026-09-26 and ADR 0045): labelled everywhere.
@@ -2626,8 +2636,8 @@ async def class_signals_api(request: Request, class_key: str):
 
 @app.get("/api/refresh-status")
 def refresh_status_api(request: Request, views: str = "", live: int = 0):
-    """Où en est l'actualisation des vues de la page ouverte (`static/refresh_bar.js`, toutes les 2 s) : pour chaque vue demandée (`?views=a,b`)
-    si elle se recalcule, l'étape et l'avancement (None = indéterminé), et avec `?live=1` la passe de prédictions de l'app. Lecture en mémoire,
+    """Où en est l'actualisation des vues de la page ouverte (`static/refresh_bar.js`, 2 s pendant un calcul, 15 s sinon) : pour chaque vue
+    demandée (`?views=a,b`) si elle se recalcule, l'étape et l'avancement (None = indéterminé), et avec `?live=1` la passe de prédictions de l'app. Lecture en mémoire,
     jamais de calcul."""
     t = i18n.translator(i18n.get_lang(request))
     wanted = {v for v in views.split(",") if v}
@@ -2636,7 +2646,8 @@ def refresh_status_api(request: Request, views: str = "", live: int = 0):
         if state["name"] in wanted:
             out.append({**state, "title": t(f"rb_view_{state['name']}"), "label": None if not state["label"] else t.tx(state["label"])})
     passe = live_refresh.refresh_status()
-    return {"views": out, "live": ({"running": passe["running"], "done": passe["done"], "total": passe["total"]} if live else None)}
+    return {"views": out, "live": ({"running": passe["running"], "done": passe["done"], "total": passe["total"],
+                                   "finished_at": passe.get("finished_at")} if live else None)}
 
 
 @app.get("/fragments/predictions")

@@ -6,6 +6,7 @@ const path = require("node:path");
 const on = {}, asked = [];
 globalThis.document = { addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); }, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null, dispatchEvent() {} };
 globalThis.window = { I18N: {}, PatrickPlural: (t) => t, location: { search: "?lang=fr" } };
+window.PatrickKit = require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "page_kit.js"));
 globalThis.fetch = (url) => { asked.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve("") }); };
 globalThis.CustomEvent = class { };
 require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "news.js"));
