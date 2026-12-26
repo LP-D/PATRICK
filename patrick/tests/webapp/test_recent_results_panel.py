@@ -72,12 +72,12 @@ def _result(decision: str, stat: float, p: float, baseline: str = "BASELINE_pers
 
 
 @pytest.mark.parametrize("path", ["/ml", "/dl"])
-def test_the_first_visit_never_waits_for_the_predictions_then_the_panel_is_inline(client, run, path):
-    first = _panel(client.get(path).text)
-    assert 'data-lazy-url="/fragments/recent-results"' in first and "rr-table" not in first
-    assert "rr-table" in client.get("/fragments/recent-results").text
-    again = _panel(client.get(path).text)
-    assert "rr-table" in again and "data-lazy-url" not in again
+def test_the_page_never_waits_for_the_launches(client, run, path):
+    """Les lister coûte 0,4 s sur la vraie base, même chiffres en mémoire : le panneau arrive toujours après la page (ADR 0052)."""
+    for _visit in range(2):
+        panel = _panel(client.get(path).text)
+        assert 'data-lazy-url="/fragments/recent-results"' in panel and "rr-table" not in panel
+        assert "rr-table" in client.get("/fragments/recent-results").text
 
 
 def test_the_panel_reads_auc_brier_and_each_side_and_no_f1(client, run):
@@ -111,8 +111,8 @@ def test_a_beaten_launch_is_shown_even_though_its_run_was_pruned(client, run):
     sides = {"up": {"hit": 0.561, "n": 80, "base": 0.54}, "down": {"hit": 0.482, "n": 70, "base": 0.46}}
     _result("champion_wins", 2.9, 0.4, champions={"5": {"decision": "champion_wins", "tested": {"run_id": "r1", "panel": {"AUC_dir": 0.517}, "sides": sides}}})
     _sql(("DELETE FROM prediction", ()), ("DELETE FROM trial", ()), ("DELETE FROM run", ()))
-    panel = _panel(client.get("/ml").text)                          # tout est dans le résumé : posé dans la page, sans chargement différé
-    assert "0.517" in panel and "56,1" in panel and "48,2" in panel and "data-lazy-url" not in panel
+    panel = client.get("/fragments/recent-results").text            # tout est dans le résumé
+    assert "0.517" in panel and "56,1" in panel and "48,2" in panel
     assert "GSPC_1" in panel and 'href="/runs/' not in panel         # plus de page pour ce run : ni lien sur son horizon, ni sur son nom
 
 
@@ -133,7 +133,7 @@ def test_a_failed_launch_is_one_line_and_the_previous_result_stays(client, run):
 
 def test_without_any_run_the_panel_says_so(client, tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "vide.db"))
-    assert "Aucun run" in _panel(client.get("/ml").text) and "Aucun run" in client.get("/fragments/recent-results").text
+    assert "Aucun run" in client.get("/fragments/recent-results").text
 
 
 def test_the_results_stay_on_screen_and_the_giant_report_is_gone(client, run):
