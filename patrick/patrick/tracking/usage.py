@@ -26,8 +26,10 @@ from pathlib import Path
 
 from patrick.config.target_label import split_run_label
 from patrick.core import model_files
-from patrick.core.model_files import ARTIFACT_BASE_ENV as ARTIFACT_BASE_ENV  # relais : lus ici par le partage et les tests
-from patrick.core.model_files import artifact_roots as artifact_roots
+from patrick.core.model_files import (  # noqa: F401 -- relais : lus ici par le partage et les tests
+    ARTIFACT_BASE_ENV,
+    artifact_roots,
+)
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.tracking import db as trackdb
 from patrick.validation import metric_panel, suspicion

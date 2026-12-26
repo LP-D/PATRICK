@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import math
 
+from patrick.core.run_log import run_logger
 from patrick.tracking import champions
+
+log = run_logger()
 
 MARGIN = 0.03          # critère (AUC_dir) du challenger sous celui du champion de plus que ça
 MIN_FOLDS = 2          # jamais sur un seul pli : une moyenne d'un pli n'est qu'un tirage
@@ -51,6 +54,6 @@ def observe(st, horizon: int, fold_k: int, *, criterion: str, board) -> dict | N
     note["best"] = float(best)
     if note["stop_fold"] is None and note["best"] < note["champion"] - MARGIN:
         note["stop_fold"] = note["n_folds"]
-        print(f"  [EARLY-STOP?] h={horizon}d : après {note['n_folds']} plis le meilleur candidat ({criterion} {note['best']:.4f}) est sous le champion "
-              f"({note['champion']:.4f}) de plus de {MARGIN} ; observation seule, le scan continue.")
+        log.info(f"  [EARLY-STOP?] h={horizon}d : après {note['n_folds']} plis le meilleur candidat ({criterion} {note['best']:.4f}) est sous le champion "
+                 f"({note['champion']:.4f}) de plus de {MARGIN} ; observation seule, le scan continue.")
     return note

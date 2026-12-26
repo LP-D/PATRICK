@@ -9,8 +9,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from patrick.core.numeric import is_nan
+from patrick.core.run_log import run_logger
 from patrick.validation.diebold_mariano import diebold_mariano
 from patrick.validation.giacomini_white import giacomini_white
+
+log = run_logger()
 
 if TYPE_CHECKING:
     from patrick.pipeline.engine import FoldData
@@ -78,7 +81,7 @@ def _dm_against_baselines(y_true, y_pred, baseline_predictions: dict | None,
         if is_nan(dm["p_value"]):
             # Untestable (horizon too long for the sample, too few rows, undefined variance): "not computed", like a
             # missing baseline -- no `dm_result` row with an empty p-value, no NaN in the run summary.
-            print(f"  [DM] h={horizon}d vs {name}: untestable ({dm['untestable_reason']}, n={dm['n_obs']}) -- not computed.")
+            log.info(f"  [DM] h={horizon}d vs {name}: untestable ({dm['untestable_reason']}, n={dm['n_obs']}) -- not computed.")
             return None
         dm["baseline"] = name
         dm["loss"] = loss
