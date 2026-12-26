@@ -148,11 +148,23 @@ def test_volume_anormal_enleve_le_jour_de_semaine(world):
 
 
 def test_accord_prix_volume_connu():
-    idx = pd.bdate_range("2020-01-01", periods=22)
-    r = np.r_[0.0, np.tile([0.01, -0.01], 10), 0.01]
-    volume = np.where(r > 0, 200.0, 100.0)
-    got = daily_liquidity.volume_agreement(pd.DataFrame({"Close": np.exp(np.cumsum(r)), "Volume": volume}, index=idx))
-    assert got["volagree_21d"].isna().sum() == 21 and np.isfinite(got["volagree_21d"].iloc[-1])
+    """Hausses de 2 % à fort volume et de 1 % à volume ordinaire, baisses à volume ordinaire : 2/3 de la hausse, rien de la baisse."""
+    idx = pd.bdate_range("2020-01-01", periods=60)
+    bars = pd.DataFrame({"Close": np.exp(np.cumsum(np.tile([0.02, 0.01, -0.01], 20))), "Volume": np.tile([300.0, 100.0, 100.0], 20)}, index=idx)
+    got = daily_liquidity.volume_agreement(bars)
+    assert got["upvol_21d"].iloc[-1] == pytest.approx(2 / 3)
+    assert got["volagree_21d"].iloc[-1] == pytest.approx(2 / 3)
+
+
+def test_lambda_de_kyle_connu():
+    """Montant échangé constant, clôture au plus haut les jours de +1 % et au plus bas les jours de -1 % : le flux vaut ±1 et la pente 1 %."""
+    side = np.random.default_rng(7).choice([-1.0, 1.0], 400)
+    close = np.exp(np.cumsum(0.01 * side))
+    bars = pd.DataFrame({"High": np.where(side > 0, close, close * 1.01), "Low": np.where(side > 0, close / 1.01, close),
+                         "Close": close, "Volume": 1e6 / close}, index=pd.bdate_range("2020-01-01", periods=400))
+    got = daily_liquidity.kyle_lambda(bars)
+    assert got["flow_5d"].iloc[-1] == pytest.approx(side[-5:].mean())
+    assert got["kyle_63d"].iloc[-1] == pytest.approx(1 / side[-63:].std(ddof=1))
 
 
 def test_cycle_des_echeances_connu():
