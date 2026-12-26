@@ -90,7 +90,8 @@ sont listés dans la PR 222. Le même ménage a retiré le moteur de stratégie,
 - **Black-Litterman** : conversion P(hausse) -> rendement attendu par les tailles moyennes de hausse et de baisse à l'horizon mesurées
   sur 5 ans d'historique de l'actif (C45, 2026-12-07 ; repli gaussien à tailles égales sans historique) ; prior = rendements implicites
   du portefeuille HRP faute de capitalisations, donc pas un équilibre de marché (C46 : l'interface dit « vues contre la référence
-  HRP ») ; aucune comparaison hors échantillon avec la pondération de référence.
+  HRP »). Comparaison hors échantillon du 26/12/2026, frais compris : ne bat pas la pondération de référence
+  ([mesures](research/mesures-lot-a-2026-12-26.md), QT4).
 
 ---
 

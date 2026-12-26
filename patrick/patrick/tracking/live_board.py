@@ -17,10 +17,13 @@ import datetime as dt
 import math
 import sqlite3
 from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
 
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_today
+from patrick.core.direction_classes import is_up
 from patrick.data.session_calendar import classify_asset_class
 from patrick.tracking import live_rows
 
@@ -29,16 +32,96 @@ MIN_GROUP = 30               # jugements en dessous desquels une ligne de tablea
 MIN_PAST = 200               # jugements passés d'une classe avant de recaler son seuil
 CONSENSUS_DAYS = 10          # un signal plus vieux n'entre pas dans l'avis d'ensemble
 Z95 = 1.96
+WEEK_DAYS = 5                # séances d'un bloc
+MIN_BLOCKS = 4               # semaines nécessaires pour mesurer leur dispersion
 
 
-def wilson(hits: int, n: int) -> tuple[float, float] | None:
-    """Intervalle de Wilson à 95 % d'une proportion (les horizons qui se recouvrent le rendent optimiste : à lire comme un minimum)."""
+def wilson(hits: float, n: float, z: float = Z95) -> tuple[float, float] | None:
+    """Intervalle de Wilson d'une proportion (95 % par défaut) sur `n` jugements INDÉPENDANTS (nombre effectif, pas forcément entier)."""
     if n <= 0:
         return None
-    p, z2 = hits / n, Z95 * Z95
+    p, z2 = hits / n, z * z
     centre = (p + z2 / (2 * n)) / (1 + z2 / n)
-    half = Z95 * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / (1 + z2 / n)
+    half = z * math.sqrt(max(p * (1 - p), 0.0) / n + z2 / (4 * n * n)) / (1 + z2 / n)
     return max(0.0, centre - half), min(1.0, centre + half)
+
+
+# QT2 (25/12, ADR 0053) : les actifs montent et baissent ensemble et les horizons se recouvrent. Sur le nombre de lignes, l'intervalle « à 95 % »
+# ne contenait la vraie valeur que 43 à 79 % du temps (`scripts/live_interval_study.py`). L'incertitude se lit donc entre SEMAINES.
+@dataclass
+class Block:
+    """Jugements d'une semaine : effectif, bonnes directions, somme des horizons (séances)."""
+    n: int = 0
+    hits: int = 0
+    horizons: int = 0
+
+
+def week_blocks(rows: Iterable[tuple]) -> dict:
+    """`{semaine: Block}` à partir de `(semaine, juste 0/1, horizon)`."""
+    out: dict = defaultdict(Block)
+    for week, hit, horizon in rows:
+        block = out[week]
+        block.n += 1
+        block.hits += hit
+        block.horizons += horizon
+    return dict(sorted(out.items()))
+
+
+def _t95(df: float) -> float:
+    from scipy import stats
+
+    return float(stats.t.ppf(0.975, max(1.0, df)))
+
+
+def _few_weeks(p: float, n: int, weeks: int, horizon: float) -> tuple[float, float] | None:
+    """Trop peu de semaines pour mesurer leur dispersion : au plus un jugement indépendant par horizon écoulé (`live_edge`, `n_eff`)."""
+    n_eff = min(float(n), max(1.0, weeks * WEEK_DAYS / max(1.0, horizon)))
+    return wilson(p * n_eff, n_eff)
+
+
+def block_interval(blocks: dict) -> tuple[float, float] | None:
+    """Intervalle à 95 % de la part de bonnes directions, par blocs de semaines : variance d'un rapport entre blocs, avec les covariances de
+    Newey-West jusqu'à l'horizon moyen (deux semaines voisines partagent des séances), ramenée à un nombre effectif de jugements (jamais plus
+    que de lignes) ; quantile de Student sur le nombre de blocs indépendants."""
+    n = sum(b.n for b in blocks.values())
+    if not n:
+        return None
+    p, horizon = sum(b.hits for b in blocks.values()) / n, sum(b.horizons for b in blocks.values()) / n
+    if len(blocks) < MIN_BLOCKS:
+        return _few_weeks(p, n, len(blocks), horizon)
+    gaps = [b.hits - p * b.n for b in blocks.values()]
+    lags = min(math.ceil(horizon / WEEK_DAYS), len(gaps) - 1)
+    var = sum(g * g for g in gaps)
+    for k in range(1, lags + 1):
+        var += 2 * (1 - k / (lags + 1)) * sum(a * b for a, b in zip(gaps[k:], gaps, strict=False))
+    var = max(var, 0.0) / (n * n)
+    n_eff = min(float(n), p * (1 - p) / var) if var > 0 else float(n)
+    even = n * n / sum(b.n ** 2 for b in blocks.values())                 # semaines de même poids : une semaine à peine jugée ne compte pas pour une
+    return wilson(p * max(n_eff, 1.0), max(n_eff, 1.0), _t95(even / (1 + horizon / WEEK_DAYS) - 1))
+
+
+def between_weeks(blocks: dict) -> tuple[float, int]:
+    """`(variance entre semaines de la part de bonnes directions, nombre de semaines)`, hasard du tirage de chaque semaine déduit."""
+    n, weeks = sum(b.n for b in blocks.values()), len(blocks)
+    size = n - sum(b.n ** 2 for b in blocks.values()) / n if n else 0.0
+    if size <= 0:
+        return 0.0, weeks
+    p = sum(b.hits for b in blocks.values()) / n
+    spread = sum(b.n * (b.hits / b.n - p) ** 2 for b in blocks.values())
+    return max(0.0, (spread - (weeks - 1) * p * (1 - p)) / size), weeks
+
+
+def week_interval(block: Block, spread: tuple[float, int]) -> tuple[float, float] | None:
+    """Intervalle à 95 % d'UNE semaine : une semaine seule ne dit pas combien ses jugements dépendent les uns des autres, on prend la dispersion
+    mesurée entre toutes les semaines (`between_weeks`)."""
+    if not block.n:
+        return None
+    p, (between, weeks) = block.hits / block.n, spread
+    if weeks < MIN_BLOCKS:
+        return _few_weeks(p, block.n, 1, block.horizons / block.n)
+    base = max(p * (1 - p), 1.0 / (4 * block.n))
+    n_eff = max(1.0, base / (between + base / block.n))
+    return wilson(p * n_eff, n_eff, _t95(weeks - 1))
 
 
 def _champions(conn: sqlite3.Connection) -> dict[int, dict]:
@@ -58,23 +141,34 @@ def _rows(conn: sqlite3.Connection, trial_ids: list[int], where: str, params: tu
     return live_rows.fetch(conn, "ts, y_pred, y_true, p_up, p_up_calibrated", trial_ids, where, params)
 
 
-def _stat(n: int, hits: int, ups: int, pred_ups: int) -> dict:
-    ci = wilson(hits, n)
+def _stat(n: int, hits: int, ups: int, pred_ups: int, ci: tuple[float, float] | None = None) -> dict:
     return {"n": n, "hits": hits, "rate": hits / n if n else None, "ci_low": ci[0] if ci else None, "ci_high": ci[1] if ci else None,
             "up_rate": ups / n if n else None, "pred_up_rate": pred_ups / n if n else None,
             # ce que le modèle ajoute à « toujours hausse » ou « toujours baisse », la meilleure des deux
             "edge": (hits / n - max(ups / n, 1 - ups / n)) if n else None}
 
 
-def _group(judged: list[dict], key) -> list[dict]:
+def _blocks(rows: Iterable[dict]) -> dict:
+    return week_blocks((r["week"], r["hit"], r["horizon"]) for r in rows)
+
+
+def _by_week(judged: list[dict]) -> list[dict]:
+    blocks = _blocks(judged)
+    spread = between_weeks(blocks)
+    return _group(judged, lambda r: r["week"], lambda key, _rows: week_interval(blocks[key], spread))
+
+
+def _group(judged: list[dict], key, interval=lambda _key, rows: block_interval(_blocks(rows))) -> list[dict]:
     acc: dict = defaultdict(lambda: [0, 0, 0, 0])
+    members: dict = defaultdict(list)
     for row in judged:
+        members[key(row)].append(row)
         a = acc[key(row)]
         a[0] += 1
         a[1] += row["hit"]
         a[2] += row["up"]
         a[3] += row["pred_up"]
-    return [{"key": k, **_stat(*v)} for k, v in acc.items()]
+    return [{"key": k, **_stat(n, hits, up, pred_up, interval(k, members[k]))} for k, (n, hits, up, pred_up) in acc.items()]
 
 
 def _week(ts: str) -> str:
@@ -126,7 +220,7 @@ def _consensus(conn: sqlite3.Connection, champions: dict[int, dict], today: dt.d
     for target, signals in by_target.items():
         if len(signals) < 2:
             continue                                         # un seul horizon : pas un avis d'ensemble
-        ups = sum(1 for _, _, y_pred, _ in signals if round(y_pred) >= 2)
+        ups = sum(1 for _, _, y_pred, _ in signals if is_up(y_pred))
         scores = [p for *_, p in signals if p is not None]
         score = sum(scores) / len(scores) if scores else ups / len(signals)
         out.append({"target": target, "asset_class": classify_asset_class(split_run_label(target)[0]), "n_horizons": len(signals), "n_up": ups,
@@ -157,7 +251,9 @@ def _gaps(conn: sqlite3.Connection, judged: list[dict], champions: dict[int, dic
     """D29 : par champion d'au moins `MIN_GROUP` jugements réels, exactitude directionnelle réelle contre celle de son holdout. Trié par
     écart (le réel le plus en dessous du holdout d'abord) : un écart durable signale une fuite, un régime qui a changé, ou un holdout chanceux."""
     by_trial: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+    rows_of: dict[int, list[dict]] = defaultdict(list)
     for row in judged:
+        rows_of[row["trial_id"]].append(row)
         acc = by_trial[row["trial_id"]]
         acc[0] += row["hit"]
         acc[1] += 1
@@ -169,7 +265,7 @@ def _gaps(conn: sqlite3.Connection, judged: list[dict], champions: dict[int, dic
         h_hits, h_n = hold[trial_id]
         live_rate, hold_rate = hits / n, h_hits / h_n
         meta = champions[trial_id]
-        ci = wilson(hits, n)
+        ci = block_interval(_blocks(rows_of[trial_id]))
         out.append({"target": meta["target"], "symbol": meta["symbol"], "horizon": meta["horizon"], "algo": meta["algo"], "n": n,
                     "live_rate": live_rate, "holdout_rate": hold_rate, "holdout_n": h_n, "gap": live_rate - hold_rate,
                     # le holdout est hors de l'intervalle à 95 % du réel : l'écart n'est probablement pas du hasard
@@ -185,16 +281,15 @@ def board(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
     judged = []
     for trial_id, ts, y_pred, y_true, p_up, _calibrated in _rows(conn, list(champions), "y_true IS NOT NULL"):
         meta = champions[trial_id]
-        up, pred_up = int(float(y_true) >= 0.5), int(round(y_pred) >= 2)
+        up, pred_up = int(float(y_true) >= 0.5), int(is_up(y_pred))
         judged.append({**meta, "trial_id": trial_id, "week": _week(ts), "up": up, "pred_up": pred_up, "hit": int(up == pred_up), "p_up": p_up})
 
-    def table(key, keep_all: bool = False) -> list[dict]:
-        rows = [r for r in _group(judged, key) if keep_all or r["n"] >= MIN_GROUP]
-        return sorted(rows, key=lambda r: str(r["key"]) if keep_all else -r["n"])
+    def table(key) -> list[dict]:
+        return sorted((r for r in _group(judged, key) if r["n"] >= MIN_GROUP), key=lambda r: -r["n"])
 
     total = _group(judged, lambda r: "all")
     return {"n_champions": len(champions), "n_models_judged": len({(r["target"], r["horizon"]) for r in judged}),
             "total": total[0] if total else _stat(0, 0, 0, 0),
-            "by_week": table(lambda r: r["week"], keep_all=True), "by_class": table(lambda r: r["asset_class"]),
+            "by_week": sorted(_by_week(judged), key=lambda r: r["key"]), "by_class": table(lambda r: r["asset_class"]),
             "by_horizon": sorted(table(lambda r: r["horizon"]), key=lambda r: r["key"]), "by_algo": table(lambda r: r["algo"]),
             "bias": _bias_shadow(judged), "consensus": _consensus(conn, champions, today), "gaps": _gaps(conn, judged, champions)}
