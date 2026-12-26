@@ -51,7 +51,7 @@ def double_sort(panel: pd.DataFrame, control: str, signal: str, outcome: str, bi
         cb = np.ceil(g[control].rank(method="first") / len(g) * bins)
         row: dict = {"date": date, "raw": _high_minus_low(g, signal, outcome, bins)}
         for b in range(1, bins + 1):
-            row[f"bin{b}"] = _high_minus_low(g[cb == b], signal, outcome, bins)
+            row[f"bin{b}"] = _high_minus_low(g.loc[cb == b], signal, outcome, bins)
         row["all"] = float(np.mean([v for k, v in row.items() if k.startswith("bin")]))
         rows.append(row)
     return pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame()

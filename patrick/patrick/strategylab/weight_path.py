@@ -45,7 +45,7 @@ def simulate(m: Market, weights: pd.DataFrame, costs: Costs, start, end, lag: in
             cash += cash * rate / TD + float(h[h < 0].sum()) * costs.borrow / TD
         equity = cash + h.sum()
         if equity <= 0:
-            raise BacktestError(f"Capital épuisé le {m.index[i].date()}.")
+            raise BacktestError(f"Capital épuisé le {str(m.index[i])[:10]}.")
         s = i - lag
         if j == 0 and s >= 0 and not has_order[s] and len(before):
             s = int(before[-1])                                    # première séance : la dernière décision connue

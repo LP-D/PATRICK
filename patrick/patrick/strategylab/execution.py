@@ -36,7 +36,7 @@ def partial_trading(targets: list[pd.DataFrame], decays: list[float], cost_to_ri
     for t, d in zip(targets, decays, strict=True):
         aim += t.fillna(0.0) * aim_shrinkage(d, cost_to_risk) / len(targets)
     rate = trading_rate(cost_to_risk)
-    return aim.ewm(alpha=rate, adjust=False).mean()
+    return pd.DataFrame(aim.ewm(alpha=rate, adjust=False).mean())
 
 
 # ---------------------------------------------------------------------------------------------------------------- SX24
