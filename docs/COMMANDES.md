@@ -45,6 +45,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick champions list`, `history`, `init` | modèle en titre de chaque (cible, horizon), et ceux qu'il a remplacés |
 | `patrick why <cible> <horizon>` | pourquoi ce modèle tient le titre : depuis quand, contre qui, selon quelle règle |
 | `patrick champions restore-models`, `repair-sync` | rapporte les fichiers de modèle manquants ; rend leur titre aux champions écrasés |
+| `patrick champions retire-macro` | retire leur titre aux champions à cible macro (FRED), sans rien supprimer d'autre ; simulation par défaut, `--expect N` pour appliquer, `--undo <fichier>` pour revenir en arrière |
 | `patrick alerts add`, `list`, `check`, `remove` | alertes sur un cours ou un signal |
 | `patrick morning` | résumé du matin lisible sur téléphone, sans montant ni compte |
 | `patrick notify-night` | notification Windows de fin de nuit |

@@ -451,9 +451,11 @@ def plan_initialization(conn: sqlite3.Connection) -> list[dict]:
     latest (what the app already uses) -- and the others to supersede.
     Existing runs are not dueled retroactively: replaying every old
     configuration on a common holdout would cost hours of training."""
+    from patrick.tracking.champion_retire import macro_run
+
     pairs = conn.execute(
         "SELECT DISTINCT r.target, r.horizon FROM run r JOIN trial t ON t.run_id = r.run_id "
-        "WHERE r.status = 'done' AND t.is_best = 1 AND t.artifact_path IS NOT NULL "
+        f"WHERE r.status = 'done' AND t.is_best = 1 AND t.artifact_path IS NOT NULL AND NOT COALESCE({macro_run('r')}, 0) "
         "ORDER BY r.target, r.horizon").fetchall()
     plan = []
     for target, horizon in pairs:

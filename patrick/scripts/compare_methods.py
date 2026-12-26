@@ -39,17 +39,21 @@ from patrick.features.alpha_target import run_target
 from patrick.features.target import classify_return
 from patrick.pipeline import engine as E
 from patrick.tracking import db as trackdb
+from patrick.tracking import study_filter
 from patrick.validation.walkforward import build_fold_cuts
 
 REAL_DB = "file:" + REAL_DB_PATH.replace("\\", "/") + "?mode=ro"
 ro = sqlite3.connect(REAL_DB, uri=True, timeout=5)
-row = ro.execute("""SELECT r.run_id, r.config_json, r.snapshot_id, r.seed, t.trial_id, t.regime, t.n_features, t.sampler, t.algo, t.params_json
+candidates = ro.execute("""SELECT r.run_id, r.config_json, r.snapshot_id, r.seed, t.trial_id, t.regime, t.n_features, t.sampler, t.algo, t.params_json
                     FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1
                     JOIN dm_result d ON d.run_id = r.run_id AND d.sample = 'holdout'
                     WHERE r.status = 'done' AND r.horizon = ? AND r.target = ? AND t.algo NOT IN ('MLP', 'Stacking')
-                    ORDER BY r.started_at DESC LIMIT 1""", (HORIZON, SYMBOL)).fetchone()
+                    ORDER BY r.started_at DESC""", (HORIZON, SYMBOL)).fetchall()
+runs = study_filter.select_runs(ro, [c[0] for c in candidates])
+print("\n".join(runs.describe()))
+row = next((c for c in candidates if c[0] in runs.kept), None)
 if row is None:
-    sys.exit(f"aucun run terminé pour {SYMBOL} h={HORIZON}")
+    sys.exit(f"aucun run terminé et sans fuite d'alignement connue pour {SYMBOL} h={HORIZON}")
 run_id, cfg_json, snap_id, seed, trial_id, regime, n_feat, sampler, algo, params_json = row
 print(f"run {run_id} trial {trial_id} regime={regime} N={n_feat} {sampler} {algo} snapshot={snap_id}")
 base_cfg = RunConfig.model_validate_json(cfg_json)
@@ -124,5 +128,5 @@ print("variables retenues (méthode 2) :", results[0]["kept"])
 print("variables retenues (méthode 3) :", results[1]["kept"])
 out_path = os.path.join(os.environ.get("PATRICK_COMPARE_OUT", tmp), f"compare_methods_{clean_symbol(SYMBOL)}_h{HORIZON}.json")
 with open(out_path, "w", encoding="utf-8") as fh:
-    json.dump({"symbol": SYMBOL, "horizon": HORIZON, "run_id": run_id, "results": results}, fh, indent=1)
+    json.dump({"symbol": SYMBOL, "horizon": HORIZON, "run_id": run_id, "alignment_filter": runs.describe(), "results": results}, fh, indent=1)
 print("OK", out_path)

@@ -159,6 +159,22 @@ def undeclared_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: s
     return [c for c in raw.columns if c not in declared and pd.api.types.is_numeric_dtype(raw[c])]
 
 
+def protected_columns(objective: ObjectiveConfig) -> set[str]:
+    """Colonnes jamais retardées : la cible, et le benchmark d'une cible alpha, qui garde son calendrier (`features/alpha_target.py`)."""
+    benchmark = objective.benchmark if objective.target_kind == "alpha" else None
+    return {clean_symbol(s) for s in (objective.target_symbol, benchmark) if s}
+
+
+def undeclared_leaks(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConfig, holdout_months: int) -> dict[str, float]:
+    """{colonne: corrélation} des colonnes hors univers qui recouvrent le label APRÈS les décalages enregistrés d'un run : ce que la garde
+    d'avant le 27/12/2026 laissait passer."""
+    columns = undeclared_columns(raw, universe, protected_columns(objective))
+    if not columns or not isinstance(raw.index, pd.DatetimeIndex) or not len(raw):
+        return {}
+    cutoff = pd.Timestamp(raw.index.max()) - pd.DateOffset(months=holdout_months) if holdout_months > 0 else None
+    return leaking_columns(apply_spec(raw, objective.alignment), clean_symbol(objective.target_symbol), columns, cutoff)
+
+
 def _imported_leaks(df: pd.DataFrame, target_col: str, columns: list[str], cutoff: pd.Timestamp | None) -> dict[str, float]:
     """`leaking_columns` contre chacune des `IMPORTED_LEADS` prochaines variations de la cible ; la corrélation la plus forte par colonne."""
     if not columns or target_col not in df.columns:
@@ -186,9 +202,7 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
     target_col = clean_symbol(objective.target_symbol)
     if not isinstance(raw.index, pd.DatetimeIndex):
         return AlignmentSpec(version=ALIGNMENT_VERSION)      # pas de calendrier : rien à aligner (ni à rogner)
-    protected = {target_col}
-    if objective.target_kind == "alpha" and objective.benchmark:
-        protected.add(clean_symbol(objective.benchmark))   # le benchmark garde son calendrier : `features/alpha_target.py`
+    protected = protected_columns(objective)
     market = market_columns(raw, universe, protected) + undeclared_columns(raw, universe, protected)
     audited = market + fred_columns(raw, universe, protected)
     imported = imported_columns(raw, universe, protected)

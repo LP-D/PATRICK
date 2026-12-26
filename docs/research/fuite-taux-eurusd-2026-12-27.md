@@ -81,17 +81,72 @@ sur l'AUC de direction, ajoutée au contrôle plus tard (ADR 0013).
 - Colonnes hors univers : 10 tables sur 2 986 lues, la dernière du 02/11. Depuis le 23/12, `data/requested_series.py`
   empêche de resservir la table d'un autre univers ; pourquoi ces dix tables en avaient n'a pas été établi.
 
-Il reste 219 titres de champion sur des cibles FRED, dont 34 à 1 jour.
-
 ## Correction
 
-1. **Audit** (`alignment.decide`), **appliqué** : auditer aussi les colonnes FRED d'une cible FRED, et toute colonne de la table absente de l'univers.
-   Vérifié sur quatre tables : l'audit actuel appliqué à toutes les colonnes signale `T10Y3M` (0,40 à 0,57), `T10Y2Y`, `T10YIE`, `T5YIE`. Un
-   jour de retard de plus ne laisse aucune colonne au-dessus du seuil pour les trois champions. Pour 295655, six séries de taux restent à
-   0,14-0,21 et demandent le second retard que `decide` sait déjà donner. `ALIGNMENT_VERSION` reste à 2 : ce numéro entre dans
-   l'empreinte de config, et la décision ne change pas pour une cible cotée dont la table ne contient que son univers.
-   L'audit seul ne suffisait pas : `T10Y2Y` contre DGS2 passe sous le seuil, parce que la fuite ne commence qu'en 2019. `decide` retarde
-   donc aussi toute série FRED quotidienne de son avance de publication sur la cible FRED, sans regarder les corrélations.
-2. **Titres**, à décider : retirer les 219 titres de champion à cible FRED, sans supprimer les runs. Décision de Léon.
-3. **Mesures**, à faire : dans les études, écarter les runs par `suspicion.alignment_reason` plutôt que par un seuil d'AUC. Un seuil de 0,75 sur les plis
-   laisse passer 92640 (0,65) et 92603 (0,55). EURUSD=X redevient utilisable avec ses seuls runs sous la règle 2.
+### 1. Garde d'alignement (`data/alignment.py`), appliquée
+
+- Cible FRED : toute série FRED quotidienne est retardée de son avance de publication sur la cible. En mode `alfred`, elle peut sortir le soir
+  même : une barre pour un taux DGS, sept pour `DCOILWTICO`. C'est une règle de calendrier, pas un test : `T10Y2Y` contre DGS2 passe sous le
+  seuil de l'audit, parce que la fuite ne commence qu'en 2019.
+- L'audit statistique couvre aussi les séries FRED d'une cible FRED et toute colonne absente de l'univers du run.
+- Les décalages d'un run sont écrits dans sa configuration. L'entraînement, la prédiction quotidienne et l'explication rejouent les mêmes ; un
+  modèle déjà enregistré garde donc les siens.
+- `ALIGNMENT_VERSION` reste à 2. Ce numéro entre dans l'empreinte de config de tous les runs, et la décision ne change pas pour une cible cotée
+  dont la table ne contient que son univers.
+
+Ancienne et nouvelle décision comparées sur les tables enregistrées :
+
+| Cibles | Comparées | Décision changée | Séries changées par cible |
+|---|---|---|---|
+| FRED | 39 | 36 | 36 à 38 |
+| Cotées, tirées sur toute la liste | 16 | 0 | 0 |
+
+Pour STLFSI4, sept séries sont maintenant retirées : deux retards d'audit n'y suffisent pas. Sur les tables des trois champions DGS et des deux
+MLP, plus aucune série ne dépasse une corrélation de 0,20 avec le label sur le holdout. Les cibles FRED ne s'entraînant plus depuis le 31/10,
+aucun entraînement actuel ne change.
+
+### 2. Titres de champion FRED : commande prête, retrait non fait
+
+219 titres sur 5 601. Aucune règle de fonds, aucun remplacement et aucune ombre ne les cite. L'application n'avait aucun moyen de retirer un
+titre sans le donner à un autre run. `patrick champions retire-macro` le fait en une transaction : simulation par défaut, `--expect 219` pour
+appliquer, `--undo <fichier>` pour revenir en arrière. La table entière est d'abord copiée dans `sync_undo`, à côté de la base.
+
+Le retrait a trois effets au-delà du titre :
+
+- ces runs perdent la protection des champions : `patrick archive-predictions` pourra déplacer leurs prédictions vers le Parquet, et
+  l'historique permettra de les supprimer ;
+- pour 100 des 219 couples, plusieurs runs ont encore un modèle. Sans titre explicite, l'application retient le plus récent ;
+- la synchronisation et `patrick champions init` pouvaient rendre ces titres. Ce n'est plus possible avec cette version ; l'autre PC garde les
+  siens tant que la commande n'y est pas lancée.
+
+### 3. Études : un filtre commun (`tracking/study_filter.py`), appliqué
+
+`select_runs` classe chaque run d'après ses entrées, jamais d'après son score : gardé, suspect ou inconnu. Un run est inconnu s'il date d'avant
+toute garde, ou si sa configuration ou sa table manque. Une étude ne mesure que les runs gardés et affiche les effectifs et les motifs.
+
+| Runs lus sur la base réelle | Gardés | Suspects | Inconnus |
+|---|---|---|---|
+| 751 champions à 1 jour | 714 | 34 | 3 |
+| 915 runs à 5 jours | 821 | 66 | 28 |
+| 619 runs à 20 jours | 595 | 11 | 13 |
+
+92603 et 92640 sont écartés ; les 16 runs EURUSD=X sous la règle 2 restent.
+
+Branché sur `bandit_sizing_bench.py`, `mesure_holdout_horizons.py` (sections 1 et 2), `compare_methods.py` et la campagne alpha. Dans
+celle-ci, une valeur dont un run est écarté compte avec p = 1. Non branché, volontairement :
+
+- `audit/fx_gap.py` et `audit/placebo.py`, qui mesurent la fuite elle-même ;
+- `pipeline/compare_options.py`, qui réentraîne une recette sans lire ses scores ;
+- `benchmark/`, qui lit sa propre base de test.
+
+Études des lots en cours :
+
+| PR | Études | À faire après fusion |
+|---|---|---|
+| 251 (lot 2) | probabilités, combinaisons | adopter le filtre. À 1 jour, les quatre paires étaient écartées en entier : EURUSD=X peut revenir. À 5 et 20 jours, elles n'étaient pas contrôlées : chiffres susceptibles de changer |
+| 248 (lot 1) | champions et duels réels | adopter le filtre ; 3 633 champions testables sans exclusion annoncée des cibles FRED : chiffres susceptibles de changer |
+| 246 (lot 8) | SX15, champions de 147 actions américaines | adopter le filtre ; seuls des runs de statut inconnu peuvent sortir |
+| 247 (lot A) | `calibration_real_study`, `median_direction_study`, `black_litterman_oos` | adopter le filtre ; chiffres susceptibles de changer |
+| 245 (lot B) | `fund_options_bench` | le code des fonds écarte déjà les suspects ; compter les inconnus |
+| 242, 244, 252, 255 | leurs rapports citent des données de marché, pas des prédictions enregistrées | rien relevé |
+| 253 | volatilités haut/bas des changes | étend `alignment_reason` : le filtre écartera ces modèles dès la fusion |

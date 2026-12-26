@@ -7,11 +7,13 @@ Le protocole (univers, critère de découverte, correction de multiplicité) est
 - un rapport qui applique le critère à la lettre : **découverte** si le test de Diebold-Mariano du modèle final sur le
   holdout (unilatéral, ajusté de Šidák sur les runs de la valeur) est significatif après Benjamini-Hochberg sur TOUTE la
   famille (une valeur sans run compte avec p = 1, aucune n'est retirée) ET si le Sharpe net de la simulation couverte sur ce
-  holdout est strictement positif.
+  holdout est strictement positif ;
+- une valeur dont un run est écarté par le filtre d'alignement (`tracking/study_filter.py`) compte aussi avec p = 1, statut « alignement douteux ».
 """
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import sqlite3
@@ -22,6 +24,7 @@ import yaml
 from patrick.config.schema import RunConfig
 from patrick.config.target_label import ALPHA_SEP
 from patrick.tracking import stats as trackstats
+from patrick.tracking import study_filter
 from patrick.validation.fdr import benjamini_hochberg
 
 DEFAULT_COST_BPS = 10.0          # par jambe (aller-retour), protocole
@@ -106,6 +109,12 @@ def evaluate_campaign(conn: sqlite3.Connection, symbols: list[str], *, q: float 
     labels = _labels_by_symbol(conn, symbols)
     family = trackstats.fdr_across_targets(conn, family="alpha", one_sided=True)["results"]
 
+    done = conn.execute("SELECT run_id, target FROM run WHERE status = 'done' AND target IN (SELECT value FROM json_each(?))",
+                        (json.dumps([lab for lab in labels.values() if lab]),)).fetchall()
+    runs = study_filter.select_runs(conn, [r for r, _ in done])
+    # La p-value d'une cible est le minimum de tous ses runs : un seul run écarté suffit à ne plus savoir d'où elle vient.
+    tainted = {target for run_id, target in done if run_id not in runs.kept}
+
     p_values: dict[str, float] = {}
     per_symbol: dict[str, dict] = {}
     for symbol in symbols:
@@ -113,6 +122,8 @@ def evaluate_campaign(conn: sqlite3.Connection, symbols: list[str], *, q: float 
         info = family.get(label) if label else None
         final = _final_run(conn, label) if label else None
         status = "ok" if (info and not info.get("untestable") and final) else ("absent" if not label else "non testable")
+        if status == "ok" and label in tainted:
+            status = "alignement douteux"
         p_values[symbol] = float(info["p_value"]) if status == "ok" else 1.0
         per_symbol[symbol] = {"symbol": symbol, "label": label, "status": status, "final": final, "info": info}
 
@@ -137,7 +148,7 @@ def evaluate_campaign(conn: sqlite3.Connection, symbols: list[str], *, q: float 
             "discovery": bool(significant and sharpe is not None and sharpe > 0),
             "best_run_p_value": info["best_run_p_value"] if info else None,
         })
-    return {"rows": rows, "m": len(symbols), "q": q, "cost_bps": cost_bps,
+    return {"rows": rows, "alignment_filter": runs.describe(), "m": len(symbols), "q": q, "cost_bps": cost_bps,
             "n_discoveries": sum(1 for r in rows if r["discovery"])}
 
 
@@ -146,7 +157,7 @@ def render_markdown(report: dict, title: str = "Campagne alpha") -> str:
     intro = (f"Famille alpha, m = {m} cibles ; Benjamini-Hochberg à q = {report['q']:g}, test de Diebold-Mariano "
              f"unilatéral contre la persistance de l'alpha sur le holdout ; Sharpe net de {report['cost_bps']:g} points "
              "de base par jambe (simulation couverte, paramètres par défaut, rien d'enregistré au registre d'essais).")
-    lines = [f"# {title}", "", intro, "",
+    lines = [f"# {title}", "", intro, "", *report["alignment_filter"], "",
              "| Valeur | Statut | Horizon | DM | p bilatéral | p famille | q (BH) | Sharpe net | Découverte |",
              "|---|---|---|---|---|---|---|---|---|"]
     def fmt(v, spec=".3f"):

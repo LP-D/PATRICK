@@ -19,12 +19,17 @@ from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
 from patrick.simulate import sizing_bandit as sb
 from patrick.tracking import db as trackdb
+from patrick.tracking import study_filter
 
 MIN_TEST, MIN_HOLDOUT = 300, 100
 
 
-def load_models(conn: sqlite3.Connection, store: DataStore, max_models: int | None):
+def load_models(conn: sqlite3.Connection, store: DataStore, max_models: int | None, notes: list[str]):
     champions = conn.execute("SELECT c.target, c.trial_id, c.run_id FROM champion c WHERE c.horizon = 1 ORDER BY c.target").fetchall()
+    runs = study_filter.select_runs(conn, [c[2] for c in champions], store.root)
+    notes += runs.describe()
+    print("\n".join(notes), flush=True)
+    champions = [c for c in champions if c[2] in runs.kept]
     for target, trial_id, run_id in champions[: max_models or None]:
         if "__alpha_" in target:
             continue
@@ -64,8 +69,8 @@ def main() -> int:
     db_path = trackdb.default_db_path()
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=60)
     store = DataStore()
-    results, t0 = [], time.time()
-    for k, data in enumerate(load_models(conn, store, args.max_models), 1):
+    results, notes, t0 = [], [], time.time()
+    for k, data in enumerate(load_models(conn, store, args.max_models, notes), 1):
         res = sb.compare_model(data)
         if res.get("ok"):
             res["asset_class"] = classify_asset_class(data.target)
@@ -73,7 +78,7 @@ def main() -> int:
         if k % 25 == 0:
             print(f"  {k} modèles rejoués ({time.time() - t0:.0f} s)", flush=True)
     conn.close()
-    lines = [f"# Banc de rejeu du dimensionnement appris ({len(results)} champions à 1 jour, coût {sb.COST_BPS:.0f} pb par unité de rotation)", ""]
+    lines = [f"# Banc de rejeu du dimensionnement appris ({len(results)} champions à 1 jour, coût {sb.COST_BPS:.0f} pb par unité de rotation)", "", *notes, ""]
     for candidate in ("bandit", "kelly_ridge"):
         lines += fmt(sb.summarize(results, candidate, ci_level=0.975)) + [""]          # 2 candidats : IC à 97,5 % (Bonferroni)
     lines.append("Par classe d'actifs (écart de Sharpe moyen contre le seuil 0,55) :")
