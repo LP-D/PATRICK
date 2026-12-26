@@ -11,10 +11,10 @@ import contextlib
 import datetime
 import hashlib
 import json
-import os
 import sqlite3
 import threading
 
+from patrick.core import model_files
 from patrick.tracking.prediction_archive import live_index_hint
 
 GENESIS = "0" * 64
@@ -53,16 +53,17 @@ def entry_hash(prev_hash: str, row: dict) -> str:
 
 def model_hash(artifact_path: str | None) -> str | None:
     """SHA-256 du fichier de modèle exporté (mis en mémoire par chemin, date et taille) ; `None` si le fichier est absent."""
-    if not artifact_path or not os.path.exists(artifact_path):
+    path = model_files.find_file(artifact_path)
+    if path is None:
         return None
-    st = os.stat(artifact_path)
-    key = (artifact_path, st.st_mtime_ns, st.st_size)
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
     with _lock:
         hit = _hash_cache.get(key)
     if hit:
         return hit
     h = hashlib.sha256()
-    with open(artifact_path, "rb") as fh:
+    with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     digest = h.hexdigest()

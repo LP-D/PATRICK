@@ -123,9 +123,9 @@ def risk_free(currency: str | None = None, loader=None) -> float | None:
     """Rendement à 10 ans de l'État de la devise (en fraction), ou None si la série ne répond pas."""
     source, symbol = RF_SERIES.get((currency or "USD").upper(), ("yfinance", "^TNX"))
     if loader is None:
-        from patrick.webapp import market_data
+        from patrick.data import symbol_history
 
         def loader(sym: str, src: str = source) -> dict:
-            return market_data.price_history(sym, src, "1y")
+            return symbol_history.price_history(sym, src, "1y")
     closes = [c for c in (loader(symbol).get("closes") or []) if c is not None]
     return closes[-1] / 100.0 if closes and -2 < closes[-1] < 25 else None

@@ -55,6 +55,7 @@ from patrick.config.targets import refuse_non_target
 from patrick.core import compute_cost
 from patrick.core.clock import utc_today
 from patrick.core.numeric import is_nan
+from patrick.core.run_log import run_logger
 from patrick.data import alignment
 from patrick.data import quality as quality_module
 from patrick.data.ingest import ensure_launchable_target, ingest, load_snapshot
@@ -124,6 +125,7 @@ from patrick.pipeline.dm_tests import (  # noqa: F401 -- réexport : engine.dm_b
     dm_brier,
     dm_logloss,
 )
+from patrick.pipeline.fold_selection import _select, _select_batch
 from patrick.pipeline.identity import (  # noqa: F401 -- réexport : engine._config_hash reste valable (B7)
     _ALPHA_FIELDS,
     _config_hash,
@@ -131,10 +133,7 @@ from patrick.pipeline.identity import (  # noqa: F401 -- réexport : engine._con
     _fracdiff_levels,
 )
 from patrick.pipeline.leaderboard import Leaderboard
-from patrick.selection import preselect, universe_reduction
-from patrick.selection._common import RANKING_VERSION
-from patrick.selection.registry import select_features
-from patrick.selection.shap_select import shap_order
+from patrick.selection import universe_reduction
 from patrick.selection.stability import feature_selection_stability
 from patrick.tracking import champions, phase_timing_log
 from patrick.tracking import db as trackdb
@@ -164,6 +163,7 @@ from patrick.validation.purge import purge_mask
 from patrick.validation.walkforward import build_fold_cuts, describe_folds
 
 logger = logging.getLogger(__name__)
+log = run_logger()
 
 
 _finite_features = finite_features
@@ -190,8 +190,8 @@ def _sanitize_lookback_windows(windows: list[int], min_allowed: int, label: str)
     kept = [w for w in windows if isinstance(w, int) and not isinstance(w, bool) and w >= min_allowed]
     dropped = [w for w in windows if w not in kept]
     if dropped:
-        print(f"  [WARN] {label}: invalid lookback window(s) {dropped} ignored "
-              f"(must be an integer >= {min_allowed}) — computed with {kept or 'no window'}.")
+        log.warning(f"  [WARN] {label}: invalid lookback window(s) {dropped} ignored "
+                    f"(must be an integer >= {min_allowed}) — computed with {kept or 'no window'}.")
     return kept
 
 
@@ -456,7 +456,7 @@ def _build_parametric_pool(raw: pd.DataFrame, config: RunConfig, fit_end_idx: in
             f"{col}_{PARTICLE_SUFFIX}" for col in raw.columns]:
         # Duel de fin de run : le filtre de chaque série vient du pool du run ; seuls les modèles de vol se calculent, par le même chemin
         # que d'ordinaire (cache SQLite, workers). Chaque série garde ses morceaux dans le même ordre : modèles de vol, puis filtre.
-        print(f"  [POOL] particle filter: {len(raw.columns)} series reused from this run's pool (same data, same cut)")
+        log.info(f"  [POOL] particle filter: {len(raw.columns)} series reused from this run's pool (same data, same cut)")
         if "vol_models" not in families:
             per_column: list[list[pd.DataFrame]] = [[] for _ in raw.columns]
         elif n_jobs > 1:
@@ -522,7 +522,7 @@ def _discover_formulas_on_rows(pool: pd.DataFrame, y: pd.Series, rows: np.ndarra
     complement in CPCV)."""
     y_tr = y.values[rows].astype(int)
     if len(y_tr) < 100:
-        print("  [INTERACTIONS] not enough training rows to discover formulas — step skipped.")
+        log.info("  [INTERACTIONS] not enough training rows to discover formulas — step skipped.")
         return []
 
     feature_cols = [c for c in pool.columns if c != target_col]
@@ -684,7 +684,7 @@ class _FoldPoolBuilder:
         pilot_pool = self._merge_base_and_parametric(pilot_cut)
         self.interaction_formulas = _discover_interaction_formulas(
             pilot_pool, self.config, self.target_col, pilot_cut)
-        print(f"  [INTERACTIONS] {len(self.interaction_formulas)} formulas discovered (pilot fold).")
+        log.info(f"  [INTERACTIONS] {len(self.interaction_formulas)} formulas discovered (pilot fold).")
         inter = _apply_interaction_formulas(pilot_pool, self.interaction_formulas)
         self._cache.put(pilot_cut, pd.concat([pilot_pool, inter], axis=1))
 
@@ -743,8 +743,8 @@ class _FoldUniverse:
         key = self._key(train_mask)
         if key not in self._logged:
             self._logged.add(key)
-            print(universe_reduction.summary_line(label, result, self.candidates.shape[1], len(feats),
-                                                  len(feature_pool), self.threshold))
+            log.info(universe_reduction.summary_line(label, result, self.candidates.shape[1], len(feats),
+                                                     len(feature_pool), self.threshold))
         return feats
 
     def prefix_mask(self, end_pos: int) -> np.ndarray:
@@ -909,9 +909,9 @@ class _FoldContext:
             # `None` returned without a word) showed this forces manually
             # instrumenting the code to understand an incomplete Optuna/SCAN
             # budget. Explicit warning now systematic.
-            print(f"  [WARN] fold {fold_idx + 1} excluded (h={horizon}d regime={regime}): "
-                  f"train={len(y_tr)} (min {cfg.validation.min_train_rows}), "
-                  f"test={len(y_te)} (min {cfg.validation.min_test_rows}).")
+            log.warning(f"  [WARN] fold {fold_idx + 1} excluded (h={horizon}d regime={regime}): "
+                        f"train={len(y_tr)} (min {cfg.validation.min_train_rows}), "
+                        f"test={len(y_te)} (min {cfg.validation.min_test_rows}).")
             return None
 
         feature_names = self.fold_features(fold_idx)
@@ -963,151 +963,6 @@ class _FoldContext:
                          value=_value_data(cfg, target_series, tr_mask, te_mask, horizon))
 
 
-def _pre(config: RunConfig) -> dict:
-    """`{"pre": ...}` des options de présélection (CO31, OP33), vide pour un run qui n'en utilise pas."""
-    options = preselect.options_of(config.selection)
-    return {"pre": options} if options else {}
-
-
-def _selector_config_hash(config: RunConfig, n_feat: int, seed: int) -> str:
-    """S2: only the selector parameters that actually reach `select_features`/
-    `shap_rank` -- method, the requested N, `shap_sample`, `pool_prefilter`,
-    seed. Deliberately excludes `sampler`/`algo`/model hyperparameters and
-    `selection.track_stability`: none of them are ever passed into
-    `_select()`, confirmed by direct reading of every call site -- including
-    one would make two selector configs that produce the SAME result look
-    different (needless cache misses); omitting one that mattered would make
-    two DIFFERENT results collide under the same key (silent corruption).
-
-    `ranking` (`selection._common.RANKING_VERSION`): the ranking rule itself
-    -- a change to it (e.g. the switch to a CPU-independent tie-break)
-    changes the result for identical inputs, so it must change the key."""
-    payload = json.dumps({
-        "method": config.selection.method, "n_feat": n_feat,
-        "shap_sample": config.selection.shap_sample,
-        "pool_prefilter": config.features.pool_prefilter, "seed": seed,
-        "ranking": RANKING_VERSION,
-        **({"shap_recent": True} if config.validation.method_version >= 2 else {}),
-        **_pre(config),
-    }, sort_keys=True)
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _xy_data_hash(X_tr: np.ndarray, y_tr: np.ndarray) -> str:
-    """The correctness guarantee of the selection cache key (see migration
-    0014): `target`/`horizon`/`snapshot_id` alone under-specify the actual
-    training data -- the same snapshot produces different (X_tr, y_tr) per
-    regime and per fold/CPCV-combo. Measured cost on a generously-sized
-    array (4000x1000, 32MB): ~40ms full SHA-256 vs ~10s for a real SHAP
-    computation of the same size (0.4%) -- negligible, no cheaper summary
-    hash needed."""
-    h = hashlib.sha256(np.ascontiguousarray(X_tr).tobytes())
-    h.update(np.ascontiguousarray(y_tr).tobytes())
-    return h.hexdigest()
-
-
-# Classement SHAP complet d'un jeu d'entraînement, par (empreinte de X et y, réglages du sélecteur sans N) : la sélection des N meilleures en
-# est exactement le début (`selection.shap_select.shap_order`), donc la grille de N d'un même pli ne refait plus N fois le modèle pilote.
-# Mémoire du processus seulement (le cache SQLite garde, lui, chaque sélection par N comme avant), bornée aux derniers jeux vus.
-_SHAP_ORDERS: dict[tuple[str, str], np.ndarray] = {}
-_SHAP_ORDERS_MAX = 256
-
-
-def _shap_order_key(config: RunConfig, seed: int, data_hash: str) -> tuple[str, str]:
-    return data_hash, _selector_config_hash(config, 0, seed)
-
-
-def _remember_shap_order(key: tuple[str, str], order: np.ndarray) -> None:
-    if key not in _SHAP_ORDERS and len(_SHAP_ORDERS) >= _SHAP_ORDERS_MAX:
-        _SHAP_ORDERS.pop(next(iter(_SHAP_ORDERS)))
-    _SHAP_ORDERS[key] = order
-
-
-def _shap_order_args(config: RunConfig, X_tr: np.ndarray, y_tr: np.ndarray, seed: int) -> tuple[tuple, dict]:
-    return ((X_tr, y_tr, config.features.pool_prefilter),
-            {"shap_sample": config.selection.shap_sample, "seed": seed, "recent": config.validation.method_version >= 2, **_pre(config)})
-
-
-_CONSTANT_NOTED: dict[str, None] = {}        # jeux d'entraînement déjà signalés (une ligne de journal par pli, pas par N)
-
-
-def _note_constants(config: RunConfig, X_tr: np.ndarray, data_hash: str) -> None:
-    if data_hash in _CONSTANT_NOTED:
-        return
-    _CONSTANT_NOTED[data_hash] = None
-    while len(_CONSTANT_NOTED) > _SHAP_ORDERS_MAX:
-        _CONSTANT_NOTED.pop(next(iter(_CONSTANT_NOTED)))
-    if note := preselect.constant_note(X_tr, None, config.selection.drop_constant):
-        print(note)
-
-
-def _select(conn, target: str, horizon: int, snapshot_id: str,
-            config: RunConfig, X_tr: np.ndarray, y_tr: np.ndarray, n_feat: int, seed: int) -> list[int]:
-    pause.checkpoint()
-    data_hash = _xy_data_hash(X_tr, y_tr)
-    selector_hash = _selector_config_hash(config, n_feat, seed)
-    cached = trackdb.get_cached_selection(conn, target, horizon, snapshot_id, data_hash, selector_hash)
-    if cached is not None:
-        return cached
-    _note_constants(config, X_tr, data_hash)
-    if config.selection.method == "shap":
-        key = _shap_order_key(config, seed, data_hash)
-        order = _SHAP_ORDERS.get(key)
-        if order is None:
-            args, kwargs = _shap_order_args(config, X_tr, y_tr, seed)
-            order = shap_order(*args, **kwargs)
-            _remember_shap_order(key, order)
-        cols = [int(c) for c in order[:n_feat]]
-    else:
-        cols = [int(c) for c in select_features(config.selection.method, X_tr, y_tr, n_feat,
-                                                 config.features.pool_prefilter, seed=seed,
-                                                 shap_sample=config.selection.shap_sample,
-                                                 shap_recent=config.validation.method_version >= 2, **_pre(config))]
-    trackdb.save_cached_selection(conn, target, horizon, snapshot_id, data_hash, selector_hash, cols)
-    return cols
-
-
-def _select_batch(conn, target: str, horizon: int, snapshot_id: str, config: RunConfig,
-                  items: list[tuple[np.ndarray, np.ndarray, int]], seed: int, jobs: int) -> list[list[int]]:
-    """Same result as `[_select(conn, ..., X, y, n, seed) for X, y, n in items]`,
-    with the cache misses computed by `jobs` worker processes (Sprint 2, exact):
-    lookups and writes stay in this process, in the order of `items`; a key
-    appearing twice is computed once. `jobs <= 1`: literally the loop above."""
-    if jobs <= 1:
-        return [_select(conn, target, horizon, snapshot_id, config, X, y, n, seed) for X, y, n in items]
-    keys = [(_xy_data_hash(X, y), _selector_config_hash(config, n, seed)) for X, y, n in items]
-    found: dict[tuple[str, str], list[int]] = {}
-    todo: list[int] = []
-    for i, key in enumerate(keys):
-        if key in found:
-            continue
-        cached = trackdb.get_cached_selection(conn, target, horizon, snapshot_id, key[0], key[1])
-        if cached is not None:
-            found[key] = cached
-        elif all(keys[j] != key for j in todo):
-            todo.append(i)
-            _note_constants(config, items[i][0], key[0])
-    if config.selection.method == "shap":
-        # Un classement complet par jeu d'entraînement distinct (et pas par N), calculé dans les processus ; chaque N en est le début.
-        order_keys = [_shap_order_key(config, seed, keys[i][0]) for i in todo]
-        missing = list(dict.fromkeys(k for k in order_keys if k not in _SHAP_ORDERS))
-        first_item = {k: todo[order_keys.index(k)] for k in missing}
-        tasks = [("shap_order", *_shap_order_args(config, items[first_item[k]][0], items[first_item[k]][1], seed)) for k in missing]
-        for k, order in zip(missing, parallel.run_ordered(tasks, jobs), strict=True):
-            _remember_shap_order(k, np.asarray(order))
-        computed = [[int(c) for c in _SHAP_ORDERS[k][:items[i][2]]] for i, k in zip(todo, order_keys, strict=True)]
-    else:
-        tasks = [("select_features", (config.selection.method, items[i][0], items[i][1], items[i][2],
-                                    config.features.pool_prefilter),
-                  {"seed": seed, "shap_sample": config.selection.shap_sample,
-                   "shap_recent": config.validation.method_version >= 2, **_pre(config)}) for i in todo]
-        computed = [[int(c) for c in cols] for cols in parallel.run_ordered(tasks, jobs)]
-    for i, cols in zip(todo, computed, strict=True):
-        trackdb.save_cached_selection(conn, target, horizon, snapshot_id, keys[i][0], keys[i][1], cols)
-        found[keys[i]] = cols
-    return [found[k] for k in keys]
-
-
 def _fit_eval(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: np.ndarray,
               sampler_name: str, algo: str, seed: int, calibration: bool = False,
               sample_weight: np.ndarray | None = None, ind_matrix: np.ndarray | None = None,
@@ -1139,11 +994,11 @@ def _report_calibration_skips(n_fits: int) -> None:
     calibration rows lacked a class of the model. Their scores are those of
     an uncalibrated model, not comparable to calibrated fits of the same run."""
     if _CALIBRATION_SKIPS:
-        print(f"[CALIBRATION] {_CALIBRATION_SKIPS} of {n_fits} scan fits ran UNCALIBRATED (a class of the model "
-              "was missing from the calibration rows): their scores are not comparable to the calibrated ones.")
+        log.info(f"[CALIBRATION] {_CALIBRATION_SKIPS} of {n_fits} scan fits ran UNCALIBRATED (a class of the model "
+                 "was missing from the calibration rows): their scores are not comparable to the calibrated ones.")
     if _CALIBRATION_PLATT_FALLBACKS:
-        print(f"[CALIBRATION] {_CALIBRATION_PLATT_FALLBACKS} of {n_fits} scan fits calibrated with Platt instead of isotonic "
-              "(too few calibration rows of a class, C44).")
+        log.info(f"[CALIBRATION] {_CALIBRATION_PLATT_FALLBACKS} of {n_fits} scan fits calibrated with Platt instead of isotonic "
+                 "(too few calibration rows of a class, C44).")
 
 
 def _keep_rows(_sampler_name: str, _seed: int, X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -1255,9 +1110,9 @@ def _fit_eval_full(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, y_te: n
             global _CALIBRATION_SKIPS
             _CALIBRATION_SKIPS += 1
             if _CALIBRATION_SKIPS == 1 or _CALIBRATION_SKIPS % 50 == 0:
-                print(f"  [WARN] calibration skipped for this fit (x{_CALIBRATION_SKIPS} so far): the "
-                      f"calibration rows lack class(es) {sorted(set(np.asarray(clf.classes_).tolist()) - set(np.asarray(y_cal).tolist()))} "
-                      "of the model -- uncalibrated probabilities used.")
+                log.warning(f"  [WARN] calibration skipped for this fit (x{_CALIBRATION_SKIPS} so far): the "
+                            f"calibration rows lack class(es) {sorted(set(np.asarray(clf.classes_).tolist()) - set(np.asarray(y_cal).tolist()))} "
+                            "of the model -- uncalibrated probabilities used.")
             clf = get_classifier(algo, seed=seed, **algo_overrides)
     if not calibrated:
         Xr, yr = resample(sampler_name, seed, X_tr, y_tr)
@@ -1360,8 +1215,8 @@ def _walk_forward_span(all_dates: pd.DatetimeIndex, holdout_months: int, min_tra
     n_wf = int((all_dates < holdout_start_date).sum())
     if n_wf < max(int(n * min_train_frac) + 1, 100):
         if warn:
-            print(f"  [WARN] history too short for a {holdout_months}-month holdout "
-                  f"on top of walk-forward training — holdout disabled for this run.")
+            log.warning(f"  [WARN] history too short for a {holdout_months}-month holdout "
+                        f"on top of walk-forward training — holdout disabled for this run.")
         return n
     return n_wf
 
@@ -1386,9 +1241,26 @@ def _apply_effective_holdout(raw: pd.DataFrame, config: RunConfig) -> None:
         return
     months = _effective_holdout_months(raw.index, config.objective.horizons, validation.holdout_months, validation.min_train_frac)
     if months != validation.holdout_months:
-        print(f"[HOLDOUT] {validation.holdout_months} -> {months} months: the longest horizon of this batch needs at least "
-              f"{MIN_BLOCKS} independent blocks on the holdout (ADR 0046).")
+        log.info(f"[HOLDOUT] {validation.holdout_months} -> {months} months: the longest horizon of this batch needs at least "
+                 f"{MIN_BLOCKS} independent blocks on the holdout (ADR 0046).")
         validation.holdout_months = months
+
+
+@dataclass
+class _HoldoutRows:
+    """Le holdout préparé pour un horizon et un régime : tout ce qui ne dépend pas de l'essai évalué."""
+    feature_pool: list[str]
+    pool: pd.DataFrame
+    target: pd.Series
+    returns: pd.Series
+    thresholds: object
+    start: pd.Timestamp
+    tr_mask: np.ndarray
+    te_mask: np.ndarray
+    y_tr: np.ndarray
+    y_te: np.ndarray
+    X_tr: np.ndarray
+    X_te: np.ndarray
 
 
 def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, target_col: str,
@@ -1407,18 +1279,34 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     `universe`: the reduction is decided on the pre-holdout bars, like
     every other training set.
 
-    The ONLY function that reads the holdout: every read is written to
-    `holdout_access` (migration 0038) with its `purpose` (one of
+    With `_holdout_diagnostic`, the ONLY function that reads the holdout:
+    every read is written to `holdout_access` (migration 0038) with its `purpose` (one of
     `trackdb.HOLDOUT_PURPOSES`) and the `run_id` it serves -- the holdout is
     otherwise protected by discipline only."""
+    horizon = int(best_cfg["horizon"])
+    rows = _holdout_rows(pool_builder, target_col, feature_pool, config, all_dates_full, n_wf, horizon, best_cfg["regime"], universe)
+    if rows is None:
+        return None
+    (met, y_pred, confidence, p_up, proba4), r_hat = _fit_holdout(*_holdout_task(conn, snapshot_id, target_col, config, rows, best_cfg, seed))
+    _note_holdout_access(conn, config, horizon, purpose, run_id, rows, all_dates_full)
+    idx = rows.target.index
+    # F08: the baselines predicted on the SAME holdout rows, so the final
+    # Diebold-Mariano test runs on data that never took part in a choice.
+    baseline_predictions = compute_baselines(
+        baseline_price_series(rows.pool, config, target_col), rows.target, idx, rows.tr_mask, rows.te_mask, rows.y_tr, rows.y_te, horizon,
+        rows.thresholds, rows.returns,
+        return_predictions=True)
+    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": rows.y_te, "p_up": p_up, "proba4": proba4,
+            "train_up_rate": float(np.isin(rows.y_tr, (2, 3)).mean()),
+            "test_dates": [str(d.date()) for d in idx[rows.te_mask]], "n_train": len(rows.y_tr), "n_test": len(rows.y_te), "y_value": r_hat,
+            "baseline_predictions": baseline_predictions}
+
+
+def _holdout_rows(pool_builder, target_col: str, feature_pool: list[str], config: RunConfig, all_dates_full: pd.DatetimeIndex, n_wf: int,
+                  horizon: int, regime: str, universe: _FoldUniverse | None) -> _HoldoutRows | None:
+    """Lignes d'entraînement (avant le holdout) et de holdout, mises à l'échelle ; None si l'un des deux est trop court."""
     if universe is not None:
         feature_pool = universe.features(feature_pool, universe.prefix_mask(n_wf), "holdout")
-    horizon = int(best_cfg["horizon"])
-    regime = best_cfg["regime"]
-    n_feat = int(best_cfg["N"])
-    sampler_name, algo = best_cfg["sampler"], best_cfg["algo"]
-    best_params = _parse_params(best_cfg.get("best_params"))
-
     pool = pool_builder.get(n_wf)
     target_series, reg_r, _thr = run_target(pool, config, target_col, horizon, n_wf)
     idx = target_series.index
@@ -1435,9 +1323,9 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     y_tr = target_series.values[tr_mask].astype(int)
     y_te = target_series.values[te_mask].astype(int)
     if len(y_tr) < config.validation.min_train_rows or len(y_te) < config.validation.min_test_rows:
-        print(f"  [WARN] holdout excluded (h={horizon}d regime={regime}): "
-              f"train={len(y_tr)} (min {config.validation.min_train_rows}), "
-              f"test={len(y_te)} (min {config.validation.min_test_rows}).")
+        log.warning(f"  [WARN] holdout excluded (h={horizon}d regime={regime}): "
+                    f"train={len(y_tr)} (min {config.validation.min_train_rows}), "
+                    f"test={len(y_te)} (min {config.validation.min_test_rows}).")
         return None
 
     X_pool_df = pool[feature_pool].reindex(idx)
@@ -1447,31 +1335,38 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
         sc.fit_transform(_finite_features(X_pool_df.values[tr_mask], f"{where} train")), where)
     X_te = _finite_scaled(
         sc.transform(_finite_features(X_pool_df.values[te_mask], f"{where} test")), where)
-    cols = _select(conn, target_col, horizon, snapshot_id, config, X_tr, y_tr, n_feat, seed)
-    value, extras = _value_data(config, target_series, tr_mask, te_mask, horizon), {}
-    options = fit_options(config, horizon, [feature_pool[c] for c in cols])      # celles de `config` : au duel, celles du champion lui-même
-    met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
-        X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed, extras=extras,
-        calibration=config.models.calibration, calibration_method=config.models.calibration_method,
-        calibration_min_class_rows=config.models.calibration_min_class_rows,
-        calibration_gap=horizon, value=value,
-        metric_digits=config.validation.metric_digits, return_proba=True, **{**options, **best_params})
+    return _HoldoutRows(feature_pool, pool, target_series, reg_r, _thr, holdout_start_date, tr_mask, te_mask, y_tr, y_te, X_tr, X_te)
+
+
+def _holdout_task(conn, snapshot_id: str, target_col: str, config: RunConfig, rows: _HoldoutRows, best_cfg: dict, seed: int) -> tuple[tuple, dict]:
+    """Arguments de `_fit_holdout` pour un essai. La sélection lit et écrit son cache SQLite : elle reste dans le processus du run."""
+    horizon, n_feat = int(best_cfg["horizon"]), int(best_cfg["N"])
+    cols = _select(conn, target_col, horizon, snapshot_id, config, rows.X_tr, rows.y_tr, n_feat, seed)
+    options = fit_options(config, horizon, [rows.feature_pool[c] for c in cols])      # celles de `config` : au duel, celles du champion lui-même
+    return ((rows.X_tr[:, cols], rows.y_tr, rows.X_te[:, cols], rows.y_te, best_cfg["sampler"], best_cfg["algo"], seed),
+            {"calibration": config.models.calibration, "calibration_method": config.models.calibration_method,
+             "calibration_min_class_rows": config.models.calibration_min_class_rows, "calibration_gap": horizon,
+             "value": _value_data(config, rows.target, rows.tr_mask, rows.te_mask, horizon),
+             "metric_digits": config.validation.metric_digits, "return_proba": True,
+             **options, **_parse_params(best_cfg.get("best_params"))})
+
+
+def _fit_holdout(args: tuple, kwargs: dict) -> tuple[tuple, np.ndarray | None]:
+    """Entraîne et mesure un essai sur le holdout : calcul pur, ici ou dans un autre processus. Renvoie `(sorties de _fit_eval_full, rendements
+    prévus d'un modèle de valeur exacte)`."""
+    extras: dict = {}
+    out = _fit_eval_full(*args, extras=extras, **kwargs)
+    value = kwargs["value"]
     if value is not None:
-        met.update(value_lib.holdout_crps(value.r_te, extras["r_hat"], extras["residuals"], value.r_tr))
+        out[0].update(value_lib.holdout_crps(value.r_te, extras["r_hat"], extras["residuals"], value.r_tr))
+    return out, extras.get("r_hat")
+
+
+def _note_holdout_access(conn, config: RunConfig, horizon: int, purpose: str, run_id: str | None, rows: _HoldoutRows,
+                         all_dates_full: pd.DatetimeIndex) -> None:
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
-        holdout_start=str(holdout_start_date.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(y_te))
-    test_dates = [str(d.date()) for d in idx[te_mask]]
-    # F08: the baselines predicted on the SAME holdout rows, so the final
-    # Diebold-Mariano test runs on data that never took part in a choice.
-    baseline_predictions = compute_baselines(
-        baseline_price_series(pool, config, target_col), target_series, idx, tr_mask, te_mask, y_tr, y_te, horizon,
-        _thr, reg_r,
-        return_predictions=True)
-    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": y_te, "p_up": p_up, "proba4": proba4,
-            "train_up_rate": float(np.isin(y_tr, (2, 3)).mean()),
-            "test_dates": test_dates, "n_train": len(y_tr), "n_test": len(y_te), "y_value": extras.get("r_hat"),
-            "baseline_predictions": baseline_predictions}
+        holdout_start=str(rows.start.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(rows.y_te))
 
 
 def _names_of(fd: FoldData, feature_pool: list[str], cols) -> list[str]:
@@ -1527,8 +1422,8 @@ def _evaluate_diebold_mariano(conn, snapshot_id: str, ctx: _FoldContext, best_cf
                                   sampler_name, algo, seed,
                                   calibration=ctx.config.models.calibration, value=fd.value,
                                   **{**fit_options(ctx.config, horizon, _names_of(fd, ctx.feature_pool, cols)), **best_params})
-        print("  [WARN] Diebold-Mariano on the last walk-forward fold (no holdout evaluation): "
-              "selection-biased, excluded from the cross-target BH family.")
+        log.warning("  [WARN] Diebold-Mariano on the last walk-forward fold (no holdout evaluation): "
+                    "selection-biased, excluded from the cross-target BH family.")
         dms = _dm_against_baselines(fd.y_te, y_pred, fd.baseline_predictions, class_name, horizon, loss)
 
     if dms["class_specific"] is None and dms["common"] is None:
@@ -1639,8 +1534,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
         group_of_date[start:end + 1] = gi
     group_of_date = pd.Series(group_of_date, index=all_dates)
 
-    print(f"[CPCV] N={n_groups} groups, k={k_test} -> {len(combos)} combinations, "
-          f"{len(paths)} reconstructed backtest paths.")
+    log.info(f"[CPCV] N={n_groups} groups, k={k_test} -> {len(combos)} combinations, "
+             f"{len(paths)} reconstructed backtest paths.")
 
     param_pool = build_parametric_pool(raw, config, fit_end_idx=None, conn=conn, snapshot_id=snapshot_id)
     full_pool = pd.concat([base_pool, param_pool], axis=1)
@@ -1659,8 +1554,8 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
         interaction_formulas = _discover_formulas_on_rows(full_pool, pilot_y, np.ones(len(pilot_y), dtype=bool),
                                                           config, target_col)
         all_formulas = list(dict.fromkeys(f for fs in (*combo_formulas.values(), interaction_formulas) for f in fs))
-        print(f"  [INTERACTIONS] {len(all_formulas)} distinct formulas over {len(combos)} combinations "
-              f"(discovered per combination, training bars only).")
+        log.info(f"  [INTERACTIONS] {len(all_formulas)} distinct formulas over {len(combos)} combinations "
+                 f"(discovered per combination, training bars only).")
         full_pool = pd.concat([full_pool, _apply_interaction_formulas(full_pool, all_formulas)], axis=1)
 
     feature_pool = [c for c in full_pool.columns if c != target_col]
@@ -1712,9 +1607,9 @@ def _run_cpcv_scan(raw: pd.DataFrame, config: RunConfig, base_pool: pd.DataFrame
                 y_tr, y_te = y_all[tr_mask], y_all[te_mask]
                 if (len(y_tr) < config.validation.min_train_rows
                         or len(y_te) < config.validation.min_test_rows):
-                    print(f"  [WARN] CPCV combo {combo} excluded (h={horizon}d regime={regime}): "
-                          f"train={len(y_tr)} (min {config.validation.min_train_rows}), "
-                          f"test={len(y_te)} (min {config.validation.min_test_rows}).")
+                    log.warning(f"  [WARN] CPCV combo {combo} excluded (h={horizon}d regime={regime}): "
+                                f"train={len(y_tr)} (min {config.validation.min_train_rows}), "
+                                f"test={len(y_te)} (min {config.validation.min_test_rows}).")
                     return None
 
                 where = f"CPCV combo {combo} (h={horizon}d regime={regime})"
@@ -1912,8 +1807,8 @@ def _align_raw(raw: pd.DataFrame, config: RunConfig, resumed: bool) -> pd.DataFr
     spec = obj.alignment
     if spec.version and (spec.column_lags or spec.dropped or spec.drop_future):
         n_future = int((raw.index > pd.Timestamp(utc_today())).sum()) if spec.drop_future else 0
-        print(f"[ALIGNMENT] {len(spec.column_lags)} series delayed, {len(spec.dropped)} dropped, {n_future} future-dated "
-              f"row(s) removed (look-ahead guard, target {obj.target_symbol}).")
+        log.info(f"[ALIGNMENT] {len(spec.column_lags)} series delayed, {len(spec.dropped)} dropped, {n_future} future-dated "
+                 f"row(s) removed (look-ahead guard, target {obj.target_symbol}).")
     return alignment.apply_spec(raw, spec)
 
 
@@ -1963,14 +1858,14 @@ def _prepare_walkforward(st: _RunState, t_pool_start: float) -> None:
     fold_cuts = build_fold_cuts(all_dates, config.validation.n_wf_folds, config.validation.min_train_frac)
     describe_folds(all_dates, fold_cuts)
     if st.has_holdout:
-        print(f"[HOLDOUT] {len(st.all_dates_full) - st.n_wf} rows reserved "
-              f"({st.all_dates_full[st.n_wf].date()} -> {st.all_dates_full[-1].date()}), "
-              "never seen by selection/tuning.")
+        log.info(f"[HOLDOUT] {len(st.all_dates_full) - st.n_wf} rows reserved "
+                 f"({st.all_dates_full[st.n_wf].date()} -> {st.all_dates_full[-1].date()}), "
+                 "never seen by selection/tuning.")
     st.pool_builder = _FoldPoolBuilder(st.raw, config, st.target_col, st.base_pool, fold_cuts,
                                        conn=st.conn, snapshot_id=st.snapshot_id)
     st.feature_pool = [c for c in st.pool_builder.get(fold_cuts[0]).columns if c != st.target_col]
     st.record_phase_all_runs("pool_construction", t_pool_start, time.time())
-    print(f"[FEATURES] full pool (fold 1, base+parametric+interactions): {len(st.feature_pool)} columns")
+    log.info(f"[FEATURES] full pool (fold 1, base+parametric+interactions): {len(st.feature_pool)} columns")
     st.ctx = _FoldContext(st.pool_builder, st.target_col, st.feature_pool, config, all_dates, fold_cuts,
                           universe=st.universe, holdout_follows=st.has_holdout)
     if config.selection.screening_mode == "total_window":
@@ -2005,7 +1900,7 @@ def _scan_checkpoint_for(config: RunConfig, snapshot_id: str, config_hash: str, 
             "features_code": pool_cache.FEATURE_CODE_HASH}, read=resumed)
         ckpt.purge_old()
     except OSError as exc:
-        print(f"  [WARN] points de reprise du scan indisponibles : {exc}")
+        log.warning(f"  [WARN] points de reprise du scan indisponibles : {exc}")
         return None
     return ckpt
 
@@ -2203,8 +2098,8 @@ def _select_screening_finalists(st: _RunState, horizon: int, regime: str, run_id
         key: trial_id for key, trial_id in st.trial_ids.items()
         if not (key[0] == horizon and key[1] == regime and key[2:] not in selected)
     }
-    print(f"  [SCREENING] h={horizon}d {regime}: {len(selected)}/{len(all_candidates)} finalistes "
-          f"pour les folds suivants.")
+    log.info(f"  [SCREENING] h={horizon}d {regime}: {len(selected)}/{len(all_candidates)} finalistes "
+             f"pour les folds suivants.")
 
 
 def _select_total_window_finalists(st: _RunState, horizon: int, regime: str, run_id: str) -> None:
@@ -2212,8 +2107,8 @@ def _select_total_window_finalists(st: _RunState, horizon: int, regime: str, run
     window go on to the walk-forward folds (and Optuna); the whole grid's scores stay recorded."""
     rows = st.screen_rows.get((horizon, regime), [])
     if not rows:
-        print(f"  [WARN] total-window screening impossible for h={horizon}d {regime} (window too short): "
-              "every candidate goes through the walk-forward folds.")
+        log.warning(f"  [WARN] total-window screening impossible for h={horizon}d {regime} (window too short): "
+                    "every candidate goes through the walk-forward folds.")
         return
     n_finalists = st.config.selection.screening_finalists_per_group
     group_board = Leaderboard()
@@ -2240,8 +2135,8 @@ def _select_total_window_finalists(st: _RunState, horizon: int, regime: str, run
         key: trial_id for key, trial_id in st.trial_ids.items()
         if not (key[0] == horizon and key[1] == regime and key[2:] not in selected)
     }
-    print(f"  [SCREENING] h={horizon}d {regime}: {len(all_candidates)} candidats classés sur la fenêtre totale, "
-          f"{len(selected)} finaliste(s) pour le walk-forward.")
+    log.info(f"  [SCREENING] h={horizon}d {regime}: {len(all_candidates)} candidats classés sur la fenêtre totale, "
+             f"{len(selected)} finaliste(s) pour le walk-forward.")
 
 
 def _scan_walkforward(st: _RunState) -> None:
@@ -2254,8 +2149,8 @@ def _scan_walkforward(st: _RunState) -> None:
             for regime in config.objective.regimes:
                 _scan_walkforward_fold(st, horizon, run_id, 0, regime, None, screen=True)
                 _select_total_window_finalists(st, horizon, regime, run_id)
-            print(f"  h={horizon:2d}d screening: {st.n_scan_evals} cumulative rows "
-                  f"[{time.time()-st.t0:.0f}s]")
+            log.info(f"  h={horizon:2d}d screening: {st.n_scan_evals} cumulative rows "
+                     f"[{time.time()-st.t0:.0f}s]")
         for k in range(config.validation.n_wf_folds):
             for regime in config.objective.regimes:
                 if total_window:
@@ -2266,8 +2161,8 @@ def _scan_walkforward(st: _RunState) -> None:
                 _scan_walkforward_fold(st, horizon, run_id, k, regime, candidate_filter)
                 if config.selection.screening_mode == "staged" and k == 0:
                     _select_screening_finalists(st, horizon, regime, run_id)
-            print(f"  h={horizon:2d}d fold{k+1}: {st.n_scan_evals} cumulative rows "
-                  f"[{time.time()-st.t0:.0f}s]")
+            log.info(f"  h={horizon:2d}d fold{k+1}: {st.n_scan_evals} cumulative rows "
+                     f"[{time.time()-st.t0:.0f}s]")
             _observe_early_stop(st, horizon, k)
         trackdb.record_phase_timing(st.conn, run_id, "scan", t_scan_start, time.time())
 
@@ -2313,8 +2208,11 @@ def _track_stability(st: _RunState) -> None:
         trackdb.save_feature_stability(st.conn, st.run_ids[horizon], stability["mean_jaccard"],
                                        stability["n_folds"], stability["selection_freq"], pairwise=stability.get("pairwise_matrix"))
         if stability["warning"]:
-            print(f"  [STABILITY] h={horizon}d: {stability['warning']}")
+            log.info(f"  [STABILITY] h={horizon}d: {stability['warning']}")
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "stability", t_start, time.time())
+
+
+DIAGNOSTIC_BATCH = 8          # essais envoyés d'un coup, par processus
 
 
 def _holdout_diagnostic(st: _RunState) -> None:
@@ -2323,17 +2221,26 @@ def _holdout_diagnostic(st: _RunState) -> None:
     rank correlation after the fact, never influencing the choice."""
     if not (st.is_walkforward and st.has_holdout and st.trial_ids):
         return
-    print(f"[HOLDOUT DIAGNOSTIC] evaluating {len(st.trial_ids)} trials on the holdout "
-          "(read-only, chooses nothing)...")
+    log.info(f"[HOLDOUT DIAGNOSTIC] evaluating {len(st.trial_ids)} trials on the holdout "
+             "(read-only, chooses nothing)...")
     t_start = time.time()
+    groups: dict[tuple[int, str], list[tuple[dict, int]]] = {}
     for (h, regime, n_feat, sampler_name, algo), tid in st.trial_ids.items():
-        diag_cfg = {"horizon": h, "regime": regime, "N": n_feat, "sampler": sampler_name, "algo": algo,
-                    "best_params": {}}
-        diag_eval = _evaluate_holdout(st.conn, st.snapshot_id, st.pool_builder, st.target_col, st.feature_pool,
-                                      st.config, st.all_dates_full, st.n_wf, diag_cfg, st.seed,
-                                      universe=st.universe, purpose="diagnostic", run_id=st.run_ids[h])
-        if diag_eval is not None:
-            trackholdout.write_holdout_diagnostic(st.conn, tid, diag_eval["metrics"])
+        groups.setdefault((h, regime), []).append(
+            ({"horizon": h, "regime": regime, "N": n_feat, "sampler": sampler_name, "algo": algo, "best_params": {}}, tid))
+    for (h, regime), trials in groups.items():
+        # Mêmes lignes et même mise à l'échelle pour tous les essais d'un horizon et d'un régime : préparées une fois, plus une fois par essai.
+        rows = _holdout_rows(st.pool_builder, st.target_col, st.feature_pool, st.config, st.all_dates_full, st.n_wf, h, regime, st.universe)
+        if rows is None:
+            continue
+        jobs = parallel.resolve_jobs(len(trials), int(rows.X_tr.nbytes + rows.X_te.nbytes))
+        step = DIAGNOSTIC_BATCH * jobs if jobs > 1 else 1
+        for at in range(0, len(trials), step):                 # par paquets : la mémoire tenue ne dépend pas de la taille de la grille
+            batch = trials[at:at + step]
+            tasks = [(_fit_holdout, _holdout_task(st.conn, st.snapshot_id, st.target_col, st.config, rows, cfg, st.seed), {}) for cfg, _tid in batch]
+            for (_cfg, tid), (out, _r_hat) in zip(batch, parallel.run_ordered(tasks, jobs), strict=True):
+                _note_holdout_access(st.conn, st.config, h, "diagnostic", st.run_ids[h], rows, st.all_dates_full)
+                trackholdout.write_holdout_diagnostic(st.conn, tid, out[0])
     st.record_phase_all_runs("holdout_diagnostic", t_start, time.time())
 
 
@@ -2368,7 +2275,7 @@ def _placebo_lag(st: _RunState, final_best: dict, holdout_eval: dict | None) -> 
         real_auc, lag_auc = holdout_eval["metrics"].get("AUC_ovr_4cls"), lagged["metrics"].get("AUC_ovr_4cls")
         note = {"same_day": "le signal repose sur l'information du JOUR MÊME (souvent un décalage de date : à vérifier)",
                 "stable": "le signal ne dépend pas du dernier jour", None: "non concluant"}[verdict]
-        print(f"[PLACEBO] holdout, variables retardées d'un jour : AUC {real_auc} -> {lag_auc} ; {note}.")
+        log.info(f"[PLACEBO] holdout, variables retardées d'un jour : AUC {real_auc} -> {lag_auc} ; {note}.")
         return {"real": holdout_eval["metrics"], "lag1": lagged["metrics"], "verdict": verdict}
     except Exception:  # noqa: BLE001 -- diagnostic : il ne doit jamais empêcher un run de se terminer
         traceback.print_exc()
@@ -2448,7 +2355,7 @@ def _tune_one(st: _RunState, cfg: dict, optuna_storage_path: str) -> None:
             **kwargs, registry=trackdb.TrialRecorder(st.conn, config.objective.run_label(), horizon,
                                                      run_id=st.run_ids[horizon], detail=kwargs["study_name"]))
     except InnerCVInfeasible as exc:
-        print(f"  [WARN] h={horizon}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: Optuna skipped -- {exc}")
+        log.warning(f"  [WARN] h={horizon}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: Optuna skipped -- {exc}")
         return
     _tune_finish(st, cfg, best_params, best_cv, t_tune_start)
 
@@ -2460,10 +2367,10 @@ def _tune_finish(st: _RunState, cfg: dict, best_params: dict, best_cv: float, t_
     sampler_name, algo = cfg["sampler"], cfg["algo"]
     run_id = st.run_ids[horizon]
     best_params = _model_params(config, algo, best_params)
-    print(f"  h={horizon}d {regime} N={n_feat} {sampler_name} {algo}: "
-          f"cv_{_criterion(config)}={best_cv:.4f} params={best_params}")
+    log.info(f"  h={horizon}d {regime} N={n_feat} {sampler_name} {algo}: "
+             f"cv_{_criterion(config)}={best_cv:.4f} params={best_params}")
     if note := bounds_note(algo, best_params, config.tuning.optuna_bounds):       # CO32
-        print(note)
+        log.info(note)
 
     tuned_key = (horizon, regime, n_feat, sampler_name, algo, json.dumps(best_params, sort_keys=True))
     st.tuned_trial_ids[tuned_key] = trackdb.create_trial(
@@ -2504,9 +2411,9 @@ def _tune(st: _RunState) -> None:
     if not (st.is_walkforward and config.tuning.enabled and len(st.board.rows)):
         return
     top_configs = _tuning_candidates(st)
-    print(f"\n[OPTUNA] tuning the {len(top_configs)} best configs "
-          f"({config.tuning.n_trials} trials, CV={config.tuning.cv_splits}, "
-          f"per_horizon={config.tuning.optuna_select_top_k_per_horizon})...")
+    log.info(f"\n[OPTUNA] tuning the {len(top_configs)} best configs "
+             f"({config.tuning.n_trials} trials, CV={config.tuning.cv_splits}, "
+             f"per_horizon={config.tuning.optuna_select_top_k_per_horizon})...")
     os.makedirs(config.output.dir, exist_ok=True)
     optuna_storage_path = os.path.join(config.output.dir, "optuna.db")
     jobs = tuning_jobs(len(top_configs))
@@ -2525,7 +2432,7 @@ def _tune_parallel(st: _RunState, top_configs: list[dict], optuna_storage_path: 
     t_start = time.time()
     prepared = [(cfg, _tune_inputs(st, cfg, optuna_storage_path)) for cfg in top_configs]
     todo = [(cfg, kw) for cfg, kw in prepared if kw is not None]
-    print(f"[OPTUNA] {len(todo)} études en parallèle ({jobs} processus)")
+    log.info(f"[OPTUNA] {len(todo)} études en parallèle ({jobs} processus)")
     db_path = st.conn.execute("PRAGMA database_list").fetchone()[2]      # la base du run (`db_path` de run_pipeline)
     tasks = [(tune_config_task, (), {**kw, "recorder": (db_path, config.objective.run_label(), int(cfg["horizon"]),
                                                        st.run_ids[int(cfg["horizon"])], kw["study_name"])})
@@ -2534,8 +2441,8 @@ def _tune_parallel(st: _RunState, top_configs: list[dict], optuna_storage_path: 
     results = parallel.run_ordered(tasks, jobs)
     for (cfg, _kw), result in zip(todo, results, strict=True):
         if result[0] == "infeasible":
-            print(f"  [WARN] h={int(cfg['horizon'])}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: "
-                  f"Optuna skipped -- {result[1]}")
+            log.warning(f"  [WARN] h={int(cfg['horizon'])}d {cfg['regime']} N={int(cfg['N'])} {cfg['sampler']} {cfg['algo']}: "
+                        f"Optuna skipped -- {result[1]}")
             continue
         _tune_finish(st, cfg, result[1], result[2], t_start)
 
@@ -2554,8 +2461,8 @@ def _export_tables(st: _RunState) -> pd.DataFrame:
         os.makedirs(config.output.dir, exist_ok=True)
         tuned_path = os.path.join(config.output.dir, f"{config.name}_tuned.csv")
         tuned_df.to_csv(tuned_path, index=False)
-        print(f"[EXPORT] {tuned_path}")
-    print(f"[EXPORT] {csv_path}")
+        log.info(f"[EXPORT] {tuned_path}")
+    log.info(f"[EXPORT] {csv_path}")
     st.record_phase_all_runs("export", t_start, time.time())
 
     for (run_id, baseline_name), fold_dicts in st.baseline_accum.items():
@@ -2633,6 +2540,13 @@ def _full_history_pool(st: _RunState) -> tuple[pd.DataFrame, list[str]]:
     return full_pool, formulas
 
 
+def _export_one(args: tuple, kwargs: dict) -> tuple[str, dict[str, dict], float, float]:
+    """Modèle final d'un horizon, ici ou dans un autre processus : `(fichier, références de dérive à écrire, début, fin)`."""
+    t_start, references = time.time(), {}
+    path = export_best_model(*args, **kwargs, drift_out=references)
+    return path, references, t_start, time.time()
+
+
 def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tuple[dict[int, str], dict[int, int]]:
     """One exported model per horizon with a winner (joblib + meta + drift
     reference), its trial marked `is_best`. Returns (model_paths,
@@ -2648,16 +2562,19 @@ def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tup
                           **st.universe.decision(whole_history).to_dict()}
     model_paths: dict[int, str] = {}
     trial_id_by_horizon: dict[int, int] = {}
-    for horizon, best_h in final_best_by_horizon.items():
-        t_start = time.time()
-        st.drift_reference_before[horizon] = trackdb.get_drift_references(
-            st.conn, st.config.objective.target_symbol, horizon)
-        h_model_path = export_best_model(full_pool, st.target_col, export_features, st.config, best_h,
-                                         st.config.output.dir, seed=st.seed,
-                                         interaction_formulas=interaction_formulas,
-                                         conn=st.conn, symbol=st.config.objective.target_symbol,
-                                         universe_reduction=reduction_info, run_id=st.run_ids[horizon])
-        trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, time.time())
+    symbol = st.config.objective.target_symbol
+    tasks = [(_export_one, ((full_pool, st.target_col, export_features, st.config, best_h, st.config.output.dir),
+                            {"seed": st.seed, "interaction_formulas": interaction_formulas,
+                             "universe_reduction": reduction_info, "run_id": st.run_ids[horizon]}), {})
+             for horizon, best_h in final_best_by_horizon.items()]
+    jobs = parallel.resolve_jobs(len(tasks), int(full_pool.memory_usage(index=False).sum()))
+    # Un horizon par processus ; la base n'est écrite que d'ici, dans l'ordre des horizons.
+    exported = parallel.run_ordered(tasks, jobs)
+    for (horizon, best_h), (h_model_path, references, t_start, t_end) in zip(final_best_by_horizon.items(), exported, strict=True):
+        st.drift_reference_before[horizon] = trackdb.get_drift_references(st.conn, symbol, horizon)
+        for feature, reference in references.items():
+            trackdb.save_drift_reference(st.conn, symbol, horizon, feature, reference)
+        trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, t_end)
         model_paths[horizon] = h_model_path
 
         h_best_key = (int(best_h["horizon"]), best_h["regime"], int(best_h["N"]), best_h["sampler"], best_h["algo"])
@@ -2731,13 +2648,13 @@ def _final_dm_brier(st: _RunState, final_best: dict, holdout_eval: dict | None) 
         result = dm_brier(holdout_eval["y_true"], holdout_eval.get("p_up"), holdout_eval.get("train_up_rate"), horizon)
         if result is not None:
             trackdb.save_dm_brier(st.conn, st.run_ids[horizon], result)
-            print(f"  [DM-BRIER] h={horizon}d : Brier {result['brier_model']:.4f} contre {result['brier_baseline']:.4f} "
-                  f"(taux de hausse de l'entraînement), p = {result['p_value']}")
+            log.info(f"  [DM-BRIER] h={horizon}d : Brier {result['brier_model']:.4f} contre {result['brier_baseline']:.4f} "
+                     f"(taux de hausse de l'entraînement), p = {result['p_value']}")
         result = dm_logloss(holdout_eval["y_true"], holdout_eval.get("p_up"), holdout_eval.get("train_up_rate"), horizon)
         if result is not None:
             trackdb.save_dm_logloss(st.conn, st.run_ids[horizon], result)
-            print(f"  [DM-LOGLOSS] h={horizon}d : log-loss {result['logloss_model']:.4f} contre {result['logloss_baseline']:.4f}, "
-                  f"p = {result['p_value']}")
+            log.info(f"  [DM-LOGLOSS] h={horizon}d : log-loss {result['logloss_model']:.4f} contre {result['logloss_baseline']:.4f}, "
+                     f"p = {result['p_value']}")
     except Exception:  # noqa: BLE001 -- diagnostic : il ne doit jamais empêcher un run de se terminer
         traceback.print_exc()
 
@@ -2751,7 +2668,7 @@ def _finish_runs(st: _RunState) -> None:
             # mensuelles à 1 jour, presque toujours sans variation) se terminaient « done » sans un mot ; ils sont maintenant en échec, avec la raison.
             reason = (f"aucune configuration évaluable à h={horizon} : tous les plis ont été exclus (lignes d'entraînement ou de test "
                       "insuffisantes ; série presque toujours inchangée à cet horizon ?)")
-            print(f"  [WARN] {reason}")
+            log.warning(f"  [WARN] {reason}")
             trackdb.finish_run(st.conn, run_id, status="failed", n_trials=0, error=reason)
         else:
             trackdb.finish_run(st.conn, run_id, status="done", n_trials=st.n_trials_per_run[run_id])
@@ -2762,7 +2679,7 @@ def _finish_runs(st: _RunState) -> None:
     for run_id in st.run_ids.values():
         breakdown = trackhistory.phase_breakdown_for_run(st.conn, run_id)
         timing_log_path = phase_timing_log.write_phase_timing_log(st.config.output.dir, run_id, breakdown)
-        print(f"[EXPORT] phase timing log -> {timing_log_path}")
+        log.info(f"[EXPORT] phase timing log -> {timing_log_path}")
 
 
 def _model_params(config: RunConfig, algo: str, tuned: dict | None = None) -> dict:
@@ -2866,9 +2783,9 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         st.record_phase_all_runs("ingestion", t_ingest_start, t_ingest_end)
 
         t_pool_start = time.time()
-        print("[FEATURES] building the base pool (causal, shared by all folds)...")
+        log.info("[FEATURES] building the base pool (causal, shared by all folds)...")
         st.base_pool = build_base_feature_pool(raw, config, st.target_col)
-        print(f"[FEATURES] base pool: {st.base_pool.shape[1]} columns ({time.time()-t0:.1f}s)")
+        log.info(f"[FEATURES] base pool: {st.base_pool.shape[1]} columns ({time.time()-t0:.1f}s)")
         assert (st.base_pool.index == st.all_dates_full).all(), "feature construction must not change the date index"
 
         if st.is_walkforward:
@@ -2878,13 +2795,13 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
             _scan_cpcv(st)
 
         n_scan_fits = st.n_scan_evals or len(st.board.rows)  # CPCV does not count fits one by one
-        print(f"\n[SCAN] {n_scan_fits} evaluations in {(time.time()-t0)/60:.1f}min")
+        log.info(f"\n[SCAN] {n_scan_fits} evaluations in {(time.time()-t0)/60:.1f}min")
         _report_calibration_skips(n_scan_fits)
         crit = st.board.usable_metric(_criterion(config))
         best = st.board.best(metric=crit, one_se=config.selection.one_se_rule)
         if best:
-            print(f"[BEST before Optuna] h={best['horizon']}d {best['regime']} N={best['N']} "
-                  f"{best['sampler']} {best['algo']} -> {crit}={best[crit]} F1_dir={best.get('F1_dir')}")
+            log.info(f"[BEST before Optuna] h={best['horizon']}d {best['regime']} N={best['N']} "
+                     f"{best['sampler']} {best['algo']} -> {crit}={best[crit]} F1_dir={best.get('F1_dir')}")
 
         _track_stability(st)
         _holdout_diagnostic(st)
@@ -2917,8 +2834,8 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
             # I40 : le même compteur en paris distincts, mesuré avant l'archivage des prédictions du scan (fin de job)
             effective_trials = trackstats.effective_cumulative_trials(conn, target, final_horizon, run_ids[final_horizon])
             if effective_trials["ratio"] is not None:
-                print(f"[ESSAIS] {cumulative_trials} essais cumulés ≈ {effective_trials['effective']} paris distincts "
-                      f"(les {effective_trials['run_trials']} essais du scan en valent ≈ {effective_trials['li_ji']:.1f} indépendants)")
+                log.info(f"[ESSAIS] {cumulative_trials} essais cumulés ≈ {effective_trials['effective']} paris distincts "
+                         f"(les {effective_trials['run_trials']} essais du scan en valent ≈ {effective_trials['li_ji']:.1f} indépendants)")
             pbo_fn = trackstats.pbo_for_target if st.is_walkforward else trackstats.pbo_for_target_cpcv
             pbo_result = pbo_fn(conn, target, final_horizon, final_best["regime"])
             if st.is_walkforward:
@@ -2927,10 +2844,10 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
 
         _finish_runs(st)
         if st.ctx is not None:                             # A3 / A30 : ce que les caches bornés du run ont servi
-            print(f"[CACHES] plis préparés {st.ctx._prepared.stats()} ; pools par coupure {st.ctx.pool_builder._cache.stats()}")
+            log.info(f"[CACHES] plis préparés {st.ctx._prepared.stats()} ; pools par coupure {st.ctx.pool_builder._cache.stats()}")
         if st.scan_checkpoint is not None:                 # A14 : run terminé, ses points de reprise ne servent plus
             if st.scan_checkpoint.hits:
-                print(f"[REPRISE] {st.scan_checkpoint.hits} ajustement(s) du scan repris du lancement interrompu.")
+                log.info(f"[REPRISE] {st.scan_checkpoint.hits} ajustement(s) du scan repris du lancement interrompu.")
             st.scan_checkpoint.clear()
         # KPI summary of this launch (per algorithm, per number of features,
         # ranking, best per horizon): printed in the worker log, returned for
@@ -2938,7 +2855,7 @@ def run_pipeline(config: RunConfig, store: DataStore | None = None,
         kpi_summary_result = None
         try:
             kpi_summary_result = trackkpi.summarize(conn, list(run_ids.values()))
-            print("\n" + trackkpi.format_text(kpi_summary_result) + "\n")
+            log.info("\n" + trackkpi.format_text(kpi_summary_result) + "\n")
         except Exception:  # noqa: BLE001 -- reporting only: a failed summary must never fail a finished run
             traceback.print_exc()
         # Champion / challenger (option A): once the runs are finished, each

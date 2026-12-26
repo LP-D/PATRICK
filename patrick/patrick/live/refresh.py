@@ -53,7 +53,7 @@ import numpy as np
 
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
-from patrick.core import paths, settings
+from patrick.core import model_files, paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
 from patrick.data.freshness import ShortHistoryError, StaleTargetError
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
@@ -123,10 +123,9 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
     (l'audit de la DB de production a trouvé des lignes `trial.artifact_path`
     non NULL pointant vers des fichiers déjà supprimés/déplacés).
 
-    Chemins relatifs résolus contre `base_dir` (défaut `os.getcwd()`) :
-    `predict_live()` fait `joblib.load(artifact_path)` tel quel, donc c'est le
-    cwd du PROCESS au moment de l'appel qui doit correspondre."""
-    base_dir = base_dir or os.getcwd()
+    Chemins relatifs cherchés par `core/model_files.py`, comme `predict_live()`
+    au chargement ; `base_dir` limite la recherche à ce seul dossier."""
+    roots = [Path(base_dir)] if base_dir else model_files.artifact_roots()
     # Le champion en titre d'abord : un run plus récent qui n'a pas pu être comparé (CPCV de confirmation, run sans holdout) n'est pas
     # le modèle de la cellule. Sans cela le champion ne recevait plus de signal du jour, alors que les fonds, la sélection du pilote
     # et la page des prédictions lisent le sien (31 cellules dans ce cas le 2026-11-13).
@@ -145,10 +144,9 @@ def find_predictable_candidates(conn, base_dir: str | None = None) -> list[Predi
             continue  # déjà gardé le plus récent (lignes triées DESC par finished_at)
         if is_withdrawn_target(target):
             continue                  # série macro : plus une cible (2026-10-31), son signal du jour serait de la fausse information
-        resolved = artifact_path if os.path.isabs(artifact_path) else os.path.join(base_dir, artifact_path)
-        if not os.path.exists(resolved):
-            logger.debug("Ignoré (fichier introuvable) : target=%s horizon=%s run_id=%s artifact_path=%s "
-                         "(résolu: %s)", target, horizon, run_id, artifact_path, resolved)
+        if model_files.find_file(artifact_path, roots) is None:
+            logger.debug("Ignoré (fichier introuvable) : target=%s horizon=%s run_id=%s artifact_path=%s",
+                         target, horizon, run_id, artifact_path)
             continue
         latest_per_pair[key] = PredictCandidate(target=target, horizon=horizon, run_id=run_id,
                                                   trial_id=trial_id, artifact_path=artifact_path)
