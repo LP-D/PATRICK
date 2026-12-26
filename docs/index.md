@@ -15,6 +15,7 @@ Tous les documents du projet partent d'ici.
 | [CONTRIBUTING.md](CONTRIBUTING.md) | méthode de travail, tests, garde-fous git |
 | [adr/](adr/README.md) | décisions : pourquoi, pas seulement quoi |
 | [design/MASTER.md](design/MASTER.md) | système visuel (v5 « Tuiles »), et l'[audit](design/audit-v5-2026-12-12.md) qui l'a précédé |
+| [design/pages-epurees.md](design/pages-epurees.md) | pages épurées : filtres repliés, P(hausse), détail et actions à la demande (décision du 2026-12-26) |
 
 ## Exploitation
 

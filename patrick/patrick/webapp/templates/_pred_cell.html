@@ -135,7 +135,7 @@
    barre hachurée, avec le mot « score » : la sortie brute d'un modèle n'est pas une probabilité. Donnée absente (ancien run) : rien. #}
 {% macro pred_pup(c, _t) %}{% if c.p_up is defined and c.p_up is not none %}
 {% set cal = c.p_up_calibrated %}{% set shown = (c.p_up | num(0, unit='%', scale=100)) if cal else (c.p_up | num(2)) %}
-<span class="pred-pup{% if not cal %} is-raw{% endif %}" title="{{ _t('pb_pup_cal' if cal else 'pb_pup_raw') }}"><span class="pred-bar" aria-hidden="true" style="--p: {{ '%.0f' | format(100 * c.p_up) }}%"></span><span class="visually-hidden">{{ _t('pb_pup_alpha' if '__alpha_' in (c.symbol or '') else 'pb_pup') }} </span>{% if not cal %}{{ _t('pb_pup_score') }} {% endif %}{{ shown }}</span>
+<span class="pred-pup{% if not cal %} is-raw{% endif %}" title="{{ _t('pb_pup_cal' if cal else 'pb_pup_raw') }}"><span class="pred-bar" aria-hidden="true" style="--p: {{ (100 * c.p_up) | round | int }}%"></span><span class="visually-hidden">{{ _t('pb_pup_alpha' if '__alpha_' in (c.symbol or '') else 'pb_pup') }} </span>{% if not cal %}{{ _t('pb_pup_score') }} {% endif %}{{ shown }}</span>
 {% endif %}{% endmacro %}
 
 {# Une case = la prédiction seule ; son détail est dans le popover au survol (`pop_url` : chargé à la demande au lieu d'être embarqué). #}

@@ -1,4 +1,4 @@
-# ADR 0058 — Pages épurées : une ligne d'abord, le détail et les actions à la demande
+# Pages épurées : une ligne d'abord, le détail et les actions à la demande
 
 Date : 2026-12-26. Statut : proposée. Code : `templates/runs.html`, `static/runs_panel.js`, `_pred_cell.html`, `_predictions_body.html`, `reel.html`,
 `_health_rows.html`, `_launch_batches.html`, `universe.html`, `run_detail.html`, `webapp/app.py`. S'appuie sur l'ADR 0052.
@@ -21,7 +21,7 @@ Tests : `test_history_*.py`, `test_predictions_page.py`, `test_live_board.py`, `
 5. **Horizons vides masqués par section**, et nommés sous le tableau.
 6. **Santé** : une phrase et un bouton par contrôle ; la marche à suivre, les listes et l'historique sont dans « Détail ».
 7. **À l'ouverture seulement** : le tableau d'une classe de `/universe`, les lots de la valeur exacte.
-8. **`{% filter squeeze %}`** retire l'indentation des gabarits sur `/ml` et l'Historique, sans changer le rendu.
+8. **`{% filter squeeze %}`** retire l'indentation des gabarits sur `/ml`, `/dl`, `/rl` et l'Historique, sans changer le rendu.
 
 ## Écarté
 
