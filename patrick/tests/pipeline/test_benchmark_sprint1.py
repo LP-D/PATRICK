@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from patrick.benchmark import artifacts, profiler, reference, runner
-from patrick.pipeline import engine
+from patrick.pipeline import engine, fold_selection
 from patrick.tracking import db as trackdb
 
 # -- rapides ---------------------------------------------------------------
@@ -34,11 +34,11 @@ def test_profiler_self_time_excludes_children():
 
 
 def test_install_restores_every_patched_attribute():
-    before = (engine._FoldContext.prepare, engine._select, engine._tune, engine.select_features,
+    before = (engine._FoldContext.prepare, engine._select, engine._tune, fold_selection.select_features,
               trackdb.get_cached_selection, trackdb.sqlite3)
     with profiler.install(profiler.Profiler(sample_memory=False)):
         assert engine._FoldContext.prepare is not before[0]
-    after = (engine._FoldContext.prepare, engine._select, engine._tune, engine.select_features,
+    after = (engine._FoldContext.prepare, engine._select, engine._tune, fold_selection.select_features,
              trackdb.get_cached_selection, trackdb.sqlite3)
     assert before == after
 
