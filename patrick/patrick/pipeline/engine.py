@@ -1393,6 +1393,23 @@ def _apply_effective_holdout(raw: pd.DataFrame, config: RunConfig) -> None:
         validation.holdout_months = months
 
 
+@dataclass
+class _HoldoutRows:
+    """Le holdout préparé pour un horizon et un régime : tout ce qui ne dépend pas de l'essai évalué."""
+    feature_pool: list[str]
+    pool: pd.DataFrame
+    target: pd.Series
+    returns: pd.Series
+    thresholds: object
+    start: pd.Timestamp
+    tr_mask: np.ndarray
+    te_mask: np.ndarray
+    y_tr: np.ndarray
+    y_te: np.ndarray
+    X_tr: np.ndarray
+    X_te: np.ndarray
+
+
 def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, target_col: str,
                        feature_pool: list[str], config: RunConfig, all_dates_full: pd.DatetimeIndex,
                        n_wf: int, best_cfg: dict, seed: int,
@@ -1409,18 +1426,34 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
     `universe`: the reduction is decided on the pre-holdout bars, like
     every other training set.
 
-    The ONLY function that reads the holdout: every read is written to
-    `holdout_access` (migration 0038) with its `purpose` (one of
+    With `_holdout_diagnostic`, the ONLY function that reads the holdout:
+    every read is written to `holdout_access` (migration 0038) with its `purpose` (one of
     `trackdb.HOLDOUT_PURPOSES`) and the `run_id` it serves -- the holdout is
     otherwise protected by discipline only."""
+    horizon = int(best_cfg["horizon"])
+    rows = _holdout_rows(pool_builder, target_col, feature_pool, config, all_dates_full, n_wf, horizon, best_cfg["regime"], universe)
+    if rows is None:
+        return None
+    (met, y_pred, confidence, p_up, proba4), r_hat = _fit_holdout(*_holdout_task(conn, snapshot_id, target_col, config, rows, best_cfg, seed))
+    _note_holdout_access(conn, config, horizon, purpose, run_id, rows, all_dates_full)
+    idx = rows.target.index
+    # F08: the baselines predicted on the SAME holdout rows, so the final
+    # Diebold-Mariano test runs on data that never took part in a choice.
+    baseline_predictions = compute_baselines(
+        baseline_price_series(rows.pool, config, target_col), rows.target, idx, rows.tr_mask, rows.te_mask, rows.y_tr, rows.y_te, horizon,
+        rows.thresholds, rows.returns,
+        return_predictions=True)
+    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": rows.y_te, "p_up": p_up, "proba4": proba4,
+            "train_up_rate": float(np.isin(rows.y_tr, (2, 3)).mean()),
+            "test_dates": [str(d.date()) for d in idx[rows.te_mask]], "n_train": len(rows.y_tr), "n_test": len(rows.y_te), "y_value": r_hat,
+            "baseline_predictions": baseline_predictions}
+
+
+def _holdout_rows(pool_builder, target_col: str, feature_pool: list[str], config: RunConfig, all_dates_full: pd.DatetimeIndex, n_wf: int,
+                  horizon: int, regime: str, universe: _FoldUniverse | None) -> _HoldoutRows | None:
+    """Lignes d'entraînement (avant le holdout) et de holdout, mises à l'échelle ; None si l'un des deux est trop court."""
     if universe is not None:
         feature_pool = universe.features(feature_pool, universe.prefix_mask(n_wf), "holdout")
-    horizon = int(best_cfg["horizon"])
-    regime = best_cfg["regime"]
-    n_feat = int(best_cfg["N"])
-    sampler_name, algo = best_cfg["sampler"], best_cfg["algo"]
-    best_params = _parse_params(best_cfg.get("best_params"))
-
     pool = pool_builder.get(n_wf)
     target_series, reg_r, _thr = run_target(pool, config, target_col, horizon, n_wf)
     idx = target_series.index
@@ -1449,31 +1482,38 @@ def _evaluate_holdout(conn, snapshot_id: str, pool_builder: _FoldPoolBuilder, ta
         sc.fit_transform(_finite_features(X_pool_df.values[tr_mask], f"{where} train")), where)
     X_te = _finite_scaled(
         sc.transform(_finite_features(X_pool_df.values[te_mask], f"{where} test")), where)
-    cols = _select(conn, target_col, horizon, snapshot_id, config, X_tr, y_tr, n_feat, seed)
-    value, extras = _value_data(config, target_series, tr_mask, te_mask, horizon), {}
-    options = fit_options(config, horizon, [feature_pool[c] for c in cols])      # celles de `config` : au duel, celles du champion lui-même
-    met, y_pred, confidence, p_up, proba4 = _fit_eval_full(
-        X_tr[:, cols], y_tr, X_te[:, cols], y_te, sampler_name, algo, seed, extras=extras,
-        calibration=config.models.calibration, calibration_method=config.models.calibration_method,
-        calibration_min_class_rows=config.models.calibration_min_class_rows,
-        calibration_gap=horizon, value=value,
-        metric_digits=config.validation.metric_digits, return_proba=True, **{**options, **best_params})
+    return _HoldoutRows(feature_pool, pool, target_series, reg_r, _thr, holdout_start_date, tr_mask, te_mask, y_tr, y_te, X_tr, X_te)
+
+
+def _holdout_task(conn, snapshot_id: str, target_col: str, config: RunConfig, rows: _HoldoutRows, best_cfg: dict, seed: int) -> tuple[tuple, dict]:
+    """Arguments de `_fit_holdout` pour un essai. La sélection lit et écrit son cache SQLite : elle reste dans le processus du run."""
+    horizon, n_feat = int(best_cfg["horizon"]), int(best_cfg["N"])
+    cols = _select(conn, target_col, horizon, snapshot_id, config, rows.X_tr, rows.y_tr, n_feat, seed)
+    options = fit_options(config, horizon, [rows.feature_pool[c] for c in cols])      # celles de `config` : au duel, celles du champion lui-même
+    return ((rows.X_tr[:, cols], rows.y_tr, rows.X_te[:, cols], rows.y_te, best_cfg["sampler"], best_cfg["algo"], seed),
+            {"calibration": config.models.calibration, "calibration_method": config.models.calibration_method,
+             "calibration_min_class_rows": config.models.calibration_min_class_rows, "calibration_gap": horizon,
+             "value": _value_data(config, rows.target, rows.tr_mask, rows.te_mask, horizon),
+             "metric_digits": config.validation.metric_digits, "return_proba": True,
+             **options, **_parse_params(best_cfg.get("best_params"))})
+
+
+def _fit_holdout(args: tuple, kwargs: dict) -> tuple[tuple, np.ndarray | None]:
+    """Entraîne et mesure un essai sur le holdout : calcul pur, ici ou dans un autre processus. Renvoie `(sorties de _fit_eval_full, rendements
+    prévus d'un modèle de valeur exacte)`."""
+    extras: dict = {}
+    out = _fit_eval_full(*args, extras=extras, **kwargs)
+    value = kwargs["value"]
     if value is not None:
-        met.update(value_lib.holdout_crps(value.r_te, extras["r_hat"], extras["residuals"], value.r_tr))
+        out[0].update(value_lib.holdout_crps(value.r_te, extras["r_hat"], extras["residuals"], value.r_tr))
+    return out, extras.get("r_hat")
+
+
+def _note_holdout_access(conn, config: RunConfig, horizon: int, purpose: str, run_id: str | None, rows: _HoldoutRows,
+                         all_dates_full: pd.DatetimeIndex) -> None:
     trackdb.record_holdout_access(
         conn, config.objective.run_label(), horizon, purpose, run_id=run_id,
-        holdout_start=str(holdout_start_date.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(y_te))
-    test_dates = [str(d.date()) for d in idx[te_mask]]
-    # F08: the baselines predicted on the SAME holdout rows, so the final
-    # Diebold-Mariano test runs on data that never took part in a choice.
-    baseline_predictions = compute_baselines(
-        baseline_price_series(pool, config, target_col), target_series, idx, tr_mask, te_mask, y_tr, y_te, horizon,
-        _thr, reg_r,
-        return_predictions=True)
-    return {"metrics": met, "y_pred": y_pred, "y_proba": confidence, "y_true": y_te, "p_up": p_up, "proba4": proba4,
-            "train_up_rate": float(np.isin(y_tr, (2, 3)).mean()),
-            "test_dates": test_dates, "n_train": len(y_tr), "n_test": len(y_te), "y_value": extras.get("r_hat"),
-            "baseline_predictions": baseline_predictions}
+        holdout_start=str(rows.start.date()), holdout_end=str(all_dates_full[-1].date()), n_rows=len(rows.y_te))
 
 
 def _names_of(fd: FoldData, feature_pool: list[str], cols) -> list[str]:
@@ -2319,6 +2359,9 @@ def _track_stability(st: _RunState) -> None:
         trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "stability", t_start, time.time())
 
 
+DIAGNOSTIC_BATCH = 8          # essais envoyés d'un coup, par processus
+
+
 def _holdout_diagnostic(st: _RunState) -> None:
     """Audit report, C4 -- holdout metrics of the WHOLE scan grid, written to
     `holdout_diagnostic` (never read by selection/tuning): a test/holdout
@@ -2328,14 +2371,23 @@ def _holdout_diagnostic(st: _RunState) -> None:
     log.info(f"[HOLDOUT DIAGNOSTIC] evaluating {len(st.trial_ids)} trials on the holdout "
              "(read-only, chooses nothing)...")
     t_start = time.time()
+    groups: dict[tuple[int, str], list[tuple[dict, int]]] = {}
     for (h, regime, n_feat, sampler_name, algo), tid in st.trial_ids.items():
-        diag_cfg = {"horizon": h, "regime": regime, "N": n_feat, "sampler": sampler_name, "algo": algo,
-                    "best_params": {}}
-        diag_eval = _evaluate_holdout(st.conn, st.snapshot_id, st.pool_builder, st.target_col, st.feature_pool,
-                                      st.config, st.all_dates_full, st.n_wf, diag_cfg, st.seed,
-                                      universe=st.universe, purpose="diagnostic", run_id=st.run_ids[h])
-        if diag_eval is not None:
-            trackholdout.write_holdout_diagnostic(st.conn, tid, diag_eval["metrics"])
+        groups.setdefault((h, regime), []).append(
+            ({"horizon": h, "regime": regime, "N": n_feat, "sampler": sampler_name, "algo": algo, "best_params": {}}, tid))
+    for (h, regime), trials in groups.items():
+        # Mêmes lignes et même mise à l'échelle pour tous les essais d'un horizon et d'un régime : préparées une fois, plus une fois par essai.
+        rows = _holdout_rows(st.pool_builder, st.target_col, st.feature_pool, st.config, st.all_dates_full, st.n_wf, h, regime, st.universe)
+        if rows is None:
+            continue
+        jobs = parallel.resolve_jobs(len(trials), int(rows.X_tr.nbytes + rows.X_te.nbytes))
+        step = DIAGNOSTIC_BATCH * jobs if jobs > 1 else 1
+        for at in range(0, len(trials), step):                 # par paquets : la mémoire tenue ne dépend pas de la taille de la grille
+            batch = trials[at:at + step]
+            tasks = [(_fit_holdout, _holdout_task(st.conn, st.snapshot_id, st.target_col, st.config, rows, cfg, st.seed), {}) for cfg, _tid in batch]
+            for (_cfg, tid), (out, _r_hat) in zip(batch, parallel.run_ordered(tasks, jobs), strict=True):
+                _note_holdout_access(st.conn, st.config, h, "diagnostic", st.run_ids[h], rows, st.all_dates_full)
+                trackholdout.write_holdout_diagnostic(st.conn, tid, out[0])
     st.record_phase_all_runs("holdout_diagnostic", t_start, time.time())
 
 
@@ -2635,6 +2687,13 @@ def _full_history_pool(st: _RunState) -> tuple[pd.DataFrame, list[str]]:
     return full_pool, formulas
 
 
+def _export_one(args: tuple, kwargs: dict) -> tuple[str, dict[str, dict], float, float]:
+    """Modèle final d'un horizon, ici ou dans un autre processus : `(fichier, références de dérive à écrire, début, fin)`."""
+    t_start, references = time.time(), {}
+    path = export_best_model(*args, **kwargs, drift_out=references)
+    return path, references, t_start, time.time()
+
+
 def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tuple[dict[int, str], dict[int, int]]:
     """One exported model per horizon with a winner (joblib + meta + drift
     reference), its trial marked `is_best`. Returns (model_paths,
@@ -2650,16 +2709,19 @@ def _export_models(st: _RunState, final_best_by_horizon: dict[int, dict]) -> tup
                           **st.universe.decision(whole_history).to_dict()}
     model_paths: dict[int, str] = {}
     trial_id_by_horizon: dict[int, int] = {}
-    for horizon, best_h in final_best_by_horizon.items():
-        t_start = time.time()
-        st.drift_reference_before[horizon] = trackdb.get_drift_references(
-            st.conn, st.config.objective.target_symbol, horizon)
-        h_model_path = export_best_model(full_pool, st.target_col, export_features, st.config, best_h,
-                                         st.config.output.dir, seed=st.seed,
-                                         interaction_formulas=interaction_formulas,
-                                         conn=st.conn, symbol=st.config.objective.target_symbol,
-                                         universe_reduction=reduction_info, run_id=st.run_ids[horizon])
-        trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, time.time())
+    symbol = st.config.objective.target_symbol
+    tasks = [(_export_one, ((full_pool, st.target_col, export_features, st.config, best_h, st.config.output.dir),
+                            {"seed": st.seed, "interaction_formulas": interaction_formulas,
+                             "universe_reduction": reduction_info, "run_id": st.run_ids[horizon]}), {})
+             for horizon, best_h in final_best_by_horizon.items()]
+    jobs = parallel.resolve_jobs(len(tasks), int(full_pool.memory_usage(index=False).sum()))
+    # Un horizon par processus ; la base n'est écrite que d'ici, dans l'ordre des horizons.
+    exported = parallel.run_ordered(tasks, jobs)
+    for (horizon, best_h), (h_model_path, references, t_start, t_end) in zip(final_best_by_horizon.items(), exported, strict=True):
+        st.drift_reference_before[horizon] = trackdb.get_drift_references(st.conn, symbol, horizon)
+        for feature, reference in references.items():
+            trackdb.save_drift_reference(st.conn, symbol, horizon, feature, reference)
+        trackdb.record_phase_timing(st.conn, st.run_ids[horizon], "export", t_start, t_end)
         model_paths[horizon] = h_model_path
 
         h_best_key = (int(best_h["horizon"]), best_h["regime"], int(best_h["N"]), best_h["sampler"], best_h["algo"])
