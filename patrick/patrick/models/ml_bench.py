@@ -1,4 +1,4 @@
-"""Banc de comparaison des modèles du lot 4 (ML1 à ML25, 26/12/2026) : un panel, des plis et des variables FIXÉS avant tout résultat.
+"""Banc de comparaison de modèles (écrit pour ML1 à ML25, 26/12/2026) : un panel, des plis et des variables FIXÉS avant tout résultat.
 
     python -m patrick.models.ml_bench export --work DOSSIER              # une fois : cours du magasin local (lecture seule) -> DOSSIER/panel.parquet
     python -m patrick.models.ml_bench run --work DOSSIER --shard 0/2     # calcule ce qui manque ; relancer reprend où il s'était arrêté
@@ -16,6 +16,10 @@
   modèle comparé ; les versions rééquilibrées (celles de la grille) sont mesurées à part (`logit_prod`, `lgbm_prod`).
 - **Incertitude** : bootstrap par trimestres entiers, tirés dans chaque pli et communs à toutes les cibles (les actifs d'un même jour ne sont
   pas indépendants), même tirage pour les deux modèles comparés. p bilatérale de Student, puis correction de Holm sur tous les tests.
+- **Biais connu de l'AUC** : calculée à l'intérieur d'un bloc de test fini, elle ne vaut pas 0,5 en l'absence de signal. La logistique y fait 0,506
+  (5 séances) et 0,512 (20 séances) sur des placebos ; un modèle qui réapprend le niveau moyen EN COURS de bloc passe au contraire sous 0,5.
+  Un niveau d'AUC se lit donc contre plusieurs `--placebo GRAINE`, jamais contre 0,5 (`docs/research/quant-4-modeles-2026-12-26.md`).
+- **Brier** : toujours lire l'écart à `frequence` (aucune variable). Battre un modèle trop sûr de lui ne prouve que du resserrement.
 - **Durée** : temps processeur, pas temps écoulé, pour ne pas dépendre des autres programmes du poste.
 
 **Règle de verdict, écrite avant les mesures** (`verdict`) :
@@ -41,18 +45,11 @@ from patrick.validation.purge import purge_mask
 
 TARGETS = {"^GSPC": "indice US", "^FCHI": "indice Europe", "AAPL": "action US", "MC.PA": "action France", "EURUSD=X": "change",
            "USDJPY=X": "change", "GC=F": "métal", "CL=F": "énergie", "TLT": "obligations", "BTC-USD": "crypto"}
-# Actifs lus seulement pour pré-entraîner (ML19), jamais évalués.
-DONORS = {"^GSPC": ("^DJI", "^IXIC", "^RUT", "^GDAXI", "^FTSE"), "^FCHI": ("^GDAXI", "^FTSE", "^STOXX50E", "^N225", "^DJI"),
-          "AAPL": ("MSFT", "JPM", "XOM", "JNJ", "KO"), "MC.PA": ("OR.PA", "AIR.PA", "SAN.PA", "BNP.PA", "AI.PA"),
-          "EURUSD=X": ("GBPUSD=X", "AUDUSD=X", "USDCHF=X", "USDCAD=X"), "USDJPY=X": ("GBPUSD=X", "AUDUSD=X", "USDCHF=X", "USDCAD=X"),
-          "GC=F": ("SI=F", "HG=F", "PL=F"), "CL=F": ("BZ=F", "NG=F", "HO=F"), "TLT": ("IEF", "SHY", "LQD", "AGG"), "BTC-USD": ("ETH-USD",)}
 CONTEXT = ("^VIX", "^TNX")
 HORIZONS = (5, 20)
-AUX_HORIZONS = (5, 10, 20)               # sorties du modèle multi-tâche (ML18)
 PANEL_END = "2025-09-30"
 FOLD_CUTS = tuple(pd.Timestamp(d) for d in ("2017-01-01", "2018-10-01", "2020-07-01", "2022-04-01", "2024-01-01", "2025-10-01"))
 FLAT_VOL_MULT = 0.25
-PATH_LENGTH = 60
 COST = 0.0005                             # par unité de position échangée
 SEED = 42
 MAIN = "auc"
@@ -65,14 +62,8 @@ def export(work: Path) -> pd.DataFrame:
     from patrick.data.store import DataStore
 
     store, out = DataStore(), {}
-    for symbol in dict.fromkeys([*TARGETS, *CONTEXT, *(d for group in DONORS.values() for d in group)]):
-        try:
-            series = store.load_price(symbol)
-        except FileNotFoundError:
-            if symbol in TARGETS or symbol in CONTEXT:
-                raise
-            print(f"donneur absent du magasin : {symbol}")
-            continue
+    for symbol in dict.fromkeys([*TARGETS, *CONTEXT]):
+        series = store.load_price(symbol)
         series.index = pd.DatetimeIndex(series.index).tz_localize(None).normalize()
         out[symbol] = series[~series.index.duplicated(keep="last")].loc[:PANEL_END]
     frame = pd.DataFrame(out).sort_index()
@@ -83,7 +74,7 @@ def export(work: Path) -> pd.DataFrame:
 
 def placebo(frame: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
     """Même panel, sans direction prévisible : le signe de tous les rendements d'une date est tiré à pile ou face (le même pour tous les
-    actifs, donc volatilité et corrélations restent). Un modèle qui s'y écarte de 0,5 d'AUC révèle un biais de la MESURE."""
+    actifs, donc volatilité et corrélations restent). Un écart MOYEN à 0,5 d'AUC sur plusieurs graines est un biais de la mesure."""
     sign = pd.Series(np.random.default_rng(seed).choice([-1.0, 1.0], len(frame)), index=frame.index)
     out = frame.copy()
     for symbol in frame.columns.difference(list(CONTEXT)):
@@ -127,9 +118,7 @@ class Asset:
     X: np.ndarray
     ret: np.ndarray                        # rendement logarithmique à l'horizon
     z: np.ndarray                          # le même, divisé par la volatilité connue x racine(horizon)
-    paths: np.ndarray                      # 60 derniers log-cours, pour les plus proches voisins (ML8)
     next_ret: np.ndarray                   # rendement de la séance suivante, en volatilités
-    aux: np.ndarray                        # direction à chaque horizon de `AUX_HORIZONS`
     calendar: pd.DatetimeIndex             # toutes les séances
 
 
@@ -140,15 +129,12 @@ def build_asset(frame: pd.DataFrame, symbol: str, horizon: int) -> Asset:
     x = np.log(close)
     r = x.diff()
     vol = r.rolling(60, min_periods=60).std()
-    ahead = {h: x.shift(-h) - x for h in {horizon, *AUX_HORIZONS}}
-    paths = np.full((len(x), PATH_LENGTH), np.nan)
-    paths[PATH_LENGTH - 1:] = np.lib.stride_tricks.sliding_window_view(x.to_numpy(), PATH_LENGTH)
+    ahead = {h: x.shift(-h) - x for h in {horizon, max(HORIZONS)}}
     longest = ahead[max(ahead)]                    # mêmes lignes pour tous les horizons
-    keep = (X.notna().all(axis=1) & vol.gt(0) & longest.notna()).to_numpy() & np.isfinite(paths).all(axis=1)
+    keep = (X.notna().all(axis=1) & vol.gt(0) & longest.notna()).to_numpy()
     ret = ahead[horizon].to_numpy()
     return Asset(symbol, pd.DatetimeIndex(close.index[keep]), X.to_numpy()[keep], ret[keep], (ret / (vol.to_numpy() * np.sqrt(horizon)))[keep],
-                 paths[keep], (r.shift(-1) / vol).to_numpy()[keep],
-                 np.column_stack([(ahead[h] > 0).to_numpy().astype(int) for h in AUX_HORIZONS])[keep], pd.DatetimeIndex(close.index))
+                 (r.shift(-1) / vol).to_numpy()[keep], pd.DatetimeIndex(close.index))
 
 
 def classes_of(ret: np.ndarray, low: float, high: float) -> np.ndarray:
@@ -218,7 +204,7 @@ class Panel:
     def __init__(self, frame: pd.DataFrame, targets=tuple(TARGETS), horizons=HORIZONS, cuts=FOLD_CUTS):
         self.frame, self.targets, self.horizons, self.cuts = frame, tuple(targets), tuple(horizons), tuple(cuts)
         self._assets: dict[tuple[str, int], Asset] = {}
-        self.memo: dict = {}                       # ce qu'un modèle de panel garde d'une cible à l'autre
+        self.memo: dict = {}                       # ce qu'un modèle appris sur tout le panel garde d'une cible à l'autre
         self.signature = hashlib.sha256(pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
                                         + repr((self.targets, self.horizons, self.cuts)).encode()).hexdigest()[:10]
 
@@ -379,7 +365,7 @@ def scores(pred: pd.DataFrame, boot: Bootstrap) -> dict[str, np.ndarray]:
     result = {k: np.nanmean(np.array(v), axis=0) for k, v in out.items()}
     ics, sharpes = [], []
     for _, g in pred.groupby("horizon", sort=False):
-        score = g.pivot_table(index="date", columns="symbol", values="rank" if "rank" in g else "p")
+        score = g.pivot_table(index="date", columns="symbol", values="p")
         z = g.pivot_table(index="date", columns="symbol", values="z")
         full = score.notna().sum(axis=1) >= 5
         a, b = score[full].rank(axis=1), z[full].where(score[full].notna()).rank(axis=1)
@@ -481,26 +467,26 @@ def report(work: Path, panel: Panel, entries: list[Entry], n_boot: int = 1000) -
 def main(argv: list[str] | None = None) -> None:
     from patrick.models import ml_entries
 
-    parser = argparse.ArgumentParser(description="Banc de comparaison des modèles ML1 à ML25")
+    parser = argparse.ArgumentParser(description="Banc de comparaison de modèles")
     parser.add_argument("action", choices=("export", "run", "report"))
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--shard", default="0/1")
     parser.add_argument("--only", nargs="*")
-    parser.add_argument("--placebo", action="store_true", help="signes des rendements tirés au hasard : tout écart à 0,5 est un biais de mesure")
+    parser.add_argument("--placebo", type=int, metavar="GRAINE", help="signes des rendements tirés au hasard : l'écart moyen à 0,5 est un biais de mesure")
     args = parser.parse_args(argv)
     if args.action == "export":
         frame = export(args.work)
         print(frame.notna().sum().to_string())
         return
     frame = pd.read_parquet(args.work / "panel.parquet")
-    panel = Panel(placebo(frame) if args.placebo else frame)
+    panel = Panel(frame if args.placebo is None else placebo(frame, args.placebo))
     entries = [e for e in ml_entries.ENTRIES if not args.only or e.name in args.only]
     if args.action == "run":
         i, n = (int(v) for v in args.shard.split("/"))
         run(args.work, panel, entries, (i, n))
         return
     levels, gaps = report(args.work, panel, entries)
-    suffix = "-placebo" if args.placebo else ""
+    suffix = "" if args.placebo is None else f"-placebo-{args.placebo}"
     levels.to_csv(args.work / f"levels{suffix}.csv")
     gaps.to_csv(args.work / f"gaps{suffix}.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.max_rows", 200, "display.float_format", "{:.4f}".format):

@@ -82,3 +82,20 @@ def test_crps_of_a_normal_matches_its_simulation():
     draws = np.random.default_rng(2).normal(0.3, 1.2, (2, 200_000))
     expected = np.abs(draws[0] - 1.0).mean() - 0.5 * np.abs(draws[0] - draws[1]).mean()
     assert bench.crps_normal(np.array([1.0]), np.array([0.3]), np.array([1.2]))[0] == pytest.approx(expected, abs=0.01)
+
+
+def test_the_placebo_removes_direction_but_keeps_volatility_and_co_movement(panel):
+    frame = panel.frame
+    fake = bench.placebo(frame, seed=3)
+    real_r, fake_r = (np.log(f[list(SYMBOLS)]).diff().dropna() for f in (frame, fake))
+    assert np.allclose(real_r.abs(), fake_r.abs()) and np.allclose(real_r.prod(axis=1), fake_r.prod(axis=1))
+    assert (np.sign(real_r) != np.sign(fake_r)).to_numpy().mean() == pytest.approx(0.5, abs=0.05)
+    pd.testing.assert_series_equal(fake["^VIX"], frame["^VIX"])
+
+
+def test_the_reference_entries_run_and_the_frequency_has_no_ranking(panel):
+    from patrick.models.ml_entries import ENTRIES
+    cell = panel.cell("GC=F", 5, 0)
+    got = {e.name: e.run(cell) for e in ENTRIES}
+    assert set(bench.REFERENCES) <= set(got) and np.ptp(got["frequence"]) == 0
+    assert all(p.shape == cell.test.shape and p.min() >= 0 and p.max() <= 1 for p in got.values())
