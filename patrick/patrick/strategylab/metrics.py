@@ -23,6 +23,14 @@ def _f(x) -> float | None:
     return v if math.isfinite(v) else None
 
 
+def with_start(equity: pd.Series, start: float | None) -> pd.Series:
+    """La courbe précédée du capital de départ, daté de la veille (CO1 du 25/12). Le premier point d'un backtest est la clôture du premier jour,
+    frais d'entrée déjà payés : sans ce point, ils manquaient à la pire baisse et au rendement annualisé."""
+    if start is None or not len(equity):
+        return equity
+    return pd.concat([pd.Series([float(start)], index=[equity.index[0] - pd.Timedelta(days=1)]), equity])
+
+
 def cagr(equity: pd.Series) -> float:
     if len(equity) < 2 or equity.iloc[0] <= 0:
         return float("nan")
@@ -60,7 +68,10 @@ def drawdown_periods(equity: pd.Series, top: int = 5) -> list[dict]:
     return rows
 
 
-def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0) -> dict:
+def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0, start: float | None = None) -> dict:
+    """`start` : capital d'avant le premier rendement, quand `equity` commence après lui (`with_start`)."""
+    years = float((equity.index[-1] - equity.index[0]).days / 365.25) if len(equity) > 1 else 0.0           # du premier au dernier jour coté
+    equity = with_start(equity, start)
     ret = ret.fillna(0.0)
     ex = ret - cash_rate / TD
     sd = ret.std()
@@ -68,7 +79,7 @@ def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0) -> dict:
     dd = drawdown(equity)
     mdd = float(dd.min()) if len(dd) else float("nan")
     ulcer = float(np.sqrt(np.mean(dd.to_numpy(dtype=float) ** 2))) if len(dd) else float("nan")
-    c = cagr(equity)
+    c = float((equity.iloc[-1] / equity.iloc[0]) ** (1 / max(years, 1 / TD)) - 1) if len(equity) > 1 and equity.iloc[0] > 0 else float("nan")
     q05 = ret.quantile(0.05)
     under = (dd < 0).astype(int)
     longest = int(under.groupby((under == 0).cumsum()).sum().max()) if len(under) else 0
@@ -82,14 +93,14 @@ def core(ret: pd.Series, equity: pd.Series, cash_rate: float = 0.0) -> dict:
         "longest_dd_days": longest, "current_dd": float(dd.iloc[-1]) if len(dd) else 0.0,
         "best_day": float(ret.max()), "worst_day": float(ret.min()), "hit_days": float((ret > 0).sum() / max((ret != 0).sum(), 1)),
         "skew": float(ret.skew()), "kurtosis": float(ret.kurt()), "var95": float(q05), "cvar95": float(ret[ret <= q05].mean()) if (ret <= q05).any() else float("nan"),
-        "years": float((equity.index[-1] - equity.index[0]).days / 365.25) if len(equity) > 1 else 0.0,
+        "years": years,
     }
 
 
-def periodic(equity: pd.Series) -> dict:
-    """Rendements mensuels (année x mois) et annuels."""
+def periodic(equity: pd.Series, start: float | None = None) -> dict:
+    """Rendements mensuels (année x mois) et annuels. `start` : capital d'avant le premier rendement (`with_start`)."""
     m = equity.resample("ME").last()
-    first = equity.iloc[0]
+    first = equity.iloc[0] if start is None else start
     mret = m.pct_change()
     mret.iloc[0] = m.iloc[0] / first - 1
     table: dict[str, list] = {}

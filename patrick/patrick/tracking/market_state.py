@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS
 from patrick.features.regime_detection import filtered_state_probs
 
 ASSETS: tuple[tuple[str, str], ...] = (
@@ -40,7 +41,6 @@ ASSETS: tuple[tuple[str, str], ...] = (
     ("BZ=F", "Pétrole Brent"),
     ("BTC-USD", "Bitcoin"),
 )
-TRADING_DAYS = 252
 MIN_RETURNS = 250
 
 

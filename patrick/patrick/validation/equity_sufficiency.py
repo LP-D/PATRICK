@@ -26,6 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from patrick.config.defaults import DEFAULT_MIN_HISTORY_YEARS
+from patrick.core.perf import TRADING_DAYS
 from patrick.data.sources import yfinance_source
 
 # Date de depart tres ancienne pour capturer l'integralite de l'historique
@@ -40,7 +41,7 @@ _FULL_HISTORY_START = "1970-01-01"
 # annee de bourse" (ex. `config.defaults.GUIDA_LOOKBACKS`/IDIO_VOL_WINDOW=252,
 # `data/ingest.py` utilise 365.25 jours CALENDAIRES pour l'anciennete -- ici
 # ce sont des jours de COTATION, d'ou 252 et non 365.25).
-TRADING_DAYS_PER_YEAR = 252
+TRADING_DAYS_PER_YEAR = TRADING_DAYS
 
 
 def min_history_years_to_trading_days(min_history_years: int) -> int:

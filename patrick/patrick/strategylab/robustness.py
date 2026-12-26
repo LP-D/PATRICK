@@ -28,9 +28,9 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab import limits, metrics
 
-TD = 252
 COST_MULTIPLIERS = (0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0)
 
 
