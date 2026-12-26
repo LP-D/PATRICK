@@ -64,6 +64,8 @@
     "patrick/features/__init__.py",
     "patrick/features/_utils.py",
     "patrick/features/benchmark.py",
+    "patrick/features/option_code.py",
+    "patrick/features/pool_stats.py",
     "patrick/features/sanitize.py",
     "patrick/fund/__init__.py",
     "patrick/fund/envelopes.py",

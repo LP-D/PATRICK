@@ -68,7 +68,7 @@ ruff check .
 ## Ce qu'il ne faut pas casser
 
 - **Empreinte du cache de variables** : les fichiers de `features/pool_cache._FEATURE_SOURCES` entrent dans la clé du cache. Y changer un seul
-  commentaire invalide plus de 100 Go.
+  commentaire invalide plus de 100 Go. Une variable sur option a sa propre empreinte (`features/option_code.py`), dont `REFERENCE` ne se met jamais à jour.
 - **Chemins figés** : `patrick/pyproject.toml`, `patrick/scripts/`, `app/`, `patrick.cli`, `patrick.desktop`, et les classes de `models`, `features`,
   `validation`, `pipeline` et `rl`, enregistrées dans les fichiers de modèles.
 - **La base pendant un run** : ni suppression en masse, ni `VACUUM`, ni nouvel index tant qu'un worker tourne.

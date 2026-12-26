@@ -12,8 +12,10 @@ nothing).
 """
 from __future__ import annotations
 
+import contextlib
 import faulthandler
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -21,12 +23,13 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Iterator
 
 import numpy as np
 
 from patrick.config.schema import RunConfig
 from patrick.data.store import DataStore
-from patrick.features import pool_cache
+from patrick.features import pool_stats
 from patrick.pipeline import pause
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage import cache_eviction
@@ -35,6 +38,36 @@ from patrick.system.keep_awake import keep_awake
 from patrick.tracking import db as trackdb
 from patrick.tracking import jobs as jobs_db
 from patrick.tracking import prediction_archive
+
+logger = logging.getLogger(__name__)
+
+
+class _JournalHandler(logging.Handler):
+    """Le journal du worker : ses messages, et les avertissements de tout le paquet, datés, sur la sortie d'erreur du moment (`_Tee` la
+    copie dans le fichier). Jamais sur la sortie standard : pendant un job elle est celle de `_ProgressCapture`, qui écrit dans la base avec
+    la connexion du fil principal, alors que le fil du pouls journalise lui aussi."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            if sys.stderr is not None:                  # None sous `pythonw`
+                sys.stderr.write(self.format(record) + "\n")
+        except Exception:  # noqa: BLE001 -- contrat de `logging` : une écriture ratée ne remonte pas
+            self.handleError(record)
+
+
+@contextlib.contextmanager
+def _journal() -> Iterator[None]:
+    package, level = logging.getLogger("patrick"), logger.level
+    handler = _JournalHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    package.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        package.removeHandler(handler)
+        logger.setLevel(level)
+
 
 _FOLD_LINE_RE = re.compile(r"cumulative rows")
 _FOLD_LINE_NUM_RE = re.compile(r":\s*(\d+)\s*cumulative")
@@ -110,7 +143,7 @@ class _HeartbeatThread(threading.Thread):
                         jobs_db.record_suspension(conn, now_wall - slept, now_wall)
                     jobs_db.write_heartbeat(conn, self._pid)
                 except sqlite3.Error as exc:
-                    print(f"[WORKER] heartbeat not written: {exc}", file=sys.stderr)
+                    logger.warning(f"[WORKER] heartbeat not written: {exc}")
         finally:
             conn.close()
 
@@ -418,6 +451,7 @@ def _run_pipeline_for_job(config: RunConfig, job_id: str, snapshot_id: str | Non
     except FileNotFoundError:
         if snapshot_id is None:
             raise
+        # `print` voulu : le job est en cours, la ligne doit aller dans son suivi à l'écran (`_ProgressCapture`)
         print(f"[REPRISE] instantané {snapshot_id} introuvable : reprise sur les données du jour (essais Optuna déjà faits conservés).")
         return run_pipeline(config, store=DataStore(), db_path=trackdb.default_db_path(), job_id=job_id, snapshot_id=None)
 
@@ -451,7 +485,7 @@ def _run_claimed_job(conn, job: dict, pid: int, raw_config: dict) -> None:
         config = RunConfig.from_stored_json(stored)
     if job.get("resume_count"):
         on_snapshot = f" sur l'instantané {snapshot_id}" if snapshot_id else ""
-        print(f"[REPRISE] job {job_id}, reprise automatique n°{job['resume_count']}{on_snapshot}.")
+        logger.info(f"[REPRISE] job {job_id}, reprise automatique n°{job['resume_count']}{on_snapshot}.")
     jobs_db.update_job_progress(
         conn, job_id, phase="ingestion", progress_done=0,
         progress_total=_estimate_total(config), log_tail=[],
@@ -481,26 +515,26 @@ def _tidy_storage(conn, job_id: str) -> None:
     results = prediction_archive.archive_job_runs(conn, job_id)
     rows = sum(r["rows"] for r in results)
     if rows:
-        print(f"[ARCHIVE] {rows} lignes de prédictions de scan archivées ({sum(r['trials'] for r in results)} essais hors tête).")
+        logger.info(f"[ARCHIVE] {rows} lignes de prédictions de scan archivées ({sum(r['trials'] for r in results)} essais hors tête).")
     try:
-        line = pool_cache.stats_line(pool_cache.take_stats())
+        line = pool_stats.take_and_record("worker")
         if line:
-            print(f"[CACHE] {line}")
+            logger.info(f"[CACHE] {line}")
     except Exception as exc:  # noqa: BLE001 -- mesure : jamais bloquante
-        print(f"[CACHE] mesure des pools non écrite : {type(exc).__name__}: {exc}")
+        logger.warning(f"[CACHE] mesure des pools non écrite : {type(exc).__name__}: {exc}")
     try:
         evicted = cache_eviction.evict_feature_cache()
         if evicted["removed_files"]:
-            print(f"[CACHE] cache de variables ramené sous son plafond : {evicted['removed_files']} fichiers retirés.")
+            logger.info(f"[CACHE] cache de variables ramené sous son plafond : {evicted['removed_files']} fichiers retirés.")
     except Exception as exc:  # noqa: BLE001 -- l'éviction est de l'entretien : elle ne doit jamais faire échouer un worker
-        print(f"[CACHE] éviction non faite : {type(exc).__name__}: {exc}")
+        logger.warning(f"[CACHE] éviction non faite : {type(exc).__name__}: {exc}")
     try:
         removed = cache_eviction.evict_vol_cache(conn)
         if removed:
-            print(f"[CACHE] cache de volatilité : {removed} entrées de snapshots de plus de {cache_eviction.vol_cache_keep_days()} jours retirées "
+            logger.info(f"[CACHE] cache de volatilité : {removed} entrées de snapshots de plus de {cache_eviction.vol_cache_keep_days()} jours retirées "
                   "(le fichier de la base ne rétrécit que par `patrick storage vacuum`).")
     except Exception as exc:  # noqa: BLE001 -- idem : jamais d'échec du worker pour de l'entretien
-        print(f"[CACHE] éviction du cache de volatilité non faite : {type(exc).__name__}: {exc}")
+        logger.warning(f"[CACHE] éviction du cache de volatilité non faite : {type(exc).__name__}: {exc}")
     refresh_planner_stats(conn)
 
 
@@ -519,7 +553,7 @@ def refresh_planner_stats(conn) -> bool:
         trackdb.realistic_split_stat(conn)          # l'échantillonnage replafonne `idx_pred_split` à ~1 000 lignes par échantillon
         return True
     except sqlite3.Error as exc:
-        print(f"[DB] statistiques du planificateur non rafraîchies : {type(exc).__name__}: {exc}")
+        logger.warning(f"[DB] statistiques du planificateur non rafraîchies : {type(exc).__name__}: {exc}")
         return False
 
 
@@ -536,11 +570,12 @@ def run_worker_loop(poll_interval: float = 1.0, idle_timeout: float = 600.0) -> 
 
     Un seul worker par base (`worker_lock_path`) : un second s'arrête aussitôt, au lieu de prendre des jobs à côté du premier."""
     db_path = trackdb.default_db_path()
-    try:
-        with interprocess_lock.file_lock(worker_lock_path(db_path), timeout_s=_LOCK_WAIT_S):
-            _run_only_worker(db_path, poll_interval, idle_timeout)
-    except interprocess_lock.LockTimeout:
-        print("[WORKER] un autre worker tient déjà la file : arrêt.")
+    with _journal():
+        try:
+            with interprocess_lock.file_lock(worker_lock_path(db_path), timeout_s=_LOCK_WAIT_S):
+                _run_only_worker(db_path, poll_interval, idle_timeout)
+        except interprocess_lock.LockTimeout:
+            logger.info("[WORKER] un autre worker tient déjà la file : arrêt.")
 
 
 def _run_only_worker(db_path: str, poll_interval: float, idle_timeout: float) -> None:
@@ -554,7 +589,7 @@ def _run_only_worker(db_path: str, poll_interval: float, idle_timeout: float) ->
     faulthandler.enable(file=log, all_threads=True)  # native crashes (C extensions) too
     heartbeat = _HeartbeatThread(db_path, pid)
     heartbeat.start()
-    print(f"[WORKER] priority: {priority_set or 'unchanged'}")
+    logger.info(f"[WORKER] priority: {priority_set or 'unchanged'}")
     try:
         _worker_loop(pid, db_path, poll_interval, idle_timeout)
     except BaseException:
@@ -583,7 +618,7 @@ def _give_up_heartbeat(db_path: str, pid: int) -> None:
         finally:
             conn.close()
     except (sqlite3.Error, OSError) as exc:
-        print(f"[WORKER] heartbeat not cleared: {exc}")
+        logger.warning(f"[WORKER] heartbeat not cleared: {exc}")
 
 
 def _leaves_for_update(conn, pid: int, watch) -> bool:
@@ -604,11 +639,11 @@ def _leaves_for_update(conn, pid: int, watch) -> bool:
             if not jobs_db.list_queued_job_ids(conn) and runtime.port_open(prefs.get_port()):
                 return False
         app_update.clear_pending()
-        print(f"[WORKER] mise à jour {'demandée' if requested else 'disponible'} : arrêt du worker pour l'appliquer ; la file reprend ensuite.")
+        logger.info(f"[WORKER] mise à jour {'demandée' if requested else 'disponible'} : arrêt du worker pour l'appliquer ; la file reprend ensuite.")
         app_update.spawn_after_worker(pid)
         return True
     except (OSError, sqlite3.Error) as exc:
-        print(f"[WORKER] mise à jour non lancée : {exc}")
+        logger.warning(f"[WORKER] mise à jour non lancée : {exc}")
         return False
 
 
@@ -616,15 +651,15 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
     conn = trackdb.connect(db_path)
     recovered = jobs_db.recover_interrupted_jobs(conn)
     if recovered["requeued"]:
-        print(f"[WORKER] {len(recovered['requeued'])} 'running' job(s) left by a dead worker -> requeued for resumption.")
+        logger.warning(f"[WORKER] {len(recovered['requeued'])} 'running' job(s) left by a dead worker -> requeued for resumption.")
     if recovered["failed"]:
-        print(f"[WORKER] {len(recovered['failed'])} 'running' job(s) abandoned after too many interruptions -> error.")
+        logger.warning(f"[WORKER] {len(recovered['failed'])} 'running' job(s) abandoned after too many interruptions -> error.")
     n_reaped_runs = trackdb.reap_orphaned_runs(conn)
     if n_reaped_runs:
-        print(f"[WORKER] {n_reaped_runs} 'running' run(s) orphaned by a previous worker -> failed.")
+        logger.warning(f"[WORKER] {n_reaped_runs} 'running' run(s) orphaned by a previous worker -> failed.")
     jobs_db.write_heartbeat(conn, pid)
     idle_since = time.monotonic()
-    print(f"[WORKER] started (pid={pid}, db={db_path})")
+    logger.info(f"[WORKER] started (pid={pid}, db={db_path})")
     from patrick.desktop import update as app_update
     from patrick.system import class_budget, queue_hold
     watch = app_update.RestartWatch()
@@ -648,15 +683,15 @@ def _worker_loop(pid: int, db_path: str, poll_interval: float, idle_timeout: flo
                 time.sleep(max(poll_interval, 5.0))
                 continue
             if time.monotonic() - idle_since > idle_timeout:
-                print(f"[WORKER] idle for {idle_timeout:.0f}s, stopping (pid={pid}).")
+                logger.info(f"[WORKER] idle for {idle_timeout:.0f}s, stopping (pid={pid}).")
                 return
             time.sleep(poll_interval)
             continue
         idle_since = time.monotonic()
-        print(f"[WORKER] job {job['job_id']} claimed")
+        logger.info(f"[WORKER] job {job['job_id']} claimed")
         _run_one_job(conn, job, pid)
         gate.refresh()
         finished = jobs_db.get_job(conn, job["job_id"]) or {}
-        print(f"[WORKER] job {job['job_id']} finished: {finished.get('status')}")
+        logger.info(f"[WORKER] job {job['job_id']} finished: {finished.get('status')}")
         if _leaves_for_update(conn, pid, watch):      # ce run a fini sur la version qui l'a commencé
             return

@@ -245,6 +245,7 @@ def test_pool_cache_counts_hits_and_misses(tmp_path, monkeypatch):
     pool_cache.cached("base", raw, {"k": 1}, compute)
     pool_cache.cached("parametric", raw, {"k": 1}, compute)
     stats = pool_cache.take_stats()
-    assert stats["base"]["hits"] == 1 and stats["base"]["misses"] == 1 and stats["parametric"] == {"hits": 0, "misses": 1, "compute_s": stats["parametric"]["compute_s"]}
+    assert stats["base"]["hits"] == 1 and stats["base"]["misses"] == 1 and stats["parametric"] == {"hits": 0, "misses": 1, "compute_s": stats["parametric"]["compute_s"],
+                                                                                                              "late_hits": 0}
     assert pool_cache.take_stats() == {}                                          # remis à zéro
     assert "base : 1 lus / 1 calculés" in pool_cache.stats_line(stats) and pool_cache.stats_line({}) == ""

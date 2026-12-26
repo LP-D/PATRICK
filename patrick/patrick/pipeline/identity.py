@@ -44,6 +44,22 @@ def _fracdiff_levels(config: RunConfig) -> bool:
     return config.validation.method_version >= 3
 
 
+def _pool_options(config: RunConfig) -> set[str]:
+    """Options qui ajoutent vraiment des colonnes au pool de base de ce run, sous leur nom dans `features/option_code.SOURCES`."""
+    f, inert = config.features, _inert_feature_flags(config)
+    active = {option for option, flag in {
+        "crypto_context": "enable_crypto_context_features", "cross_market": "enable_cross_market_features",
+        "calendar": "enable_calendar_features", "cross_section": "enable_cross_sectional_features",
+        "cot": "enable_cot_features", "macro_surprise": "enable_macro_surprise_features"}.items() if flag not in inert}
+    if f.enable_equity_context_features and is_equity_symbol(config.objective.target_symbol):
+        active.add("equity_context")
+    if f.enable_text_features:
+        active.add("text")
+    if _fracdiff_levels(config):
+        active.add("fracdiff")
+    return active
+
+
 def _features_payload(config: RunConfig) -> dict:
     # La clé de cache ne bouge que pour la méthode 3 : un run de méthode 1 ou 2 retrouve ses réserves déjà calculées.
     features = config.features.model_dump(mode="json")
@@ -71,6 +87,10 @@ def _features_payload(config: RunConfig) -> dict:
     from patrick.features import optional_families
     if optional_families.chosen(config.features.families):
         extra["optional_families_code"] = optional_families.CODE_HASH
+    # CO2 (`features/option_code.py`) : code des variables sur option ; absent tant qu'il est celui de référence, donc aucun pool existant n'est perdu.
+    from patrick.features import option_code
+    if changed := option_code.changed(_pool_options(config)):
+        extra[option_code.BASE_KEY] = changed
     return {"features": features,
             "fred": sorted(config.universe.fred_series), "target": config.objective.target_symbol,
             **({"raw_level": "fracdiff"} if _fracdiff_levels(config) else {}), **extra}
