@@ -19,6 +19,7 @@
    poids à la tâche principale (configurer et lancer) et à un widget de
    variations relié à rien. Ici la colonne de configuration mène, la colonne
    de droite suit — état de la station puis aide au choix de la cible. #}
+{% filter squeeze %}
 <div class="station-grid">
 
 <section class="dash-panel dash-settings" aria-labelledby="settings-title">
@@ -713,4 +714,5 @@
 })();
 </script>
 
+{% endfilter %}
 {% endblock %}

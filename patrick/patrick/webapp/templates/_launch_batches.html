@@ -2,6 +2,8 @@
    Les cartes ressemblent à celles des profils ; le clic est géré par `static/launch_batches.js`. `data-task` dit l'objectif que la carte prépare :
    le formulaire bascule sur la direction ou la valeur exacte (ADR 0032). `value` (ML et DL) : les mêmes lots comptés pour la valeur exacte.
    `stale` = [{symbol, last}] : cibles sans cotation récente, retirées de tous les lots (un nouveau run serait refusé), listées en bas. #}
+{% from "_components.html" import lazy_block %}
+{% from "_launch_batch_bar.html" import done_bar with context %}
 <div class="profile-grid batch-grid">
     {% if rl %}{% for key, symbols in (('never', rl.never), ('redo', rl.redo)) %}
     <div class="profile-card batch-card{% if not symbols %} is-empty{% endif %}" data-help-host>
@@ -17,7 +19,7 @@
         <button type="button" class="profile-main batch-main" data-batch="class" data-task="direction" data-symbols='{{ c.symbols | tojson }}'>
             <span class="profile-name">{{ t('mkt_' ~ c.key) }}</span>
         </button>
-        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_class_count', n=c.symbols | length, never=c.never) }}</span>{% if c.auc is not none %}<span class="batch-count pk-mono">{{ t('batch_class_auc', auc="%.3f" | format(c.auc), n=c.n_significant) }}</span>{% endif %}</span>
+        <span class="profile-meta">{{ done_bar(c, 'batch_class_count') }}{% if c.auc is not none %}<span class="batch-count pk-mono">{{ t('batch_class_auc', auc="%.3f" | format(c.auc), n=c.n_significant) }}</span>{% endif %}</span>
     </div>
     {% endfor %}
     {% if top_signal %}
@@ -48,44 +50,12 @@
     </div>
     {% endif %}
 </div>
-{% if value %}
-<h4 class="batch-subtitle">{{ t('batch_value_title') }}</h4>
-<div class="profile-grid batch-grid batch-grid-value">
-    {% if value.signal %}
-    <div class="profile-card batch-card" data-help-host>
-        <button type="button" class="profile-main batch-main" data-batch="class" data-task="value" data-symbols='{{ value.signal | tojson }}'>
-            <span class="profile-name">{{ t('batch_value_signal_name') }}</span>
-        </button>
-        <span class="profile-desc">{{ t('batch_value_signal_desc') }}</span>
-        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_top_meta', n=value.signal | length) }}</span></span>
-    </div>
-    {% endif %}
-    {% if value.cross %}
-    <div class="profile-card batch-card" data-help-host>
-        <button type="button" class="profile-main batch-main" data-batch="class" data-task="value" data-symbols='{{ value.cross | tojson }}'>
-            <span class="profile-name">{{ t('batch_value_cross_name_' ~ family) }}</span>
-        </button>
-        <span class="profile-desc">{{ t('batch_value_cross_desc_' ~ family) }}</span>
-        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_top_meta', n=value.cross | length) }}</span></span>
-    </div>
-    {% endif %}
-    <div class="profile-card batch-card{% if not value.missing %} is-empty{% endif %}" data-help-host>
-        <button type="button" class="profile-main batch-main" data-batch="missing" data-task="value" data-gaps='{{ value.missing | tojson }}'{% if not value.missing %} disabled{% endif %}>
-            <span class="profile-name">{{ t('batch_value_missing_name') }}</span>
-        </button>
-        <span class="profile-desc">{{ t('batch_value_missing_desc') }}</span>
-        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_n_pairs', pairs=value.n_missing_pairs, n=value.missing | length) if value.missing else t('batch_nothing') }}</span></span>
-    </div>
-    {% for c in value.by_class %}
-    <div class="profile-card batch-card" data-help-host>
-        <button type="button" class="profile-main batch-main" data-batch="class" data-task="value" data-symbols='{{ c.symbols | tojson }}'>
-            <span class="profile-name">{{ t('mkt_' ~ c.key) }}</span>
-        </button>
-        <span class="profile-desc">{{ t('batch_value_class_desc') }}</span>
-        <span class="profile-meta"><span class="batch-count pk-mono">{{ t('batch_value_class_count', n=c.symbols | length, never=c.never) }}</span></span>
-    </div>
-    {% endfor %}
-</div>
+{% if family != 'rl' %}
+{# PE4 : les lots de la valeur exacte (la moitié du fragment et de ses requêtes) ne sont calculés qu'à l'ouverture. #}
+<details class="fold-more batch-value">
+<summary>{{ t('batch_value_title') }}</summary>
+{{ lazy_block('/fragments/launch-batches?family=' ~ family ~ '&task=value', 2, t('batch_loading'), t('lazy_retry'), on_open=true) }}
+</details>
 {% endif %}
 {% if stale %}
 <p class="hint batch-stale">{{ t('batch_stale_note', n=stale | length) }}

@@ -14,6 +14,13 @@
 </th></tr>
 {% endif %}{% endmacro %}
 
+{# VI3 : la date et le nom sous le titre de la ligne (cible et horizon). L'identifiant prend la place du nom au survol et au focus de la ligne ; il reste
+   dans le texte lu par un lecteur d'écran. Le nom d'un run ML ou DL est déjà échappé par `list_all_runs`. #}
+{% macro run_id_line(r) %}<span class="hc-sub">{{ (r.started_at or '—')[:16] }} · <span class="hc-run-name">{{ (r.name or r.run_id) | safe if r.family is defined and r.family != 'rl' else (r.name or r.run_id) }}</span> <span class="hc-run-id">{{ r.run_id }}</span></span>{% endmacro %}
+
+{# PE6 : un bouton par ligne ouvre l'unique menu d'actions de la page (`#run-menu`, `runs_panel.js`) ; il répétait quatre icônes et un formulaire par run. #}
+{% macro row_menu(r, can) %}{% if can %}<button type="button" class="icon-btn" data-run-menu="{{ can | join(' ') }}" aria-haspopup="menu" aria-expanded="false" aria-label="{{ t('hist_row_menu', r=r.run_id) }}"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#i-more"></use></svg></button>{% endif %}{% endmacro %}
+
 {% block content %}
 {% set fam_label = {'ml': t('nav_ml'), 'dl': t('nav_dl'), 'rl': t('nav_rl')} %}
 {% set fam_url = {'ml': '/ml', 'dl': '/dl', 'rl': '/rl'} %}
@@ -33,7 +40,7 @@
 {# Trois familles qui ne se mélangent jamais : le machine learning (arbres), le deep learning (réseaux de neurones, mêmes mesures que le
    ML) et le reinforcement learning (un agent qui apprend une position, mesuré comme une stratégie). Sans onglet choisi, une section par
    famille ; avec un onglet, cette famille seule. #}
-<nav class="kind-tabs family-tabs" aria-label="{{ t('hist_family_aria') }}">
+<nav class="kind-tabs family-tabs" data-oneline aria-label="{{ t('hist_family_aria') }}">
     <a href="/runs" class="kind-tab{% if not filter_family %} active{% endif %}">{{ t('kind_all') }} <span class="kind-count">{{ n_all_runs }}</span></a>
     {% for fam in ['ml', 'dl', 'rl'] %}
     <a href="/runs?family={{ fam }}" class="kind-tab{% if filter_family == fam %} active{% endif %}">{{ fam_label[fam] }} <span class="kind-count">{{ family_counts[fam] }}</span></a>
@@ -45,7 +52,7 @@
 
 {# Directionnel / alpha : propre aux modèles de classification (ML et DL), sans objet pour une stratégie RL. #}
 {% if filter_family != 'rl' %}
-<nav class="kind-tabs" aria-label="{{ t('hist_kind_aria') }}">
+<nav class="kind-tabs" data-oneline aria-label="{{ t('hist_kind_aria') }}">
     <a href="/runs{{ '?family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if not filter_kind %} active{% endif %}">{{ t('kind_all') }}</a>
     <a href="/runs?kind=directional{{ '&family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if filter_kind == 'directional' %} active{% endif %}">{{ t('kind_directional') }} <span class="kind-count">{{ kind_counts.directional }}</span></a>
     <a href="/runs?kind=alpha{{ '&family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if filter_kind == 'alpha' %} active{% endif %}">{{ t('kind_alpha') }} <span class="kind-count">{{ kind_counts.alpha }}</span></a>
@@ -54,28 +61,10 @@
 {% if filter_kind == 'alpha' %}<p class="hint kind-hint">{{ t('kind_alpha_hint') }}</p>{% elif filter_kind == 'directional' %}<p class="hint kind-hint">{{ t('kind_directional_hint') }}</p>{% elif filter_kind == 'value' %}<p class="hint kind-hint">{{ t('kind_value_hint') }}</p>{% endif %}
 {% endif %}
 
-{# Portée LOCALE, même règle que sur `/universe` : le bandeau porte le verdict
-   global, cette ligne répond à la question de CETTE page — parmi les runs
-   listés, combien sont allés jusqu'à un résultat Diebold-Mariano, c'est-à-dire
-   jusqu'à une comparaison contre les baselines. Sans ça, une colonne pleine de
-   tirets ne dit pas si c'est un défaut d'affichage ou l'état réel. Pour le RL,
-   la comparaison équivalente est le Sharpe de la stratégie contre acheter et garder. #}
-{% if filter_family != 'rl' %}
-<p class="scope-line">
-    <b>{{ t('scope_runs') }}</b>
-    <span class="scope-value">{{ scope_dm.with }} / {{ scope_dm.total }}</span>
-    <span class="scope-rel">{{ t('scope_runs_rel') }}</span>
-</p>
-{% endif %}
-{% if filter_family in ('', 'rl') and scope_rl.total %}
-{# Une donnée (combien de runs battent vraiment acheter-garder), pas une aide : jamais repliée derrière un « ? » (`data-keep`). #}
-<p class="scope-line" data-keep>
-    <b>{{ t('hist_scope_rl') }}</b>
-    <span class="scope-value">{{ scope_rl.with }} / {{ scope_rl.total }}</span>
-    <span class="scope-rel">{{ t('hist_scope_rl_rel', n=scope_rl.above) }}</span>
-</p>
-{% endif %}
 
+{# VI1, VI2 : une ligne (recherche, ordre, bouton « Filtres ») ; le reste est dans un panneau fermé, et chaque filtre actif est une puce à retirer.
+   Les champs du panneau partent avec le formulaire même quand il est fermé. #}
+<div class="history-bar">
 <form class="filter-bar history-filters" method="get" action="/runs">
     {% if filter_kind %}<input type="hidden" name="kind" value="{{ filter_kind }}">{% endif %}
     {% if filter_family %}<input type="hidden" name="family" value="{{ filter_family }}">{% endif %}
@@ -83,58 +72,6 @@
     <label>{{ t('hist_search') }}
         <input type="search" name="q" value="{{ filter_query }}" placeholder="{{ t('hist_search_ph') }}">
     </label>
-    <label>{{ t('col_target') }}
-        <select name="target" onchange="this.form.submit()">
-            <option value="">— {{ t('rl_filter_all_f') }} —</option>
-            {% for tg in targets %}
-            <option value="{{ tg.target }}" {% if tg.target == filter_target %}selected{% endif %}>{{ tg.target | iname }} ({{ tg.n_runs }})</option>
-            {% endfor %}
-        </select>
-    </label>
-    <label>{{ t('col_status') }}
-        <select name="status" onchange="this.form.submit()">
-            <option value="">— {{ t('rl_filter_all_m') }} —</option>
-            {% for s in ["done", "running", "queued", "failed", "stopped", "shadow"] %}
-            <option value="{{ s }}" {% if s == filter_status %}selected{% endif %}>{{ s | run_status }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    <label>{{ t('col_scheme') }}
-        <select name="scheme" onchange="this.form.submit()">
-            <option value="">— {{ t('rl_filter_all_m') }} —</option>
-            <option value="walkforward" {% if filter_scheme == "walkforward" %}selected{% endif %}>walk-forward</option>
-            <option value="cpcv" {% if filter_scheme == "cpcv" %}selected{% endif %}>CPCV</option>
-        </select>
-    </label>
-    {% if filter_family != 'rl' %}
-    <label>{{ t('dq_col_horizon') }}
-        <select name="horizon" onchange="this.form.submit()">
-            <option value="">— {{ t('rl_filter_all_m') }} —</option>
-            {% for h in horizon_options %}
-            <option value="{{ h }}" {% if h == filter_horizon %}selected{% endif %}>{{ h | hlabel }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    {% endif %}
-    {% if tag_options and filter_family != 'rl' %}
-    <label>{{ t('hist_tag') }}
-        <select name="etiquette" onchange="this.form.submit()">
-            <option value="">— {{ t('rl_filter_all_f') }} —</option>
-            {% for tag in tag_options %}
-            <option value="{{ tag }}" {% if tag == filter_tag %}selected{% endif %}>{{ tag }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    {% endif %}
-    <label>{{ t('rd_c_algo') }}
-        <select name="algo">
-            <option value="">— {{ t('rl_filter_all_m') }} —</option>
-            {% for model in algorithms %}
-            <option value="{{ model }}" {% if model == filter_algo %}selected{% endif %}>{{ model }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    {# Classement : les meilleurs ou les pires modèles d'abord (mesure du meilleur essai ; Sharpe hors échantillon pour le RL). #}
     <label>{{ t('hist_order') }}
         <select name="ordre" onchange="this.form.submit()">
             <option value="">{{ t('hist_order_recent') }}</option>
@@ -142,26 +79,75 @@
             <option value="worst" {% if filter_ordre == "worst" %}selected{% endif %}>{{ t('hist_order_worst') }}</option>
         </select>
     </label>
-    {% if filter_family != 'rl' %}
-    <label>{{ t('hist_measure') }}
-        <select name="mesure" onchange="this.form.submit()"{% if not filter_ordre %} disabled{% endif %}>
-            {% for key in history_measures %}
-            <option value="{{ key }}" {% if key == filter_mesure %}selected{% endif %}>{{ t('hist_measure_' ~ key) }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    {% endif %}
-    <label>{{ t('hist_layout') }}
-        <select name="groupes" onchange="this.form.submit()">
-            <option value="0">{{ t('hist_layout_list') }}</option>
-            <option value="1" {% if filter_groups %}selected{% endif %}>{{ t('hist_layout_groups') }}</option>
-        </select>
-    </label>
-    <button type="submit">{{ t('rl_filter_submit') }}</button>
-    <a class="btn-secondary" href="/runs{{ '?family=' ~ filter_family if filter_family else '' }}">{{ t('rn_clear') }}</a>
-    <details class="filter-more"{% if filter_started_after or filter_started_before or filter_min_duration_s != '' or filter_max_duration_s != '' %} open{% endif %}>
-        <summary>{{ t('rn_more_filters') }}</summary>
-        <div class="filter-more-grid">
+    <details class="history-filter-panel" id="history-filter-panel">
+        <summary class="btn-secondary">{{ t('hist_filters') }}{% if chips %} <span class="kind-count">{{ chips | length }}</span>{% endif %}</summary>
+        <div class="history-filter-grid">
+            <label>{{ t('col_target') }}
+                <select name="target">
+                    <option value="">— {{ t('rl_filter_all_f') }} —</option>
+                    {% for tg in targets %}
+                    <option value="{{ tg.target }}" {% if tg.target == filter_target %}selected{% endif %}>{{ tg.target | iname }} ({{ tg.n_runs }})</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% if filter_family != 'rl' %}
+            <label>{{ t('dq_col_horizon') }}
+                <select name="horizon">
+                    <option value="">— {{ t('rl_filter_all_m') }} —</option>
+                    {% for h in horizon_options %}
+                    <option value="{{ h }}" {% if h == filter_horizon %}selected{% endif %}>{{ h | hlabel }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            <label>{{ t('col_status') }}
+                <select name="status">
+                    <option value="">— {{ t('rl_filter_all_m') }} —</option>
+                    {% for s in ["done", "running", "queued", "failed", "stopped", "shadow"] %}
+                    <option value="{{ s }}" {% if s == filter_status %}selected{% endif %}>{{ s | run_status }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>{{ t('col_scheme') }}
+                <select name="scheme">
+                    <option value="">— {{ t('rl_filter_all_m') }} —</option>
+                    <option value="walkforward" {% if filter_scheme == "walkforward" %}selected{% endif %}>walk-forward</option>
+                    <option value="cpcv" {% if filter_scheme == "cpcv" %}selected{% endif %}>CPCV</option>
+                </select>
+            </label>
+            <label>{{ t('rd_c_algo') }}
+                <select name="algo">
+                    <option value="">— {{ t('rl_filter_all_m') }} —</option>
+                    {% for model in algorithms %}
+                    <option value="{{ model }}" {% if model == filter_algo %}selected{% endif %}>{{ model }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% if tag_options and filter_family != 'rl' %}
+            <label>{{ t('hist_tag') }}
+                <select name="etiquette">
+                    <option value="">— {{ t('rl_filter_all_f') }} —</option>
+                    {% for tag in tag_options %}
+                    <option value="{{ tag }}" {% if tag == filter_tag %}selected{% endif %}>{{ tag }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            {% if filter_family != 'rl' %}
+            <label>{{ t('hist_measure') }}
+                <select name="mesure">
+                    {% for key in history_measures %}
+                    <option value="{{ key }}" {% if key == filter_mesure %}selected{% endif %}>{{ t('hist_measure_' ~ key) }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            <label>{{ t('hist_layout') }}
+                <select name="groupes">
+                    <option value="0">{{ t('hist_layout_list') }}</option>
+                    <option value="1" {% if filter_groups %}selected{% endif %}>{{ t('hist_layout_groups') }}</option>
+                </select>
+            </label>
             <label>{{ t('rn_since') }}
                 <input type="date" name="started_after" value="{{ filter_started_after }}">
             </label>
@@ -174,6 +160,7 @@
             <label>{{ t('rn_dur_max') }}
                 <input type="number" name="max_duration_s" min="0" step="1" value="{{ filter_max_duration_s }}">
             </label>
+            <button type="submit" class="btn">{{ t('rl_filter_submit') }}</button>
         </div>
     </details>
 </form>
@@ -181,8 +168,15 @@
 <div class="history-tools" id="history-tools" hidden data-remove="{{ t('hist_search_remove') }}">
     <div class="history-saved" id="history-saved" role="group" aria-label="{{ t('hist_saved') }}"></div>
     <button type="button" class="btn-secondary" id="save-search">{{ t('hist_search_save') }}</button>
-    <details class="history-columns" id="history-columns"><summary>{{ t('hist_columns') }}</summary><div class="history-columns-list"></div></details>
+    <details class="history-columns" id="history-columns"><summary class="btn-secondary">{{ t('hist_columns') }}</summary><div class="history-columns-list"></div></details>
 </div>
+</div>
+{% if chips %}
+<ul class="filter-chips" aria-label="{{ t('hist_chips') }}">
+    {% for c in chips %}<li><a class="filter-chip" href="{{ c.url }}" aria-label="{{ t('hist_chip_remove', f=c.label ~ ' : ' ~ c.value) }}"><span>{{ c.label }} : <b>{{ c.value }}</b></span>{{ icon('close', 12) }}</a></li>
+    {% endfor %}<li><a class="filter-chips-clear" href="{{ clear_url }}">{{ t('hist_chips_clear') }}</a></li>
+</ul>
+{% endif %}
 <dialog id="search-dialog" class="history-dialog" aria-labelledby="search-label">
     <form method="dialog" id="search-form">
         <label for="search-name" id="search-label">{{ t('hist_search_name') }}</label>
@@ -201,47 +195,35 @@
 </p>
 {% endif %}
 
-{# Runs vides : échoués ou arrêtés avant le moindre essai, rien à lire ; masqués par défaut pour alléger la liste. #}
-{% if n_empty %}
-<p class="scope-line history-empties" data-keep>
-    <b>{{ t('hist_empty_label') }}</b>
-    <span class="scope-value">{{ n_empty }}</span>
-    <span class="scope-rel">{{ t('hist_empty_rel') }}</span>
-    <a href="{{ empty_link }}">{{ t('hist_empty_hide') if show_empty else t('hist_empty_show') }}</a>
-</p>
-{% endif %}
-
 {% if n_listed %}
-{# La comparaison ne porte que sur les runs ML et DL (mêmes mesures, donc comparables entre eux) ; un run RL se lit dans son panneau. #}
-{% if scope_dm.total %}
-<form id="compare-runs-form" method="get" action="/compare-runs" class="compare-run-actions">
-    <button type="submit" id="compare-runs-submit" class="primary" disabled>{{ t('rn_compare_btn') }}</button>
-    <span id="compare-runs-count" class="hint" aria-live="polite">{{ t('rn_compare_hint') }}</span>
-</form>
-{% endif %}
-
+{% filter squeeze %}
+{% set cmp = namespace(done=false) %}
 {% for section in family_sections %}
 {% set fam = section.family %}
 <section class="history-section" data-family="{{ fam }}">
+    <div class="history-section-head">
     {% if not filter_family %}
     <h2 class="history-section-title">{{ fam_label[fam] }} <span class="kind-count">{{ section.total }}</span></h2>
     {% endif %}
+    {# La comparaison ne porte que sur les runs ML et DL (mêmes mesures, un seul formulaire) ; les runs RL se comparent entre eux, dans le leur. #}
+    {% if section.runs and (fam == 'rl' or not cmp.done) %}
+    {% if fam != 'rl' %}{% set cmp.done = true %}{% endif %}
+    <form id="{{ 'compare-rl-form' if fam == 'rl' else 'compare-runs-form' }}" method="get" action="/compare-runs" class="compare-run-actions">
+        <span class="hint" aria-live="polite">{{ t('rn_compare_hint') }}</span>
+        <button type="submit" class="btn-secondary" disabled>{{ t('rn_compare_btn') }}</button>
+    </form>
+    {% endif %}
+    </div>
     {% if not section.runs %}
     <p class="hint history-empty">
         {% if family_counts[fam] %}{{ t('hist_no_match') }}{% else %}{{ t('rn_empty') }} <a href="{{ fam_url[fam] }}">{{ fam_label[fam] }}</a>{% endif %}
     </p>
     {% elif fam == 'rl' %}
-    {# Les runs RL se comparent entre eux (autres mesures que l'AUC et le F1 du ML et du DL), dans leur propre formulaire. #}
-    <form id="compare-rl-form" method="get" action="/compare-runs" class="compare-run-actions">
-        <button type="submit" class="primary" disabled>{{ t('rn_compare_btn') }}</button>
-        <span class="hint" aria-live="polite">{{ t('rn_compare_hint') }}</span>
-    </form>
     <div class="table-scroll history-table-wrap{% if filter_groups %} no-table-tools{% endif %}">
     <table class="data-table history-table history-table-rl" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
             <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
             <th scope="col" class="hc-name">{{ t('dq_col_run') }}</th>
-            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
             <th scope="col" class="hc-algo" title="{{ t('rd_c_algo') }}">{{ t('rlh_col_algo') }}</th>
             <th scope="col" class="hc-engine" title="{{ t('rlh_col_engine_tip') }}">{{ t('rlh_col_engine') }}</th>
             <th scope="col" class="hc-verdict" title="{{ t('rlh_col_verdict_tip') }}">{{ t('rlh_col_verdict') }}</th>
@@ -253,7 +235,6 @@
             <th scope="col" class="num hc-share" title="{{ t('rlh_col_share_tip') }}">{{ t('rlh_col_share') }}</th>
             <th scope="col" class="num hc-cost" title="{{ t('rlh_col_cost_tip') }}">{{ t('rlh_col_cost') }}</th>
             <th scope="col" class="num hc-dsr" title="{{ t('rlp_stat_dsr') }}">DSR</th>
-            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
             <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
         {% for g in section.groups %}
@@ -268,8 +249,8 @@
         {% set has_gap = r.sharpe is not none and r.sharpe_buy_hold is not none %}
         <tr class="history-row{% if g.target and r.run_id == g.best %} is-best{% endif %}" data-run-id="{{ r.run_id }}" tabindex="0">
             <td class="hc-check">{% if r.status == 'done' %}<input type="checkbox" class="compare-run-checkbox" form="compare-rl-form" name="run_ids" value="{{ r.run_id }}" aria-label="{{ t('rn_select_aria', r=r.run_id) }}">{% endif %}</td>
-            <td class="hc-name" title="{{ r.run_id }}">{{ r.name or r.run_id }}</td>
-            <td class="hc-target" title="{{ r.target }}">{% if r.target %}{{ r.target | iclass }}{{ r.target | iname }}{% else %}—{% endif %}</td>
+            <td class="hc-name" title="{{ r.run_id }}"><span class="hc-name-line">{% if r.target %}{{ r.target | iclass }}{% endif %}<span class="hc-name-text">{{ (r.target | iname_short) if r.target else (r.name or r.run_id) }}</span></span>
+                {{ run_id_line(r) }}</td>
             <td class="hc-algo">{{ r.algo or '—' }}</td>
             <td class="pk-mono hc-engine">{{ t('rlh_engine_n', n=r.engine) if r.engine else '—' }}</td>
             {# Un run terminé montre son verdict (`rl.reading`) ; les autres, leur état (en file, en cours, échoué...). #}
@@ -286,15 +267,7 @@
             <td class="num pk-mono hc-share">{{ '%.0f %%' | format(r.agent_share * 100) if r.agent_share is not none else '—' }}</td>
             <td class="num pk-mono hc-cost">{{ '%.1f %%' | format(r.cost_ann * 100) if r.cost_ann is not none else '—' }}</td>
             <td class="num pk-mono hc-dsr">{{ '%.1f %%' | format(r.dsr * 100) if r.dsr is not none else '—' }}</td>
-            <td class="hc-date">{{ (r.started_at or '—')[:16] }}</td>
-            <td class="hc-actions">{% if r.status == 'done' %}
-                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('bar-chart', 14) }}</a>
-            {% endif %}{% if not locked %}
-                <form method="post" action="/runs/{{ r.run_id }}/delete" class="inline-form"
-                      data-confirm="{{ t('rlh_del_confirm_done') if r.status == 'done' else t('rlh_del_confirm_error') }}" data-confirm-label="{{ t('pat_delete') }}" data-confirm-danger>
-                    <button type="submit" class="icon-btn danger" aria-label="{{ t('pat_delete') }} {{ r.run_id }}" title="{{ t('pat_delete') }}">{{ icon('trash', 14) }}</button>
-                </form>
-            {% endif %}</td>
+            <td class="hc-actions">{{ row_menu(r, (['open'] if r.status == 'done' else []) + ([] if locked else ['delete'])) }}</td>
         </tr>
         {% endfor %}
         </tbody>
@@ -306,10 +279,8 @@
     <table class="data-table history-table history-table-cls" aria-label="{{ fam_label[fam] }}">
         <thead><tr>
             <th scope="col" class="hc-check"><span class="visually-hidden">{{ t('hist_compare') }}</span></th>
-            <th scope="col">{{ t('dq_col_run') }}</th>
+            <th scope="col" class="hc-name">{{ t('dq_col_run') }}</th>
             <th scope="col" class="hc-kind">{{ t('kind_col') }}</th>
-            <th scope="col" class="hc-target">{{ t('dq_col_target') }}</th>
-            <th scope="col" class="hc-horizon">{{ t('dq_col_horizon') }}</th>
             <th scope="col" class="hc-state">{{ t('dq_col_status') }}</th>
             {# Onglet « Valeur exacte » : le panneau des régresseurs (IC, R² hors échantillon, bon signe, couverture ; ADR 0032). #}
             {% set hist_pk = VALUE_PANEL_KEYS if filter_kind == 'value' else PANEL_KEYS %}
@@ -319,7 +290,6 @@
             <th scope="col" class="num hc-dm">DM p</th>
             <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_true') }}</th>
             <th scope="col" class="num hc-balance" title="{{ t('cb_col_tip') }}">{{ t('cb_col_pred') }}</th>
-            <th scope="col" class="hc-date">{{ t('hist_started') }}</th>
             <th scope="col" class="hc-actions"><span class="visually-hidden">{{ t('rn_actions') }}</span></th>
         </tr></thead>
         {% for g in section.groups %}
@@ -331,12 +301,11 @@
         {% set shown_status = r.status_label or r.status %}
         {% set state = 'ok' if shown_status == 'done' else ('pending' if shown_status in ('running', 'queued') else ('error' if shown_status in ('failed', 'error') else 'neutral')) %}
         {% set locked = r.status in ('running', 'queued') %}
-        <tr class="history-row{% if g.target and r.run_id == g.best %} is-best{% endif %}" data-run-id="{{ r.run_id }}" tabindex="0">
+        <tr class="history-row{% if g.target and r.run_id == g.best %} is-best{% endif %}" data-run-id="{{ r.run_id }}" data-name="{{ (r.name or r.run_id) | safe }}"{% if r.tags %} data-tags="{{ r.tags | join(', ') }}"{% endif %} tabindex="0">
             <td class="hc-check">{% if not locked %}<input type="checkbox" class="compare-run-checkbox" form="compare-runs-form" name="run_ids" value="{{ r.run_id }}" aria-label="{{ t('rn_select_aria', r=r.run_id) }}">{% endif %}</td>
-            <td class="hc-name" title="{{ r.run_id }}"><span class="hc-name-line"><span class="hc-name-text">{{ (r.name or r.run_id) | safe }}</span>{% if r.partial %} <span class="tag tag-partial" title="{{ t('hist_partial_tip') }}">{{ t('hist_partial_tag') }}</span>{% endif %}{% if r.suspect %} <span class="tag tag-suspect" title="{{ t('suspect_banner_body', reason=r.suspect) }}">{{ t('suspect_tag') }}</span>{% endif %}{% for tag in r.tags or [] %} <a class="tag tag-user" href="/runs?etiquette={{ tag | urlencode }}" title="{{ t('hist_tag_filter', tag=tag) }}">{{ tag }}</a>{% endfor %}</span></td>
+            <td class="hc-name" title="{{ r.run_id }}"><span class="hc-name-line">{{ r.target | iclass }}<span class="hc-name-text">{{ (r.target | iname) if r.kind == 'alpha' or not (r.target | iclass) else (r.target | iname_short) }} · {{ r.horizon | hlabel }}</span>{% if r.partial %} <span class="tag tag-partial" title="{{ t('hist_partial_tip') }}">{{ t('hist_partial_tag') }}</span>{% endif %}{% if r.suspect %} <span class="tag tag-suspect" title="{{ t('suspect_banner_body', reason=r.suspect) }}">{{ t('suspect_tag') }}</span>{% endif %}{% for tag in r.tags or [] %} <a class="tag tag-user" href="/runs?etiquette={{ tag | urlencode }}" title="{{ t('hist_tag_filter', tag=tag) }}">{{ tag }}</a>{% endfor %}</span>
+                {{ run_id_line(r) }}</td>
             <td class="hc-kind"><span class="kind-badge kind-{{ r.kind }}">{{ t('kind_alpha') if r.kind == 'alpha' else t('kind_value') if r.kind == 'value' else t('kind_directional') }}</span></td>
-            <td class="hc-target" title="{{ r.target }}">{{ r.target | iclass }}{{ (r.target | iname) if r.kind == 'alpha' or not (r.target | iclass) else (r.target | iname_short) }}</td>
-            <td class="hc-horizon">{{ r.horizon | hlabel }}</td>
             <td class="hc-state">{{ status_badge(shown_status | run_status, state) }}</td>
             {{ panel_td(r.value_panel if filter_kind == 'value' else r.panel, 'headline', hist_pk) }}
             {# VI15 : AUC (IC pour la valeur exacte) de chaque pli de test, hasard en pointillé, point vert au-dessus, rouge au-dessous. #}
@@ -348,17 +317,7 @@
             <td class="num pk-mono hc-dm">{{ '%.3f' | format(r.dm_p_value) if r.dm_p_value is not none else '—' }}</td>
             <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'true') }}</td>
             <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'pred') }}</td>
-            <td class="hc-date">{{ (r.started_at or '—')[:16] }}</td>
-            <td class="hc-actions">{% if r.status == 'done' %}
-                <a class="icon-btn" href="/runs/{{ r.run_id | urlencode }}/analyse" aria-label="{{ t('hist_open_analysis') }} {{ r.run_id }}" title="{{ t('hist_open_analysis') }}">{{ icon('bar-chart', 14) }}</a>
-            {% endif %}{% if not locked %}
-                <button type="button" class="icon-btn" data-rename="{{ r.run_id }}" data-name="{{ (r.name or r.run_id) | safe }}" aria-label="{{ t('rn_rename_btn') }} {{ r.run_id }}" title="{{ t('rn_rename_btn') }}">{{ icon('pencil', 14) }}</button>
-                <button type="button" class="icon-btn" data-tags-for="{{ r.run_id }}" data-tags="{{ (r.tags or []) | join(', ') }}" aria-label="{{ t('hist_tags_edit') }} {{ r.run_id }}" title="{{ t('hist_tags_edit') }}">{{ icon('tag', 14) }}</button>
-                <form method="post" action="/runs/{{ r.run_id }}/delete" class="inline-form"
-                      data-confirm="{{ t('rn_del_confirm') }}" data-confirm-label="{{ t('pat_delete') }}" data-confirm-danger>
-                    <button type="submit" class="icon-btn danger" aria-label="{{ t('pat_delete') }} {{ r.run_id }}" title="{{ t('pat_delete') }}">{{ icon('trash', 14) }}</button>
-                </form>
-            {% endif %}</td>
+            <td class="hc-actions">{{ row_menu(r, (['open'] if r.status == 'done' else []) + ([] if locked else ['rename', 'tags', 'delete'])) }}</td>
         </tr>
         {% endfor %}
         </tbody>
@@ -380,13 +339,21 @@
     {% endif %}
 </section>
 {% endfor %}
-{# filter_* sont déjà échappés par la route (`runs_explorer`) : `| safe`, sinon double échappement. #}
+{% endfilter %}
 <p class="table-footer">{{ t('hist_shown_of', shown=n_shown, n=n_listed) }}
-    {%- if filter_target %} · {{ t('rn_f_target') }} = {{ filter_target | safe }}{% endif %}
-    {%- if filter_status %} · {{ t('rn_f_status') }} = {{ filter_status | safe | run_status }}{% endif %}
-    {%- if filter_scheme %} · {{ t('rn_f_scheme') }} = {{ filter_scheme | safe }}{% endif %}
     · {{ t('rn_note1') }}
     · {{ t('rn_note2') }}</p>
+
+{# Menu d'actions partagé (PE6) : rempli pour la ligne d'où il s'ouvre. #}
+<svg hidden aria-hidden="true"><symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol></svg>
+<div class="run-menu" id="run-menu" role="menu" hidden data-label="{{ t('hist_row_menu', r='{r}') }}">
+    <a role="menuitem" tabindex="-1" data-act="open" href="/runs">{{ icon('bar-chart', 14) }} {{ t('hist_open_analysis') }}</a>
+    <button type="button" role="menuitem" tabindex="-1" data-act="rename">{{ icon('pencil', 14) }} {{ t('rn_rename_btn') }}</button>
+    <button type="button" role="menuitem" tabindex="-1" data-act="tags">{{ icon('tag', 14) }} {{ t('hist_tags_edit') }}</button>
+    <button type="submit" form="run-delete-form" class="danger" role="menuitem" tabindex="-1" data-act="delete">{{ icon('trash', 14) }} {{ t('pat_delete') }}</button>
+</div>
+<form method="post" id="run-delete-form" data-confirm="{{ t('rn_del_confirm') }}" data-confirm-label="{{ t('pat_delete') }}" data-confirm-danger
+      data-text-cls="{{ t('rn_del_confirm') }}" data-text-rl="{{ t('rlh_del_confirm_done') }}" data-text-rl-error="{{ t('rlh_del_confirm_error') }}"></form>
 
 <dialog id="rename-dialog" class="history-dialog">
     <form method="post" id="rename-form">
@@ -425,5 +392,38 @@
     </p>
 </div>
 {% endif %}
+
+<div class="history-scopes">
+{# Portée LOCALE, même règle que sur `/universe` : le bandeau porte le verdict
+   global, cette ligne répond à la question de CETTE page — parmi les runs
+   listés, combien sont allés jusqu'à un résultat Diebold-Mariano, c'est-à-dire
+   jusqu'à une comparaison contre les baselines. Sans ça, une colonne pleine de
+   tirets ne dit pas si c'est un défaut d'affichage ou l'état réel. Pour le RL,
+   la comparaison équivalente est le Sharpe de la stratégie contre acheter et garder. #}
+{% if filter_family != 'rl' %}
+<p class="scope-line">
+    <b>{{ t('scope_runs') }}</b>
+    <span class="scope-value">{{ scope_dm.with }} / {{ scope_dm.total }}</span>
+    <span class="scope-rel">{{ t('scope_runs_rel') }}</span>
+</p>
+{% endif %}
+{% if filter_family in ('', 'rl') and scope_rl.total %}
+{# Une donnée (combien de runs battent vraiment acheter-garder), pas une aide : jamais repliée derrière un « ? » (`data-keep`). #}
+<p class="scope-line" data-keep>
+    <b>{{ t('hist_scope_rl') }}</b>
+    <span class="scope-value">{{ scope_rl.with }} / {{ scope_rl.total }}</span>
+    <span class="scope-rel">{{ t('hist_scope_rl_rel', n=scope_rl.above) }}</span>
+</p>
+{% endif %}
+{# Runs vides : échoués ou arrêtés avant le moindre essai, rien à lire ; masqués par défaut pour alléger la liste. #}
+{% if n_empty %}
+<p class="scope-line history-empties" data-keep>
+    <b>{{ t('hist_empty_label') }}</b>
+    <span class="scope-value">{{ n_empty }}</span>
+    <span class="scope-rel">{{ t('hist_empty_rel') }}</span>
+    <a href="{{ empty_link }}">{{ t('hist_empty_hide') if show_empty else t('hist_empty_show') }}</a>
+</p>
+{% endif %}
+</div>
 {% endif %}
 {% endblock %}

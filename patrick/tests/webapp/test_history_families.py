@@ -16,6 +16,12 @@ from patrick.webapp.app import app
 from patrick.webapp.forms import default_config_dict
 
 
+def _menu(html: str, run_id: str) -> set[str]:
+    """Ce que le menu d'actions propose pour ce run (`data-run-menu` de sa ligne, PE6)."""
+    row = re.search(rf'<tr class="history-row[^>]*data-run-id="{re.escape(run_id)}".*?</tr>', html, re.DOTALL).group(0)
+    return set(re.search(r'data-run-menu="([^"]*)"', row).group(1).split())
+
+
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
@@ -147,7 +153,7 @@ def test_ml_and_dl_tables_keep_compare_and_actions(client, seeded):
     page = client.get("/runs").text
     sections = _sections(page)
     assert (sections["ml"] + sections["dl"]).count('name="run_ids"') == 3 and "compare-runs-form" in page
-    assert "/runs/run_dl/delete" in page and 'data-rename="run_ml"' in page
+    assert _menu(page, "run_dl") >= {"rename", "tags", "delete"} and _menu(page, "run_ml") >= {"rename", "delete"}
 
 
 def test_an_rl_error_counts_as_failed_and_a_queued_job_is_listed(client, seeded):
@@ -237,9 +243,9 @@ def test_rl_rows_get_a_checkbox_when_done_and_a_delete_button_unless_running(cli
     rows = {m.group(1): m.group(0) for m in re.finditer(r'<tr class="history-row" data-run-id="(\w+)".*?</tr>', rl, re.DOTALL)}
     done, error, queued = rows[seeded["done"]], rows[seeded["error"]], rows[seeded["queued"]]
     assert 'form="compare-rl-form"' in done and 'form="compare-rl-form"' not in error and 'form="compare-rl-form"' not in queued
-    assert f"/runs/{seeded['done']}/delete" in done and f"/runs/{seeded['error']}/delete" in error
-    assert "/delete" not in queued                                   # un run en file ne se supprime pas
-    assert "Sharpe déflaté" in done and "Delete" not in done
+    assert _menu(done, seeded["done"]) == {"open", "delete"} and _menu(error, seeded["error"]) == {"delete"}
+    assert "data-run-menu" not in queued                             # un run en file ne se supprime pas : pas de menu
+    assert re.search(r"data-text-rl=\"[^\"]*Sharpe déflaté", client.get("/runs?vides=1").text)
 
 
 def test_two_rl_runs_are_compared_side_by_side(client, seeded):

@@ -97,6 +97,9 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 | Focus clavier | `:focus-visible` | anneau `--focus` de **3 px**, décalé de 2 px (−3 px à l'intérieur des lignes et onglets), partout |
 | Info-bulles | `.info-icon`, `.help-q`, `.tip[data-tip]`, `.help-pop`, `.glossary-popover` | couches flottantes : rayon `--radius-lg`, ombre `--shadow-lg`. Un seul « ? » par titre de page : les définitions du glossaire suivent l'aide dans la même bulle (`PatrickGlossary.definitions`) |
 | Pastilles de filtre | `.kind-tabs > .kind-tab` (+ `.kind-count`), `.vocab-chip`, `.kb-chip` | segments gris dans une pilule, l'actif en `--surface-3` |
+| Filtres d'une liste | `.history-bar`, `.history-filter-panel`, `.filter-chips` | une ligne (recherche, ordre, « Filtres ») ; le reste dans un panneau fermé, une puce à retirer par filtre actif (ADR 0058) |
+| Avancement d'un lot | `.batch-done > progress.batch-bar` + « fait / total » | gris, jamais vert : un avancement n'est pas un verdict |
+| Barre de P(hausse) | `.pred-pup > .pred-bar` | pleine et en % si calibrée ; `.is-raw` hachurée et « score » sinon ; la couleur reste sur le verdict |
 | Segments | `.segmented` / `.preview-range-buttons > .range-btn`, `.ra-seg` | même dessin que les filtres ; `.link-seg` pour une suite de liens (horizons, fenêtres) |
 | Onglets | `.exp-tabs [role=tab]`, `.run-tabs a` | soulignés (trait de 2 px à l'encre du texte), même dessin |
 | Index de sections | `.section-index > a[href="#…"]` | barre collée opaque, liens texte ; la section en cours passe à l'encre |

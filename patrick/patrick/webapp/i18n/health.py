@@ -127,7 +127,13 @@ HEALTH_STRINGS: dict[str, dict[str, str]] = {
     "hl_size_feature_cache": _s("Cache des variables", "Feature cache"),
     "hl_size_cache": _s("Cache des téléchargements", "Download cache"),
     # AM5 : une phrase de remède par contrôle en défaut
-    "hl_fix_open": _s("Ouvrir", "Open"),
+    "hl_fix_open": _s("Corriger", "Fix it"),
+    # VI7 : une phrase par contrôle, ce qui l'étaye derrière « Détail »
+    "hl_more": _s("Détail", "Details"),
+    "hl_tasks_fact": _s("{n} tâche(s) suivie(s)", "{n} task(s) followed"),
+    "hl_providers_fact": _s("le plus en retard a répondu il y a {h} h", "the latest to answer did so {h} h ago"),
+    "hl_providers_none": _s("aucun fournisseur lu sur ce PC", "no provider read on this PC"),
+    "hl_growth_sentence": _s("{n} hausse(s) inhabituelle(s) aujourd'hui", "{n} unusual rise(s) today"),
     "hl_tasks_fix": _s("Regarder l'étape en échec dans le bilan de la nuit ; la tâche se relance depuis le Planificateur de tâches de Windows.",
                        "Look at the failed step in the night review; the task can be rerun from the Windows Task Scheduler."),
     "hl_backup_fix": _s("Lancer une sauvegarde depuis les Réglages.", "Start a backup from Settings."),

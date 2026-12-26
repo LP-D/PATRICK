@@ -133,6 +133,12 @@ def test_reinforcement_has_no_horizons(conn):
 # --------------------------------------------------------------------------- le fragment et les pages
 
 
+def test_squeeze_drops_the_indentation_only():
+    from patrick.webapp.app import _squeeze
+    assert _squeeze("<div>\n      <b>a  b</b>\n\n   c</div>") == "<div>\n<b>a  b</b>\nc</div>"
+    assert _squeeze("<p>\n  x</p><pre>\n  y\n</pre>\n  <textarea>\n z</textarea>") == "<p>\nx</p><pre>\n  y\n</pre>\n<textarea>\n z</textarea>"
+
+
 def test_the_pages_load_their_batches_after_the_first_paint(client):
     for family in ("ml", "dl", "rl"):
         html = client.get(f"/{family}").text

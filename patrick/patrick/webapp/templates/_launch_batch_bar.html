@@ -1,0 +1,4 @@
+{# VI9 : cibles déjà lancées sur le total de la classe, en barre et en chiffres ; la phrase complète est lue par un lecteur d'écran et au survol. #}
+{% macro done_bar(c, key) %}{% set n = c.symbols | length %}{% set done = n - c.never %}
+<span class="batch-done" title="{{ t(key, n=n, never=c.never) }}"><progress class="batch-bar" max="{{ n }}" value="{{ done }}" aria-label="{{ t(key, n=n, never=c.never) }}"></progress>
+<span class="batch-count pk-mono" aria-hidden="true">{{ done }} / {{ n }}</span></span>{% endmacro %}

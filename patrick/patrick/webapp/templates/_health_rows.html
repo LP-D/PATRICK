@@ -12,8 +12,7 @@
 {% macro ages(c) %}
 {% if c.ages %}
 {% set names = ['0', '1', '2', '3–5', '6–10', '> 10'] %}
-<details class="hl-ages">
-  <summary>{{ t('hl_ages_title') }}</summary>
+<div class="hl-ages">
   <div class="table-scroll">
   <table class="data-table">
     <caption class="hint">{{ t('hl_ages_caption') }}</caption>
@@ -25,7 +24,7 @@
     </tbody>
   </table>
   </div>
-</details>
+</div>
 {% endif %}
 {% endmacro %}
 
@@ -36,39 +35,55 @@
 {% endif %}
 {% endmacro %}
 
+{# VI7 : une phrase par contrôle. #}
+{% macro fact(c) %}
+{% if c.status == 'unknown' and c.detail is string %}{{ c.detail | tx }}
+{% elif c.key == 'tasks' %}{% set followed = (c.detail or []) | rejectattr('followed', 'defined') | list + (c.detail or []) | selectattr('followed', 'defined') | selectattr('followed') | list %}
+{{ t('hl_tasks_fact', n=followed | length) if c.detail else t('hl_tasks_none') }}
+{% elif c.key == 'backup' %}{{ t('hl_backup_fact', h=c.value) if c.value is not none else t('hl_backup_none') }}
+{% elif c.key == 'signals' %}{% if not c.detail %}{{ t('hl_signals_none') }}{% elif c.detail.late %}{{ t('hl_signals_late', n=c.detail.late, total=c.detail.total) }}
+{%- elif c.detail.never %}{{ t('hl_signals_never', n=c.detail.never) }}{% else %}{{ t('hl_signals_fact', day=c.value or '—', n=c.detail.total) }}{% endif %}
+{% elif c.key == 'champion_models' %}{{ t('hl_signals_none') if c.value is none else t('hl_champion_models_all', total=c.detail.total) if not c.value else t('hl_champion_models_fact', n=c.value, total=c.detail.total) }}
+{% elif c.key == 'live_failures' %}{{ t('hl_live_failures_fact', n=c.value) }}
+{% elif c.key == 'job_errors' %}{{ t('hl_job_errors_fact', n=c.value) }}
+{% elif c.key == 'worker' %}{{ t('hl_worker_busy', n=c.detail, m=c.value if c.value is not none else '—') if c.detail else t('hl_worker_idle') }}
+{% elif c.key == 'pooled' %}{{ t('hl_pooled_fact', d=c.value, n=c.detail.n_tested, s=c.detail.n_significant) if c.value is not none else t('hl_pooled_none') }}
+{% elif c.key == 'drift' %}{{ t('hl_drift_fact', n=c.value, total=c.detail) }}
+{% elif c.key == 'disk' %}{{ t('hl_disk_fact', free=c.value, db=c.detail) if c.value is not none else t('hl_disk_absent') }}
+{% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}
+{% elif c.key == 'providers' %}{{ t('hl_providers_fact', h=c.value) if c.value is not none else t('hl_providers_none') }}
+{% elif c.key == 'growth' %}{{ t('hl_growth_wait') if c.status == 'unknown' else t('hl_growth_sentence', n=c.value or 0) }}
+{% endif %}
+{% endmacro %}
+
+{# Ce qui étaye la phrase : listes, jauge, âges ; replié. #}
+{% macro more(c, strips) %}
+{% if c.status == 'unknown' and c.detail is string %}
+{% elif c.key == 'tasks' %}{% for task in c.detail or [] %}<div class="pk-mono{{ ' hint' if task.followed is defined and not task.followed else '' }}">{{ task.name }} · {{ t('hl_task_last', when=task.last_run, code=task.last_result) }} · {{ t('hl_task_next', when=task.next_run) }}{% if task.followed is defined and not task.followed %} · {{ t('hl_task_unfollowed') }}{% endif %}</div>{% endfor %}
+{% elif c.key == 'signals' and c.detail %}
+  {% if c.detail.late %}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }} ({{ s.day }}){% if not loop.last %} · {% endif %}{% endfor %}{% if c.detail.late > c.detail.examples | length %} · …{% endif %}</div>
+  {% if c.detail.never %}<div>{{ t('hl_signals_never', n=c.detail.never) }}</div>{% endif %}{% endif %}
+  {% if c.detail.late or c.detail.never %}<div>{{ t('hl_signals_fact', day=c.value or '—', n=c.detail.total) }}</div>{% endif %}
+  {% if c.detail.new %}<div>{{ t('hl_signals_new', n=c.detail.new) }}</div>{% endif %}
+{% elif c.key == 'champion_models' and c.value is not none %}
+  {% if c.value %}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }}{% if not loop.last %} · {% endif %}{% endfor %}{% if c.value > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
+  {% if c.detail.waiting %}<div>{{ t('hl_champion_models_waiting', n=c.detail.waiting) }}</div>{% endif %}
+  {% if c.value or c.detail.waiting %}<div>{{ t('hl_champion_models_do') }}</div><div class="pk-mono">patrick champions restore-models</div>{% endif %}
+{% elif c.key == 'live_failures' %}{% for s in c.detail or [] %}<div class="pk-mono">{{ s.series }} · {{ t('hl_lost_models', n=s.n_models) }}</div>{% endfor %}
+{% elif c.key == 'data_disk' %}<div class="pk-mono">{{ c.detail }}</div>
+{% elif c.key == 'providers' %}{% for p in c.detail or [] %}<div>{{ p.name }} · {{ t('hl_provider_ago', h=p.hours) if p.hours is not none else t('hl_provider_never') }}</div>{% endfor %}
+{% elif c.key == 'growth' %}{% for g in c.detail or [] %}<div>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | num(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | num(2), usual=(g.usual / 1e9) | num(2)) }}{% endif %}</div>{% endfor %}
+{% endif %}
+{{ gauge(c) }}{{ ages(c) }}{{ strip(strips.get(c.key)) }}
+{% endmacro %}
+
 {% macro row(c, strips) %}
 <tr data-status="{{ c.status }}" data-check="{{ c.key }}">
-  <th scope="row">{{ t('hl_' ~ c.key) }}<div class="hint">{{ t('hl_' ~ c.key ~ '_why') }}</div></th>
-  <td><span class="status-badge status-{{ 'pending' if c.status == 'unknown' else c.status }}">{{ t('hl_status_' ~ c.status) }}</span>{{ strip(strips.get(c.key)) }}</td>
+  <th scope="row">{{ t('hl_' ~ c.key) }}</th>
+  <td><span class="status-badge status-{{ 'pending' if c.status == 'unknown' else c.status }}">{{ t('hl_status_' ~ c.status) }}</span></td>
   <td>
-    {% if c.status == 'unknown' and c.detail is string %}<span class="hint">{{ c.detail | tx }}</span>
-    {% elif c.key == 'tasks' %}
-      {% if c.detail %}{% for task in c.detail %}<div class="pk-mono{{ ' hint' if task.followed is defined and not task.followed else '' }}">{{ task.name }} · {{ t('hl_task_last', when=task.last_run, code=task.last_result) }} · {{ t('hl_task_next', when=task.next_run) }}{% if task.followed is defined and not task.followed %} · {{ t('hl_task_unfollowed') }}{% endif %}</div>{% endfor %}
-      {% else %}{{ t('hl_tasks_none') }}{% endif %}
-    {% elif c.key == 'backup' %}{{ t('hl_backup_fact', h=c.value) if c.value is not none else t('hl_backup_none') }}
-    {% elif c.key == 'signals' %}{% if not c.detail %}{{ t('hl_signals_none') }}{% else %}
-      {% if c.detail.late %}{{ t('hl_signals_late', n=c.detail.late, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }} ({{ s.day }}){% if not loop.last %} · {% endif %}{% endfor %}{% if c.detail.late > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
-      {% if c.detail.never %}<div>{{ t('hl_signals_never', n=c.detail.never) }}</div>{% endif %}
-      <div{% if c.detail.late or c.detail.never %} class="hint"{% endif %}>{{ t('hl_signals_fact', day=c.value or '—', n=c.detail.total) }}</div>
-      {% if c.detail.new %}<div class="hint">{{ t('hl_signals_new', n=c.detail.new) }}</div>{% endif %}{% endif %}
-    {% elif c.key == 'champion_models' %}{% if c.value is none %}{{ t('hl_signals_none') }}{% else %}
-      {% if not c.value %}{{ t('hl_champion_models_all', total=c.detail.total) }}
-      {% else %}{{ t('hl_champion_models_fact', n=c.value, total=c.detail.total) }}<div class="pk-mono">{% for s in c.detail.examples %}{{ s.series }} h{{ s.horizon }}{% if not loop.last %} · {% endif %}{% endfor %}{% if c.value > c.detail.examples | length %} · …{% endif %}</div>{% endif %}
-      {% if c.detail.waiting %}<div>{{ t('hl_champion_models_waiting', n=c.detail.waiting) }}</div>{% endif %}
-      {% if c.value or c.detail.waiting %}<div class="hint">{{ t('hl_champion_models_do') }}</div><div class="pk-mono">patrick champions restore-models</div>{% endif %}{% endif %}
-    {% elif c.key == 'live_failures' %}{{ t('hl_live_failures_fact', n=c.value) }}{% for s in c.detail %}<div class="pk-mono">{{ s.series }} · {{ t('hl_lost_models', n=s.n_models) }}</div>{% endfor %}
-    {% elif c.key == 'job_errors' %}{{ t('hl_job_errors_fact', n=c.value) }}
-    {% elif c.key == 'worker' %}{{ t('hl_worker_busy', n=c.detail, m=c.value if c.value is not none else '—') if c.detail else t('hl_worker_idle') }}
-    {% elif c.key == 'pooled' %}{{ t('hl_pooled_fact', d=c.value, n=c.detail.n_tested, s=c.detail.n_significant) if c.value is not none else t('hl_pooled_none') }}
-    {% elif c.key == 'drift' %}{{ t('hl_drift_fact', n=c.value, total=c.detail) }}
-    {% elif c.key == 'disk' %}{{ t('hl_disk_fact', free=c.value, db=c.detail) if c.value is not none else t('hl_disk_absent') }}
-    {% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}<div class="pk-mono hint">{{ c.detail }}</div>
-    {% elif c.key == 'providers' %}{% for p in c.detail %}<div>{{ p.name }} · {{ t('hl_provider_ago', h=p.hours) if p.hours is not none else t('hl_provider_never') }}</div>{% endfor %}
-    {% elif c.key == 'growth' %}{% for g in c.detail %}<div{% if not g.abnormal %} class="hint"{% endif %}>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | num(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | num(2), usual=(g.usual / 1e9) | num(2)) }}{% endif %}</div>{% endfor %}
-      {% if c.status == 'unknown' %}<div class="hint">{{ t('hl_growth_wait') }}</div>{% endif %}
-    {% endif %}
-    {{ gauge(c) }}{{ ages(c) }}
-    {% if c.status in ('error', 'warning') %}<p class="hl-fix">{{ t('hl_' ~ c.key ~ '_fix') }} <a href="{{ remedies[c.key] }}">{{ t('hl_fix_open') }}</a></p>{% endif %}
+    <div class="hl-fact"><span>{{ fact(c) }}</span>{% if c.status in ('error', 'warning') %}<a class="btn-secondary" href="{{ remedies[c.key] }}" aria-label="{{ t('hl_fix_open') }} : {{ t('hl_' ~ c.key) }}">{{ t('hl_fix_open') }}</a>{% endif %}</div>
+    <details class="hl-more"><summary>{{ t('hl_more') }}</summary>{% if c.status in ('error', 'warning') %}<p class="hl-fix">{{ t('hl_' ~ c.key ~ '_fix') }}</p>{% endif %}<p class="hint">{{ t('hl_' ~ c.key ~ '_why') }}</p>{{ more(c, strips) }}</details>
   </td>
 </tr>
 {% endmacro %}

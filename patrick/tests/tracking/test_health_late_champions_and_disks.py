@@ -191,7 +191,7 @@ ITEMS = [health._check("job_errors", "ok", 0), health._check("live_failures", "w
 
 def test_defects_come_first_and_only_correct_checks_are_folded(monkeypatch):
     text = _page(monkeypatch, ITEMS)
-    shown, folded = text.split("<details", 1)
+    shown, folded = text.split('<details class="fold-more"', 1)
     order = [shown.index(label) for label in ("Disque des données", "Signaux du jour", "Prédictions en échec", "Sauvegarde de la base")]
     assert order == sorted(order)                                      # à corriger, à surveiller, inconnu
     assert "2 contrôles corrects" in folded and "Entraînements en erreur" in folded and "Disque de la base" in folded
@@ -201,9 +201,17 @@ def test_defects_come_first_and_only_correct_checks_are_folded(monkeypatch):
 
 
 def test_nothing_is_folded_without_a_correct_check_and_no_empty_table_when_all_is_well(monkeypatch):
-    assert "<details" not in _page(monkeypatch, [ITEMS[1]])
+    assert "fold-more" not in _page(monkeypatch, [ITEMS[1]])
     well = _page(monkeypatch, [ITEMS[0], ITEMS[3]])
-    assert well.count("<table") == 1 and "<table" not in well.split("<details")[0]
+    assert well.count("<table") == 1 and "<table" not in well.split("fold-more")[0]
+
+
+def test_a_defect_is_one_sentence_and_one_button_with_the_rest_folded(monkeypatch):
+    """VI7 : le constat et le bouton d'abord ; la marche à suivre et les exemples derrière « Détail »."""
+    text = _page(monkeypatch, [ITEMS[5]])
+    shown, folded = text.split('<details class="hl-more">', 1)
+    assert "12 champions sur 40 en retard" in shown and shown.count("btn-secondary") == 1
+    assert "MSFT h5" not in shown and "MSFT h5" in folded and 'class="hl-fix"' in folded
 
 
 def test_the_fragment_is_translated(monkeypatch):
