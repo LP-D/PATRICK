@@ -45,7 +45,7 @@ def split_pages(lang: str) -> list[dict[str, str]]:
             if entry["url"] != "/split":
                 pages.append({"url": entry["url"], "label": t(entry["label_key"]) if entry["label_key"] else entry["label"],
                               "group": t(section["label_key"])})
-    for entry in nav_registry.utility_links("/split"):
+    for entry in (*nav_registry.tab_pages(), *nav_registry.utility_links("/split")):
         pages.append({"url": entry["url"], "label": t(entry["label_key"]) if entry["label_key"] else entry["label"], "group": "PATRICK"})
     return pages
 

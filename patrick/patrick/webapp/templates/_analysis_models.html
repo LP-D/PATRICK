@@ -1,0 +1,10 @@
+{# Tous les modèles finaux (`/fragments/analysis-models`), le détail de la page « Séries, features et modèles ». #}
+{% from "_components.html" import data_table %}
+{% set mrows = [] %}
+{% for m in models %}
+{% set _ = mrows.append(['<a href="/runs/' ~ m.run_id ~ '/detail">' ~ m.run_id ~ '</a>',
+    ('<span class="kind-badge kind-' ~ ('alpha' if m.kind == 'alpha' else 'directional') ~ '">' ~ (t('kind_alpha') if m.kind == 'alpha' else t('kind_directional')) ~ '</span>'),
+    ('<span title="' ~ m.asset ~ '">' ~ (m.asset | iname_h) ~ '</span>'), m.horizon ~ ' j', m.algo, m.n_features] + panel_cells(m.panel) + [('★' if m.champion else '')]) %}
+{% endfor %}
+{{ data_table([t('dq_col_run'), t('kind_col'), t('dq_col_target'), t('dq_col_horizon'), t('an_col_algo'), t('an_col_n')] + panel_heads(m_labels) + [t('an_col_champ')], mrows,
+              num_cols=[5, 6, 7, 8, 9], collapse_after=50, title=t('an_model_list')) }}
