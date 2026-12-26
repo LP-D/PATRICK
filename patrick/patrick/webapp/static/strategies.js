@@ -943,7 +943,7 @@
             distHost = paint(chartBox(t("st_tdist_h")), { type: "bar", values: td.counts, labels: mids.map(function (m) { return pct(m, 1); }), height: 180,
                 color: function (i) { return mids[i] >= 0 ? "--pos" : "--neg"; }, yFmt: function (v) { return fmt(v, 0); }, tipFmt: function (v) { return fmt(v, 0); } });
             var lo = Math.min(td.qq_theoretical[0], td.qq_sample[0]), hi = Math.max(td.qq_theoretical[td.qq_theoretical.length - 1], td.qq_sample[td.qq_sample.length - 1]);
-            qqHost = paint(chartBox(t("st_qq_h")), { type: "line", xKind: "index", height: 220, legend: true, markers: true, finance: false, zoomable: false,
+            qqHost = paint(chartBox(t("st_qq_h")), { type: "line", xKind: "index", height: 220, legend: true, markers: true, finance: false,
                 series: [{ name: t("st_qq_trades"), color: "--brand", width: 1.2, xs: td.qq_theoretical.map(function (v) { return v * 100; }), values: td.qq_sample.map(function (v) { return v * 100; }) },
                          { name: t("st_qq_normal"), color: "--text-3", width: 1, dash: "4 4", xs: [lo * 100, hi * 100], values: [lo * 100, hi * 100] }],
                 xLabel: function (x) { return fmt(x, 1) + " %"; }, yFmt: function (v, d) { return fmt(v, d) + " %"; }, tipFmt: function (v) { return fmt(v, 2) + " %"; } });
@@ -1133,7 +1133,7 @@
         var cs = rb.costs;
         if (cs) {
             parts.push(h("h3", { text: t("st_costsens_h") }));
-            parts.push(paint(chartBox(t("st_costsens_h")), { type: "line", xKind: "index", xs: cs.rows.map(function (x) { return x.mult; }), height: 180, legend: true, markers: true, finance: false, zoomable: false,
+            parts.push(paint(chartBox(t("st_costsens_h")), { type: "line", xKind: "index", xs: cs.rows.map(function (x) { return x.mult; }), height: 180, legend: true, markers: true, finance: false,
                 xLabel: function (x) { return "×" + fmt(x, x % 1 ? 1 : 0); }, hlines: [{ y: 0 }],
                 // D14 (2026-12-08) : le point mort (Sharpe nul) et les frais actuels (×1) marqués sur la courbe
                 vlines: [{ x: 1, label: t("st_costs_now"), color: "--text-3" }].concat(cs.breakeven_sharpe !== null ? [{ x: cs.breakeven_sharpe, label: t("st_breakeven"), color: "--neg" }] : []),

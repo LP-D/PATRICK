@@ -217,5 +217,5 @@ def test_dcc_fragment_says_too_short_without_data(client):
 
 def test_new_pages_are_in_the_navigation():
     from patrick.webapp import nav_registry
-    paths = {e.url for e in (*nav_registry.NAV_ENTRIES, *nav_registry.UTILITY_ENTRIES)}
+    paths = set(nav_registry.page_urls())
     assert {"/sante-statistique", "/audit-fuite"} <= paths

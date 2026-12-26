@@ -71,7 +71,20 @@
                  rows: data.kinds.map(function (k, j) { return { label: data.labels[k] || k, color: COLORS[j % COLORS.length], value: opts.money(data.values[k][i]) }; }).reverse() };
     }
 
+    /* Zoom sur une période : [premier, dernier] indices gardés dans les données, `MIN_SHOWN` dates au moins. */
+    var MIN_SHOWN = 8;
+    function span(from, to, n) {
+        var size = Math.max(Math.min(MIN_SHOWN, n), Math.min(n, Math.round(to - from) + 1)), a = Math.max(0, Math.min(n - size, Math.round(from)));
+        return [a, a + size - 1];
+    }
+    function slice(full, win) {
+        var values = {};
+        full.kinds.forEach(function (k) { values[k] = full.values[k].slice(win[0], win[1] + 1); });
+        return Object.assign({}, full, { dates: full.dates.slice(win[0], win[1] + 1), values: values });
+    }
+
     function mountStack(host, data, opts) {
+        var full = data, total = data.dates.length, win = [0, total - 1];
         var last = data.dates.length - 1, current = last;
         host.textContent = "";
         var plot = document.createElement("div"), legend = document.createElement("div");
@@ -107,18 +120,33 @@
         }
         function draw() {
             var width = Math.floor(host.clientWidth);
-            if (width > 0) plot.innerHTML = stackSvg(data, width, 240, opts.money);
+            if (width > 0) {
+                var old = plot.querySelector(":scope > svg");             // les boutons de zoom sont dans le même bloc : seul le tracé est remplacé
+                if (old) old.remove();
+                plot.insertAdjacentHTML("afterbegin", stackSvg(data, width, 240, opts.money));
+            }
             show(current);
         }
         plot.addEventListener("pointermove", function (ev) { show(nearest(data, ev.clientX - plot.getBoundingClientRect().left, plot.clientWidth)); });
         plot.addEventListener("pointerleave", function () { show(last); });
         host.onkeydown = function (ev) {
+            if (ev.target.closest(".svgz-tools")) return;
             var step = { ArrowLeft: -1, ArrowRight: 1, Home: -last, End: last }[ev.key];
             if (!step) return;
             ev.preventDefault();
             show(Math.max(0, Math.min(last, current + step)));
         };
         draw();
+        function look(from, to) { win = span(from, to, total); data = slice(full, win); last = data.dates.length - 1; draw(); show(last); }
+        if (root.PatrickZoom && total > MIN_SHOWN) root.PatrickZoom.attach(plot, plot, {
+            onlyX: true,
+            toUser: function (x) { return { x: x - plot.getBoundingClientRect().left, y: 0 }; },
+            zoom: function (f, p) { var i = win[0] + nearest(data, p.x, plot.clientWidth), w = win[1] - win[0], left = (i - win[0]) / Math.max(1, w); look(i - left * w / f, i + (1 - left) * w / f); },
+            pan: function (dx) { var w = win[1] - win[0], d = Math.round(dx / Math.max(1, plot.clientWidth) * w) || Math.sign(dx); look(win[0] + d, win[1] + d); },
+            select: function (a, b) { look(win[0] + nearest(data, a.x, plot.clientWidth), win[0] + nearest(data, b.x, plot.clientWidth)); },
+            reset: function () { look(0, total - 1); },
+            zoomed: function () { return win[1] - win[0] < total - 1; }
+        });
         if (root.ResizeObserver) {
             var width = host.clientWidth, seen = new root.ResizeObserver(function () {
                 if (!host.isConnected || !plot.isConnected) { seen.disconnect(); return; }
@@ -133,7 +161,7 @@
         return isFinite(available) && isFinite(monthly) && available >= 0 && monthly > 0 ? available / monthly : null;
     }
 
-    var api = { monthsCovered: monthsCovered, stackSvg: stackSvg, bands: bands, readout: readout, nearest: nearest, mountStack: mountStack };
+    var api = { monthsCovered: monthsCovered, span: span, slice: slice, stackSvg: stackSvg, bands: bands, readout: readout, nearest: nearest, mountStack: mountStack };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     root.PatrickWealthCharts = api;
 })(typeof window !== "undefined" ? window : globalThis);
