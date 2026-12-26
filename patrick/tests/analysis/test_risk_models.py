@@ -61,13 +61,23 @@ def test_garch_volatility_of_a_day_ignores_that_day():
 
 
 def test_the_models_are_judged_on_the_same_days_and_volatility_models_win_when_it_clusters():
-    r, _ = _garch(1750, 7)
+    r, _ = _garch(2500, 7)
     out = m.var_models(_series(r))
+    assert [x["window"] for x in out["levels"][0]["rows"]] == [250, 250, 1000]
     assert out["garch"] and out["n"] == 1000 and [x["model"] for x in out["levels"][0]["rows"]] == ["hist", "ewma", "garch"]
     hist, ewma, garch = out["levels"][0]["rows"]
     assert garch["gain"] > 0.02 and garch["dm_p"] < 0.05 and garch["loss"] < hist["loss"]
     for row in (ewma, garch):
         assert row["p_kupiec"] > 0.01 and row["es_test"]["pvalue"] > 0.01 and row["es_next"] >= row["var_next"] > 0
+
+
+def test_the_garch_reads_1000_days_only_when_250_are_left_to_judge():
+    r, _ = _garch(1750, 9)
+    long, short = m.var_models(_series(r)), m.var_models(_series(r[1:]))
+    assert long["n"] == 250 and long["levels"][1]["measurable"] and long["levels"][0]["rows"][2]["window"] == 1000
+    assert short["garch"] and short["n"] == 999 and [x["window"] for x in short["levels"][0]["rows"]] == [250, 250, 250]
+    s = m.garch_vol(_series(r))
+    assert s is not None and long["levels"][0]["rows"][2]["var_next"] == m.rm.filtered_var(r, s, 0.95, 1000)["var"][-1]
 
 
 def test_without_enough_history_the_garch_is_left_out_then_nothing_is_said():

@@ -2,7 +2,7 @@
 
 **Résultat : le plus gros gain ne demande aucun modèle nouveau.** La VaR historique filtrée actuelle s'améliore nettement avec deux réglages
 déjà codés : volatilité GARCH au lieu d'EWMA, et 1 000 jours au lieu de 250. Aucun des modèles plus savants ne fait mieux de façon établie que
-ce réglage-là. Six idées sont gardées, et une septième avec réserve. Rien n'est branché. Rien ici n'est un conseil d'achat ou de vente.
+ce réglage-là, en place depuis le 27/12. Six idées sont gardées, et une septième avec réserve, sans être branchées. Rien ici n'est un conseil d'achat ou de vente.
 
 La VaR à 95 % est la perte dépassée un jour sur vingt ; l'ES est la perte moyenne ces jours-là.
 
@@ -180,12 +180,13 @@ Dépassements en % : indices / équilibré / actions US / actions Europe / diver
    - `currency_risk` (RM23) et `exposure_groups` (RM24) : part des devises, lignes qui font un seul pari ;
    - `not_recovered` (RM19), avec réserve : probabilité de rester sous le plus haut.
 2. **Retirés** : les 18 autres. Code complet au commit `7037730c`.
-3. **La VaR affichée ne change pas** sans décision de Léon.
+3. **La VaR filtrée de la page Risque passe au GARCH à 1 000 jours** (décision de Léon, 27/12/2026), dans le bloc « VaR selon la volatilité du
+   moment ». La VaR principale de la page reste l'historique simple : elle n'a jamais été filtrée.
 
 ### Reste à brancher sur la page Risque
 
-- **Décision à prendre** : passer la VaR filtrée à la volatilité GARCH et 1 000 jours. Les fonctions existent (`risk_models.garch_vol`,
-  `risk_measures.filtered_var`). Il faut 1 500 jours d'historique commun ; en dessous, garder le réglage actuel.
+- **Fait** : VaR filtrée au GARCH sur 1 000 jours (`risk_models.var_models`). Il faut 1 750 jours d'historique commun : 500 pour le GARCH, 1 000
+  pour la fenêtre, 250 à juger. En dessous, la fenêtre reste de 250 jours, et sous 850 jours seule la version EWMA est montrée.
 - Bloc « modèles de VaR » : ajouter le score RM5, le test RM6 et la fourchette RM25.
 - Bloc des chocs : ajouter la résistance inverse, avec sa probabilité présentée comme un ordre de grandeur.
 - Nouveau bloc : part des devises et groupes de lignes, décrits sur la période et non prévus.
@@ -193,7 +194,7 @@ Dépassements en % : indices / équilibré / actions US / actions Europe / diver
 
 ### Conséquences
 
-- Aucune migration, aucune dépendance, aucun fichier de code existant modifié.
+- Aucune migration, aucune dépendance, seul code existant modifié : la fenêtre du GARCH et son affichage.
 - À revoir si l'univers dépasse une centaine de lignes (RM20, RM21) ou après une nouvelle crise (RM15).
 
 ## 6. Limites
