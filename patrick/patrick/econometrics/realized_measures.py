@@ -8,6 +8,8 @@ Aucune donnée intrajournalière gratuite n'est branchée : la variance réalis�
 - `noise` : écart-type des logs de trois estimateurs (Parkinson, Garman-Klass, Rogers-Satchell), indice de l'erreur de mesure du jour.
 
 Une barre sans amplitude (haut = bas) est une séance sans cotation réelle : elle est écartée, pas mise à zéro (un log et un QLIKE n'y ont pas de sens).
+Une amplitude plus de `SPIKE` fois supérieure à la médiane des 250 séances précédentes est une cotation fausse (EURUSD à 0,76 le 27/01/2012) :
+écartée aussi. Le krach éclair de mai 2010 reste loin sous ce seuil.
 Toutes les valeurs d'une date sont connues à la clôture de cette date ; les régresseurs sont décalés d'un jour.
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ from patrick.econometrics.transforms import garman_klass_variance, parkinson_var
 
 WINDOWS = (1, 5, 22)
 MIN_FIT = 120
+SPIKE = 30.0
 _COLUMNS = ("Open", "High", "Low", "Close")
 
 
@@ -41,7 +44,9 @@ def daily_measures(ohlc: pd.DataFrame) -> pd.DataFrame:
                         "down": rs_down + gap.clip(upper=0) ** 2, "up": rs_up + gap.clip(lower=0) ** 2})
     logs = np.log(pd.concat([gk, pk, rs], axis=1).clip(lower=TINY))
     out["noise"] = logs.std(axis=1, ddof=0)
-    out = out[(high > low) & (gk > TINY)].dropna()
+    span = np.log(high / low)
+    usual = span.shift(1).rolling(250, min_periods=60).median()
+    out = out[(high > low) & (gk > TINY) & ~(span > SPIKE * usual)].dropna()
     require(len(out), MIN_FIT, "des mesures de variance quotidiennes")
     return out
 

@@ -28,7 +28,8 @@ PANEL = {"AAPL": "actions", "JPM": "actions", "XOM": "actions", "MC.PA": "action
          "EURUSD=X": "devises", "USDJPY=X": "devises", "TLT": "obligations", "LQD": "obligations", "BTC_USD": "crypto", "ETH_USD": "crypto"}
 START, MIN_TRAIN, REFIT, REFIT_SLOW = "2005-01-01", 1000, 250, 500
 REFERENCE = "har"
-CONTROLS = ("har", "garch", "garch_t", "har_niveau")
+CONTINUOUS = ("devises", "crypto")                  # cotés en continu : pas de variance de nuit
+NIGHT = ("overnight", "nuit_1eq")                   # `nuit_1eq` : mêmes régresseurs, une seule équation (témoin de VO11)
 FROM_RETURNS = ("garch", "garch_t", "rgarch", "gas_t", "sv", "garch_midas", "ms_garch")
 SEED = 0
 
@@ -62,7 +63,7 @@ def macro_growth(series: str = "INDPRO") -> pd.Series:
 
 
 # ---------------------------------------------------------------- volatilité
-def _models(m: pd.DataFrame) -> dict:
+def _models(m: pd.DataFrame, night: bool) -> dict:
     from patrick.econometrics.realized_garch import realized_garch_forecasts
     from patrick.econometrics.regime_vol import (
         garch_midas_forecasts,
@@ -84,6 +85,10 @@ def _models(m: pd.DataFrame) -> dict:
             "garch_midas": lambda: garch_midas_forecasts(r, macro_growth(), MIN_TRAIN, REFIT)["var"],
             "sv": lambda: sv_forecasts(r, MIN_TRAIN, REFIT_SLOW)["var"],
             "ms_garch": lambda: ms_garch_forecasts(r, MIN_TRAIN, REFIT_SLOW)["var"]}
+    if night:
+        out["nuit_1eq"] = lambda: RM.ols_log_forecasts(m["total"], HX.overnight_design(m)[1], MIN_TRAIN, REFIT)
+    else:
+        del out["overnight"]
     return out
 
 
@@ -93,7 +98,7 @@ def forecasts(out: Path, assets: list[str]) -> None:
         done = pd.read_parquet(target) if target.exists() else None
         m = RM.daily_measures(ohlc(symbol))
         cols = {"__v__": m["total"]} if done is None else {c: done[c] for c in done.columns}
-        for name, run in _models(m).items():
+        for name, run in _models(m, PANEL[symbol] not in CONTINUOUS).items():
             if name in cols:
                 continue
             t0 = time.time()
@@ -118,32 +123,33 @@ def compare(out: Path) -> dict:
     losses, combos = {}, {}
     for symbol in PANEL:
         d = pd.read_parquet(out / f"prev_{symbol}.parquet")
-        d = d[d["har"].notna()].dropna(axis=1, how="all").dropna()
+        d = d[d["har"].notna()].drop(columns=[c for c in NIGHT if PANEL[symbol] in CONTINUOUS and c in d]).dropna(axis=1, how="all").dropna()
         proxy, f = d.pop("__v__"), d
         losses[symbol] = VC.qlike_table(proxy, {c: f[c] for c in f})
-        pool = [c for c in f if c not in ("har_niveau", "garch_t", "overnight")]
+        pool = [c for c in f if c not in ("har_niveau", "garch_t", *NIGHT)]
         comb = VC.combine_forecasts(proxy, f[pool])
-        t = VC.qlike_table(proxy, {"har": f["har"], "combinaison": comb["combined"], "moyenne": comb["equal"]})
+        t = VC.qlike_table(proxy, {"har": f["har"], "lhar": f["lhar"], "combinaison": comb["combined"], "moyenne": comb["equal"]})
         combos[symbol] = t
     table = pd.DataFrame({s: v.mean() for s, v in losses.items()}).T
     combo = pd.DataFrame({s: v.mean() for s, v in combos.items()}).T
     res: dict = {"qlike": table, "combo": combo, "pooled": {}}
     for label, group in (("modeles", losses), ("combinaisons", combos)):
         names = sorted({c for v in group.values() for c in v} - {REFERENCE})
-        for ref in ("har", "garch") if label == "modeles" else ("har",):
+        for ref in ("har", "garch", "lhar", "nuit_1eq") if label == "modeles" else ("har", "lhar"):
             for name in names:
                 if name == ref:
                     continue
-                have = [s for s in group if name in group[s]]
+                have = [s for s in group if name in group[s] and ref in group[s]]
                 diff = pd.concat([(group[s][name] - group[s][ref]).rename(s) for s in have], axis=1).mean(axis=1)
                 stat, p = _dm(diff, diff * 0)
                 per = {s: _dm(group[s][name], group[s][ref]) for s in have}
-                res["pooled"][(name, ref)] = {
+                key = (name, ref) if label == "modeles" else (name, ref + " ")
+                res["pooled"][key] = {
                     "n_actifs": len(have), "ecart_%": 100 * float(np.mean([group[s][name].mean() / group[s][ref].mean() - 1 for s in have])),
                     "mieux": sum(group[s][name].mean() < group[s][ref].mean() for s in have), "dm": stat, "p": p,
                     "gagne_5%": sum(a < 0 and b < 0.05 for a, b in per.values()), "perd_5%": sum(a > 0 and b < 0.05 for a, b in per.values())}
     pooled = pd.DataFrame(res["pooled"]).T
-    vs_har = [i for i in pooled.index if i[1] == "har"]
+    vs_har = [i for i in pooled.index if i[1].strip() == "har"]
     adj = benjamini_hochberg({"|".join(i): float(pooled.loc[i, "p"]) for i in vs_har}, alpha=0.05)["results"]
     pooled["p_bh"] = [adj["|".join(i)]["adjusted_p_value"] if i in vs_har else np.nan for i in pooled.index]
     res["pooled"] = pooled

@@ -46,9 +46,10 @@ def har_variant_forecasts(m: pd.DataFrame, variant: str, min_train: int, refit_e
     return ols_log_forecasts(m["total"], design(m, variant), min_train, refit_every)
 
 
-def overnight_session_forecasts(m: pd.DataFrame, min_train: int, refit_every: int) -> pd.DataFrame:
-    """VO11 : variance de nuit et de séance, deux équations à retards croisés (1, 5, 22 jours). `var` est leur somme. Un marché coté en continu
-    (devises, crypto) n'a pas de nuit : refusé, plutôt que de prévoir le log d'un zéro."""
+def overnight_design(m: pd.DataFrame) -> tuple[pd.Series, pd.DataFrame]:
+    """Variance de nuit (plancher relatif) et régresseurs communs : nuit sur 5, 22 et 66 jours, séance sur 1, 5 et 22 jours. Un marché coté en continu
+    n'a pas de nuit : refusé quand les écarts d'ouverture manquent. Devises et crypto passent parfois ce contrôle par simple bruit du fournisseur :
+    ne pas les demander."""
     share = float((m["overnight"] > 1e-10).mean())
     if share < 0.9:
         raise ValueError(f"Pas de variance de nuit exploitable ({share:.0%} des jours ont un écart d'ouverture).")
@@ -56,6 +57,12 @@ def overnight_session_forecasts(m: pd.DataFrame, min_train: int, refit_every: in
     night = m["overnight"].clip(lower=floor)
     # moyennes en niveau puis log : une nuit calme isolée ne doit pas dominer la moyenne des logs
     X = np.log(har_columns(night, (5, 22, 66), "night").clip(lower=TINY)).join(np.log(har_columns(m["session"], prefix="session").clip(lower=TINY)))
+    return night, X
+
+
+def overnight_session_forecasts(m: pd.DataFrame, min_train: int, refit_every: int) -> pd.DataFrame:
+    """VO11 : variance de nuit et de séance, deux équations à retards croisés (`overnight_design`). `var` est leur somme."""
+    night, X = overnight_design(m)
     parts = {"overnight": ols_log_forecasts(night, X, min_train, refit_every), "session": ols_log_forecasts(m["session"], X, min_train, refit_every)}
     out = pd.DataFrame(parts).dropna()
     out["var"] = out["overnight"] + out["session"]

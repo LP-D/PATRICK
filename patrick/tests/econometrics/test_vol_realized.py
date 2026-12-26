@@ -52,7 +52,9 @@ def test_measures_recover_the_true_variance_and_split():
 def test_measures_drop_flat_bars_and_reject_bad_input():
     ohlc, _ = _ohlc(400)
     ohlc.iloc[200] = ohlc["Close"].iloc[200]
-    assert ohlc.index[200] not in RM.daily_measures(ohlc).index
+    ohlc.loc[ohlc.index[300], "Low"] *= 0.5                                       # plus bas faux, isolé
+    kept = RM.daily_measures(ohlc).index
+    assert ohlc.index[200] not in kept and ohlc.index[300] not in kept and len(kept) == 397
     with pytest.raises(ValueError, match="Colonnes absentes"):
         RM.daily_measures(ohlc.drop(columns="High"))
     with pytest.raises(SeriesTooShort):
