@@ -107,6 +107,9 @@ contenaient l'amplitude du mouvement que le label doit prévoir.
 - **Non concernés** : la famille `overnight` (ouverture et clôture, deux cours du début de la journée), `amihud` (pas de volume de change), et les
   paires `=X` hors cible, dont seule la clôture entre dans les variables. La prédiction quotidienne reconstruit ses variables par la
   même fonction du moteur, avec la règle du run ; `live/ohlc_holes.py` ne réclame plus la barre du jour à un modèle sous la règle 3.
-- **Portée au 27/12** : 34 des 208 champions de change lisent au moins une de ces volatilités, dont 17 des 19 à 1 jour. Ils ne sont ni marqués
-  suspects ni relancés. Limite : le duel rejoue la recette du champion sous la règle du challenger ; un champion de la règle 2 qui gagne garde
-  donc son modèle enregistré, entraîné avec la fuite (même mécanisme que l'ADR 0043).
+- **Portée au 27/12** : 34 des 208 champions de change lisent au moins une de ces volatilités, dont 17 des 19 à 1 jour.
+- **Marquage (décision de Léon, 27/12)** : ces modèles portent le motif `suspicion.FX_RANGE_REASON` et suivent le sort des runs de la règle 1
+  (ADR 0043) : lisibles, jamais champions crédibles ni modèles du fonds, dans la ligne « À faire », remplacés sans duel par le prochain
+  challenger sain. Le motif se lit sur les variables du modèle exporté (`run_queries.fx_model_features`), pas sur la configuration : les 174 autres
+  champions de change de la règle 2 ne sont pas touchés. Même motif pour les 17 autres runs terminés dont le modèle lit ces colonnes ; un run dont
+  le modèle n'est plus sur ce PC n'est pas marqué. 26 règles de 5 fonds reposent sur ces champions. Aucun réentraînement n'est lancé.

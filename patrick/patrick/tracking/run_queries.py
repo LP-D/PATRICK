@@ -292,6 +292,7 @@ def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: 
     headline_by_run = batch_best_metrics(conn, run_ids, best_trial_by_run=chosen)
     balance_by_run = class_balance.for_runs(conn, run_ids, best_trial_by_run=chosen) if with_balance else {}
     folds_by_run = batch_fold_series(conn, chosen) if with_folds else None
+    fx_features = fx_model_features(conn, run_ids)
 
     out = []
     for r in index_rows:
@@ -310,7 +311,7 @@ def enrich_runs(conn: sqlite3.Connection, index_rows: list[dict], with_balance: 
             "target": html.escape(target) if isinstance(target, str) else target,
             "name": html.escape(name) if isinstance(name, str) else name,
             "suspect": (suspicion.suspect_reason(holdout_m) or suspicion.suspect_reason(test_m)
-                        or suspicion.alignment_reason(target, cfg)),
+                        or suspicion.alignment_reason(target, cfg, fx_features.get(run_id))),
             "best_auc": test_m.get("AUC_ovr_4cls"), "holdout_auc": holdout_m.get("AUC_ovr_4cls"),
             # valeur exacte : IC et R² hors échantillon (test, contrôle final), None pour un modèle de direction
             "value_ic": test_m.get("IC"), "holdout_ic": holdout_m.get("IC"), "holdout_r2": holdout_m.get("R2_oos"),
@@ -369,7 +370,7 @@ def list_all_runs(conn: sqlite3.Connection, include_archived: bool = False, with
 
 def legacy_alignment_champions(conn: sqlite3.Connection) -> list[tuple[str, int, str, str]]:
     """Champions à refaire pour l'alignement : `(cible, horizon, run_id, motif)` des champions de change entraînés sous la règle des séances
-    1 et des champions d'Asie d'avant l'alignement version 2 (séries FRED du jour). Les cibles macro retirées ont leur propre traitement.
+    1 (ou 2, si leur modèle lit une volatilité haut/bas de la paire) et des champions d'Asie d'avant l'alignement version 2 (séries FRED du jour). Les cibles macro retirées ont leur propre traitement.
     Seuls les champions de change ou d'Asie voient leur config relue."""
     from patrick.config.target_label import split_run_label
     from patrick.data.session_calendar import classify_asset_class, is_yahoo_fx_pair
@@ -384,9 +385,34 @@ def legacy_alignment_champions(conn: sqlite3.Connection) -> list[tuple[str, int,
             if run_id in reasons and reasons[run_id] != suspicion.MACRO_TARGET_REASON]
 
 
+def fx_model_features(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, list[str]]:
+    """`{run_id: variables du modèle exporté}` des runs de change sous la règle des séances 2, les seuls dont le motif d'alignement dépend du
+    modèle (`suspicion.FX_RANGE_REASON`). Un run dont la fiche du modèle n'est pas sur ce PC est absent. Fiches gardées par `usage.read_meta`."""
+    from patrick.config.target_label import split_run_label
+    from patrick.data.session_calendar import is_yahoo_fx_pair
+    from patrick.tracking import usage
+
+    out: dict[str, list[str]] = {}
+    roots = None
+    for chunk in chunked(run_ids):
+        marks = ",".join("?" for _ in chunk)
+        for run_id, target, path in conn.execute(
+                f"SELECT r.run_id, r.target, t.artifact_path FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1 "
+                f"WHERE r.run_id IN ({marks}) AND r.target LIKE '%=X%' AND t.artifact_path IS NOT NULL "
+                f"AND json_valid(r.config_json) AND json_extract(r.config_json, '$.objective.session_rule') = 2", chunk).fetchall():
+            if not is_yahoo_fx_pair(split_run_label(target)[0]):
+                continue
+            roots = usage.artifact_roots() if roots is None else roots
+            names = (usage.read_meta(path, roots) or {}).get("feature_names")
+            if names:
+                out[run_id] = names
+    return out
+
+
 def alignment_reasons(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, str]:
     """`{run_id: motif}` des runs de change entraînés avant la règle d'alignement 2, des runs à cible macro retirée et des cibles d'Asie
-    d'avant l'alignement version 2 qui voyaient les séries FRED du jour (`validation/suspicion.py::alignment_reason`). Seuls les candidats
+    d'avant l'alignement version 2 qui voyaient les séries FRED du jour (`validation/suspicion.py::alignment_reason`), et des modèles de change
+    de la règle 2 qui lisent une volatilité haut/bas de leur cible (`fx_model_features`). Seuls les candidats
     (`=X`, source FRED, ou alignement < 2 en mode FRED du jour) sont relus, et seulement l'objectif et les champs FRED de leur config."""
     from patrick.config.target_label import split_run_label
     from patrick.data.session_calendar import classify_asset_class, is_yahoo_fx_pair
@@ -398,6 +424,7 @@ def alignment_reasons(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str,
         return bool(symbol) and (is_yahoo_fx_pair(symbol) or classify_asset_class(symbol) in suspicion.FRED_DAY_CLASSES)
 
     out: dict[str, str] = {}
+    features = fx_model_features(conn, run_ids)
     for start in range(0, len(run_ids), 500):
         chunk = run_ids[start:start + 500]
         marks = ",".join("?" for _ in chunk)
@@ -415,7 +442,7 @@ def alignment_reasons(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str,
                        "universe": {"fred_point_in_time": fpit, "fred_series": json.loads(fred_series) if fred_series else {}}}
             except (TypeError, ValueError):
                 cfg = {}
-            reason = suspicion.alignment_reason(target, cfg)
+            reason = suspicion.alignment_reason(target, cfg, features.get(run_id))
             if reason:
                 out[run_id] = reason
     return out
