@@ -1,7 +1,8 @@
-"""Cartes de calibration de P(hausse) à forme contrôlée : bêta (PC3) et spline monotone (PC5) du lot quant 2 (26/12/2026).
+"""Carte de Platt posée après coup sur P(hausse) (lot quant 2, 26/12/2026, ADR 0062).
 
-Même contrat pour toutes : `fit(p, y)` sur des lignes PASSÉES et dénouées, puis `predict(p)`. `PlattMap` et `TemperatureMap` sont les
-références à 2 et 1 paramètres, écrites ici sur la probabilité binaire (celles de `models/calibration.py` enveloppent un classifieur)."""
+`models/calibration.py` calibre les 4 classes DANS un pli, sur 7,5 % de son historique. Ici la carte est ajustée sur toutes les P(hausse)
+hors échantillon déjà stockées d'un modèle (plis de test), puis appliquée à la suite : `fit(p, y)` sur des lignes PASSÉES et dénouées,
+`predict(p)` ensuite. Bêta et spline monotone ont été mesurées à égalité avec elle, et ne sont pas gardées."""
 from __future__ import annotations
 
 from typing import Any
@@ -44,17 +45,6 @@ def fit_logistic(X: np.ndarray, y: np.ndarray, *, lower: np.ndarray | None = Non
     return np.asarray(res.x, dtype=float)
 
 
-class TemperatureMap:
-    """logit(q) = a · logit(p), a ≥ 0 : un paramètre, 0,5 reste 0,5."""
-
-    def fit(self, p, y) -> TemperatureMap:
-        self.coef_ = fit_logistic(logit(p)[:, None], y, lower=np.zeros(1), center=np.ones(1))
-        return self
-
-    def predict(self, p) -> np.ndarray:
-        return expit(self.coef_[0] * logit(p))
-
-
 class PlattMap:
     """logit(q) = c + a · logit(p), a ≥ 0 (une pente négative inverserait le modèle : elle est ramenée à 0)."""
 
@@ -65,60 +55,3 @@ class PlattMap:
 
     def predict(self, p) -> np.ndarray:
         return expit(self.coef_[0] + self.coef_[1] * logit(p))
-
-
-class BetaMap:
-    """PC3, calibration bêta (Kull, Silva Filho et Flach 2017) : logit(q) = c + a · ln p - b · ln(1 - p), a et b ≥ 0.
-
-    Contient l'identité (a = b = 1, c = 0), que Platt sur le score brut ne contient pas ; a ≠ b rend la carte asymétrique."""
-
-    @staticmethod
-    def _design(p) -> np.ndarray:
-        q = np.clip(np.asarray(p, dtype=float), EPS, 1 - EPS)
-        return np.column_stack([np.ones(len(q)), np.log(q), -np.log(1 - q)])
-
-    def fit(self, p, y) -> BetaMap:
-        self.coef_ = fit_logistic(self._design(p), y, lower=np.array([-np.inf, 0.0, 0.0]))
-        return self
-
-    def predict(self, p) -> np.ndarray:
-        return expit(self._design(p) @ self.coef_)
-
-
-class MonotoneSplineMap:
-    """PC5 : logit(q) = spline cubique croissante de logit(p). La pénalité porte sur la courbure : très forte, elle redonne Platt.
-
-    La force de la pénalité est choisie dans `penalties` sur le dernier tiers des lignes de `fit` (dans l'ordre du temps), donc sur le passé."""
-
-    def __init__(self, n_knots: int = 6, penalties: tuple[float, ...] = (0.1, 1.0, 10.0, 100.0, 1000.0), gap: int = 0):
-        self.n_knots, self.penalties, self.gap = n_knots, penalties, gap
-
-    def _basis(self, z: np.ndarray) -> np.ndarray:
-        return self._spline.transform(np.clip(z, self._lo, self._hi)[:, None])
-
-    def _fit_one(self, z: np.ndarray, y: np.ndarray, lam: float) -> np.ndarray:
-        B = self._basis(z)
-        k = B.shape[1]
-        cum = np.tril(np.ones((k, k)))                       # coefficients = cumul d'incréments ≥ 0 : la courbe est croissante
-        second = np.diff(np.eye(k), n=2, axis=0) @ cum
-        lower = np.r_[-np.inf, np.zeros(k - 1)]
-        return cum @ fit_logistic(B @ cum, y, lower=lower, penalty=lam * second.T @ second + 1e-3 * np.eye(k))
-
-    def fit(self, p, y) -> MonotoneSplineMap:
-        from sklearn.preprocessing import SplineTransformer
-
-        z, y = logit(p), np.asarray(y, dtype=float)
-        self._lo, self._hi = float(z.min()), float(max(z.max(), z.min() + 1e-6))
-        self._spline: Any = SplineTransformer(n_knots=self.n_knots, degree=3, knots="uniform").fit(np.array([[self._lo], [self._hi]]))
-        cut = 2 * len(z) // 3
-        losses = []
-        for lam in self.penalties:
-            c = self._fit_one(z[:max(cut - self.gap, 1)], y[:max(cut - self.gap, 1)], lam)
-            s = self._basis(z[cut:]) @ c
-            losses.append(float(np.mean(np.logaddexp(0.0, s) - y[cut:] * s)))
-        self.penalty_ = self.penalties[int(np.argmin(losses))]
-        self.coef_ = self._fit_one(z, y, self.penalty_)
-        return self
-
-    def predict(self, p) -> np.ndarray:
-        return expit(self._basis(logit(p)) @ self.coef_)

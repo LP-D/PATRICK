@@ -1,4 +1,4 @@
-"""Lot quant 2 : scores et conforme sur données simulées à réponse connue (PC1, PC2, PC19 à PC25)."""
+"""Lot quant 2 : scores et conforme sur données simulées à réponse connue (PC1, PC2, PC19 à PC23, PC25)."""
 from __future__ import annotations
 
 import numpy as np
@@ -15,7 +15,7 @@ from patrick.validation.conformal_online import (
 from patrick.validation.metrics import crps_sample
 from patrick.validation.score_corp import decomposition, reliability_curve
 from patrick.validation.score_pit import berkowitz_test, knuppel_test, pit_from_sample
-from patrick.validation.score_weighted import magnitude_brier, risk_coverage, tail_crps
+from patrick.validation.score_weighted import risk_coverage, tail_crps
 
 
 @pytest.mark.parametrize("kind", ["brier", "log"])
@@ -127,17 +127,6 @@ def test_crps_de_queue_exact_et_partage():
     assert tail_crps(y, point, r, -1.0, 1.0) == pytest.approx(direct, abs=2e-3)
     assert tail_crps(y, point, r) == pytest.approx(crps_sample(y, point, r))
     assert tail_crps(y, point, r, 0.0, 0.0) == pytest.approx(crps_sample(y, point, r))
-
-
-def test_ampleur_attendue_propre_ampleur_realisee_impropre():
-    rng = np.random.default_rng(10)
-    n = 100_000
-    vol = rng.uniform(0.5, 2, n)
-    y = (rng.random(n) < 0.6).astype(float)
-    move = vol * np.where(y == 1, 1.0, 3.0)                      # les baisses sont trois fois plus amples
-    truth, liar = np.full(n, 0.6), np.full(n, 0.6 / (0.6 + 0.4 * 3))
-    assert magnitude_brier(truth, y, vol) < magnitude_brier(liar, y, vol)
-    assert magnitude_brier(truth, y, move) > magnitude_brier(liar, y, move)
 
 
 def test_risque_couverture():

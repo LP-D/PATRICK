@@ -1,8 +1,7 @@
-"""Scores qui regardent où l'erreur coûte (lot quant 2) : CRPS pondéré sur les queues (PC23), Brier pondéré par l'ampleur (PC24), courbe
-risque-couverture de l'abstention (PC25).
+"""Scores qui regardent où l'erreur coûte (lot quant 2) : CRPS limité aux queues (PC23) et courbe risque-couverture de l'abstention (PC25).
 
-Pondérer un score propre par ce qui s'est RÉALISÉ le rend impropre : un modèle gagnerait à mentir. Les queues sont donc pondérées à
-l'intérieur du CRPS (Gneiting et Ranjan 2011), et l'ampleur par une volatilité connue AVANT le mouvement."""
+Pondérer un score propre par ce qui s'est RÉALISÉ le rend impropre : un modèle gagnerait à mentir (PC24 : l'optimum d'un Brier pondéré par
+|rendement| n'est plus P(hausse)). Les queues sont donc pondérées à l'intérieur du CRPS (Gneiting et Ranjan 2011)."""
 from __future__ import annotations
 
 import numpy as np
@@ -27,17 +26,6 @@ def tail_crps(y, point, residuals, low: float | None = None, high: float | None 
         if high is not None:
             out[i] += crps_sample([max(y[i], high)], [0.0], np.maximum(sample, high))[0]
     return out
-
-
-def magnitude_brier(p, y, scale) -> float:
-    """PC24 : Brier pondéré par `scale`, une ampleur ATTENDUE (volatilité connue au moment du signal), poids ramenés à une moyenne de 1.
-
-    Donner ici |rendement réalisé| rend le score impropre : son optimum n'est plus P(hausse) mais E[|r| · hausse] / E[|r|]."""
-    p, y, w = (np.asarray(a, dtype=float).ravel() for a in (p, y, scale))
-    ok = np.isfinite(p) & np.isfinite(y) & np.isfinite(w) & (w >= 0)
-    if not ok.any() or w[ok].sum() <= 0:
-        return float("nan")
-    return float(np.average((p[ok] - y[ok]) ** 2, weights=w[ok]))
 
 
 def risk_coverage(p, y, *, confidence=None, coverages=(0.1, 0.2, 0.3, 0.5, 0.75, 1.0)) -> dict:
