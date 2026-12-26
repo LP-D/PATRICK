@@ -2610,35 +2610,26 @@ def morning_cmd(to: str = typer.Option(None, "--to", help="Dossier synchronisé 
 @app.command(name="demo")
 def demo_cmd(
     folder: str = typer.Option(None, "--folder", help="Dossier de la base de démonstration (défaut : un dossier temporaire)"),
-    port: int = typer.Option(8765, "--port", help="Port de l'interface"),
+    port: int = typer.Option(None, "--port", help="Port de l'interface (défaut : 8765, sinon un port libre)"),
 ) -> None:
     """Interface sur une base SYNTHÉTIQUE en une commande (FO29), sans toucher aux vraies données : pour montrer PATRICK."""
-    import datetime as _dt
-    import importlib.util
-    import sys as _sys
     import tempfile
     from pathlib import Path
 
-    root = Path(folder) if folder else Path(tempfile.mkdtemp(prefix="patrick-demo-"))
-    root.mkdir(parents=True, exist_ok=True)
-    db = root / "patrick.db"
-    if not db.exists():
-        spec = importlib.util.spec_from_file_location("make_demo_db", Path(__file__).resolve().parents[1] / "scripts" / "make_demo_db.py")
-        module = importlib.util.module_from_spec(spec)
-        _sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        module.build(str(db), _dt.date.today())  # noqa: DTZ011 -- date locale, comme la base de démonstration
-    for name, value in {"PATRICK_DB_PATH": str(db), "PATRICK_LIVE_REFRESH": "0", "PATRICK_NO_AUTO_WORKER": "1",
-                        "PATRICK_DATA_ROOT": str(root / "data"), "PATRICK_CACHE_ROOT": str(root / "cache"),
-                        "PATRICK_FEATURE_CACHE_ROOT": str(root / "feature_cache"), "PATRICK_SETTINGS_PATH": str(root / "settings.json"),
-                        "PATRICK_INSTRUMENT_LOOKUP": "0", "PATRICK_ADVICE_PREWARM": "0"}.items():
-        os.environ[name] = value
-    (root / "data").mkdir(exist_ok=True)
-    typer.echo(f"Base de démonstration (chiffres tirés au hasard) : {db}")
-    typer.echo(f"Interface : http://127.0.0.1:{port}/  (Ctrl+C pour arrêter)")
-    import uvicorn
-    uvicorn.run("patrick.webapp.app:app", host="127.0.0.1", port=port)
+    from patrick.system import demo
 
+    root = Path(folder) if folder else Path(tempfile.mkdtemp(prefix="patrick-demo-"))
+    try:
+        chosen = demo.free_port(port)
+        db = demo.prepare(root)
+    except demo.DemoRefused as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    os.environ.update(demo.environment(root))
+    typer.echo(f"Base de démonstration (chiffres tirés au hasard) : {db}")
+    typer.echo(f"Interface : http://127.0.0.1:{chosen}/  (Ctrl+C pour arrêter)")
+    import uvicorn
+    uvicorn.run("patrick.webapp.app:app", host="127.0.0.1", port=chosen)
 
 
 if __name__ == "__main__":

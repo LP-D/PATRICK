@@ -1,9 +1,14 @@
 """Copies de travail Git (« worktrees ») inactives : âge, fusionnées ou non, travail non enregistré ou non envoyé (AM43).
 
-LECTURE SEULE : le script signale, il ne supprime rien et ne propose aucune commande de suppression.
+LECTURE SEULE : le script signale, il ne supprime rien.
 
     python scripts/copies_inactives.py              # inactives depuis 7 jours ou plus
     python scripts/copies_inactives.py --jours 0    # toutes
+    python scripts/copies_inactives.py --nettoyage  # en plus, les commandes à lancer soi-même pour ce qui est fusionné (EF6)
+
+`--nettoyage` n'écrit une commande que pour une copie ou une branche dont chaque commit est dans `origin/main` ou dans une PR fusionnée, sans
+fichier non enregistré. Une copie qui contient des résultats de run (`runs/`, ignoré par Git : des modèles en titre peuvent s'y trouver) est
+seulement signalée.
 
 « Fusionnée » se dit d'une copie dont les commits propres sont tous dans `origin/main`. Une branche créée sur `main` et jamais avancée n'a rien
 à fusionner : elle est dite « sans commit propre ». Une PR fusionnée en un seul commit (squash) ne se voit pas dans Git : si `gh` est installé et
@@ -96,6 +101,37 @@ def inspect(repo: Path, tree: dict, now: float, reference: str = REFERENCE) -> d
             "merged": merge_state(repo, tree["head"], reference)}
 
 
+def holds_runs(folder: Path) -> bool:
+    """Des sorties de run dans la copie ? Git les ignore et `git worktree remove` les effacerait sans rien dire."""
+    return any((folder / name).is_dir() and any((folder / name).iterdir()) for name in ("runs", "patrick/runs"))
+
+
+def branches(repo: Path) -> list[dict]:
+    rows = (git(repo, "for-each-ref", "refs/heads", "--format=%(refname:short) %(objectname)") or "").splitlines()
+    return [{"branch": name, "head": head} for name, head in (line.rsplit(" ", 1) for line in rows)]
+
+
+def cleanup(repo: Path, rows: list[dict], merged: list[dict] | None, reference: str = REFERENCE) -> tuple[list[str], list[str]]:
+    """`(commandes, copies fusionnées à regarder d'abord)`. `rows` : les copies inactives déjà inspectées (`inspect`, `with_pull_request`)."""
+    commands, look, freed = [], [], set()
+    for row in rows:
+        if row["missing"] or row["locked"] or row["dirty"] or not row["merged"].startswith("fusionnée"):
+            continue
+        if holds_runs(row["path"]):
+            look.append(f"{row['path']} : contient des résultats de run (runs/), à déplacer avant de retirer la copie")
+            continue
+        commands.append(f'git -C "{repo}" worktree remove "{row["path"]}"')
+        freed.add(row["branch"])
+    busy = {tree["branch"] for tree in worktrees(repo)} - freed
+    for row in branches(repo):
+        if row["branch"] in busy or row["branch"] == reference.split("/", 1)[-1]:
+            continue
+        state = with_pull_request(merge_state(repo, row["head"], reference), row, merged)
+        if state.startswith("fusionnée"):          # -D : `-d` compare à la branche ouverte, qui peut être en retard ; l'état vient d'être vérifié
+            commands.append(f'git -C "{repo}" branch -D "{row["branch"]}"   # {state}, était à {row["head"][:10]}')
+    return commands, look
+
+
 def describe(row: dict) -> str:
     name = row["branch"] or f"(sans branche, {row['head'][:8]})"
     if row["missing"]:
@@ -114,6 +150,7 @@ def describe(row: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Copies de travail Git inactives (lecture seule)")
     parser.add_argument("--jours", type=float, default=7, help="inactives depuis au moins ce nombre de jours (défaut : 7)")
+    parser.add_argument("--nettoyage", action="store_true", help="écrit aussi les commandes de rangement de ce qui est fusionné, sans rien lancer")
     parser.add_argument("--depot", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
     trees = worktrees(args.depot)
@@ -136,6 +173,13 @@ def main(argv: list[str] | None = None) -> int:
     risky = sum(1 for r in shown if not r["missing"] and (r["dirty"] or r["unpushed"]))
     if risky:
         print(f"Avec du travail qui n'existe que sur ce PC : {risky}. À regarder avant tout rangement.")
+    if args.nettoyage:
+        commands, look = cleanup(trees[0]["path"], shown, merged)
+        print(f"\nRangement : {len(commands)} commande(s) à lancer toi-même." if commands else "\nRangement : rien à proposer.")
+        for line in commands:
+            print(f"  {line}")
+        for line in look:
+            print(f"  à regarder : {line}")
     print("Rien n'a été modifié ni supprimé.")
     return 0
 
