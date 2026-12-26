@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -118,6 +120,12 @@ def test_the_page_renders_empty_and_with_results_and_is_in_the_navigation(tmp_pa
     page = client.get("/reel")
     assert page.status_code == 200 and "Stratégie sans modèle" in page.text and "Semaine après semaine" in page.text
     assert "Actions US" in page.text and "2026-01-05" in page.text
+    # VI6 : la courbe et sa bande, servies en données dans un élément caché (aucun script dans une page à cadre) ; le moteur est chargé
+    chart = json.loads(html.unescape(page.text.split('id="home-live-data" hidden>')[1].split("<")[0]))
+    assert len(chart["weeks"]) == len(chart["low"]) == len(chart["high"]) > 1 and all(lo <= r <= hi for lo, r, hi in zip(chart["low"], chart["rate"], chart["high"], strict=True))
+    assert "home_board.js" in page.text and "chart_kit.js" in page.text and 'id="home-live-chart"' not in empty.text
+    frame = client.get("/reel", headers={"Sec-Fetch-Dest": "document"}).text
+    assert "corps=1" in frame and "home_board.js" in frame                 # le cadre charge le script avant que le corps n'arrive
     assert " – " in page.text                                        # l'intervalle ne se coupe pas sur deux lignes
     assert client.get("/reel", headers={"Accept-Language": "en"}).status_code == 200
 

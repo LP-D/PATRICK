@@ -40,7 +40,7 @@
 {# Trois familles qui ne se mélangent jamais : le machine learning (arbres), le deep learning (réseaux de neurones, mêmes mesures que le
    ML) et le reinforcement learning (un agent qui apprend une position, mesuré comme une stratégie). Sans onglet choisi, une section par
    famille ; avec un onglet, cette famille seule. #}
-<nav class="kind-tabs family-tabs history-tabs" aria-label="{{ t('hist_family_aria') }}">
+<nav class="kind-tabs family-tabs" data-oneline aria-label="{{ t('hist_family_aria') }}">
     <a href="/runs" class="kind-tab{% if not filter_family %} active{% endif %}">{{ t('kind_all') }} <span class="kind-count">{{ n_all_runs }}</span></a>
     {% for fam in ['ml', 'dl', 'rl'] %}
     <a href="/runs?family={{ fam }}" class="kind-tab{% if filter_family == fam %} active{% endif %}">{{ fam_label[fam] }} <span class="kind-count">{{ family_counts[fam] }}</span></a>
@@ -52,7 +52,7 @@
 
 {# Directionnel / alpha : propre aux modèles de classification (ML et DL), sans objet pour une stratégie RL. #}
 {% if filter_family != 'rl' %}
-<nav class="kind-tabs history-tabs" aria-label="{{ t('hist_kind_aria') }}">
+<nav class="kind-tabs" data-oneline aria-label="{{ t('hist_kind_aria') }}">
     <a href="/runs{{ '?family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if not filter_kind %} active{% endif %}">{{ t('kind_all') }}</a>
     <a href="/runs?kind=directional{{ '&family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if filter_kind == 'directional' %} active{% endif %}">{{ t('kind_directional') }} <span class="kind-count">{{ kind_counts.directional }}</span></a>
     <a href="/runs?kind=alpha{{ '&family=' ~ filter_family if filter_family else '' }}" class="kind-tab{% if filter_kind == 'alpha' %} active{% endif %}">{{ t('kind_alpha') }} <span class="kind-count">{{ kind_counts.alpha }}</span></a>

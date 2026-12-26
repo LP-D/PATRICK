@@ -206,6 +206,14 @@ def test_nothing_is_folded_without_a_correct_check_and_no_empty_table_when_all_i
     assert well.count("<table") == 1 and "<table" not in well.split("fold-more")[0]
 
 
+def test_a_defect_is_one_sentence_and_one_button_with_the_rest_folded(monkeypatch):
+    """VI7 : le constat et le bouton d'abord ; la marche à suivre et les exemples derrière « Détail »."""
+    text = _page(monkeypatch, [ITEMS[5]])
+    shown, folded = text.split('<details class="hl-more">', 1)
+    assert "12 champions sur 40 en retard" in shown and shown.count("btn-secondary") == 1
+    assert "MSFT h5" not in shown and "MSFT h5" in folded and 'class="hl-fix"' in folded
+
+
 def test_the_fragment_is_translated(monkeypatch):
     text = _page(monkeypatch, ITEMS, "en")
     assert "2 correct checks" in text and "12 champions out of 40 late" in text and "Data disk" in text and "missing" in text
