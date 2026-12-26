@@ -1,4 +1,5 @@
-"""Combiner et juger des stratégies entre elles : SX13 (budget de risque), SX14 (chronologie), SX15 (double tri des signaux), SX18 (après publication)."""
+"""Outils de comparaison du lot 8 des idées quant (ADR 0068) : parité de risque convergente (SX13), double tri des signaux (SX15), avantage après
+publication (SX18). Les stratégies sans avantage ont été retirées ; leur code est au commit a1e7a71c."""
 from __future__ import annotations
 
 import numpy as np
@@ -18,14 +19,6 @@ def _hac_t(x: np.ndarray, lags: int) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------------------------------------------------------- SX13
-def loss_correlation(r: np.ndarray) -> np.ndarray:
-    """Corrélation des PERTES : semi-corrélation autour de zéro, sum(min(a,0) min(b,0)) normalisée. Semi-définie positive par construction."""
-    d = np.minimum(r, 0.0)
-    s = np.sqrt((d ** 2).sum(axis=0))
-    s = np.where(s > 0, s, 1.0)
-    out = (d / s).T @ (d / s)
-    np.fill_diagonal(out, 1.0)
-    return out
 
 
 def equal_risk_weights(cov: np.ndarray, tol: float = 1e-10, max_iter: int = 200) -> np.ndarray:
@@ -47,41 +40,6 @@ def equal_risk_weights(cov: np.ndarray, tol: float = 1e-10, max_iter: int = 200)
     return w / w.sum()
 
 
-def risk_budget_weights(rets: pd.DataFrame, method: str = "erc_loss", window: int = 504) -> pd.DataFrame:
-    """Poids de chaque stratégie, décidés en fin de mois : `equal`, `erc` (contributions égales au risque) ou `erc_loss` (même calcul, corrélations
-    remplacées par celles des pertes)."""
-    from patrick.strategylab.weight_path import on_schedule
-
-    sched = on_schedule(pd.DataFrame(1.0, index=rets.index, columns=rets.columns), "monthly").notna().any(axis=1).to_numpy()
-    R = rets.to_numpy(dtype=float)
-    out = np.full(R.shape, np.nan)
-    for t in np.flatnonzero(sched):
-        if t + 1 < window:
-            continue
-        win = R[t + 1 - window:t + 1]
-        if method == "equal":
-            out[t] = 1 / R.shape[1]
-            continue
-        sd = np.maximum(win.std(axis=0, ddof=1), 1e-8)
-        corr = np.corrcoef(win, rowvar=False) if method == "erc" else loss_correlation(win)
-        out[t] = equal_risk_weights(corr * np.outer(sd, sd))
-    return pd.DataFrame(out, index=rets.index, columns=rets.columns)
-
-
-def combine_returns(rets: pd.DataFrame, weights: pd.DataFrame, fee: float) -> pd.Series:
-    """Rendement net de la combinaison : poids décidés en t, tenus à partir de t + 1 (gagnent en t + 2), changement de poids payé `fee`."""
-    held = weights.ffill().fillna(0.0).shift(1).fillna(0.0)
-    return (held.shift(1).fillna(0.0) * rets).sum(axis=1) - held.diff().abs().sum(axis=1).fillna(0.0) * fee
-
-
-# ---------------------------------------------------------------------------------------------------------------- SX14
-def own_trend_weights(rets: pd.DataFrame, window: int = 252) -> pd.DataFrame:
-    """Une part égale par stratégie, coupée tant que son propre résultat cumulé sur `window` séances est négatif. Décision en fin de mois."""
-    from patrick.strategylab.weight_path import on_schedule
-    total = np.log1p(rets).rolling(window).sum()
-    return on_schedule((total > 0).astype(float).where(total.notna()) / rets.shape[1], "monthly")
-
-
 # ---------------------------------------------------------------------------------------------------------------- SX15
 def double_sort(panel: pd.DataFrame, control: str, signal: str, outcome: str, bins: int = 3) -> pd.DataFrame:
     """Une ligne par date : écart de rendement entre haut et bas du `signal` À L'INTÉRIEUR de chaque tranche de `control`, puis moyenne des tranches
@@ -92,8 +50,8 @@ def double_sort(panel: pd.DataFrame, control: str, signal: str, outcome: str, bi
             continue
         cb = np.ceil(g[control].rank(method="first") / len(g) * bins)
         row: dict = {"date": date, "raw": _high_minus_low(g, signal, outcome, bins)}
-        for b, part in g.groupby(cb):
-            row[f"bin{int(b)}"] = _high_minus_low(part, signal, outcome, bins)
+        for b in range(1, bins + 1):
+            row[f"bin{b}"] = _high_minus_low(g[cb == b], signal, outcome, bins)
         row["all"] = float(np.mean([v for k, v in row.items() if k.startswith("bin")]))
         rows.append(row)
     return pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame()
@@ -123,7 +81,8 @@ def decay_after(ret: pd.Series, published: str, n: int = 2000, mean_block: int =
     """Sharpe avant et après la date de publication, écart (après - avant) et intervalle à 95 % par bootstrap par blocs de chaque période."""
     from patrick.strategylab.robustness import stationary_bootstrap
     cut = pd.Timestamp(published)
-    a, b = ret[ret.index < cut].to_numpy(dtype=float), ret[ret.index >= cut].to_numpy(dtype=float)
+    values, late = ret.to_numpy(dtype=float), np.asarray(ret.index >= cut)
+    a, b = values[~late], values[late]
     if min(len(a), len(b)) < TD:
         return {"available": False, "before_days": len(a), "after_days": len(b)}
 

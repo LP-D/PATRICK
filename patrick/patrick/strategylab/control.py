@@ -107,9 +107,8 @@ def information_by_age(score: pd.DataFrame, close: pd.DataFrame, ages=(1, 2, 3, 
     ranks = score.rank(axis=1)
     rows = []
     for k in ages:
-        ic = ranks.corrwith(r.shift(-1 - k).where(score.notna()).rank(axis=1), axis=1)
-        ic = ic[ic.index >= pd.Timestamp(start)] if start else ic
-        ic = ic.dropna()
+        ic: pd.Series = ranks.corrwith(r.shift(-1 - k).where(score.notna()).rank(axis=1), axis=1)
+        ic = (ic.loc[pd.Timestamp(start):] if start else ic).dropna()
         rows.append({"age": k, "ic": float(ic.mean()), "se": float(ic.std() / math.sqrt(max(len(ic), 1))), "days": len(ic)})
     return pd.DataFrame(rows).set_index("age")
 
