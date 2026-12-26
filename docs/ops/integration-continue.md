@@ -41,3 +41,8 @@ Rejeté :
 ## Rééquilibrer
 
 Chaque tranche affiche ses 15 tests les plus longs. Déplacer un fichier d'une liste à l'autre dans `slow_slices.py` suffit.
+
+## Vérifier après une fusion
+
+Sur le passage de `main` : `slow-suite` annonce « N tests en 3 tranches, les mêmes que l'inventaire », puis `promote` réussit et `stable` pointe sur
+le commit fusionné. Si `promote` est sautée, l'une des deux suites n'a pas réussi : `stable` reste où elle était, relancer ou corriger.
