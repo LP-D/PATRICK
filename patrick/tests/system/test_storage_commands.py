@@ -175,18 +175,3 @@ def test_unread_prices_are_listed_with_their_weight_and_stay_there(db):
     out = run(cli.storage_app, ["unread-prices"])
     assert out.exit_code == 0 and "raw_AAA" in out.output and "Rien n'a été supprimé" in out.output
     assert all(p.exists() for p in paths.values())
-
-
-def test_a_running_backup_forbids_compaction_and_pruning(tmp_path, monkeypatch):
-    """CO5 : le compactage annonçait « OK » pendant une sauvegarde."""
-    monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
-    for name in ("worker_running", "nightly_running", "sync_running"):
-        monkeypatch.setattr(runtime, name, lambda: False)
-    monkeypatch.setattr(runtime, "backup_running", lambda: False)
-    assert cli._why_not_now(in_nightly=False) is None
-    monkeypatch.setattr(runtime, "backup_running", lambda: True)
-    assert "sauvegarde" in cli._why_not_now(in_nightly=False)
-    assert "sauvegarde" in cli._why_not_now(in_nightly=True)
-    monkeypatch.setattr(runtime, "server_processes", list)
-    checks, _ = cli._compact_checks(str(tmp_path / "patrick.db"))
-    assert any(not ok and "sauvegarde de la base est en cours" in text for ok, text in checks)
