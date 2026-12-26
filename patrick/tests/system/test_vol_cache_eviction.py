@@ -89,7 +89,8 @@ def test_the_setting_is_used_when_no_value_is_given(conn, monkeypatch):
     assert _snapshots(conn) == {_snap(0), _snap(1)}
 
 
-def test_the_end_of_job_tidying_evicts_the_cache_and_prints_it(conn, monkeypatch, capsys):
+def test_the_end_of_job_tidying_evicts_the_cache_and_logs_it(conn, monkeypatch, caplog):
+    caplog.set_level("INFO", logger=worker.logger.name)
     monkeypatch.setattr(worker.prediction_archive, "archive_job_runs", lambda *_a, **_k: [])
     monkeypatch.setattr(cache_eviction, "evict_feature_cache", lambda *_a, **_k: {"removed_files": 0})
     monkeypatch.setattr(cache_eviction.settings, "load", dict)
@@ -99,10 +100,10 @@ def test_the_end_of_job_tidying_evicts_the_cache_and_prints_it(conn, monkeypatch
     worker._tidy_storage(conn, "job-1")
 
     assert _snapshots(conn) == {f"{today.isoformat()}__raw_AAA__h"}
-    assert "cache de volatilité" in capsys.readouterr().out
+    assert "cache de volatilité" in caplog.text
 
 
-def test_a_failing_eviction_never_fails_the_worker(conn, monkeypatch, capsys):
+def test_a_failing_eviction_never_fails_the_worker(conn, monkeypatch, caplog):
     monkeypatch.setattr(worker.prediction_archive, "archive_job_runs", lambda *_a, **_k: [])
     monkeypatch.setattr(cache_eviction, "evict_feature_cache", lambda *_a, **_k: {"removed_files": 0})
 
@@ -111,7 +112,7 @@ def test_a_failing_eviction_never_fails_the_worker(conn, monkeypatch, capsys):
 
     monkeypatch.setattr(cache_eviction, "evict_vol_cache", boom)
     worker._tidy_storage(conn, "job-1")                                 # ne lève pas
-    assert "base verrouillée" in capsys.readouterr().out
+    assert "base verrouillée" in caplog.text
 
 
 def test_the_storage_command_evicts_by_hand_and_refuses_beside_a_live_worker(tmp_path, monkeypatch):

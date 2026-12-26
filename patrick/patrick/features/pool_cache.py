@@ -10,7 +10,8 @@
 - Plus the feature configuration, the target column, and
   `FEATURE_CODE_HASH` -- a hash of the feature source code, so that a fix to
   any feature function invalidates every cached pool without anyone having
-  to remember to bump a version.
+  to remember to bump a version. Optional modules have their own hash, in the
+  key of the runs that use them only (`option_code.py`).
 
 Measured motivation: the base pool costs ~50-90 s on the real ^GSPC universe
 and was recomputed by every run; every SHAP explanation, drift check and
@@ -36,6 +37,7 @@ from pathlib import Path
 import pandas as pd
 
 from patrick.core import paths
+from patrick.features.option_code import BASE_KEY
 from patrick.sync import feature_cache_share
 
 _FEATURE_SOURCES = (
@@ -66,17 +68,28 @@ def _root() -> Path:
 # est inutilisable, et chaque cible a son propre cadre. Combien de lectures le cache sert-il vraiment ? Personne ne le savait ; `take_stats` le dit, par étape, et le worker
 # l'écrit à la fin de chaque job.
 _stats: dict[str, list[float]] = {}
+_LATE_S = 86400.0                       # un pool relu après plus d'un jour sans lecture : ce qu'un plafond plus bas ferait perdre
 
 
-def _count(stage: str, *, hit: bool, compute_s: float = 0.0) -> None:
-    entry = _stats.setdefault(stage, [0, 0, 0.0])
+def _count(stage: str, *, hit: bool, compute_s: float = 0.0, late: bool = False) -> None:
+    entry = _stats.setdefault(stage, [0, 0, 0.0, 0])
     entry[0 if hit else 1] += 1
     entry[2] += compute_s
+    entry[3] += late
+
+
+def _unread_s(key: str) -> float:
+    """Secondes depuis la dernière lecture du pool (`load` met la date du fichier à jour) ; 0 s'il n'est pas sur ce disque."""
+    try:
+        return time.time() - _path(key).stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def take_stats() -> dict[str, dict]:
-    """`{étape: {"hits", "misses", "compute_s"}}` depuis le dernier appel, puis remise à zéro (`compute_s` : secondes passées à calculer ce qui manquait)."""
-    out = {stage: {"hits": int(v[0]), "misses": int(v[1]), "compute_s": round(v[2], 1)} for stage, v in _stats.items()}
+    """`{étape: {"hits", "misses", "compute_s", "late_hits"}}` depuis le dernier appel, puis remise à zéro (`compute_s` : secondes passées à
+    calculer ce qui manquait ; `late_hits` : pools relus après plus d'un jour). Cumulé sur 30 jours par `pool_stats`."""
+    out = {stage: {"hits": int(v[0]), "misses": int(v[1]), "compute_s": round(v[2], 1), "late_hits": int(v[3])} for stage, v in _stats.items()}
     _stats.clear()
     return out
 
@@ -110,7 +123,8 @@ def float32_enabled() -> bool:
     """Mode compact (désactivé par défaut) : les pools sont stockés en float32, environ deux fois plus petits. Pour que le résultat ne
     dépende jamais de l'état du cache, la valeur ARRONDIE en float32 est aussi celle que reçoit l'appelant au premier calcul ; les
     pools de ce mode ont leur propre clé. Activer : réglage `feature_cache_float32` ou `PATRICK_FEATURE_CACHE_FLOAT32=1`. Les résultats
-    diffèrent alors à la septième décimale de ceux du mode normal (jamais comparer bit à bit les deux modes)."""
+    diffèrent alors de ceux du mode normal : les variables à la septième décimale, mais les prédictions bien plus (une valeur posée sur le seuil
+    d'un arbre change de côté : 4,8 % des jours changent de sens, `docs/audits/cache-variables-2026-12-26.md`)."""
     env = os.environ.get("PATRICK_FEATURE_CACHE_FLOAT32")
     if env is not None:
         return env == "1"
@@ -136,6 +150,8 @@ def frame_hash(df: pd.DataFrame) -> str:
 
 
 def cache_key(stage: str, raw: pd.DataFrame, payload: dict) -> str:
+    if stage != "base" and BASE_KEY in payload:         # code des variables sur option : elles n'entrent que dans le pool de base
+        payload = {k: v for k, v in payload.items() if k != BASE_KEY}
     body = json.dumps({"stage": stage, "vintage": frame_hash(raw), "code": FEATURE_CODE_HASH,
                        **payload, **({"float32": True} if float32_enabled() else {})}, sort_keys=True, default=str)
     return hashlib.sha256(body.encode()).hexdigest()
@@ -225,10 +241,11 @@ def cached(stage: str, raw: pd.DataFrame, payload: dict, compute: Callable[[], p
         return compute()
     key = cache_key(stage, raw, payload)
     compact = float32_enabled()
+    unread_s = _unread_s(key)
     hit = load(key)
     if hit is not None:
         hit = _as_served(hit, raw, compact)
-        _count(stage, hit=True)
+        _count(stage, hit=True, late=unread_s > _LATE_S)
         return hit
     t0 = time.perf_counter()
     out = compute()

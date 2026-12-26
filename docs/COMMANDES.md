@@ -88,7 +88,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick doctor` | état de l'installation : Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
 | `patrick data status` | où sont les données et combien il reste de place |
 | `patrick data init`, `move`, `rollback`, `use` | changer de disque ([mémo](ops/racine-de-donnees-sur-un-autre-disque.md)) |
-| `patrick storage report` | ce qui pèse dans la base et les caches |
+| `patrick storage report` | ce qui pèse dans la base et les caches, taux de réussite du cache de variables sur 30 jours |
 | `patrick storage evict`, `prune-prices`, `prune-share`, `archive-predictions`, `compress-caches` | font de la place |
 | `patrick storage analyze`, `reindex`, `vacuum`, `repair-store-index` | entretien de la base et de l'index des cours |
 | `patrick storage verify-backup`, `offsite`, `offsite-restore` | contrôle de la sauvegarde, copie hors site chiffrée |

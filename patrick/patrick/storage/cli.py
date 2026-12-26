@@ -63,6 +63,9 @@ def report_cmd() -> None:
         conn.close()
     files = cache_eviction.evict_feature_cache(root=paths.feature_cache_dir(), dry_run=True)
     typer.echo(f"cache de variables : {files['files']} fichiers, {_gb(files['bytes'])} (plafond {_gb(files['cap'])})")
+    from patrick.features import pool_stats
+    for line in pool_stats.report_lines():
+        typer.echo(line)
     arch = archive.archive_root()
     size = sum(f.stat().st_size for f in arch.glob("*.parquet")) if arch.is_dir() else 0
     typer.echo(f"archive des prédictions : {_gb(size)} ({arch})")
