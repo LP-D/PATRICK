@@ -15,6 +15,7 @@ from patrick.analysis import frames
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx, iso
 from patrick.analysis.sec_predict import _scores
+from patrick.core import model_files
 from patrick.tracking import champions
 from patrick.validation import calibration_drift, feasibility, suspicion, winner_bias
 
@@ -238,8 +239,8 @@ def families_by_fold(pairwise: dict | None) -> dict | None:
 def _native_importance(trial: dict) -> dict | None:
     """Importance native du modèle exporté (arbres : `feature_importances_`, linéaires : |coef|) ; `None` si le fichier manque ou
     n'expose rien. Chargement en lecture seule du joblib de l'essai gagnant, noms lus dans le même paquet."""
-    path = trial.get("artifact_path")
-    if not path or not os.path.exists(path) or os.path.getsize(path) > 400 * 1024 * 1024:
+    path = model_files.find_file(trial.get("artifact_path"))
+    if path is None or path.stat().st_size > 400 * 1024 * 1024:
         return None
     try:
         import warnings

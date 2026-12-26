@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 import time
 
+import pytest
+
 from patrick.tracking import db, memo
 
 
@@ -69,4 +71,37 @@ def test_memo_fingerprint_ignores_scan_predictions_but_follows_live_ones(tmp_pat
 
     _insert_prediction(conn, "2026-01-04", "live", trial_id=2)         # une 2e prédiction live le même jour
     assert memo.fingerprint(conn) != live
+    conn.close()
+
+
+def test_the_memo_forgets_the_least_recently_read_views(tmp_path, monkeypatch):
+    """OP9 : une entrée et un verrou par run consulté restaient en mémoire jusqu'à l'arrêt du serveur."""
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    memo.clear()
+    monkeypatch.setattr(memo, "_key_locks", {})
+    monkeypatch.setattr(memo, "MAX_ENTRIES", 3)
+    calls = []
+
+    def read(key):
+        return memo.memoize(conn, key, lambda: calls.append(key) or key)
+
+    for key in "abc":
+        read(key)
+    read("a")                                           # relue : « b » devient la plus ancienne
+    read("d")
+    assert [k[1] for k in memo._cache] == ["c", "a", "d"]
+    assert {k[1] for k in memo._key_locks} == {"a", "c", "d"}
+    read("a")
+    read("b")
+    assert calls == ["a", "b", "c", "d", "b"]
+    memo.clear()
+    conn.close()
+
+
+def test_a_failed_view_leaves_nothing_behind(tmp_path):
+    conn = db.connect(str(tmp_path / "patrick.db"))
+    memo.clear()
+    with pytest.raises(ZeroDivisionError):
+        memo.memoize(conn, "x", lambda: 1 / 0)
+    assert not [k for k in (*memo._cache, *memo._key_locks) if k[1] == "x"]
     conn.close()

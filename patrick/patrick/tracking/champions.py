@@ -21,6 +21,7 @@ import os
 import sqlite3
 import time
 
+from patrick.core import model_files
 from patrick.tracking.db import SHADOW_ERROR
 
 logger = logging.getLogger(__name__)
@@ -102,8 +103,8 @@ def model_meta(artifact_path: str | None) -> dict:
     (`tracking.export.export_best_model`), {} if absent."""
     if not artifact_path:
         return {}
-    meta_path = artifact_path[: -len(".joblib")] + "_meta.json"
-    if not os.path.exists(meta_path):
+    meta_path = model_files.find_file(artifact_path[: -len(".joblib")] + "_meta.json")
+    if meta_path is None:
         return {}
     with open(meta_path, encoding="utf-8") as f:
         return json.load(f)

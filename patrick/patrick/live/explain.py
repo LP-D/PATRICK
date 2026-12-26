@@ -67,6 +67,7 @@ import pandas as pd
 import shap
 
 from patrick.config.schema import RunConfig
+from patrick.core import model_files
 from patrick.data import alignment, session_calendar
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore, earliest_covering
@@ -216,7 +217,7 @@ def explain_last_prediction(target: str, horizon: int, db_path: str | None = Non
         if latest is None:
             return None
 
-        bundle = joblib.load(best["artifact_path"])
+        bundle = joblib.load(model_files.require_model(best["artifact_path"]))
         model, scaler = bundle["model"], bundle["scaler"]
         feature_pool, feature_names = bundle["feature_pool"], bundle["feature_names"]
         interaction_formulas = bundle.get("interaction_formulas", [])
@@ -363,7 +364,7 @@ def compute_drift_for_ticker_horizon(target: str, horizon: int, db_path: str | N
         if best is None:
             return None
 
-        bundle = joblib.load(best["artifact_path"])
+        bundle = joblib.load(model_files.require_model(best["artifact_path"]))
         feature_names = bundle["feature_names"]
         interaction_formulas = bundle.get("interaction_formulas", [])
         target_col = bundle["target_col"]

@@ -348,7 +348,7 @@ def _show_removed(out) -> None:
 
 
 def _why_not_now(*, in_nightly: bool) -> str | None:
-    """Ce qui interdit de supprimer des cours à cet instant. `in_nightly` : l'appel vient de la tâche de nuit, dont les étapes se suivent."""
+    """Ce qui interdit de supprimer des cours ou de compacter la base à cet instant. `in_nightly` : l'appel vient de la tâche de nuit, dont les étapes se suivent."""
     from patrick.desktop import runtime
 
     conn = trackdb.connect(trackdb.default_db_path())
@@ -358,6 +358,8 @@ def _why_not_now(*, in_nightly: bool) -> str | None:
         conn.close()
     if busy or runtime.worker_running():
         return "un worker est vivant ou un job tourne"
+    if runtime.backup_running():                     # copie de la base : ni la réécrire ni toucher aux cours qu'elle cite
+        return "une sauvegarde de la base est en cours"
     if not in_nightly and runtime.nightly_running():
         return "la tâche de nuit (Patrick-Nightly) tourne"
     return "un partage entre les deux PC est en cours" if runtime.sync_running() else None

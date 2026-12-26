@@ -14,6 +14,7 @@ import sqlite3
 from datetime import UTC, date, datetime
 
 from patrick.analysis import stats_core as sc
+from patrick.core import model_files
 from patrick.tracking import champions, live_rows
 from patrick.validation import metric_panel
 from patrick.validation.feasibility import is_measurable
@@ -30,9 +31,10 @@ def _versions(conn: sqlite3.Connection) -> dict[tuple[str, int], list[dict]]:
         "WHERE r.status = 'done' AND r.is_archived = 0 ORDER BY r.started_at DESC, t.trial_id DESC").fetchall()
     keys = ("target", "horizon", "run_id", "started_at", "finished_at", "trial_id", "algo", "sampler", "n_features", "artifact_path")
     out: dict[tuple[str, int], list[dict]] = {}
+    roots = model_files.artifact_roots()
     for r in rows:
         d = dict(zip(keys, r, strict=True))
-        d["artifact_exists"] = bool(d["artifact_path"]) and os.path.exists(d["artifact_path"])
+        d["artifact_exists"] = model_files.find_file(d["artifact_path"], roots) is not None
         out.setdefault((d["target"], int(d["horizon"])), []).append(d)
     return out
 
