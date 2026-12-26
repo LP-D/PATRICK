@@ -104,7 +104,9 @@ def test_the_analyses_page_is_now_a_view_of_the_history(client):
 def test_each_finished_run_of_the_list_links_to_its_detailed_analysis(client):
     c, info = client
     html = c.get("/runs").text
-    assert f'href="/runs/{info["run_id"]}/analyse"' in html
+    row = next(r for r in html.split("<tr")[1:] if info["run_id"] in r)
+    assert 'data-run-menu="open' in row             # l'action « Analyse détaillée » du menu unique (PE6) ; l'adresse vient de l'identifiant de la ligne
+    assert "/analyse" in (Path(__file__).parents[2] / "patrick/webapp/static/runs_panel.js").read_text(encoding="utf-8")
     assert 'href="/runs?vue=analyses"' in html      # l'autre vue de la page
 
 

@@ -77,7 +77,7 @@ def test_child_pages_extend_the_top_bar_trail(client):
     assert _crumbs(target).endswith("Univers Volatilité · VIX (S&P 500)")
     assert re.search(r'<a class="crumb-entry" href="/universe">', target)
     run = _crumbs(client.get("/runs/run1/detail").text)
-    assert "Historique" in run and "VIX (S&P 500)" in run and run.endswith("run1")
+    assert "Historique" in run and "VIX (S&P 500)" not in run and run.endswith("run1")          # la cible est dite une fois, dans le titre (VI8)
 
 
 def test_child_pages_light_up_their_navigation_entry(client):
@@ -116,9 +116,10 @@ def test_templates_keep_only_data_driven_inline_styles():
     # patrimoine_account.html : --h / --dir (hauteur et sens de la barre d'écart mensuel compte / fonds, D49)
     # refonte v5 : _home_signals.html -- place et surface d'une classe et d'une case dans la carte des signaux (home_board.signal_map)
     # VI9 (20/12) : run_detail.html -- --j (poids d'une famille de variables dans un pli, rapporté au plus grand poids de la carte)
+    # _pred_cell.html : --p (P(hausse), longueur de la barre de la case, VI4)
     # _news_topics.html : --heat (part des dépêches d'une semaine consacrées à un thème, IM38 du 23/12)
     # _health_rows.html : --w (part occupée d'un disque, AF5) et --h (part des champions d'un marché à cet âge, AF6)
-    assert {k: v for k, v in inline.items() if v} == {"_news_topics.html": 1, "_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
+    assert {k: v for k, v in inline.items() if v} == {"_news_topics.html": 1, "_pred_cell.html": 1, "_fund_overview.html": 1, "analysis.html": 1, "knowledge_hub.html": 2,
                                                       "_champion_history.html": 1, "_pooled_heatmap.html": 1,
                                                       "_fund_panel.html": 2, "run_detail.html": 5, "_fund_correlation.html": 3,
                                                       "_run_funnel.html": 2, "asset_class.html": 1, "_model_set.html": 1, "_health_rows.html": 2,

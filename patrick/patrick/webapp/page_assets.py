@@ -27,7 +27,8 @@ _SCRIPT = re.compile(r'<script\b([^>]*?)\bsrc="/static/([\w.-]+\.js)[^"]*"([^>]*
 _USES = {"chart_kit.js": re.compile(r"\bPatrick(?:Plot|Charts)\b"), "names.js": re.compile(r"\bPatrickNames\b"),
          "page_kit.js": re.compile(r"\bPatrickKit\b"), "watch.js": re.compile(r"\bPatrickWatch\b")}
 # Scripts de pied de page : posés seulement si le contenu porte le repère qu'ils cherchent (ils ne font rien sans lui).
-MARKERS = {"market.js": 'id="target_symbols"', "asset_stats.js": "asset-panel", "shap_waterfall.js": 'id="shap-waterfall-widget"'}
+MARKERS = {"market.js": 'id="target_symbols"', "asset_stats.js": "asset-panel", "shap_waterfall.js": 'id="shap-waterfall-widget"',
+           "home_board.js": "data-live-weeks"}
 # Contenu écrit dans la police à chasse fixe dès l'ouverture (PE8) : balises et classes de `patrick.css` et `patrick-pages.css` qui prennent
 # `--mono` (contrôlé par `test_page_assets.py`). Sans ce repère, la police n'est pas demandée d'avance.
 MONO = re.compile(r"<(?:code|pre|textarea)\b|<input\b[^>]*\breadonly\b|class=\"[^\"]*\b(?:log-tail|config-dump|session-context|earn-textarea)\b")
