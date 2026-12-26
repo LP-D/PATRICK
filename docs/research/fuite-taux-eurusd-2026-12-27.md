@@ -83,12 +83,15 @@ sur l'AUC de direction, ajoutée au contrôle plus tard (ADR 0013).
 
 Il reste 219 titres de champion sur des cibles FRED, dont 34 à 1 jour.
 
-## Correction proposée
+## Correction
 
-1. **Audit** (`alignment.decide`) : auditer aussi les colonnes FRED d'une cible FRED, et toute colonne de la table absente de l'univers.
+1. **Audit** (`alignment.decide`), **appliqué** : auditer aussi les colonnes FRED d'une cible FRED, et toute colonne de la table absente de l'univers.
    Vérifié sur quatre tables : l'audit actuel appliqué à toutes les colonnes signale `T10Y3M` (0,40 à 0,57), `T10Y2Y`, `T10YIE`, `T5YIE`. Un
    jour de retard de plus ne laisse aucune colonne au-dessus du seuil pour les trois champions. Pour 295655, six séries de taux restent à
-   0,14-0,21 et demandent le second retard que `decide` sait déjà donner. Passer `ALIGNMENT_VERSION` à 3.
-2. **Titres** : retirer les 219 titres de champion à cible FRED, sans supprimer les runs. Décision de Léon.
-3. **Mesures** : dans les études, écarter les runs par `suspicion.alignment_reason` plutôt que par un seuil d'AUC. Un seuil de 0,75 sur les plis
+   0,14-0,21 et demandent le second retard que `decide` sait déjà donner. `ALIGNMENT_VERSION` reste à 2 : ce numéro entre dans
+   l'empreinte de config, et la décision ne change pas pour une cible cotée dont la table ne contient que son univers.
+   L'audit seul ne suffisait pas : `T10Y2Y` contre DGS2 passe sous le seuil, parce que la fuite ne commence qu'en 2019. `decide` retarde
+   donc aussi toute série FRED quotidienne de son avance de publication sur la cible FRED, sans regarder les corrélations.
+2. **Titres**, à décider : retirer les 219 titres de champion à cible FRED, sans supprimer les runs. Décision de Léon.
+3. **Mesures**, à faire : dans les études, écarter les runs par `suspicion.alignment_reason` plutôt que par un seuil d'AUC. Un seuil de 0,75 sur les plis
    laisse passer 92640 (0,65) et 92603 (0,55). EURUSD=X redevient utilisable avec ses seuls runs sous la règle 2.
