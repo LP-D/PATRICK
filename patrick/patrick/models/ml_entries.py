@@ -102,12 +102,12 @@ def _smoothed(c: Cell) -> np.ndarray:
 
 def _uniqueness(c: Cell) -> np.ndarray:
     """Base de ML14 : unicité moyenne de chaque étiquette (même définition que `models/uniqueness.py`, sans matrice lignes x séances)."""
-    start = c.asset.calendar.get_indexer(c.asset.dates[c.train])
-    alive = np.zeros(start[-1] + c.horizon + 2)
+    start, span = c.asset.calendar.get_indexer(c.asset.dates[c.train]), c.horizon + 1
+    alive = np.zeros(start[-1] + span + 1)
     np.add.at(alive, start, 1)
-    np.add.at(alive, start + c.horizon, -1)
+    np.add.at(alive, start + span, -1)
     total = np.r_[0.0, np.cumsum(1 / np.maximum(np.cumsum(alive), 1))]
-    return (total[start + c.horizon] - total[start]) / c.horizon
+    return (total[start + span] - total[start]) / span
 
 
 def _clear(c: Cell) -> np.ndarray:
