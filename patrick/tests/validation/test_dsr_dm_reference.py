@@ -51,7 +51,7 @@ def test_expected_max_sharpe_matches_the_formula(n_trials, sd):
 def test_deflated_sharpe_matches_a_reference_computation(seed, n_trials):
     rng = np.random.default_rng(seed)
     r = rng.standard_t(df=4, size=60 + 40 * seed) * 0.01 + 0.0005 * (seed - 2)
-    out = dsr_mod.deflated_sharpe_ratio(r, n_trials, periods_per_year=252)
+    out = dsr_mod.deflated_sharpe_ratio(r, n_trials, periods_per_year=252, lags=0)          # la formule de l'article, sans autocorrélation
     std = r.std(ddof=1)
     sr = r.mean() / std
     skew, kurt = stats.skew(r), stats.kurtosis(r, fisher=False)
@@ -66,7 +66,7 @@ def test_deflated_sharpe_matches_a_reference_computation(seed, n_trials):
 
 def test_an_explicit_benchmark_replaces_the_expected_maximum():
     r = np.random.default_rng(3).normal(0.001, 0.01, 250)
-    out = dsr_mod.deflated_sharpe_ratio(r, 50, benchmark_sr=0.0)
+    out = dsr_mod.deflated_sharpe_ratio(r, 50, benchmark_sr=0.0, lags=0)
     se = _ref_se(250, stats.skew(r), stats.kurtosis(r, fisher=False), r.mean() / r.std(ddof=1))
     assert out["benchmark_sr"] == 0.0 and out["dsr"] == round(stats.norm.cdf((r.mean() / r.std(ddof=1)) / se), 4)
 

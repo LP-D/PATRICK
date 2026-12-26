@@ -19,9 +19,9 @@ import sqlite3
 
 import numpy as np
 
+from patrick.core.direction_classes import UP_CLASSES
 from patrick.tracking import db as trackdb
 
-UP_CLASSES = (2, 3)
 MIN_CALLS = 20           # en dessous, la part d'un sens ne se lit pas
 
 # `+path_id` : sans le plus unaire SQLite délaisse la clé primaire et balaie toute la table (voir `metric_backfill.PREDICTIONS_SQL`).

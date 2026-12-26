@@ -22,7 +22,8 @@ import functools
 import math
 from pathlib import Path
 
-PERIODS = 252
+from patrick.core.perf import TRADING_DAYS as PERIODS
+
 SIGNIFICANCE = 0.05
 
 

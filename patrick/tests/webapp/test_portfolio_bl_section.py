@@ -43,6 +43,8 @@ def _live_view(db_path, run_id, target, horizon, p_up):
     trial = db.create_trial(conn, run_id, "GLOBAL", "RandomForest", "SMOTE", 8, "shap")
     ts = pd.Timestamp.now().strftime("%Y-%m-%d")
     db.add_predictions(conn, trial, 1, "live", [ts], [None], [3], [0.6], p_up=[p_up], p_up_calibrated=True)
+    conn.execute("INSERT INTO champion (target, horizon, run_id, trial_id, reason) VALUES (?, ?, ?, ?, 't')", (target, horizon, run_id, trial))
+    conn.commit()
     conn.close()
 
 

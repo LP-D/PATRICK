@@ -13,13 +13,11 @@ import numpy as np
 import pandas as pd
 
 from patrick.core.lazy import lazy_module
+from patrick.core.perf import TRADING_DAYS as PERIODS
 from patrick.simulate import metrics as sim_metrics
 
 # A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
 stats = lazy_module("scipy.stats")
-
-PERIODS = 252
-
 
 RUIN = -1.0          # rendement net d'une période qui efface tout le capital
 
@@ -63,7 +61,7 @@ def summarize(net_returns: np.ndarray, positions: np.ndarray, costs: np.ndarray,
     net, pos, costs, ruin = apply_ruin(net_returns, positions, costs)
     r = pd.Series(net, index=dates)
     eq = pd.Series(equity_curve(net), index=dates)
-    max_dd, dd_days = sim_metrics.max_drawdown(eq)
+    max_dd, dd_days = sim_metrics.max_drawdown(eq, start=1.0)          # CO1 : `eq` commence après le premier rendement
     changes = np.abs(np.diff(np.concatenate([[0.0], pos])))
     active = pos != 0
     gross = net + costs
@@ -75,7 +73,7 @@ def summarize(net_returns: np.ndarray, positions: np.ndarray, costs: np.ndarray,
         "short_contrib_ann": float(np.where(pos < 0, gross, 0.0).mean() * PERIODS) if len(gross) else float("nan"),
         "n": len(r),
         "total_return": float(eq.iloc[-1] - 1.0) if len(eq) else float("nan"),
-        "cagr": sim_metrics.cagr(eq),
+        "cagr": sim_metrics.cagr(eq, start=1.0),
         "vol": sim_metrics.annualized_vol(r),
         "sharpe": sim_metrics.sharpe_ratio(r),
         "sortino": sim_metrics.sortino_ratio(r),

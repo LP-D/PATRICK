@@ -5,6 +5,8 @@ Quatre modules redéfinissaient chacun 252 séances, le Sharpe et le Sortino, av
 
 - `TRADING_DAYS` (252) pour une série de jours ouvrés, `CALENDAR_DAYS` (365) pour une série qui contient les week-ends
   (cryptoactif : sept jours sur sept) ; `periods_per_year` choisit d'après l'index (CO5).
+- `sharpe_hac_error` : erreur-type du Sharpe quand les rendements sont autocorrélés (Lo 2002), partagée par l'intervalle du Sharpe
+  (`simulate/metrics.py`) et le Sharpe déflaté (`validation/dsr.py`).
 - `downside_deviation` : écart à la baisse sur TOUTES les séances, racine de la moyenne des pertes au carré (Sortino & Price).
 """
 from __future__ import annotations
@@ -38,3 +40,27 @@ def downside_deviation(excess) -> float:
     if len(r) == 0:
         return float("nan")
     return math.sqrt(float(np.mean(np.minimum(r, 0.0) ** 2)))
+
+
+def newey_west_lags(n_obs: int) -> int:
+    """Règle de Newey-West (1994) pour le nombre de retards : ⌊4·(T/100)^(2/9)⌋."""
+    return int(np.floor(4 * (max(int(n_obs), 1) / 100.0) ** (2.0 / 9.0)))
+
+
+def sharpe_hac_error(returns, lags: int) -> float:
+    """Erreur-type du Sharpe PAR PÉRIODE corrigée de l'autocorrélation (Lo 2002, GMM) : méthode delta sur (moyenne, variance) avec une
+    covariance de long terme de Newey-West (noyau de Bartlett, `lags` retards). NaN sans dispersion."""
+    r = np.asarray(returns, dtype=float)
+    t = len(r)
+    mu, var = (float(r.mean()), float(r.var())) if t else (0.0, 0.0)
+    if var <= 0:
+        return float("nan")
+    u = np.column_stack([r - mu, (r - mu) ** 2 - var])
+    omega = u.T @ u / t
+    for k in range(1, min(lags, t - 1) + 1):
+        w = 1.0 - k / (lags + 1.0)
+        gamma = u[k:].T @ u[:-k] / t
+        omega += w * (gamma + gamma.T)
+    sigma = math.sqrt(var)
+    grad = np.array([1.0 / sigma, -mu / (2.0 * sigma ** 3)])
+    return math.sqrt(max(float(grad @ omega @ grad), 0.0) / t)

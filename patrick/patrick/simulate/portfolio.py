@@ -17,6 +17,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import newey_west_lags
 from patrick.simulate import engine
 from patrick.simulate import metrics as simmetrics
 
@@ -142,5 +143,6 @@ def _deflated(returns: pd.Series, targets: dict[str, int], db_path: str | None) 
         n_trials = sum(trackstats.count_cumulative_trials(conn, key.split("|")[0], horizon) for key, horizon in targets.items()) + 1
     finally:
         conn.close()
-    dsr = deflated_sharpe_ratio(returns.to_numpy(), n_trials=n_trials)
+    lags = max([newey_west_lags(len(returns)), *targets.values()])            # tranches du plus long horizon des poches
+    dsr = deflated_sharpe_ratio(returns.to_numpy(), n_trials=n_trials, lags=lags)
     return {"deflated_sharpe": dsr["dsr"], "sharpe_p_value": dsr["p_value"], "dsr_n_trials": n_trials}

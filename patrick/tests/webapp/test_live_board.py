@@ -33,6 +33,32 @@ def test_wilson_interval_brackets_the_rate_and_handles_nothing():
     assert 0.49 < low < 0.6 < high < 0.70 and live_board.wilson(0, 0) is None
 
 
+def test_assets_that_move_together_do_not_count_as_independent_judgements():
+    """QT2 : 50 actifs justes ou faux ensemble, quatre semaines sur huit. 2 000 lignes, mais 8 semaines : l'intervalle le dit."""
+    rows = [(week, int(week in (0, 1, 4, 5)), 1) for week in range(8) for _ in range(250)]
+    blocks = live_board.week_blocks(rows)
+    low, high = live_board.block_interval(blocks)
+    naive = live_board.wilson(1000, 2000)
+    assert naive[1] - naive[0] < 0.05 and high - low > 0.3 and low < 0.5 < high
+    week = live_board.week_interval(blocks[0], live_board.between_weeks(blocks))
+    assert week[0] < 0.5                                                     # une semaine entière juste ne prouve rien
+
+
+def test_independent_judgements_keep_about_the_wilson_interval():
+    import random
+    rng = random.Random(26)
+    blocks = live_board.week_blocks((w, int(rng.random() < 0.55), 1) for w in range(40) for _ in range(100))
+    hits = sum(b.hits for b in blocks.values())
+    naive, wide = live_board.wilson(hits, 4000), live_board.block_interval(blocks)
+    assert 0.9 < (wide[1] - wide[0]) / (naive[1] - naive[0]) < 1.6
+
+
+def test_too_few_weeks_fall_back_on_one_judgement_per_elapsed_horizon():
+    blocks = live_board.week_blocks((w, i % 2, 5) for w in range(2) for i in range(500))
+    low, high = live_board.block_interval(blocks)
+    assert high - low > 0.6 and live_board.block_interval({}) is None         # 10 séances à 5 jours : deux jugements indépendants
+
+
 def test_the_board_sets_every_score_next_to_the_always_up_strategy(conn, world):
     """40 jugements : toujours « baisse » annoncée dans un marché qui monte 3 fois sur 4. 25 % de bonnes directions, 75 % pour « toujours
     hausse » : l'apport des modèles est de -50 points."""

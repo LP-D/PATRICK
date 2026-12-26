@@ -7,7 +7,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from patrick.core.perf import TRADING_DAYS, downside_deviation, periods_per_year
+from patrick.core.perf import (
+    TRADING_DAYS,
+    downside_deviation,
+    newey_west_lags,
+    periods_per_year,
+    sharpe_hac_error,
+)
 
 TRADING_DAYS_PER_YEAR = TRADING_DAYS      # nom historique, gardé pour les appelants
 
@@ -17,13 +23,16 @@ def _periods(returns, periods: int | None) -> int:
     return int(periods) if periods else periods_per_year(getattr(returns, "index", None))
 
 
-def cagr(equity: pd.Series) -> float:
-    if len(equity) < 2 or equity.iloc[0] <= 0:
+def cagr(equity: pd.Series, start: float | None = None) -> float:
+    """Rendement annualisé, sur la durée calendaire. `start` : capital d'AVANT le premier rendement, pour une courbe `(1 + r).cumprod()` dont le
+    premier point contient déjà ce rendement (CO1 du 25/12) ; il est daté de la veille du premier point, comme dans `strategylab/robustness.py`."""
+    base = equity.iloc[0] if start is None and len(equity) else start
+    if len(equity) < 2 or base is None or base <= 0:
         return float("nan")
-    n_years = (equity.index[-1] - equity.index[0]).days / 365.25
+    n_years = ((equity.index[-1] - equity.index[0]).days + (start is not None)) / 365.25
     if n_years <= 0:
         return float("nan")
-    return float((equity.iloc[-1] / equity.iloc[0]) ** (1 / n_years) - 1)
+    return float((equity.iloc[-1] / base) ** (1 / n_years) - 1)
 
 
 def annualized_vol(returns: pd.Series, periods: int | None = None) -> float:
@@ -53,13 +62,19 @@ def sortino_ratio(returns: pd.Series, risk_free: float = 0.0, periods: int | Non
     return float(excess.mean() / dd * np.sqrt(n))
 
 
-def max_drawdown(equity: pd.Series) -> tuple[float, int]:
+def max_drawdown(equity: pd.Series, start: float | None = None) -> tuple[float, int]:
     """(max depth as a negative fraction, duration in days of the longest
     trough -- from the previous peak until the return above that peak, not
-    just to the lowest point)."""
+    just to the lowest point).
+
+    `start` : capital d'AVANT le premier rendement (CO1 du 25/12). Une courbe `(1 + r).cumprod()` commence après lui : sans ce sommet de
+    départ, une perte dès le premier jour ne compte pas (-10 %, +2 %, +3 % donnait un repli de 0). Une courbe qui part déjà du capital (la
+    valeur d'un fonds) n'en a pas besoin."""
     if len(equity) < 2:
         return float("nan"), 0
     running_max = equity.cummax()
+    if start is not None:
+        running_max = running_max.clip(lower=start)
     drawdown = equity / running_max - 1
     max_dd = float(drawdown.min())
 
@@ -93,11 +108,6 @@ def profit_factor(trade_returns: pd.Series) -> float:
     return gains / losses
 
 
-def newey_west_lags(n_obs: int) -> int:
-    """Règle de Newey-West (1994) pour le nombre de retards : ⌊4·(T/100)^(2/9)⌋."""
-    return int(np.floor(4 * (max(int(n_obs), 1) / 100.0) ** (2.0 / 9.0)))
-
-
 def sharpe_confidence_interval(returns: pd.Series, lags: int | None = None, level: float = 0.95,
                                periods: int | None = None) -> dict:
     """I14 (200 idées) : intervalle de confiance du Sharpe annualisé corrigé de l'autocorrélation (Lo 2002, estimateur GMM).
@@ -122,14 +132,7 @@ def sharpe_confidence_interval(returns: pd.Series, lags: int | None = None, leve
     n = _periods(returns, periods)
     sr = mu / sigma
     lags = newey_west_lags(t) if lags is None else max(int(lags), 0)
-    u = np.column_stack([r - mu, (r - mu) ** 2 - var])
-    omega = u.T @ u / t
-    for k in range(1, min(lags, t - 1) + 1):
-        w = 1.0 - k / (lags + 1.0)
-        gamma = u[k:].T @ u[:-k] / t
-        omega += w * (gamma + gamma.T)
-    grad = np.array([1.0 / sigma, -mu / (2.0 * sigma ** 3)])
-    se = float(np.sqrt(max(grad @ omega @ grad, 0.0) / t))
+    se = sharpe_hac_error(r, lags)
     z = float(stats.norm.ppf(0.5 + level / 2.0))
     scale = np.sqrt(n)
     out.update(sharpe=float(sr * scale), se=se * scale, se_iid=float(np.sqrt((1 + sr * sr / 2.0) / t) * scale),
@@ -140,10 +143,14 @@ def sharpe_confidence_interval(returns: pd.Series, lags: int | None = None, leve
 def performance_summary(equity: pd.Series, returns: pd.Series, exposure: pd.Series) -> dict:
     """Groups all Phase 4.4 metrics for a given leg (strategy or
     buy-and-hold) -- `exposure` is only used for the average exposure
-    (constant 1.0 for buy-and-hold)."""
-    max_dd, max_dd_days = max_drawdown(equity)
+    (constant 1.0 for buy-and-hold).
+
+    `equity` = `(1 + returns).cumprod()`, base 1. Un premier rendement nul est le jour du signal, avant toute position (`engine.simulate`) :
+    ce point EST le départ. Sinon le capital de départ (1) précède la courbe (CO1)."""
+    start = 1.0 if len(returns) and float(returns.iloc[0]) != 0.0 else None
+    max_dd, max_dd_days = max_drawdown(equity, start)
     return {
-        "cagr": cagr(equity),
+        "cagr": cagr(equity, start),
         "annualized_vol": annualized_vol(returns),
         "sharpe": sharpe_ratio(returns),
         "sortino": sortino_ratio(returns),

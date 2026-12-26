@@ -25,13 +25,13 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
 
 from patrick.config import defaults as D
+from patrick.core.direction_classes import UP_CLASSES
 from patrick.validation.metrics import metrics
 
 DEFAULT_THRESHOLDS = np.arange(0.30, 0.71, 0.05)
 # I17 / I16 (2026-12-08) : `temperature` (une température pour les 4 classes) et `venn_abers` ([S], Venn-Abers inductif un contre tous)
 # en options, `models/multiclass_calibration.py`.
 CALIBRATION_METHODS = D.CALIBRATION_METHODS
-UP_CLASSES = (2, 3)
 
 
 @dataclass(frozen=True)

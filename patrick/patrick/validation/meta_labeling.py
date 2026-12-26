@@ -25,7 +25,7 @@ import math
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
-UP_CLASSES = (2, 3)
+from patrick.core.direction_classes import UP_CLASSES
 
 
 def _correct(y_pred: np.ndarray, y_true: np.ndarray) -> np.ndarray:

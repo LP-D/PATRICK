@@ -107,13 +107,18 @@ def test_without_decisive_probabilities_the_portfolio_is_the_reference_one():
 
 # --- lecture des probabilités et vue d'ensemble ------------------------------------------------------------------------
 
-def _run_with_p_up(conn, run_id, target, horizon, p_up, *, calibrated=True, split="live", ts="2026-10-16"):
+def _run_with_p_up(conn, run_id, target, horizon, p_up, *, calibrated=True, split="live", ts="2026-10-16", champion=True, backfill=0):
     db.upsert_snapshot(conn, f"snap_{run_id}", f"hash_{run_id}", None, None, None)
     db.create_run(conn, run_id, target, horizon, f"snap_{run_id}",
                   json.dumps({"name": run_id, "models": {"calibration": calibrated}}), "h", "sha", 1)
     db.finish_run(conn, run_id, status="done", n_trials=1)
     trial = db.create_trial(conn, run_id, "GLOBAL", "RandomForest", "SMOTE", 8, "shap")
     db.add_predictions(conn, trial, 1, split, [ts], [None], [3], [0.6], p_up=[p_up], p_up_calibrated=calibrated or None)
+    conn.execute("UPDATE prediction SET live_backfill = ? WHERE trial_id = ?", (backfill, trial))
+    if champion:
+        conn.execute("INSERT OR REPLACE INTO champion (target, horizon, run_id, trial_id, reason) VALUES (?, ?, ?, ?, 't')",
+                     (target, horizon, run_id, trial))
+    return trial
 
 
 def test_a_run_that_enabled_calibration_but_whose_live_row_is_raw_is_not_read(conn):
@@ -134,10 +139,39 @@ def test_only_calibrated_probabilities_are_read(conn):
         "A": pytest.approx(0.8), "B": pytest.approx(0.9)}
 
 
-def test_the_most_recent_live_probability_wins(conn):
-    _run_with_p_up(conn, "r1", "A", 21, 0.3, ts="2026-10-01")
-    _run_with_p_up(conn, "r2", "A", 21, 0.8, ts="2026-10-15")
+def test_the_most_recent_live_probability_of_the_champion_wins(conn):
+    trial = _run_with_p_up(conn, "r1", "A", 21, 0.3, ts="2026-10-01")
+    db.add_predictions(conn, trial, 1, "live", ["2026-10-15"], [None], [3], [0.6], p_up=[0.8], p_up_calibrated=True)
     assert bl.latest_calibrated_p_up(conn, ["A"], 21)["A"] == pytest.approx(0.8)
+
+
+def test_a_newer_signal_of_a_beaten_model_does_not_replace_the_champion(conn):
+    """CO6 : la vue vient du champion ; un run plus récent qui n'a pas le titre, ou une cible sans champion, n'en donne pas."""
+    _run_with_p_up(conn, "r1", "A", 21, 0.3, ts="2026-10-01")
+    _run_with_p_up(conn, "r2", "A", 21, 0.8, ts="2026-10-15", champion=False)
+    _run_with_p_up(conn, "r3", "B", 21, 0.8, ts="2026-10-15", champion=False)
+    assert bl.latest_calibrated_p_up(conn, ["A", "B"], 21) == {"A": pytest.approx(0.3)}
+
+
+def test_a_past_date_only_sees_the_probabilities_known_that_day(conn, tmp_path):
+    """CO7 : `as_of` borne aussi les probabilités, l'âge maximal se compte depuis lui, et une ligne reconstituée après coup n'existait pas."""
+    import patrick.config.defaults as D
+    from patrick.data.sources.yfinance_source import clean_symbol
+
+    store = DataStore(root=str(tmp_path))
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2018-01-01", periods=400)
+    a, b, c = D.DEFAULT_UNIVERSE_YF_TICKERS[:3]
+    for sym in (a, b, c):
+        store.save(f"raw_{sym}", pd.DataFrame({clean_symbol(sym): 100 * np.cumprod(1 + rng.normal(0.0003, 0.01, len(idx)))}, index=idx))
+    as_of = idx[300]
+    day = lambda k: str((as_of + pd.Timedelta(days=k)).date())
+    trial = _run_with_p_up(conn, "r1", a, 21, 0.85, ts=day(-3))
+    db.add_predictions(conn, trial, 1, "live", [day(5)], [None], [0], [0.6], p_up=[0.1], p_up_calibrated=True)      # pas encore connue
+    _run_with_p_up(conn, "r2", b, 21, 0.85, ts=day(-40))                                                            # trop vieille ce jour-là
+    _run_with_p_up(conn, "r3", c, 21, 0.85, ts=day(-2), backfill=1)
+    out = bl.bl_overview(conn, horizon=21, store=store, as_of=as_of)
+    assert out["views"]["p_up"].to_dict() == {a: pytest.approx(0.85)}
 
 
 def test_overview_reads_cached_prices_and_never_downloads(conn, tmp_path):

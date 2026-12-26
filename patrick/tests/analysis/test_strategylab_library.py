@@ -69,7 +69,9 @@ def test_compared_studies_share_their_dates_and_show_what_differs():
     out = library.compare([a, b])
     assert out["start"] == "2014-01-02" and out["end"] == a["period"]["end"] and [r["values"][0] for r in out["rows"]] == [100, 100]
     assert {d["key"] for d in out["differences"]} == {"start", "costs.commission"}
-    assert out["rows"][1]["cagr"] == pytest.approx(b["summary"]["cagr"], rel=1e-9)
+    # base 100 à la première clôture : la comparaison laisse de côté les frais d'entrée, que le résumé de l'étude compte (CO1)
+    entry = b["series"]["equity"][0] / b["spec"]["capital"]
+    assert entry < 1 and (1 + out["rows"][1]["cagr"]) * entry ** (1 / b["summary"]["years"]) == pytest.approx(1 + b["summary"]["cagr"], rel=1e-9)
     # une étude courte et la même étude longue, sans frais : même courbe sur les dates communes
     free = {"commission": 0, "min_fee": 0, "slippage": 0, "cash_rate": 0}
     one = {**SPEC, "symbols": ["AAA"], "template": "buy_hold", "costs": free}
