@@ -14,7 +14,9 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
    forme (tout charger, données dans la page). #}
 {% set page_content %}{% block content %}{% endblock %}{% endset %}
 {% set has_ticker = request.url.path == '/' or (ns.cat and ns.cat.key in ('classes_actifs', 'modeles')) %}
-{% set scripts = page_scripts(page_content, lang | default('fr'), i18n_js | default(none), ticker=has_ticker) if page_scripts is defined else none %}
+{# La barre d'actualisation est dans la coque, pas dans le contenu : son script est ajouté ici pour que ses dépendances soient vues. #}
+{% set bar_script = ('<script src="/static/refresh_bar.js" defer>' | safe) if refresh_views else '' %}
+{% set scripts = page_scripts(page_content ~ bar_script, lang | default('fr'), i18n_js | default(none), ticker=has_ticker) if page_scripts is defined else none %}
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -44,16 +46,21 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
         })();
     </script>
     <link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/static/fonts/jetbrainsmono-latin.woff2" as="font" type="font/woff2" crossorigin>
+    {# Police à chasse fixe : demandée d'avance seulement si la page l'emploie dès l'ouverture (PE8) ; ailleurs, au premier texte qui s'en sert. #}
+    {% if not scripts or scripts.mono is not defined or scripts.mono %}<link rel="preload" href="/static/fonts/jetbrainsmono-latin.woff2" as="font" type="font/woff2" crossorigin>{% endif %}
+
     <link rel="stylesheet" href="{{ asset('patrick.css') }}">
     <link rel="stylesheet" href="{{ asset('patrick-pages.css') }}">
     {% if scripts %}
     {# Lancés dans l'ordre du document, page affichée (`defer`) : textes, noms d'instruments et moteur de graphiques avant les scripts de la page. #}
     {% for s in scripts.head %}<script src="{{ s.url if s.url else asset(s.static) }}"{% if s.defer %} defer{% endif %}></script>
     {% endfor %}
+    {% if scripts.kit is not defined %}<script src="{{ asset('page_kit.js') }}"></script><script src="{{ asset('watch.js') }}"></script>{% endif %}
     {% if scripts.extra_texts %}<script id="i18n-data" type="application/json">{{ scripts.extra_texts | tojson }}</script>{% endif %}
     {% else %}
     <script src="{{ asset('plural.js') }}"></script>
+    <script src="{{ asset('page_kit.js') }}"></script>
+    <script src="{{ asset('watch.js') }}"></script>
     <script src="{{ asset('chart_kit.js') }}"></script>
     <script src="{{ asset('names.js') }}"></script>
     <script id="i18n-data" type="application/json">{{ i18n_js | default({}) | tojson }}</script>
@@ -371,6 +378,8 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
             {% block kbd_extra %}{% endblock %}
         </div>
     </div>
+    {# Vitesse ressentie, gardée dans ce navigateur, jamais envoyée (PE10). `is defined` : serveur démarré avant la mise à jour. #}
+    {% if app_build is defined %}<script src="{{ asset('vitals.js') }}" data-version="{{ app_build() }}" defer></script>{% endif %}
     <script src="{{ asset('confirm.js') }}" defer></script>
     <script src="{{ asset('shell.js') }}" defer></script>
     <script src="{{ asset('motion.js') }}" defer></script>

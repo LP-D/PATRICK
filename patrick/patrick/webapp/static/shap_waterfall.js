@@ -37,7 +37,7 @@
             }
         );
         // FO17 (25/11) : la même explication en une phrase, sans modèle de langage (live/explain.plain_summary)
-        function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+        var esc = window.PatrickKit.esc;
         function names(list) {
             return (list || []).map(function (c) {
                 var v = Math.abs(c.value) >= 100 ? c.value.toFixed(0) : (Math.abs(c.value) >= 1 ? c.value.toFixed(2) : c.value.toPrecision(2));

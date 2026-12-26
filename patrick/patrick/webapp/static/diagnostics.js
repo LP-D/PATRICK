@@ -99,7 +99,18 @@
         st.timer = st.auto ? setInterval(function () { if (!document.hidden) { loadSystem(); if (st.log) loadLog(); } }, 5000) : null;
     }
 
+    // ---------------------------------------------------------------- vitesse ressentie (vitals.js, stockage de ce navigateur)
+    function drawVitals() {
+        var host = PK.clear(document.getElementById("dg-vitals")), rows = window.PatrickVitals ? window.PatrickVitals.summary() : [];
+        if (!rows.length) { host.appendChild(PK.empty(T("vt_empty"))); return; }
+        function ms(v) { return v === null ? "—" : int(v) + "\u00a0ms"; }
+        host.appendChild(PK.table([T("vt_version"), T("vt_page"), T("vt_n"), T("vt_lcp50"), T("vt_lcp75"), T("vt_react"), T("vt_server")],
+            rows.map(function (r) { return [r.version, r.page, int(r.n), ms(r.lcp50), ms(r.lcp75), ms(r.react75), ms(r.server50)]; }), { num: [2, 3, 4, 5, 6] }));
+        host.appendChild(h("button", { type: "button", class: "btn-secondary", text: T("vt_clear"), onclick: function () { window.PatrickVitals.clear(); drawVitals(); } }));
+    }
+
     controls(); loadSystem(); loadStorage();
+    document.addEventListener("DOMContentLoaded", drawVitals);       // `vitals.js` est posé après ce script
     PK.fetchJSON("/api/diagnostics/logs").then(logControls).catch(function (e) { PK.clear(document.getElementById("dg-log-controls")).appendChild(PK.empty(e.message)); });
     schedule();
 })();

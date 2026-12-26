@@ -545,9 +545,7 @@
         });
         return out;
     }
-    function fill(template, values) {
-        return window.PatrickPlural(template, values).replace(/\{(\w+)\}/g, function (m, key) { return values[key] === undefined ? m : values[key]; });
-    }
+    function fill(text, values) { return window.PatrickKit.fill(text, values); }
     async function autoAct(btn, act) {
         var box = btn.closest(".fund-auto");
         var base = "/api/fund/strategies/" + encodeURIComponent(box.getAttribute("data-strategy-id")) + "/autopilot";

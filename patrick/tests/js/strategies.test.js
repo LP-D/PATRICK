@@ -1,9 +1,10 @@
-// Tests des fonctions pures du laboratoire de stratégies (static/strategies.js) : description des règles, grille, CSV, description d'étude.
+// Tests des fonctions pures du laboratoire de stratégies (static/strategies.js et strategies_results.js) : description des règles, grille, CSV, description d'étude.
 // Lancé par tests/webapp/test_strategies_page.py ; sans DOM.
 "use strict";
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const S = require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "strategies.js"));
+const STATIC = path.join(__dirname, "..", "..", "patrick", "webapp", "static");
+const S = Object.assign({}, require(path.join(STATIC, "strategies.js")), require(path.join(STATIC, "strategies_results.js")));
 
 // ---- description lisible des règles
 assert.equal(S.operandText({ ind: "sma", n: 50 }), "sma(50)");

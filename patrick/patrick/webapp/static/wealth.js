@@ -15,7 +15,7 @@
     var I18N = window.I18N || {};
     function tr(key, fallback, params) {
         var s = I18N[key] || fallback || key;
-        return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
+        return params ? window.PatrickKit.fill(s, params) : s;
     }
     function readJson(id) {
         try { return JSON.parse(document.getElementById(id).textContent) || {}; } catch (e) { return {}; }
@@ -23,7 +23,7 @@
     var WT = readJson("wealth-i18n");                    // textes propres à ces pages (i18n/wealth.py)
     function wt(key, params) {
         var s = WT[key] || key;
-        return params ? window.PatrickPlural(s, params).replace(/\{(\w+)\}/g, function (m, k) { return params[k] !== undefined ? params[k] : m; }) : s;
+        return params ? window.PatrickKit.fill(s, params) : s;
     }
     var flash = document.getElementById("wealth-flash");
     function say(text, kind) {

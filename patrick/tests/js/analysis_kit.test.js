@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 global.window = { I18N: { ra_data_date: "Date", ra_data_x: "x", ra_data_lo: "bas", ra_data_hi: "haut", ra_data_series: "Série {n}" }, PatrickPlural: (t) => t };
+global.window.PatrickKit = require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "page_kit.js"));
 global.document = { documentElement: { lang: "en" } };
 require(path.join(__dirname, "..", "..", "patrick", "webapp", "static", "analysis_kit.js"));
 const PK = global.window.PK;
