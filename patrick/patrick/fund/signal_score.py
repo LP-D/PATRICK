@@ -41,12 +41,14 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 
+from patrick.core.perf import TRADING_DAYS
 from patrick.system import interprocess_lock
 
-SESSIONS_PER_YEAR = 252
 TAU2_FLOOR = 1e-4                  # (0,01)² : dispersion des compétences d'au moins un point d'AUC, pour que le classement garde un sens
 REF_DAILY_VOL = 0.0175             # σ quotidienne médiane des actions cotées dans la base (1,75 % le 29/11/2026)
-UP_CLASSES = (2, 3)                # classes « hausse » et « forte hausse » (`simulate/engine._UP_CLASSES`)
+# Classes « hausse » et « forte hausse » : la seule copie de `fund/`. La référence est `models.calibration.UP_CLASSES`, mais l'importer charge
+# scikit-learn (6 s) au démarrage de l'application (`tests/repo/test_startup_imports.py`) ; un test garde les deux égales.
+UP_CLASSES = (2, 3)
 FULL_SCAN_FROM = 2000              # au-delà de ce nombre d'essais à lire, une lecture du holdout entier est plus rapide qu'un essai à la fois
 MIN_SWING = 0.05                   # part minimale des séances à la hausse (et à la baisse) d'un signal qu'un fonds sans vente à découvert peut suivre
 
@@ -141,14 +143,21 @@ def trade_cost(fee: float | None, position: float | None, daily_vol: float = REF
     return 2.0 * float(fee) / (float(position) * daily_vol)
 
 
+def min_conviction(cost_rt: float, daily_vol: float, horizon: int, multiple: float) -> float:
+    """Zone sans ordre (QT8, ADR 0054) : la conviction `|2 P(hausse) - 1|` à partir de laquelle le gain attendu d'un signal sur son horizon,
+    `conviction x racine(2 / pi) x σ x racine(h)` (mouvement absolu moyen d'une loi normale), paie `multiple` allers-retours. Au-dessus de 1,
+    aucun signal n'y arrive : le modèle n'ouvre rien."""
+    return multiple * cost_rt / (math.sqrt(2.0 / math.pi) * daily_vol * math.sqrt(max(1, horizon)))
+
+
 def score(auc: float, horizon: int, profile: Profile, tau2: float, cost: float) -> dict:
     """Le facteur d'un modèle et ses composantes : `score` (annuel, en unités de risque), `edge` (avantage d'AUC retenu après
     rétrécissement), `shrink` (part de l'avantage mesuré qui est gardée), `gross` et `fees` (les deux termes du score),
     `up_share` et `entries_per_year`."""
     shrink = tau2 / (tau2 + noise(profile, horizon))
     edge = (auc - 0.5) * shrink
-    root = math.sqrt(SESSIONS_PER_YEAR)
+    root = math.sqrt(TRADING_DAYS)
     gross = root * 2.0 * edge * math.sqrt(profile.up_share * (1.0 - profile.up_share)) / math.sqrt(max(1, horizon))
     fees = root * profile.entries * cost
     return {"score": gross - fees, "edge": edge, "shrink": shrink, "gross": gross, "fees": fees, "up_share": profile.up_share,
-            "entries_per_year": profile.entries * SESSIONS_PER_YEAR}
+            "entries_per_year": profile.entries * TRADING_DAYS}

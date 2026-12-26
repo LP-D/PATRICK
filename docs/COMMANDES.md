@@ -77,6 +77,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick fund autopilot-classes`, `autopilot-tiers`, `real-setup`, `combo-setup` | créent les gammes de fonds |
 | `patrick fund rule-create`, `rule-list`, `rule-apply`, `rule-roll` | règles « modèle avec seuils » d'une stratégie |
 | `patrick fund rl-live`, `repair`, `spreads` | rejeu des agents RL, réparation des doublons, écarts achat-vente |
+| `patrick fund spread-record`, `spread-report` | relève les écarts achat-vente en séance et en fait le bilan ; tâche quotidienne : `scripts/schtasks_spreads.ps1 -Install` |
 | `patrick wealth import-folder` | importe les relevés CSV d'un dossier |
 | `patrick earnings parse`, `run`, `study`, `studies`, `ledger`, `manual`, `snapshot` | événements de résultats ([mode d'emploi](ops/evenements-resultats.md)) |
 | `patrick news refresh`, `summary`, `readiness`, `lexicon` | collecte des nouvelles ([exploitation](ops/collecte-news.md)) |

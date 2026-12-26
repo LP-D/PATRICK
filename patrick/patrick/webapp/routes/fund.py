@@ -272,8 +272,14 @@ def register(app: FastAPI, templates, context) -> None:
             except Exception as exc:  # noqa: BLE001 -- frontière fournisseur : un bandeau de contexte ne casse jamais la page
                 log.info("régime de marché indisponible : %s: %s", type(exc).__name__, exc)
                 value = None
-            _regime_cache.update(at=now, value=value)
-        return templates.TemplateResponse(request, "_market_regime.html", {"regime": _regime_cache["value"], **context(request)})
+            try:                                        # QT6 : l'Europe à part, l'une des deux séries peut manquer sans l'autre
+                europe = regime.current_europe()
+            except Exception as exc:  # noqa: BLE001 -- frontière fournisseur : un bandeau de contexte ne casse jamais la page
+                log.info("régime européen indisponible : %s: %s", type(exc).__name__, exc)
+                europe = None
+            _regime_cache.update(at=now, value=value, europe=europe)
+        return templates.TemplateResponse(request, "_market_regime.html", {"regime": _regime_cache["value"], "europe": _regime_cache["europe"],
+                                                                                **context(request)})
 
     @app.get("/patrimoine-simulation")
     def legacy_wealth_simulation_page():
