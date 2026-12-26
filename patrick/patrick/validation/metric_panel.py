@@ -268,7 +268,7 @@ def holdout_intervals(y_true, y_pred, p_up, horizon: int = 1, level: float = INT
       probabilités d'une séance à l'autre. Seule, elle est trop étroite aux horizons longs.
 
     Couverture simulée : 94 à 99 % pour un modèle sans signal ou à signal faible (trop large aux horizons longs, jamais nettement trop étroit),
-    88 à 95 % à un jour pour un modèle à signal fort et très persistant (`tests/validation/test_packet9_validation.py`).
+    88 à 95 % à un jour pour un modèle à signal fort et très persistant (`tests/validation/test_holdout_evidence.py`).
 
     `{"AUC_dir" | "Brier_up" | "F1_dir": {"value", "lo", "hi", "n"}}` ; vide sous `INTERVAL_MIN_ROWS` lignes ou `MIN_BLOCKS` blocs indépendants, et sans la mesure incalculable
     (pas de P(hausse), une seule direction réalisée)."""
