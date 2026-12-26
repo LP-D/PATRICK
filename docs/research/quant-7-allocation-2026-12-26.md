@@ -1,7 +1,7 @@
 # Lot quant 7 : allocation, règles d'épargne et taux (AL1 à AL25)
 
 Mesuré le 26/12/2026 sur des données publiques. Aucune donnée du patrimoine n'est lue ; tous les montants cités sont fictifs. Rien ici n'est un
-conseil d'achat ou de vente. Décision : [ADR 0067](../adr/0067-allocation-taux-et-juge-commun.md).
+conseil d'achat ou de vente. Décision proposée et branchements possibles : en fin de rapport.
 
 ## Résultat
 
@@ -296,3 +296,33 @@ fréquence réelle des défauts. Elle n'a pas été comparée à des défauts ob
 [FRED](https://fred.stlouisfed.org/) (DGS*, GS10, CPIAUCSL, THREEFYTP10),
 [courbe de la Réserve fédérale](https://www.federalreserve.gov/data/nominal-yield-curve.htm) (Gürkaynak, Sack et Wright),
 [courbe AAA de la BCE](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html).
+
+## Décision proposée (texte réservé à l'ADR 0067)
+
+L'ADR 0067 sera écrit après la fusion des autres lots : `test_adr_index.py` refuse un numéro qui saute 0053 à 0066.
+
+1. **Toute nouvelle méthode d'allocation passe par `oos_judge.judge`** avant d'être proposée : mêmes mois, frais, impôts, intervalle par blocs,
+   correction de Holm, contre 1/N et HRP.
+2. **Gardés, non branchés** : bandes de composition (AL6), juge (AL8), pénalité de rotation (AL10), règles de rééquilibrage (AL11), répartition d'un
+   versement sans vente (AL12), placement entre enveloppes (AL13), retraits à garde-fous (AL18), courbe de Svensson (AL20), portage et roulement
+   (AL23), sensibilités par point de courbe (AL24), défaut implicite (AL25).
+3. **Retirés** : AL1, AL2, AL4, AL5, AL7, AL9, AL14, AL15, AL16, AL17 (sans avantage), AL3, AL21, AL22 (écartés). Leur code et les scripts de mesure
+   restent au commit `b20ebbd3`.
+4. **AL19 existait** (`projection.monthly_needed`).
+
+### Reste à brancher, sur décision de Léon
+
+| Outil | Où | Condition |
+|---|---|---|
+| `composition_bands` | résultat d'une allocation, à côté des poids | libellé « au moins cette incertitude » : les bandes sont trop étroites |
+| `turnover_penalty` | option éteinte de l'objectif « volatilité minimale » | exige les poids détenus |
+| `contribution_split` | versement mensuel du patrimoine | arithmétique, pas une consigne |
+| `asset_location` | onglet enveloppes | hypothèses de rendement saisies par l'utilisateur |
+| `withdraw(guard=True)` | phase de retrait, à côté du retrait fixe | montrer les baisses de retrait autant que l'épuisement |
+| `rates_curve`, `key_rate_durations`, `carry_roll` | fiche d'une obligation | une source de courbe : BCE, zone euro AAA (l'OAT a un écart propre) |
+| `default_table` | obligation d'entreprise | toujours plusieurs taux de recouvrement |
+
+### Conséquences
+
+- Aucun champion, signal, fonds ni page ne change. Aucune migration, aucune dépendance.
+- Les taux d'imposition viennent d'`envelopes.py` : une loi de finances se met à jour à un seul endroit.
