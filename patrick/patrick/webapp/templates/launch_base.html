@@ -642,15 +642,12 @@
 {# File d'attente : la même carte sur /ml, /dl et /rl (une seule machine), juste sous « Avancement » sur les trois. #}
 {% include "_machine_card.html" %}
 
-{# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : s'ils ne sont pas en mémoire, la liste arrive
-   après la page. `app.js` la recharge à la fin de chaque run. #}
+{# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : la liste arrive toujours après la page. `app.js` la recharge à la fin de chaque run. #}
 <section class="dash-panel dash-results" aria-labelledby="results-title">
     <h2 id="results-title" class="dash-panel-title">{{ t('section_results') }}</h2>
     <div class="dash-panel-body">
     <div id="recent-results" class="recent-results">
-        {% if not launches %}<p class="hint" data-keep>{{ t('no_run_yet') }}</p>
-        {% elif launches_ready %}{% include "_recent_results.html" %}
-        {% else %}{{ lazy_block('/fragments/recent-results', 10, t('sb_loading'), t('lazy_retry')) }}{% endif %}
+        {{ lazy_block('/fragments/recent-results', 10, t('sb_loading'), t('lazy_retry')) }}
     </div>
     <p class="recent-results-foot"><a href="/runs">{{ t('lg_full_history') }} →</a></p>
     </div>

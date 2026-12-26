@@ -215,6 +215,7 @@
 {# `on_open` : bloc coûteux placé dans un <details>, demandé seulement quand on l'ouvre (`static/lazy.js`) #}
 <div class="lazy-block" {{ 'data-lazy-open' if on_open else 'data-lazy-url' }}="{{ url }}" data-label-error="{{ ui_t('lazy_error') if ui_t is defined else 'Error' }}" data-label-retry="{{ retry }}"
      data-label-stale="{{ ui_t('lazy_stale') if ui_t is defined else 'Server too old: restart it.' }}" data-label-timeout="{{ ui_t('lazy_timeout') if ui_t is defined else 'No answer from the server.' }}" aria-busy="true" aria-live="polite">
+  {% if caller %}{{ caller() }}{% endif %}
   <div class="lazy-skeleton" role="status" aria-label="{{ label }}">
     {% for i in range(lines) %}<div class="skeleton-line sk-{{ [100, 86, 94, 72, 90, 80][i % 6] }} sk-gap-lg"></div>{% endfor %}
   </div>

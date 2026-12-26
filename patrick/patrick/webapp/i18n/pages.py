@@ -42,7 +42,6 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "rd_dm_brier": _s("Diebold-Mariano sur le Brier de P(hausse)", "Diebold-Mariano on the Brier score of P(up)"),
     "rd_dm_brier_rel": _s("Brier du modèle {m} contre {b} pour le taux de hausse de l'entraînement, {n} lignes.",
                           "Model Brier {m} against {b} for the training up-rate, {n} rows."),
-    "dx_quality_hint": _s("séries exclues de l'univers, trous, valeurs figées, anomalies de cours", "series excluded from the universe, gaps, frozen prices, price anomalies"),
     "hm_actions_title": _s("À faire", "To do"),
     "hm_actions_today": _s("Les 3 choses à faire aujourd'hui", "3 things to do today"),
     "hm_actions_more": _s("{n} autre(s) ligne(s) à faire", "{n} more item(s) to do"),
@@ -147,13 +146,17 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ navigation
     "nav_data_quality": _s("Qualité des données", "Data quality"),
     "nav_vocabulary": _s("Vocabulaire", "Vocabulary"),
-    "nav_analysis": _s("Séries & modèles", "Series & models"),
+    "nav_analysis": _s("Variables & modèles", "Features & models"),
+    # Onglets entre pages sœurs (`nav_registry.PAGE_TABS`).
+    "nav_page_tabs": _s("Pages du même sujet", "Pages on the same topic"),
+    "nav_tab_final_models": _s("Dans les modèles finaux", "In the final models"),
+    "nav_tab_variables": _s("Dans tous les runs", "Across all runs"),
+    "nav_tab_data_explorer": _s("Explorer", "Explore"),
     "nav_cat_models": _s("Modèles", "Models"),
     # Sous-dossiers de l'arborescence de la barre latérale (nav_registry.GROUPS) et ses boutons.
     "nav_grp_suivi": _s("Suivi des modèles", "Model tracking"),
     "nav_grp_signaux": _s("Signaux", "Signals"),
     "nav_grp_recherche": _s("Recherche", "Research"),
-    "nav_grp_donnees": _s("Données", "Data"),
     "nav_grp_marches": _s("Marchés", "Markets"),
     "un_sub3": _s("Toutes les séries de l'univers : fraîcheur des données en cache et historique des runs, au même endroit.",
                   "Every series of the universe: freshness of the cached data and run history, in one place."),
@@ -667,6 +670,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "rb_view_analysis-usage": _s("séries et modèles", "series and models"),
     "rb_view_portfolio": _s("portefeuille", "portfolio"),
     "rb_view_portfolio-bl": _s("Black-Litterman", "Black-Litterman"),
+    "rb_view_stat-evidence": _s("preuves statistiques", "statistical evidence"),
     "rb_view_live-board": _s("résultat réel", "live results"),
     "rb_view_fund-overview": _s("valeur des fonds", "fund values"),
     "view_preparing": _s("Cette page se prépare : premier calcul sur toute la base, jusqu'à quelques minutes. Elle se met à jour toute seule.",
@@ -895,6 +899,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "cr_ctx_ethbtc": _s("Hors Bitcoin et Ether : rapport Ether / Bitcoin (variation et écart à sa moyenne).",
                         "Other coins: Ether / Bitcoin ratio (change and distance from its mean)."),
     # ------------------------------------------------------------------ séries, features et modèles
+    "an_model_list_show": _s("Afficher les {n} modèles", "Show the {n} models"),
     "an_title": _s("Séries, features et modèles", "Series, features and models"),
     "an_subtitle": _s(
         "Ce que les modèles finaux utilisent réellement : les features et les séries qui reviennent le plus, celles qui ne servent "
