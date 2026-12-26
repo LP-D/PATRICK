@@ -14,7 +14,7 @@ from patrick.config import defaults as D
 from patrick.config.crypto_context import is_crypto_target
 from patrick.config.equity_universe import is_equity_symbol
 from patrick.config.schema import RunConfig
-from patrick.data.session_calendar import session_rule_tag
+from patrick.data.session_calendar import ohlc_lag_bars, session_rule_tag
 
 _ALPHA_FIELDS = {"objective": {"target_kind", "benchmark", "benchmark_source"}}
 
@@ -71,6 +71,10 @@ def _features_payload(config: RunConfig) -> dict:
     from patrick.features import optional_families
     if optional_families.chosen(config.features.families):
         extra["optional_families_code"] = optional_families.CODE_HASH
+    # Règle des séances 3 : volatilités haut/bas d'une cible `=X` retardées. Absent de la clé partout ailleurs, qui ne bouge donc pas.
+    obj = config.objective
+    if "technical" in config.features.families and (lag := ohlc_lag_bars(obj.target_symbol, obj.target_source, obj.session_rule)):
+        extra["ohlc_lag"] = lag
     return {"features": features,
             "fred": sorted(config.universe.fred_series), "target": config.objective.target_symbol,
             **({"raw_level": "fracdiff"} if _fracdiff_levels(config) else {}), **extra}

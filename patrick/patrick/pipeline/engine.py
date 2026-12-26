@@ -61,6 +61,7 @@ from patrick.data.ingest import ensure_launchable_target, ingest, load_snapshot
 from patrick.data.session_calendar import (
     CURRENT_SESSION_RULE,
     classify_asset_class,
+    ohlc_lag_bars,
 )
 from patrick.data.sources import daily_bars
 from patrick.data.sources.yfinance_source import clean_symbol, download_ohlc
@@ -326,7 +327,10 @@ def _build_base_feature_pool(raw: pd.DataFrame, config: RunConfig, target_col: s
         ohlc = download_ohlc(config.objective.target_symbol, config.universe.start_date)
         if ohlc is not None:
             ohlc_aligned = ohlc.reindex(raw.index).ffill()
-            parts.append(technical.ohlc_vol_features(ohlc_aligned, prefix=target_col, windows=ohlc_vol_windows))
+            ohlc_vol = technical.ohlc_vol_features(ohlc_aligned, prefix=target_col, windows=ohlc_vol_windows)
+            # Change `=X`, règle 3 : le haut et le bas de la barre d couvrent le mouvement que le label de la ligne d doit prévoir.
+            obj = config.objective
+            parts.append(ohlc_vol.shift(ohlc_lag_bars(obj.target_symbol, obj.target_source, obj.session_rule)))
 
     pool = pd.concat(parts, axis=1)
     pool = pool.loc[:, ~pool.columns.duplicated()]

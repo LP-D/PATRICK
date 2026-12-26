@@ -72,3 +72,41 @@ restaient crédibles, champions et candidats du fonds, alors qu'ils voyaient les
 - **Portée au 21/11** : 168 runs ML (151 champions sur 23 cibles d'Asie), 9 runs RL. Le fonds « Systematic Actions Asie » a 34 règles sur ces
   modèles : le pilote automatique les retire au cycle suivant (retrait daté, historique gardé), jusqu'à ce que des runs réalignés deviennent
   champions.
+
+## Complément du 2026-12-27 : le plus haut et le plus bas d'une cible de change (règle 3)
+
+La règle 2 retardait les autres séries, pas les barres de la cible. Or la clôture de la barre `=X` datée d est le cours du début de la journée d,
+alors que son plus haut et son plus bas couvrent toute cette journée : les volatilités `_pk_`, `_gk_`, `_rs_`, `_yz_` de la ligne d
+contenaient l'amplitude du mouvement que le label doit prévoir.
+
+- **Mesure de la convention** (corrélation de rang, 2010 à 09/2025, barre du jour puis barre de la veille) :
+
+| Paire | milieu haut/bas moins clôture, contre rendement d+1 | amplitude haut/bas, contre \|rendement d+1\| | ouverture moins clôture, contre rendement d+1 |
+|---|---|---|---|
+| EURUSD | 0,74 → 0,03 | 0,58 → 0,19 | 0,02 |
+| USDJPY | 0,77 → 0,03 | 0,61 → 0,21 | 0,02 |
+| GBPUSD | 0,76 → 0,01 | 0,60 → 0,15 | 0,01 |
+
+- **Effet hors échantillon** (AUC sans retard → avec retard ; variables techniques de la cible et ses 8 volatilités haut/bas, LightGBM, 5 plis
+  glissants, 06/2006 à 12/2026 ; « grand mouvement » = |rendement| au-dessus de la médiane du train ; 4 classes de la méthode 2, moyenne des
+  plis ; IC 95 % de l'écart par blocs de 20 séances) :
+
+| Paire | Horizon | Direction | Grand mouvement | IC 95 % de l'écart (grand mouvement) | 4 classes |
+|---|---|---|---|---|---|
+| EURUSD | 1 | 0,500 → 0,507 | 0,648 → 0,604 | 0,035 à 0,056 | 0,545 → 0,510 |
+| USDJPY | 1 | 0,521 → 0,519 | 0,671 → 0,639 | 0,025 à 0,041 | 0,567 → 0,542 |
+| GBPUSD | 1 | 0,503 → 0,501 | 0,614 → 0,561 | 0,043 à 0,064 | 0,550 → 0,509 |
+| EURUSD | 5 | 0,505 → 0,497 | 0,575 → 0,570 | −0,005 à 0,013 | 0,514 → 0,505 |
+| USDJPY | 5 | 0,501 → 0,515 | 0,629 → 0,621 | 0,001 à 0,017 | 0,521 → 0,518 |
+| GBPUSD | 5 | 0,498 → 0,496 | 0,543 → 0,539 | −0,005 à 0,013 | 0,524 → 0,518 |
+
+  La fuite donne l'ampleur du mouvement à 1 jour, pas son sens : aucun écart de direction ne sort du bruit. À 5 jours elle est faible.
+- **Décision** : règle des séances 3 (`session_calendar.ohlc_lag_bars`), posée sur tout run neuf : ces volatilités sont retardées d'une barre pour
+  une cible `=X`. Un run enregistré sous la règle 1 ou 2 garde ses variables, son empreinte et sa clé de cache ; les données brutes et leurs
+  instantanés sont ceux de la règle 2. Aucune autre cible ne change.
+- **Non concernés** : la famille `overnight` (ouverture et clôture, deux cours du début de la journée), `amihud` (pas de volume de change), et les
+  paires `=X` hors cible, dont seule la clôture entre dans les variables. La prédiction quotidienne reconstruit ses variables par la
+  même fonction du moteur, avec la règle du run ; `live/ohlc_holes.py` ne réclame plus la barre du jour à un modèle sous la règle 3.
+- **Portée au 27/12** : 34 des 208 champions de change lisent au moins une de ces volatilités, dont 17 des 19 à 1 jour. Ils ne sont ni marqués
+  suspects ni relancés. Limite : le duel rejoue la recette du champion sous la règle du challenger ; un champion de la règle 2 qui gagne garde
+  donc son modèle enregistré, entraîné avec la fuite (même mécanisme que l'ADR 0043).
