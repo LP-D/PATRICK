@@ -2,6 +2,7 @@
 
     python scripts/quant5_mesures.py forecasts --out DOSSIER [--assets AAPL,TLT]     prévisions de variance du panel (long : le lancer en arrière-plan)
     python scripts/quant5_mesures.py compare   --out DOSSIER                         QLIKE, Diebold-Mariano, combinaison, MCS par classe
+    python scripts/quant5_mesures.py confirm                                         confirmation sur des actifs jamais regardés (LHAR, nuit, combinaison)
 
 Protocole fixé avant la première mesure : `docs/research/quant-5-volatilite-2026-12-26.md`.
 """
@@ -121,9 +122,9 @@ def _dm(a: pd.Series, b: pd.Series, h: int = 10) -> tuple[float, float]:
 def compare(out: Path) -> dict:
     """Pertes par actif sur les dates communes à tous ses modèles, puis moyenne par date sur le panel ; DM à 10 retards contre la référence."""
     losses, combos = {}, {}
-    for symbol in PANEL:
+    for symbol, cls in PANEL.items():
         d = pd.read_parquet(out / f"prev_{symbol}.parquet")
-        d = d[d["har"].notna()].drop(columns=[c for c in NIGHT if PANEL[symbol] in CONTINUOUS and c in d]).dropna(axis=1, how="all").dropna()
+        d = d[d["har"].notna()].drop(columns=[c for c in NIGHT if cls in CONTINUOUS and c in d]).dropna(axis=1, how="all").dropna()
         proxy, f = d.pop("__v__"), d
         losses[symbol] = VC.qlike_table(proxy, {c: f[c] for c in f})
         pool = [c for c in f if c not in ("har_niveau", "garch_t", *NIGHT)]
@@ -165,12 +166,50 @@ def show_compare(out: Path) -> None:
         print(cls, m["n_dates"], "dates ; gardés :", ", ".join(f"{k} ({m['pvalues'][k]:.2f})" for k in sorted(m["included"], key=lambda k: m["mean_loss"][k])))
 
 
+def confirmation_panel(n: int = 30, min_rows: int = 5000) -> list[str]:
+    """Tirage au sort (graine 0) parmi les marchés à séance du cache, hors panel : ni devises, ni crypto, ni indices."""
+    symbols = sorted(p.name[len("ohlc_"):-len("_2000-01-01.parquet")] for p in cache_dir().glob("ohlc_*_2000-01-01.parquet"))
+    closed = [s for s in symbols if s not in PANEL and not s.startswith("IDX_") and not s.endswith(("=X", "_USD", ".NYB"))]
+    long = [s for s in closed if len(ohlc(s)) >= min_rows]
+    return sorted(np.random.default_rng(SEED).choice(long, size=n, replace=False))
+
+
+def confirm() -> None:
+    """Les trois candidats du panel contre le HAR, plus la combinaison contre le LHAR. Même règle de jugement que `compare`."""
+    losses, refused = {}, []
+    for symbol in confirmation_panel():
+        m = RM.daily_measures(ohlc(symbol))
+        f = {v: HX.har_variant_forecasts(m, v, MIN_TRAIN, REFIT) for v in ("har", "lhar")}
+        g = FE.variance_forecasts(m["ret"], "garch", "normal", min_train=MIN_TRAIN, refit_every=REFIT)["var"]
+        f["garch"] = RM.rescale_to_target(g, m["ret"] ** 2, m["total"], REFIT)
+        try:
+            f["nuit_1eq"] = RM.ols_log_forecasts(m["total"], HX.overnight_design(m)[1], MIN_TRAIN, REFIT)
+            f["overnight"] = HX.overnight_session_forecasts(m, MIN_TRAIN, REFIT)["var"]
+        except ValueError:
+            refused.append(symbol)
+        d = pd.DataFrame(f).dropna()
+        f["combinaison"] = VC.combine_forecasts(m["total"], d[[c for c in d if c != "overnight"]])["combined"]
+        losses[symbol] = VC.qlike_table(m["total"], f)
+    print(len(losses), "actifs :", ", ".join(losses), "| sans nuit exploitable :", ", ".join(refused) or "aucun")
+    rows = {}
+    for name, ref in (("lhar", "har"), ("nuit_1eq", "har"), ("overnight", "har"), ("combinaison", "har"), ("combinaison", "lhar"), ("overnight", "nuit_1eq")):
+        have = [t for t in losses.values() if name in t]
+        diff = pd.concat([t[name] - t[ref] for t in have], axis=1).mean(axis=1)
+        stat, p = _dm(diff, diff * 0)
+        rows[f"{name}|{ref}"] = {"n": len(have), "ecart_%": 100 * float(np.mean([t[name].mean() / t[ref].mean() - 1 for t in have])),
+                                 "mieux": sum(t[name].mean() < t[ref].mean() for t in have), "dm": stat, "p": p}
+    adj = benjamini_hochberg({k: v["p"] for k, v in rows.items()}, alpha=0.05)["results"]
+    print(pd.DataFrame(rows).T.assign(p_bh=[adj[k]["adjusted_p_value"] for k in rows]).to_string(float_format="{:.4f}".format))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("forecasts", "compare"))
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("action", choices=("forecasts", "compare", "confirm"))
+    ap.add_argument("--out", type=Path, default=Path("quant5"))
     ap.add_argument("--assets", default=",".join(PANEL))
     a = ap.parse_args()
+    if a.action == "confirm":
+        return confirm()
     a.out.mkdir(parents=True, exist_ok=True)
     if a.action == "forecasts":
         forecasts(a.out, a.assets.split(","))

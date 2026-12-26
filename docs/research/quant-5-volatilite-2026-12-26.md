@@ -13,3 +13,10 @@
   modèles comparés au HAR.
 - **Gardé** si l'écart moyen est favorable, si la p-value corrigée est sous 5 % et si au moins deux tiers des actifs s'améliorent. Sinon **sans avantage**.
 - Un seul réglage par modèle, aucun choisi sur le résultat.
+
+### Confirmation, fixée après le panel et avant sa propre mesure
+
+Deux choix ont été faits après avoir vu les résultats du panel : ne pas demander VO11 aux marchés cotés en continu, et réduire la combinaison VO9 aux
+prévisions qui restent (HAR, LHAR, GARCH, nuit). Ils sont donc jugés sur 30 autres actifs, tirés au sort (graine 0) parmi les marchés à séance du cache
+local ayant au moins 5 000 barres depuis 2005 : ni devises, ni crypto, ni indices. Même règle de jugement, une seule exécution. En cas de désaccord avec
+le panel, c'est la confirmation qui tranche pour VO6 (LHAR), VO9 et VO11.
