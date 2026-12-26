@@ -57,6 +57,7 @@ from patrick.core import paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
 from patrick.data.freshness import ShortHistoryError, StaleTargetError
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
+from patrick.features import pool_stats
 from patrick.storage import cache_eviction
 from patrick.system import priority
 from patrick.system.interprocess_lock import LockTimeout, file_lock
@@ -511,6 +512,8 @@ def trim_feature_cache() -> dict | None:
     """Ramène le cache de variables sous son plafond (réglage `feature_cache_max_gb`, 150 Go) : les fichiers les moins récemment lus
     d'abord, jamais ceux d'une heure ou moins. Seul ce cache : jamais la base (`evict_vol_cache`, `prune_db_caches` : elle ne se modifie
     pas pendant qu'un worker vit). Ne lève jamais ; renvoie le compte rendu de `evict_feature_cache`, ou `None` si l'éviction a échoué."""
+    if line := annex_step("mesure du cache de variables", lambda: pool_stats.take_and_record("passe")):       # OP3
+        logger.info(line)
     result = annex_step("éviction du cache de variables", cache_eviction.evict_feature_cache)      # racine absente, lecteur qui redémarre...
     if result is None:
         return None

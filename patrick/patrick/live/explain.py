@@ -57,6 +57,7 @@ reads a handful of the ~65 series).
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -70,6 +71,7 @@ from patrick.config.schema import RunConfig
 from patrick.data import alignment, session_calendar
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore, earliest_covering
+from patrick.features import option_code
 from patrick.features.pool_cache import FEATURE_CODE_HASH
 from patrick.features.sanitize import finite_features, finite_scaled
 from patrick.live import drift_measure
@@ -96,7 +98,8 @@ def _explanation_code_hash() -> str:
     cached payload built by older code."""
     sources = (__file__, universe_reduction.__file__, tracking_export.__file__)
     blob = b"".join(Path(path).read_bytes() for path in sources)
-    return hashlib.sha256(blob + FEATURE_CODE_HASH.encode()).hexdigest()[:16]
+    options = option_code.changed(option_code.SOURCES)          # variables sur option (`option_code`) ; vide tant que leur code est celui de référence
+    return hashlib.sha256(blob + FEATURE_CODE_HASH.encode() + (json.dumps(options).encode() if options else b"")).hexdigest()[:16]
 
 
 EXPLANATION_CODE_HASH = _explanation_code_hash()
