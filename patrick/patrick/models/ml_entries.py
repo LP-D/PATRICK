@@ -82,6 +82,12 @@ def _with_dist(c: Cell, mu: np.ndarray, sigma: np.ndarray) -> np.ndarray:
     return np.asarray(norm.cdf(mu / sigma))
 
 
+def _frequency(c: Cell) -> np.ndarray:
+    """Aucune variable : fréquence des hausses de l'entraînement, et loi normale constante pour le CRPS."""
+    c.extra.update(mu=np.full(len(c.test), c.z_tr.mean()), sigma=np.full(len(c.test), c.z_tr.std()))
+    return np.full(len(c.test), c.up_tr.mean())
+
+
 def _value(c: Cell) -> np.ndarray:
     """Base de ML5 : LightGBM sur la valeur, écart-type constant estimé sur la fin purgée de l'entraînement."""
     def model():
@@ -189,6 +195,7 @@ def _ranked(kind: str) -> Callable[[Cell], np.ndarray]:
 
 ENTRIES: list[Entry] = [
     # Références et bases directes
+    Entry("frequence", _frequency),
     Entry("logit", four(lambda: LinearClassifier(class_weight=None))),          # type: ignore[arg-type]
     Entry("lgbm", four(_lgbm)),
     Entry("logit_prod", four(LinearClassifier)),

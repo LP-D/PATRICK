@@ -81,6 +81,17 @@ def export(work: Path) -> pd.DataFrame:
     return frame
 
 
+def placebo(frame: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
+    """Même panel, sans direction prévisible : le signe de tous les rendements d'une date est tiré à pile ou face (le même pour tous les
+    actifs, donc volatilité et corrélations restent). Un modèle qui s'y écarte de 0,5 d'AUC révèle un biais de la MESURE."""
+    sign = pd.Series(np.random.default_rng(seed).choice([-1.0, 1.0], len(frame)), index=frame.index)
+    out = frame.copy()
+    for symbol in frame.columns.difference(list(CONTEXT)):
+        close = frame[symbol].where(frame[symbol] > 0).dropna()
+        out[symbol] = np.exp((np.log(close).diff() * sign.reindex(close.index)).cumsum().fillna(0.0)).reindex(frame.index) * 100
+    return out
+
+
 def features(close: pd.Series, vix: pd.Series, rate: pd.Series) -> pd.DataFrame:
     """24 variables sans unité connues à la clôture de chaque date ; VIX et taux à 10 ans décalés d'un jour (l'Asie et l'Europe ferment avant)."""
     x = np.log(close)
@@ -475,20 +486,23 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--shard", default="0/1")
     parser.add_argument("--only", nargs="*")
+    parser.add_argument("--placebo", action="store_true", help="signes des rendements tirés au hasard : tout écart à 0,5 est un biais de mesure")
     args = parser.parse_args(argv)
     if args.action == "export":
         frame = export(args.work)
         print(frame.notna().sum().to_string())
         return
-    panel = Panel(pd.read_parquet(args.work / "panel.parquet"))
+    frame = pd.read_parquet(args.work / "panel.parquet")
+    panel = Panel(placebo(frame) if args.placebo else frame)
     entries = [e for e in ml_entries.ENTRIES if not args.only or e.name in args.only]
     if args.action == "run":
         i, n = (int(v) for v in args.shard.split("/"))
         run(args.work, panel, entries, (i, n))
         return
     levels, gaps = report(args.work, panel, entries)
-    levels.to_csv(args.work / "levels.csv")
-    gaps.to_csv(args.work / "gaps.csv", index=False)
+    suffix = "-placebo" if args.placebo else ""
+    levels.to_csv(args.work / f"levels{suffix}.csv")
+    gaps.to_csv(args.work / f"gaps{suffix}.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.max_rows", 200, "display.float_format", "{:.4f}".format):
         print(levels.to_string())
         print(gaps.to_string())
