@@ -242,14 +242,24 @@ WINDOWS_LOCK = "constraints-windows-py312.txt"
 WINDOWS_LOCK_PYTHON = (3, 12)
 
 
+def _lock_applies(version: tuple[int, ...] | None = None, platform: str | None = None) -> bool:
+    """Le verrou Windows vaut-il pour cet interpréteur ?"""
+    return (platform or sys.platform) == "win32" and tuple(version or sys.version_info[:2])[:2] == WINDOWS_LOCK_PYTHON
+
+
 def pip_install_args(project_dir: Path, version: tuple[int, ...] | None = None, platform: str | None = None) -> list[str]:
     """Arguments de `pip install` du projet : `-c` le verrou Windows quand il existe et vaut pour cet interpréteur."""
     args = ["-m", "pip", "install", "-q", "-e", ".[web]"]
-    version = tuple(version or sys.version_info[:2])
-    platform = platform or sys.platform
-    if platform == "win32" and version[:2] == WINDOWS_LOCK_PYTHON and (project_dir / WINDOWS_LOCK).exists():
+    if _lock_applies(version, platform) and (project_dir / WINDOWS_LOCK).exists():
         args += ["-c", WINDOWS_LOCK]
     return args
+
+
+def _components_changed(git: _Git, local: str, remote: str) -> bool:
+    """La mise à jour change-t-elle les composants à installer : le pyproject, ou le verrou là où il sert ? Sans le verrou, une version relevée
+    n'arrivait jamais (scikit-learn 1.9.1 verrouillé le 23/12/2026, 1.9.0 encore installé le 25)."""
+    files = ["patrick/pyproject.toml", *([f"patrick/{WINDOWS_LOCK}"] if _lock_applies() else [])]
+    return bool(git.out("diff", "--name-only", local, remote, "--", *files))
 
 
 def _pip_install(project_dir: Path) -> tuple[int, str]:
@@ -467,7 +477,7 @@ def _install(git: _Git, project: Path, say: Progress, *, local: str, remote: str
         code, detail = backup(project)
         if code != 0:
             return {"status": "skipped", **outcome, "message": f"Mise à jour reportée (sauvegarde préalable de la base impossible) : {detail}."}
-    deps = bool(git.out("diff", "--name-only", local, remote, "--", "patrick/pyproject.toml"))
+    deps = _components_changed(git, local, remote)
     if deps:
         _save_state(deps_pending=remote)
     merged = git("merge", "--ff-only", f"origin/{RELEASE_REF}", timeout=60)

@@ -1,4 +1,4 @@
-{% extends "base_v2.html" %}
+{% extends page_layout(request) %}
 {% from "_components.html" import metric, data_table, empty_state, glossary_terms %}
 {% block title %}PATRICK — {{ t('lb_title') }}{% endblock %}
 
@@ -29,11 +29,11 @@
 <section class="card">
   <h2>{{ title }}</h2>
   <p class="hint">{{ hint }}</p>
-  {% set ns = namespace(out=[]) %}
+  {% set out = [] %}
   {% for r in rows %}
-    {% set ns.out = ns.out + [[labeller(r.key), r.n, pct(r.rate), (pct(r.ci_low) ~ ' – ' ~ pct(r.ci_high)) | replace(' ', ' '), pct(r.up_rate), pct(r.pred_up_rate), pts(r.edge)]] %}
+    {% set _ = out.append([labeller(r.key), r.n, pct(r.rate), (pct(r.ci_low) ~ ' – ' ~ pct(r.ci_high)) | replace(' ', ' '), pct(r.up_rate), pct(r.pred_up_rate), pts(r.edge)]) %}
   {% endfor %}
-  {{ data_table([first_header, t('lb_c_n'), t('lb_c_rate'), t('lb_c_ci'), t('lb_c_up'), t('lb_c_pred_up'), t('lb_c_edge')], ns.out,
+  {{ data_table([first_header, t('lb_c_n'), t('lb_c_rate'), t('lb_c_ci'), t('lb_c_up'), t('lb_c_pred_up'), t('lb_c_edge')], out,
                 empty_message=t('lb_too_few'), num_cols=[1, 2, 3, 4, 5, 6], collapse_after=12, title=title) }}
 </section>
 {% endmacro %}
@@ -51,12 +51,12 @@
 <section class="card" id="ecarts">
   <h2>{{ t('lb_s_gap') }} <span class="hint">({{ board.gaps | length }})</span></h2>
   <p class="hint">{{ t('lb_h_gap') }}</p>
-  {% set ns = namespace(out=[]) %}
+  {% set out = [] %}
   {% for r in board.gaps %}
-    {% set ns.out = ns.out + [[r.target | iname ~ ' · ' ~ t('lb_horizon_days', h=r.horizon), r.algo | algo_tag, r.n, pct(r.live_rate), pct(r.holdout_rate),
-                               pts(r.gap) ~ (' *' if r.significant else '')]] %}
+    {% set _ = out.append([r.target | iname ~ ' · ' ~ t('lb_horizon_days', h=r.horizon), r.algo | algo_tag, r.n, pct(r.live_rate), pct(r.holdout_rate),
+                               pts(r.gap) ~ (' *' if r.significant else '')]) %}
   {% endfor %}
-  {{ data_table([t('lb_c_model'), t('lb_c_algo'), t('lb_c_n'), t('lb_c_live'), t('lb_c_holdout'), t('lb_c_gap')], ns.out,
+  {{ data_table([t('lb_c_model'), t('lb_c_algo'), t('lb_c_n'), t('lb_c_live'), t('lb_c_holdout'), t('lb_c_gap')], out,
                 empty_message=t('lb_too_few'), num_cols=[2, 3, 4, 5], collapse_after=12, title=t('lb_s_gap')) }}
 </section>
 
@@ -76,14 +76,14 @@
 <section class="card">
   <h2>{{ t('lb_s_consensus') }} <span class="hint">({{ board.consensus | length }})</span></h2>
   <p class="hint">{{ t('lb_h_consensus') }}</p>
-  {% set ns = namespace(out=[]) %}
+  {% set out = [] %}
   {% for c in board.consensus %}
     {# C33 : une P(hausse) live sans calibrateur d'export est un score brut ; la moyenne le dit. #}
     {% set score_cell = pct(c.score) ~ ((' · ' ~ t('lb_uncal', k=c.n_uncalibrated, n=c.n_scores)) if c.n_uncalibrated else '') %}
-    {% set ns.out = ns.out + [[c.target, t('mkt_' ~ c.asset_class), t('lb_dir_up') if c.direction == 'UP' else t('lb_dir_down'), score_cell,
-                               c.n_up ~ ' / ' ~ c.n_horizons, c.horizons | join(', '), c.last]] %}
+    {% set _ = out.append([c.target, t('mkt_' ~ c.asset_class), t('lb_dir_up') if c.direction == 'UP' else t('lb_dir_down'), score_cell,
+                               c.n_up ~ ' / ' ~ c.n_horizons, c.horizons | join(', '), c.last]) %}
   {% endfor %}
-  {{ data_table([t('lb_c_target'), t('lb_c_class'), t('lb_c_direction'), t('lb_c_score'), t('lb_c_votes'), t('lb_c_horizons'), t('lb_c_last')], ns.out,
+  {{ data_table([t('lb_c_target'), t('lb_c_class'), t('lb_c_direction'), t('lb_c_score'), t('lb_c_votes'), t('lb_c_horizons'), t('lb_c_last')], out,
                 empty_message=t('lb_consensus_none'), num_cols=[3, 4], collapse_after=25, title=t('lb_s_consensus')) }}
 </section>
 {% endblock %}
