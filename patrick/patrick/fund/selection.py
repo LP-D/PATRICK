@@ -374,7 +374,7 @@ def _describe(conn: sqlite3.Connection, selected: list[dict], latest_live: dict[
     for model in selected:
         row = conn.execute("SELECT y_pred FROM prediction WHERE trial_id = ? AND split = 'live' AND ts = ?",
                            (model["trial_id"], latest_live[model["trial_id"]])).fetchone()
-        up = row is not None and round(row[0]) in sim_engine._UP_CLASSES
+        up = row is not None and round(row[0]) in signal_score.UP_CLASSES
         model["last_signal"]["direction"] = "UP" if up else "DOWN"
     if not selected:
         return

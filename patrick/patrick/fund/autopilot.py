@@ -43,6 +43,7 @@ from patrick.fund import (
     insight,
     instruments,
     prices,
+    regime,
     selection,
     service,
     signal_score,
@@ -58,7 +59,9 @@ MANAGER = "autopilot"
 MAX_GROSS = 2.0
 VOL_WINDOW = 60                  # séances de la volatilité qui pondère les cibles
 VOL_MODELS = ("trailing", "har")  # volatilité glissante, ou prévision HAR du lendemain (`fund/vol_forecast.py`, A1)
-WEIGHTINGS = ("inverse_vol", "risk_parity")
+WEIGHTINGS = ("inverse_vol", "risk_parity", "risk_parity_signed")
+RISK_PARITIES = ("risk_parity", "risk_parity_signed")
+MAX_NO_TRADE = 10.0
 RISK_PARITY_WINDOW = 250          # séances de rendements communs pour la covariance de la parité de risque
 SIZING_TOLERANCE = 0.10          # une taille ne change que si le budget a bougé de plus de 10 %
 
@@ -91,8 +94,11 @@ class Settings:
     min_position: float | None = None                # € : taille minimale d'une position ; les modèles les moins bien classés qui n'y atteignent pas sont écartés (None = aucune)
     combo: dict | None = None                        # fonds de test combiné (`fund/combo.py`) : {rl, vol, cost_multiple} ; None = signal de direction brut
     vol_model: str = "trailing"                      # volatilité qui dimensionne : « trailing » (60 séances) ou « har » (prévision HAR, A1)
-    weighting: str = "inverse_vol"                   # « inverse_vol » (corrélations ignorées) ou « risk_parity » (contributions égales, A30)
+    weighting: str = "inverse_vol"                   # « inverse_vol » (corrélations ignorées) ou « risk_parity » (contributions égales, A30) ou « risk_parity_signed » (avec le sens, QT9)
     cash_only: bool = False                          # CTO reproductible : actions et ETF au comptant des places américaines et européennes seulement
+    # Options de l'ADR 0054, éteintes par défaut (absentes des réglages enregistrés tant qu'elles le sont) :
+    stress_exposure: float = 1.0                     # QT7 : part des tailles gardée quand le régime est « tension » ou « extrême » (1 = éteinte)
+    no_trade_multiple: float = 0.0                   # QT8 : gain attendu d'un signal, en allers-retours, sous lequel rien ne change (0 = éteinte)
 
     @classmethod
     def from_dict(cls, raw: dict | None) -> Settings:
@@ -131,15 +137,25 @@ class Settings:
         cash_only = raw.get("cash_only", base.cash_only)
         if not isinstance(cash_only, bool):
             raise store.FundError("cash_only invalide : booléen attendu")
+        stress = store.finite_number(raw.get("stress_exposure", base.stress_exposure), "stress_exposure")
+        if not 0.0 < stress <= 1.0:
+            raise store.FundError("stress_exposure invalide : entre 0 (exclu) et 1 (inclus : option éteinte) attendu")
+        no_trade = store.finite_number(raw.get("no_trade_multiple", base.no_trade_multiple), "no_trade_multiple")
+        if not 0.0 <= no_trade <= MAX_NO_TRADE:
+            raise store.FundError(f"no_trade_multiple invalide : entre 0 (option éteinte) et {MAX_NO_TRADE:g} attendu")
+        if no_trade and raw.get("combo"):
+            raise store.FundError("no_trade_multiple : un fonds combiné a déjà son seuil de coût (combo.cost_multiple)")
         return cls(selection=selection.Policy.from_dict(raw), gross=gross, allow_short=allow_short,
                    min_confidence=confidence, max_class_share=share, max_drawdown=drawdown, min_position=minimum,
-                   combo=combo_mod.check_settings(raw.get("combo")), vol_model=vol_model, weighting=weighting, cash_only=cash_only)
+                   combo=combo_mod.check_settings(raw.get("combo")), vol_model=vol_model, weighting=weighting, cash_only=cash_only,
+                   stress_exposure=stress, no_trade_multiple=no_trade)
 
     def to_dict(self) -> dict:
+        options = {k: v for k, v, off in (("stress_exposure", self.stress_exposure, 1.0), ("no_trade_multiple", self.no_trade_multiple, 0.0)) if v != off}
         return {**self.selection.to_dict(), "gross": self.gross, "allow_short": self.allow_short,
                 "min_confidence": self.min_confidence, "max_class_share": self.max_class_share, "max_drawdown": self.max_drawdown,
                 "min_position": self.min_position, "combo": self.combo, "vol_model": self.vol_model, "weighting": self.weighting,
-                "cash_only": self.cash_only}
+                "cash_only": self.cash_only, **options}
 
 
 def configure(conn: sqlite3.Connection, strategy_id: str, raw: dict | None) -> dict:
@@ -276,6 +292,16 @@ def _returns_matrix(conn: sqlite3.Connection, targets: list[str], today: dt.date
     return pd.DataFrame(cols).iloc[-RISK_PARITY_WINDOW:]
 
 
+def _signs(priced: list[dict], targets: list[str]) -> list[float]:
+    """Sens de chaque cible (QT9) : celui de la majorité de ses modèles au dernier signal ; à l'achat en cas d'égalité, et pour une cible que
+    le fonds ne peut pas vendre à découvert."""
+    net = dict.fromkeys(targets, 0)
+    for m in priced:
+        down = m.get("allow_short") and (m.get("last_signal") or {}).get("direction") == "DOWN"
+        net[m["target"]] += -1 if down else 1
+    return [-1.0 if net[t] < 0 else 1.0 for t in targets]
+
+
 def _weights(priced: list[dict], settings: Settings, returns: pd.DataFrame | None = None) -> dict[int, float]:
     """Poids de chaque modèle (clé : `id(modèle)`) : volatilité inverse de sa cible (ou, `weighting="risk_parity"`, contributions au risque
     égales entre cibles, corrélations comprises : `fund/risk_parity.py`), partagée entre les horizons de la cible, puis plafond par
@@ -283,11 +309,13 @@ def _weights(priced: list[dict], settings: Settings, returns: pd.DataFrame | Non
     d'autant : c'est le sens d'un plafond de risque)."""
     targets = sorted({m["target"] for m in priced})
     inverse = {target: 1.0 / next(m["vol"] for m in priced if m["target"] == target) for target in targets}
-    if settings.weighting == "risk_parity" and returns is not None and len(targets) > 1 and set(targets) <= set(returns.columns):
+    if settings.weighting in RISK_PARITIES and returns is not None and len(targets) > 1 and set(targets) <= set(returns.columns):
         from patrick.fund import risk_parity
         cov = risk_parity.shrunk_cov(returns[targets])
         if cov is not None:
-            inverse = dict(zip(targets, risk_parity.erc_weights(cov), strict=True))
+            found = (risk_parity.signed_erc_weights(cov, _signs(priced, targets)) if settings.weighting == "risk_parity_signed"
+                     else risk_parity.erc_weights(cov))
+            inverse = dict(zip(targets, found, strict=True))
     total, per_target = sum(inverse.values()), {t: sum(1 for m in priced if m["target"] == t) for t in inverse}
     weights = {id(m): inverse[m["target"]] / total / per_target[m["target"]] for m in priced}
     classes = {id(m): classify_asset_class(m["target"]) for m in priced}
@@ -334,6 +362,14 @@ def _fit_minimums(priced: list[dict], settings: Settings, returns: pd.DataFrame 
     return pool, (weights if pool else {})
 
 
+def _min_conviction(conn: sqlite3.Connection, strategy: dict, model: dict, notional: float, multiple: float) -> float:
+    """Seuil de la zone sans ordre (QT8) d'un modèle : son aller-retour au tarif du fonds, rapporté au mouvement attendu sur son horizon."""
+    instrument = model["instrument"]
+    currency = prices.ensure_bars(conn, instrument["symbol"]).currency
+    cost = combo_mod.round_trip_cost(instrument["kind"], instrument["symbol"], notional, currency, strategy.get("fee_flat"), model["horizon"])
+    return round(signal_score.min_conviction(cost, model["vol"], model["horizon"], multiple), 6)
+
+
 def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, today: dt.date) -> dict:
     """Sélection, instruments, volatilités et tailles : tout ce que le cycle appliquera, sans rien écrire (hors cache des
     cotations). `selected` : modèles retenus avec `instrument`, `allow_short`, `sizing`, `notional`, `weight`, `vol` ;
@@ -366,12 +402,15 @@ def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, tod
         share = unit + fee if instrument["kind"] != "cfd" and unit else 0.0      # une action entière, frais compris
         priced.append({**model, "instrument": instrument, "allow_short": allow_short, "vol": vol, "unit_notional": unit, "share_floor": share})
     returns = (_returns_matrix(conn, sorted({m["target"] for m in priced}), today)
-               if settings.weighting == "risk_parity" and len({m["target"] for m in priced}) > 1 else None)
+               if settings.weighting in RISK_PARITIES and len({m["target"] for m in priced}) > 1 else None)
     priced, weights = _fit_minimums(priced, settings, returns, budget, excluded)
+    # QT7 (option) : les tailles seules sont réduites, la sélection ne change pas ; les positions déjà ouvertes vont à leur échéance.
+    observed = regime.for_wrapper(conn, strategy["wrapper"], today) if settings.stress_exposure < 1.0 else None
+    exposure = settings.stress_exposure if observed is not None and observed["label"] in regime.STRESSED else 1.0
     selected = []
     for model in priced:
         weight = weights[id(model)]
-        notional = settings.gross * capital * weight
+        notional = settings.gross * capital * weight * exposure
         if model["instrument"]["kind"] == "cfd":
             quantity = round(notional / model["unit_notional"], 4)
             sizing = {"quantity": quantity}
@@ -382,6 +421,8 @@ def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, tod
             sizing = {"amount": round(notional, 2)}
         selected.append({**{k: v for k, v in model.items() if k not in ("unit_notional", "share_floor")}, "weight": weight,
                          "notional": notional, "sizing": sizing})
+        if settings.no_trade_multiple:
+            selected[-1]["min_conviction"] = _min_conviction(conn, strategy, model, notional, settings.no_trade_multiple)
     combo_summary = None
     if settings.combo and selected:
         # Fonds combiné : chaque règle reçoit les sources disponibles pour sa cible (agent RL crédible, modèle de l'indice de volatilité de sa
@@ -394,7 +435,8 @@ def build_plan(conn: sqlite3.Connection, strategy: dict, settings: Settings, tod
     counts: dict[str, int] = {}
     for cell in excluded:
         counts[cell["code"]] = counts.get(cell["code"], 0) + 1
-    return {"settings": settings.to_dict(), "n_cells": chosen["n_cells"], "capital": capital, "gross": settings.gross,
+    stress = {"regime": observed["label"] if observed else None, "exposure": exposure} if settings.stress_exposure < 1.0 else None
+    return {**({"stress": stress} if stress else {}), "settings": settings.to_dict(), "n_cells": chosen["n_cells"], "capital": capital, "gross": settings.gross,
             "selected": selected, "excluded": excluded, "combo": combo_summary,
             "excluded_summary": [{"code": code, "label": selection.LABELS.get(code) or LABELS[code], "n": n}
                                  for code, n in counts.items()]}
@@ -429,6 +471,8 @@ def status(conn: sqlite3.Connection, strategy_id: str, rules: list[dict] | None 
 
 def _rule_config(model: dict, settings: Settings, since: str) -> dict:
     signal = model.get("combo") or {"mode": "direction", "min_confidence": settings.min_confidence}
+    if model.get("min_conviction"):                      # figé à la création de la règle : le plan se rejoue depuis le début à chaque cycle
+        signal = {**signal, "min_conviction": model["min_conviction"]}
     return {"trial_id": model["trial_id"], "segment": "live", "allow_short": model["allow_short"],
             "signal": signal,
             "hold": {"mode": "horizon", "sessions": model["horizon"]},
@@ -444,7 +488,8 @@ def _signature(cfg: dict) -> tuple:
         sources = ((signal.get("rl") or {}).get("job_id"), bool(signal.get("vol")), (signal.get("regime") or {}).get("trial_id"),
                    signal.get("cost_multiple"))
     return (cfg["trial_id"], instrument["kind"], instrument["symbol"].upper(), bool(cfg["allow_short"]),
-            signal.get("min_confidence", 0.0), cfg["hold"].get("sessions"), signal.get("mode"), sources)
+            signal.get("min_confidence", 0.0), cfg["hold"].get("sessions"), signal.get("mode"), sources,
+            bool(signal.get("min_conviction")))          # la zone allumée ou éteinte, pas son seuil : il reste celui de la création
 
 
 def managed_rules(conn: sqlite3.Connection, strategy_id: str) -> list[dict]:

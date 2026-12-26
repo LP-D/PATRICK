@@ -33,9 +33,10 @@ import numpy as np
 import pandas as pd
 
 from patrick.config import universe_extension as UX
+from patrick.core.perf import TRADING_DAYS
 from patrick.data.session_calendar import classify_asset_class
 from patrick.fund import fees as fees_mod
-from patrick.fund import instruments, prices, store
+from patrick.fund import instruments, prices, signal_score, store
 from patrick.simulate import engine as sim_engine
 
 logger = logging.getLogger("patrick.fund.combo")
@@ -49,7 +50,7 @@ VARIANTS: dict[str, dict] = {
 DEFAULTS = {"capital": 10_000_000, "tier": "auc", "horizons": [1], "max_models": 100, "gross": 1.0, "cost_multiple": 1.0}
 
 EWMA_LAMBDA = 0.94               # RiskMetrics : poids de la variance de la veille
-REF_WINDOW = 252                 # volatilité de référence : un an de séances
+REF_WINDOW = TRADING_DAYS        # volatilité de référence : un an de séances
 MIN_HISTORY = 30                 # séances minimales pour une volatilité
 EDGE_PER_SIGMA = 0.8             # E|r| d'un rendement normal d'écart-type σ (√(2/π)) : gain attendu = conviction × 0,8 × σ
 MAX_HOLD_RUN = 10.0              # durée de tenue attendue au plus 10 horizons (renouvellements successifs)
@@ -246,7 +247,7 @@ def _p_up(df: pd.DataFrame) -> pd.Series:
     if df.empty:
         return pd.Series(dtype=float)
     conf = np.nan_to_num(df["y_proba"].to_numpy(dtype=float), nan=0.0)
-    fallback = np.where(np.isin(np.round(df["y_pred"].to_numpy(dtype=float)), sim_engine._UP_CLASSES), 0.5 + conf / 2.0, 0.5 - conf / 2.0)
+    fallback = np.where(np.isin(np.round(df["y_pred"].to_numpy(dtype=float)), signal_score.UP_CLASSES), 0.5 + conf / 2.0, 0.5 - conf / 2.0)
     known = df["p_up"].to_numpy(dtype=float)
     return pd.Series(np.where(np.isfinite(known), known, fallback), index=pd.DatetimeIndex(df["ts"])).sort_index()
 
