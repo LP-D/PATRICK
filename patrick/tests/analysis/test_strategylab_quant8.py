@@ -78,13 +78,13 @@ def test_band_trades_to_the_edge():
 
 
 # ------------------------------------------------------------------ aucune information future
-_VOL = pd.DataFrame(np.random.default_rng(5).lognormal(13, 0.5, (1500, 12)), index=_closes().index, columns=_closes().columns)
+_WIDE = 1 + 0.01 * np.random.default_rng(5).random((1500, 12))
 STRATEGIES = {
     "SX1": lambda c: tf.time_series_momentum(c),
     "SX1_long": lambda c: tf.time_series_momentum(c, long_only=True),
     "SX2": lambda c: tf.constant_volatility(tf.sorted_portfolio(tf.momentum_score(c)), c),
     "SX3": lambda c: tf.sorted_portfolio(tf.residual_momentum_score(c, c.pct_change(fill_method=None).mean(axis=1))),
-    "SX4": lambda c: relative_value.reversal_weights(c, _VOL.reindex(c.index), illiquid_only=True),
+    "SX4": lambda c: relative_value.reversal_weights(c, spread=relative_value.corwin_schultz(c * _WIDE[:len(c)], c / _WIDE[:len(c)], c)),
     "SX5": lambda c: relative_value.pairs_weights(c, {("A0", "A1"): relative_value.kalman_pair(c, "A0", "A1")}),
     "SX5_ref": lambda c: relative_value.pairs_weights(c, {("A0", "A1"): relative_value.rolling_pair(c, "A0", "A1")}),
     "SX6": lambda c: relative_value.pairs_weights(c, {("A0", "A1"): relative_value.ou_pair(c, "A0", "A1")}),
@@ -166,6 +166,22 @@ def test_low_beta_weights_prefer_low_beta():
 
 
 # ------------------------------------------------------------------ valeur relative
+def test_corwin_schultz_recovers_the_spread():
+    """Cours en séance simulé (390 pas), échangé alternativement au prix acheteur ou vendeur : l'écart estimé suit l'écart vrai."""
+    rng = np.random.default_rng(30)
+    days, steps = 1200, 390
+    mid = np.exp(np.cumsum(0.01 / math.sqrt(steps) * rng.standard_normal(days * steps))).reshape(days, steps)
+    side = rng.choice([-0.5, 0.5], size=(days, steps))
+    cols = {}
+    for true in (0.001, 0.01, 0.03):
+        px = mid * (1 + true * side)
+        cols[true] = (px.max(axis=1), px.min(axis=1), px[:, -1])
+    h, lo, c = (pd.DataFrame({k: v[i] for k, v in cols.items()}) for i in range(3))
+    got = relative_value.corwin_schultz(h, lo, c, window=1000).iloc[-1]
+    assert got[0.001] < got[0.01] < got[0.03]
+    assert got[0.03] == pytest.approx(0.03, rel=0.25)
+
+
 def test_kalman_recovers_a_moving_hedge_ratio():
     rng = np.random.default_rng(6)
     x = 3 + np.cumsum(0.02 * rng.standard_normal(3000))
@@ -271,6 +287,17 @@ def test_risk_budget_equalises_risk():
     assert w.sum() == pytest.approx(1)
 
 
+def test_equal_risk_holds_with_negative_correlations():
+    rng = np.random.default_rng(31)
+    for _ in range(30):
+        x = rng.standard_normal((60, 5)) @ rng.standard_normal((5, 5)) * np.array([1, 5, 0.2, 1, 10])
+        cov = np.cov(x, rowvar=False)
+        w = combine.equal_risk_weights(cov)
+        share = w * (cov @ w) / (w @ cov @ w)
+        assert (w > 0).all()
+        np.testing.assert_allclose(share, 0.2, atol=1e-5)
+
+
 def test_combine_returns_lags_and_charges():
     idx = pd.bdate_range("2020-01-01", periods=5)
     r = pd.DataFrame({"a": [0.0, 0.5, 0.25, 0.1, 0.1]}, index=idx)
@@ -369,7 +396,8 @@ def test_best_of_many_controls_the_family():
         out = control.best_of_many(noise, base, n=200, mean_block=5, seed=i)
         false.append((out["p_corrected"].min() < 0.05, out["p_single"].min() < 0.05))
     corrected, single = np.mean(false, axis=0)
-    assert corrected <= 0.10 < 0.20 < single
+    assert corrected <= 0.10
+    assert single > 0.20
     base = pd.Series(0.01 * rng.standard_normal(1500))
     noise = pd.DataFrame({f"s{i}": base + 0.003 * rng.standard_normal(1500) for i in range(9)})
     real = control.best_of_many(noise.assign(s0=noise["s0"] + 0.0007), base, n=500)

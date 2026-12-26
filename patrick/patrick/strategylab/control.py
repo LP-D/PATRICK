@@ -116,7 +116,7 @@ def information_by_age(score: pd.DataFrame, close: pd.DataFrame, ages=(1, 2, 3, 
 
 def half_life(table: pd.DataFrame) -> float | None:
     """Demi-vie de ic(âge) = a exp(-âge / tau) par moindres carrés pondérés. None si l'IC de départ n'est pas distinct de zéro (|t| < 3) : la
-    demi-vie d'un signal absent n'existe pas."""
+    demi-vie d'un signal absent n'existe pas. Infini si elle dépasse le dernier âge mesuré : la courbe est plate, le chiffre serait inventé."""
     from scipy.optimize import curve_fit
     age, ic, se = table.index.to_numpy(dtype=float), table["ic"].to_numpy(), np.maximum(table["se"].to_numpy(), 1e-9)
     first = slice(0, 3)
@@ -124,10 +124,11 @@ def half_life(table: pd.DataFrame) -> float | None:
     if abs(float((ic[first] * w).sum() / math.sqrt(w.sum()))) < 3:
         return None
     try:
-        (a, tau), _ = curve_fit(lambda x, a, tau: a * np.exp(-x / tau), age, ic, p0=(ic[0], 20.0), sigma=se, bounds=([-1, 0.1], [1, 5000]))
+        (_, tau), _ = curve_fit(lambda x, a, tau: a * np.exp(-x / tau), age, ic, p0=(ic[0], 20.0), sigma=se, bounds=([-1, 0.1], [1, 5000]))
     except RuntimeError:
         return None
-    return float(tau * math.log(2)) if a else None
+    life = float(tau * math.log(2))
+    return life if life <= age[-1] else math.inf
 
 
 # ---------------------------------------------------------------------------------------------------------------- SX25

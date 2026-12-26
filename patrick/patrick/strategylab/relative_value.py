@@ -15,13 +15,26 @@ TD = 252
 
 
 # ---------------------------------------------------------------------------------------------------------------- SX4
-def reversal_weights(close: pd.DataFrame, volume: pd.DataFrame, days: int = 5, illiquid_only: bool = False) -> pd.DataFrame:
-    """Achat des perdants et vente des gagnants de la semaine. `illiquid_only` : dans la moitié la moins liquide (Amihud, 63 séances)."""
-    r = returns(close)
+def corwin_schultz(high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame, window: int = 63) -> pd.DataFrame:
+    """Écart acheteur-vendeur estimé sur les plus hauts et plus bas de deux séances (Corwin et Schultz, 2012), moyenne sur `window` séances ; les
+    estimations négatives valent zéro, le saut de la nuit est retiré. Mesure de liquidité sans volumes (le cache de cours n'en garde pas)."""
+    prev = close.shift(1)
+    jump = (low - prev).clip(lower=0) + (high - prev).clip(upper=0)
+    h, lo = high - jump, low - jump
+    one = np.log(high / low) ** 2
+    beta = np.log(h / lo) ** 2 + one.shift(1)
+    gamma = np.log(np.maximum(h, high.shift(1)) / np.minimum(lo, low.shift(1))) ** 2
+    k = 3 - 2 * math.sqrt(2)
+    alpha = (np.sqrt(2 * beta) - np.sqrt(beta)) / k - np.sqrt(gamma / k)
+    spread = 2 * (np.exp(alpha) - 1) / (1 + np.exp(alpha))
+    return spread.clip(lower=0).rolling(window, min_periods=window * 2 // 3).mean()
+
+
+def reversal_weights(close: pd.DataFrame, days: int = 5, spread: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Achat des perdants et vente des gagnants de la semaine. `spread` : seulement dans la moitié la moins liquide (plus grand écart estimé)."""
     score = -(close / close.shift(days) - 1)
-    if illiquid_only:
-        amihud = (r.abs() / (close * volume).where(volume > 0)).rolling(63, min_periods=40).mean()
-        score = score.where(amihud.rank(axis=1, pct=True) > 0.5)
+    if spread is not None:
+        score = score.where(spread.rank(axis=1, pct=True) > 0.5)
     return sorted_portfolio(score, freq="weekly")
 
 

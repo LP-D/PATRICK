@@ -28,10 +28,28 @@ def loss_correlation(r: np.ndarray) -> np.ndarray:
     return out
 
 
+def equal_risk_weights(cov: np.ndarray, tol: float = 1e-10, max_iter: int = 200) -> np.ndarray:
+    """Contributions au risque égales : minimum de n x'Cx / 2 - somme des log(x), convexe (Spinu, 2013), par la méthode de Newton amortie. Contrairement à
+    `fund.risk_parity.erc_weights` (itération multiplicative), converge aussi quand des corrélations sont négatives : l'autre rendait des contributions
+    inégales 49 mois sur 239 dans la mesure de SX13 (26/12/2026)."""
+    n = len(cov)
+    sd = np.sqrt(np.diag(cov))
+    C = cov / np.outer(sd, sd) * n                                # calcul sur les corrélations : toutes les échelles à 1
+    x = np.full(n, 1 / np.sqrt(n))
+    for _ in range(max_iter):
+        grad = C @ x - 1 / x
+        step = np.linalg.solve(C + np.diag(1 / x ** 2), grad)
+        size = float(np.sqrt(max(grad @ step, 0.0)))
+        x = x - step / (1 + size)                                 # pas amorti : x reste positif, la fonction est auto-concordante
+        if size < tol:
+            break
+    w = x / sd
+    return w / w.sum()
+
+
 def risk_budget_weights(rets: pd.DataFrame, method: str = "erc_loss", window: int = 504) -> pd.DataFrame:
     """Poids de chaque stratégie, décidés en fin de mois : `equal`, `erc` (contributions égales au risque) ou `erc_loss` (même calcul, corrélations
     remplacées par celles des pertes)."""
-    from patrick.fund.risk_parity import erc_weights
     from patrick.strategylab.weight_path import on_schedule
 
     sched = on_schedule(pd.DataFrame(1.0, index=rets.index, columns=rets.columns), "monthly").notna().any(axis=1).to_numpy()
@@ -46,7 +64,7 @@ def risk_budget_weights(rets: pd.DataFrame, method: str = "erc_loss", window: in
             continue
         sd = np.maximum(win.std(axis=0, ddof=1), 1e-8)
         corr = np.corrcoef(win, rowvar=False) if method == "erc" else loss_correlation(win)
-        out[t] = erc_weights(corr * np.outer(sd, sd))
+        out[t] = equal_risk_weights(corr * np.outer(sd, sd))
     return pd.DataFrame(out, index=rets.index, columns=rets.columns)
 
 

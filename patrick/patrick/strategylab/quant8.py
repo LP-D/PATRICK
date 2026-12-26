@@ -10,6 +10,10 @@
 - Règle : « gardé » si Sharpe déflaté >= 0,95 ET t de l'alpha contre le panier >= 2 ET Sharpe net positif depuis 2016 ; « écarté » si Sharpe net <= 0 ;
   « sans avantage » sinon. Une amélioration (volatilité constante, Kalman, zone...) se juge en duel contre sa version simple : écart de Sharpe de
   Ledoit et Wolf, Benjamini-Hochberg sur tous les duels du lot, seuil de 5 %.
+- Écarts au protocole, décidés sans résultat à choisir : (1) le cache n'a pas de volumes, donc l'illiquidité d'Amihud (SX4) ne prenait aucune position ;
+  remplacée par l'écart de Corwin et Schultz, et SX20 exprimé en part du volume ; (2) SX13 calculé avec `combine.equal_risk_weights`, le solveur
+  existant ne convergeant pas avec des corrélations négatives ; (3) `dsr_null` ajouté : dispersion des essais SANS talent (1 / racine du nombre de
+  séances), car des variantes ruinées par les frais gonflent la dispersion observée et donc le seuil de `dsr`. Le verdict garde `dsr`.
 - Les actions et ETF sont ceux cotés AUJOURD'HUI (biais du survivant) : les Sharpe des actions en achat seul sont surestimés, panier compris."""
 from __future__ import annotations
 
@@ -140,13 +144,14 @@ def part_factors(s: Store) -> None:
     m = market(us_names())
     c, ref = m.close[m.traded], basket(m)
     mk = c.pct_change(fill_method=None).mean(axis=1)
+    spread = relative_value.corwin_schultz(m.high[m.traded], m.low[m.traded], c)
     raw, res = tf.momentum_score(c), tf.residual_momentum_score(c, mk)
     wml = tf.sorted_portfolio(raw)
     for name, w in (("SX2 momentum brut", wml), ("SX2 volatilité constante", tf.constant_volatility(wml, c)), ("SX3 résiduel", tf.sorted_portfolio(res)),
                     ("SX3 brut achat seul", tf.sorted_portfolio(raw, long_only=True)), ("SX3 résiduel achat seul", tf.sorted_portfolio(res, long_only=True)),
                     ("SX9 États-Unis", tf.low_beta_weights(c, mk)), ("SX12 actions", seasonal.same_month_weights(c)),
-                    ("SX4 toutes", relative_value.reversal_weights(c, m.volume[m.traded])),
-                    ("SX4 peu liquides", relative_value.reversal_weights(c, m.volume[m.traded], illiquid_only=True))):
+                    ("SX4 toutes", relative_value.reversal_weights(c)),
+                    ("SX4 peu liquides", relative_value.reversal_weights(c, spread=spread))):
         s.add(name, weight_path.simulate(m, w, STOCK, START, END), ref)
 
 
@@ -276,10 +281,8 @@ def part_publication(s: Store) -> None:
 def part_monitor(s: Store) -> None:
     r = s.ret("SX1 achat seul").to_numpy()
     s.note("SX19", [control.calibrate_cusum(r, years=y, lost_sharpe=x) for y in (1.0, 3.0) for x in (0.5, 1.0, 2.0)])
-    m = market(pea_names())
-    adv = (m.close[m.traded] * m.volume[m.traded]).loc["2025-12-01":].median()
-    vol = tf.returns(m.close[m.traded]).loc["2025-12-01":].std()
-    s.note("SX20", [{"symbol": x, "order": v, **execution.optimal_days(v, float(adv[x]), float(vol[x]))} for x in (adv.idxmin(), adv.idxmax()) for v in (5e3, 1e5, 1e7)])
+    vol = float(tf.returns(market(pea_names()).close).loc["2025-12-01":].std().median())         # le cache n'a pas de volumes : tailles relatives
+    s.note("SX20", [{"vol": vol, **execution.optimal_days(share, 1.0, vol)} for share in (1e-5, 1e-3, 1e-2, 0.1)])
 
 
 def part_signals(s: Store) -> None:
@@ -294,7 +297,7 @@ def part_signals(s: Store) -> None:
     s.note("SX23", out)
     rows = {}
     for name, w, m in (("tendance hebdomadaire (ETF)", tf.time_series_momentum(e), multi), ("momentum mensuel (actions)", tf.sorted_portfolio(tf.momentum_score(c)), us),
-                       ("retour à la moyenne hebdomadaire (actions)", relative_value.reversal_weights(c, us.volume[us.traded]), us)):
+                       ("retour à la moyenne hebdomadaire (actions)", relative_value.reversal_weights(c), us)):
         t = execution.shortfall(w, m.open[m.traded], m.close[m.traded]).loc[START:]
         rows[name] = {k: dict(zip(("mean_bp", "t"), combine._hac_t(t[k].to_numpy(), 4), strict=True)) for k in t} | {"n": len(t)}
     s.note("SX24", rows)
@@ -356,6 +359,9 @@ def part_report(s: Store) -> None:
     rows = pd.DataFrame([json.loads(p.read_text(encoding="utf-8")) for p in sorted(s.folder.glob("SX*.json"))]).set_index("name")
     trials = rows["sharpe"].to_numpy() / np.sqrt(TD)
     rows["dsr"] = [(robustness.deflated((s.ret(n) - 0.02 / TD).to_numpy(), trials) or {}).get("dsr") for n in rows.index]
+    from patrick.validation.dsr import expected_max_sharpe
+    null = [(s.ret(n) - 0.02 / TD).to_numpy() for n in rows.index]
+    rows["dsr_null"] = [robustness.psr(r, expected_max_sharpe(len(rows), 1 / np.sqrt(len(r)))) for r in null]
     rows["verdict"] = np.where(rows["sharpe"] <= 0, "écarté", np.where((rows["dsr"] >= 0.95) & (rows["alpha_t"] >= 2) & (rows["since"] > 0), "gardé", "sans avantage"))
     rows.to_csv(s.folder / "resultats.csv", encoding="utf-8")
     duels = []
@@ -369,7 +375,7 @@ def part_report(s: Store) -> None:
     d.to_csv(s.folder / "duels.csv", index=False, encoding="utf-8")
     pd.set_option("display.width", 250, "display.max_columns", 30, "display.max_rows", 100)
     print(f"{len(rows)} variantes")
-    print(rows[["sharpe", "sharpe_gross", "sharpe_2x", "since", "cagr", "vol", "max_dd", "turnover", "exposure", "alpha", "alpha_t", "ref_sharpe", "gap_return", "dsr", "verdict"]].round(3))
+    print(rows[["sharpe", "sharpe_gross", "sharpe_2x", "since", "cagr", "vol", "max_dd", "turnover", "exposure", "alpha", "alpha_t", "ref_sharpe", "gap_return", "dsr", "dsr_null", "verdict"]].round(3))
     print(d.round(4))
 
 
