@@ -90,9 +90,20 @@ Chacune a aussi au moins un test à réponse connue (valeur calculée à la main
 
 La profondeur de `FE25` s'ajoute à celle de la variable neutralisée. Celle de `FE13` (dix ans) élargirait d'autant la purge du CPCV (`lookback.py`).
 
-**Piège relevé.** Une barre Yahoo `=X` datée d porte le cours du début de la journée d (ADR 0007), donc son plus haut et son plus bas ne sont pas encore connus à cette
-ligne. Toute variable haut/bas d'une cible de change doit être retardée d'un jour de plus. Les estimateurs de volatilité haut/bas existants (`technical.ohlc_vol_features`)
-n'ont pas été vérifiés sur ce point.
+**Fuite relevée dans le pipeline actuel, à corriger à part.** Une barre Yahoo `=X` datée d porte le cours du début de la journée d (ADR 0007) : son plus haut et son
+plus bas ne sont pas encore connus à cette ligne. Ici ils sont retardés d'un jour. Mais `pipeline/engine.py` aligne l'OHLC de la cible sans ce retard et le donne à
+`technical.ohlc_vol_features`. Mesuré de 2010 à septembre 2025 :
+
+| Série | Corrélation étendue(d), \|rendement d+1\| | Corrélation (milieu − clôture)(d), rendement d+1 |
+|---|---|---|
+| EURUSD=X | 0,28 | 0,37 |
+| USDJPY=X | 0,66 | 0,77 |
+| GBPUSD=X | 0,18 | 0,28 |
+| ^GSPC | 0,47 | 0,14 |
+| GC=F | 0,19 | 0,07 |
+
+La barre d contient donc le mouvement de d à d+1 pour le change. Les volatilités haut/bas ne donnent pas directement le sens de ce mouvement : l'effet sur les runs de
+change enregistrés n'a pas été mesuré.
 
 ## Écarts au protocole
 
