@@ -117,7 +117,9 @@ def test_the_page_renders_and_collapses_long_tables(seeded):
     html = TestClient(app).get("/analysis").text
     assert "Séries, features et modèles" in html and "IDX_GSPC_ret_1d" in html
     assert 'id="modeles"' in html and 'id="features"' in html and 'id="series"' in html
-    assert "kind-badge kind-directional" in html
+    assert "kind-badge kind-directional" not in html and 'data-lazy-open="/fragments/analysis-models"' in html     # la longue liste attend un clic
+    models = TestClient(app).get("/fragments/analysis-models").text
+    assert "kind-badge kind-directional" in models and "<html" not in models
 
 
 def test_the_page_is_in_the_navigation(seeded):

@@ -267,34 +267,89 @@
 
     // ------------------------------------------------------------------ cadre d'un graphique
     /* o : { w, h, m:{l,r,t,b}, x:{type:'time'|'linear'|'band', domain:[a,b], fmt, ticks, label, bands:[…]}, y:{domain:[a,b], fmt, ticks, label, zero}, title } */
+    var plotCount = 0;
     function plot(o) {
         var W = o.w || 760, H = o.h || 260, m = { l: 54, r: 14, t: 12, b: 28 };
+        if (window.innerWidth < 600) W = Math.min(W, 460);             // au téléphone, un dessin de 780 réduit à 330 px rend les axes illisibles
         if (o.y.label) m.l = 68;
         Object.keys(o.m || {}).forEach(function (k) { m[k] = o.m[k]; });
         var svg = s("svg", { viewBox: "0 0 " + W + " " + H, class: "ra-chart", role: "img", "aria-label": o.title || "", preserveAspectRatio: "xMidYMid meet" });
         var xd = o.x.domain, yd = o.y.domain;
         var X = linear(xd[0], xd[1], m.l, W - m.r), Y = linear(yd[0], yd[1], H - m.b, m.t);
-        var yTicks = o.y.ticks || niceTicks(yd[0], yd[1], o.y.n || 5);
-        yTicks.forEach(function (t) {
-            if (t < yd[0] - 1e-12 || t > yd[1] + 1e-12) return;
-            svg.appendChild(s("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: "var(--chart-grid)" }));
-            svg.appendChild(s("text", { x: m.l - 6, y: Y(t) + 3.5, "text-anchor": "end", class: "ra-axis", text: (o.y.fmt || function (v) { return num(v, 2); })(t) }));
-        });
-        var xTicks;
-        if (o.x.type === "time") xTicks = o.x.ticks || timeTicks(xd[0], xd[1], Math.max(3, Math.floor((W - m.l - m.r) / 90)));
-        else xTicks = (o.x.ticks || niceTicks(xd[0], xd[1], Math.max(3, Math.floor((W - m.l - m.r) / 80)))).map(function (v) { return { v: v, label: (o.x.fmt || function (q) { return num(q, 2); })(v) }; });
-        xTicks.forEach(function (t) {
-            svg.appendChild(s("line", { x1: X(t.v), x2: X(t.v), y1: m.t, y2: H - m.b, stroke: "var(--chart-grid)" }));
-            svg.appendChild(s("text", { x: X(t.v), y: o.x.axisY !== undefined ? o.x.axisY : H - m.b + 15, "text-anchor": "middle", class: "ra-axis", text: t.label }));
-        });
-        if (o.y.zero !== false && yd[0] < 0 && yd[1] > 0) svg.appendChild(s("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: "var(--line-strong)" }));
-        if (o.x.label) svg.appendChild(s("text", { x: (m.l + W - m.r) / 2, y: H - 2, "text-anchor": "middle", class: "ra-axis ra-axis-label", text: o.x.label }));
-        if (o.y.label) svg.appendChild(s("text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", class: "ra-axis ra-axis-label", transform: "rotate(-90 12 " + (m.t + H - m.b) / 2 + ")", text: o.y.label }));
-        var layer = s("g", {});
-        svg.appendChild(layer);
-        var P = { svg: svg, layer: layer, X: X, Y: Y, W: W, H: H, m: m, xDomain: xd, yDomain: yd, series: [] };
+        // Zoom (`svg_zoom.js`) : écran = k × dessin + t, par axe. Les axes sont redessinés pour la fenêtre visible ; le tracé est transformé et
+        // coupé au cadre. Un axe du temps grossit seul (les valeurs restent toutes visibles), sinon les deux ensemble.
+        var onlyX = o.x.type === "time", zx = { k: 1, t: 0 }, zy = { k: 1, t: 0 }, axes = s("g", {}), clipId = "ra-clip-" + (++plotCount);
+        function fx(px) { return zx.k * px + zx.t; }
+        function fy(px) { return zy.k * px + zy.t; }
+        function drawAxes() {
+            axes.textContent = "";
+            var x0 = X.invert((m.l - zx.t) / zx.k), x1 = X.invert((W - m.r - zx.t) / zx.k), y0 = Y.invert((H - m.b - zy.t) / zy.k), y1 = Y.invert((m.t - zy.t) / zy.k);
+            var eps = 1e-9 * Math.abs(x1 - x0), yTicks = o.y.ticks || niceTicks(y0, y1, o.y.n || 5);
+            yTicks.forEach(function (t) {
+                if (t < y0 - 1e-12 || t > y1 + 1e-12) return;
+                axes.appendChild(s("line", { x1: m.l, x2: W - m.r, y1: fy(Y(t)), y2: fy(Y(t)), stroke: "var(--chart-grid)" }));
+                axes.appendChild(s("text", { x: m.l - 6, y: fy(Y(t)) + 3.5, "text-anchor": "end", class: "ra-axis", text: (o.y.fmt || function (v) { return num(v, 2); })(t) }));
+            });
+            var xTicks;
+            if (o.x.type === "time") xTicks = o.x.ticks || timeTicks(x0, x1, Math.max(3, Math.floor((W - m.l - m.r) / 90)));
+            else xTicks = (o.x.ticks || niceTicks(x0, x1, Math.max(3, Math.floor((W - m.l - m.r) / 80)))).map(function (v) { return { v: v, label: (o.x.fmt || function (q) { return num(q, 2); })(v) }; });
+            xTicks.forEach(function (t) {
+                if (zx.k > 1 && (t.v < x0 - eps || t.v > x1 + eps)) return;
+                axes.appendChild(s("line", { x1: fx(X(t.v)), x2: fx(X(t.v)), y1: m.t, y2: H - m.b, stroke: "var(--chart-grid)" }));
+                axes.appendChild(s("text", { x: fx(X(t.v)), y: o.x.axisY !== undefined ? o.x.axisY : H - m.b + 15, "text-anchor": "middle", class: "ra-axis", text: t.label }));
+            });
+            if (o.y.zero !== false && y0 < 0 && y1 > 0) axes.appendChild(s("line", { x1: m.l, x2: W - m.r, y1: fy(Y(0)), y2: fy(Y(0)), stroke: "var(--line-strong)" }));
+            if (o.x.label) axes.appendChild(s("text", { x: (m.l + W - m.r) / 2, y: H - 2, "text-anchor": "middle", class: "ra-axis ra-axis-label", text: o.x.label }));
+            if (o.y.label) axes.appendChild(s("text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", class: "ra-axis ra-axis-label", transform: "rotate(-90 12 " + (m.t + H - m.b) / 2 + ")", text: o.y.label }));
+        }
+        drawAxes();
+        svg.appendChild(axes);
+        svg.appendChild(s("clipPath", { id: clipId }, [s("rect", { x: m.l, y: m.t, width: Math.max(0, W - m.l - m.r), height: Math.max(0, H - m.t - m.b) })]));
+        var frame = s("g", {}), layer = s("g", {});
+        frame.appendChild(layer);
+        svg.appendChild(frame);
+        function applyZoom() {
+            var on = zx.k > 1.0001 || zy.k > 1.0001;
+            drawAxes();
+            svg.classList.toggle("ra-zoomed", on);
+            if (on) { frame.setAttribute("clip-path", "url(#" + clipId + ")"); layer.setAttribute("transform", "matrix(" + [zx.k, 0, 0, zy.k, zx.t, zy.t].join(" ") + ")"); }
+            else { frame.removeAttribute("clip-path"); layer.removeAttribute("transform"); }
+            // textes et points gardent leur taille et leur forme : l'agrandissement est défait autour de leur position
+            [].forEach.call(layer.querySelectorAll("text, circle"), function (el) {
+                if (el.raOwn === undefined) el.raOwn = el.getAttribute("transform") || "";
+                var x = +(el.getAttribute(el.tagName === "circle" ? "cx" : "x")) || 0, y = +(el.getAttribute(el.tagName === "circle" ? "cy" : "y")) || 0;
+                var tf = on ? "translate(" + x + " " + y + ") scale(" + 1 / zx.k + " " + 1 / zy.k + ") translate(" + -x + " " + -y + ") " + el.raOwn : el.raOwn;
+                if (tf) el.setAttribute("transform", tf); else el.removeAttribute("transform");
+            });
+        }
+        var P = { svg: svg, layer: layer, X: X, Y: Y, W: W, H: H, m: m, xDomain: xd, yDomain: yd, series: [],
+                  toScreenX: fx, fromScreenX: function (px) { return (px - zx.t) / zx.k; } };
+        P.zoomView = {
+            onlyX: onlyX, noDrag: false,
+            zoom: function (f, p) {
+                var Z = window.PatrickZoom;
+                zx = Z.axisZoom(zx, f, p.x, m.l, W - m.r);
+                if (!onlyX) zy = Z.axisZoom(zy, f, p.y, m.t, H - m.b);
+                applyZoom();
+            },
+            pan: function (dx, dy) {
+                var Z = window.PatrickZoom;
+                zx = Z.axisFit(zx.k, zx.t - dx, m.l, W - m.r);
+                if (!onlyX) zy = Z.axisFit(zy.k, zy.t - dy, m.t, H - m.b);
+                applyZoom();
+            },
+            select: function (a, b) {
+                var Z = window.PatrickZoom, clampX = function (v) { return Math.max(m.l, Math.min(W - m.r, v)); }, clampY = function (v) { return Math.max(m.t, Math.min(H - m.b, v)); };
+                zx = Z.axisSelect(zx, clampX(a.x), clampX(b.x), m.l, W - m.r);
+                if (!onlyX && b.y - a.y > 6) zy = Z.axisSelect(zy, clampY(a.y), clampY(b.y), m.t, H - m.b);
+                applyZoom();
+            },
+            reset: function () { zx = { k: 1, t: 0 }; zy = { k: 1, t: 0 }; applyZoom(); },
+            zoomed: function () { return zx.k > 1.0001 || zy.k > 1.0001; }
+        };
         P.add = function (n) { if (n) layer.appendChild(n); return n; };
         P.node = h("div", { class: "ra-chart-wrap" }, [svg, pngButton(svg), P.dataButton = dataButton(P, o)]);
+        svg.patrickView = P.zoomView;                      // `svg_zoom.js` y pose ses boutons, qu'il soit chargé avant ou après ce tracé
         return P;
     }
 
@@ -398,16 +453,20 @@
     }
 
     /* Curseur vertical + info-bulle : `tip(xValue)` renvoie la liste de lignes de texte (ou null) pour la valeur de x survolée. */
+    function userX(P, ev) {                                 // abscisse du pointeur en unités du dessin, même étiré ou centré
+        var c = P.svg.getScreenCTM();
+        return c ? new DOMPoint(ev.clientX, ev.clientY).matrixTransform(c.inverse()).x : 0;
+    }
     function hover(P, tipFn, snap) {
         var cur = s("line", { y1: P.m.t, y2: P.H - P.m.b, stroke: "var(--text-3)", "stroke-width": 1, visibility: "hidden" });
         var overlay = s("rect", { x: P.m.l, y: P.m.t, width: P.W - P.m.l - P.m.r, height: P.H - P.m.t - P.m.b, fill: "transparent" });
         P.svg.appendChild(cur);
         P.svg.appendChild(overlay);
         overlay.addEventListener("mousemove", function (ev) {
-            var r = P.svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * P.W;
-            var xv = P.X.invert(px), lines = tipFn(snap ? snap(xv) : xv);
+            var px = userX(P, ev), xv = P.X.invert(P.fromScreenX(px)), lines = tipFn(snap ? snap(xv) : xv);
             if (!lines) { cur.setAttribute("visibility", "hidden"); hideTip(); return; }
-            var sx = snap ? P.X(snap(xv)) : px;
+            var sx = snap ? P.toScreenX(P.X(snap(xv))) : px;
+            sx = Math.max(P.m.l, Math.min(P.W - P.m.r, sx));
             cur.setAttribute("x1", sx); cur.setAttribute("x2", sx); cur.setAttribute("visibility", "visible");
             showTip(ev, lines);
         });
@@ -421,8 +480,9 @@
         P.svg.appendChild(sel);
         P.svg.appendChild(overlay);
         var start = null;
-        function px(ev) { var r = P.svg.getBoundingClientRect(); return Math.max(P.m.l, Math.min(P.W - P.m.r, (ev.clientX - r.left) / r.width * P.W)); }
-        overlay.addEventListener("mousedown", function (ev) { start = px(ev); sel.setAttribute("x", start); sel.setAttribute("width", 0); sel.setAttribute("visibility", "visible"); ev.preventDefault(); });
+        function px(ev) { return Math.max(P.m.l, Math.min(P.W - P.m.r, userX(P, ev))); }
+        P.zoomView.noDrag = true;                          // ici, glisser choisit une période ; Maj + glisser déplace la vue agrandie
+        overlay.addEventListener("mousedown", function (ev) { if (ev.shiftKey) return; start = px(ev); sel.setAttribute("x", start); sel.setAttribute("width", 0); sel.setAttribute("visibility", "visible"); ev.preventDefault(); });
         window.addEventListener("mousemove", function (ev) {
             if (start === null) return;
             var p = px(ev); sel.setAttribute("x", Math.min(start, p)); sel.setAttribute("width", Math.abs(p - start));
@@ -431,7 +491,7 @@
             if (start === null) return;
             var p = px(ev), a = Math.min(start, p), b = Math.max(start, p);
             start = null; sel.setAttribute("visibility", "hidden");
-            if (b - a >= 6) onRange(P.X.invert(a), P.X.invert(b));
+            if (b - a >= 6) onRange(P.X.invert(P.fromScreenX(a)), P.X.invert(P.fromScreenX(b)));
         });
         return overlay;
     }

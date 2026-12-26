@@ -9,7 +9,34 @@
 <label>{{ t(b_label_key) }}
     <select id="{{ prefix }}-b" class="exp-asset-select" data-role="b"></select>
 </label>
+<button type="button" class="queue-action exp-swap" title="{{ t('exp_swap') }}" aria-label="{{ t('exp_swap') }}">⇄</button>
 {% endif %}
+{% endmacro %}
+
+{# Réglages d'AFFICHAGE d'une matrice : le résultat déjà calculé est redessiné, rien n'est redemandé au serveur. #}
+{% macro matrix_view(prefix) %}
+<div class="exp-params exp-view" data-out="{{ prefix }}-out">
+    <label>{{ t('exp_view') }}
+        <select id="{{ prefix }}-view">
+            <option value="map">{{ t('exp_view_map') }}</option>
+            <option value="rank">{{ t('exp_view_rank') }}</option>
+        </select>
+    </label>
+    <label data-when="map">{{ t('exp_order') }}
+        <select id="{{ prefix }}-order">
+            <option value="cluster">{{ t('exp_order_cluster') }}</option>
+            <option value="selection">{{ t('exp_order_selection') }}</option>
+            <option value="alpha">{{ t('exp_order_alpha') }}</option>
+        </select>
+    </label>
+    <label data-when="rank">{{ t('exp_only') }}
+        <select id="{{ prefix }}-only" class="exp-any-asset" data-none="{{ t('exp_only_all') }}"></select>
+    </label>
+    <label>{{ t('exp_min') }}
+        <input type="range" id="{{ prefix }}-min" min="0" max="0.9" step="0.05" value="0">
+    </label>
+    <label class="exp-check" data-when="map"><input type="checkbox" id="{{ prefix }}-values" checked> {{ t('exp_values') }}</label>
+</div>
 {% endmacro %}
 
 {% block content %}
@@ -19,8 +46,9 @@
 <section class="card exp-select" aria-labelledby="exp-sel-title">
     <h2 id="exp-sel-title">{{ t('exp_sel_title') }}</h2>
     <p class="hint">{{ t('exp_sel_hint') }}</p>
-    <div class="exp-sel-grid">
-        <div class="exp-sel-list">
+    <div class="exp-sel-grid" id="exp-picker" data-max="{{ max_assets }}">
+        <details class="exp-sel-list" id="exp-pick">
+            <summary>{{ t('exp_pick_open') }}</summary>
             <input type="search" id="exp-filter" placeholder="{{ t('exp_filter') }}" aria-label="{{ t('exp_filter') }}" autocomplete="off">
             <select id="exp-assets" multiple size="11" aria-label="{{ t('exp_sel_title') }}">
                 {% for g in catalog %}
@@ -31,7 +59,8 @@
                 </optgroup>
                 {% endfor %}
             </select>
-        </div>
+            <div class="exp-list" id="exp-list" role="group" aria-label="{{ t('exp_sel_title') }}" hidden></div>
+        </details>
         <div class="exp-sel-side">
             <div class="exp-presets" id="exp-presets">
                 {% for p in presets %}
@@ -63,23 +92,76 @@
                 <option value="M">{{ t('exp_freq_M') }}</option>
             </select>
         </label>
-        <label>{{ t('exp_transform') }}
-            <select id="exp-transform">
-                <option value="auto">{{ t('exp_tr_auto') }}</option>
-                <option value="log">{{ t('exp_tr_log') }}</option>
-                <option value="simple">{{ t('exp_tr_simple') }}</option>
-                <option value="diff">{{ t('exp_tr_diff') }}</option>
-            </select>
-            <p class="hint">{{ t('exp_transform_hint') }}</p>
-        </label>
         <button type="button" class="primary" id="exp-run">{{ t('exp_run') }}</button>
+        <button type="button" class="queue-action" id="exp-fav" aria-pressed="false">{{ t('exp_fav_add') }}</button>
+        <button type="button" class="queue-action" id="exp-link-copy">{{ t('exp_copy_link') }}</button>
     </div>
+    <details class="exp-more" id="exp-more">
+        <summary>{{ t('exp_more') }}</summary>
+        <div class="exp-controls">
+            <label>{{ t('exp_end') }}
+                <input type="date" id="exp-end">
+            </label>
+            <label>{{ t('exp_transform') }}
+                <select id="exp-transform">
+                    <option value="auto">{{ t('exp_tr_auto') }}</option>
+                    <option value="log">{{ t('exp_tr_log') }}</option>
+                    <option value="simple">{{ t('exp_tr_simple') }}</option>
+                    <option value="diff">{{ t('exp_tr_diff') }}</option>
+                </select>
+                <p class="hint">{{ t('exp_transform_hint') }}</p>
+            </label>
+            <label class="exp-check"><input type="checkbox" id="exp-auto" checked> {{ t('exp_auto') }}</label>
+        </div>
+    </details>
     <p class="exp-status" id="exp-status" role="status" aria-live="polite" data-keep></p>
     <ul class="exp-warnings" id="exp-warnings" data-keep></ul>
 </section>
 
+<section class="card exp-history" aria-label="{{ t('exp_history') }}">
+    <details id="exp-history">
+        <summary><span id="exp-history-title">{{ t('exp_history') }}</span></summary>
+        <div class="exp-history-bar">
+            <input type="search" id="exp-history-filter" placeholder="{{ t('exp_history_filter') }}" aria-label="{{ t('exp_history_filter') }}" autocomplete="off">
+            <button type="button" class="queue-action danger" id="exp-history-clear">{{ t('exp_history_clear') }}</button>
+        </div>
+        <p class="exp-meta" id="exp-history-msg" role="status" data-keep></p>
+        <ul class="exp-history-list" id="exp-history-list"></ul>
+    </details>
+</section>
+
+<div class="exp-params exp-guide">
+    <label>{{ t('exp_question') }}
+        <select id="exp-question">
+            <option value="">{{ t('exp_question_none') }}</option>
+            {% for target, key in [('overview:exp-ov-out', 'exp_q_perf'), ('corr:exp-corr-out', 'exp_q_together'), ('corr:exp-roll-out', 'exp_q_stable'),
+                                   ('dist:exp-dist-out', 'exp_q_risk'), ('link:exp-xcorr-out', 'exp_q_leads'), ('dep:exp-gm-out', 'exp_q_leader'),
+                                   ('link:exp-coint-out', 'exp_q_spread'), ('link:exp-tail-out', 'exp_q_crash'), ('memory:exp-vr-out', 'exp_q_trend'),
+                                   ('struct:exp-pca-out', 'exp_q_factor'), ('season:exp-season-out', 'exp_q_season')] %}
+            <option value="{{ target }}">{{ t(key) }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>{{ t('exp_size') }}
+        <select id="exp-size">
+            <option value="compact">{{ t('exp_size_compact') }}</option>
+            <option value="normal" selected>{{ t('exp_size_normal') }}</option>
+            <option value="large">{{ t('exp_size_large') }}</option>
+        </select>
+    </label>
+</div>
+
+<section class="card exp-pins" id="exp-pins" aria-labelledby="exp-pins-title" hidden>
+    <div class="exp-history-bar">
+        <h2 id="exp-pins-title">{{ t('exp_pins') }}</h2>
+        <button type="button" class="queue-action danger" id="exp-pins-clear">{{ t('exp_clear') }}</button>
+    </div>
+    <div class="exp-pins-grid" id="exp-pins-grid"></div>
+</section>
+
 <div class="exp-tabs" role="tablist" aria-label="{{ t('exp_title') }}">
-    <button type="button" role="tab" id="exp-tab-corr" aria-selected="true" aria-controls="exp-panel-corr" data-panel="corr">{{ t('exp_tab_corr') }}</button>
+    <button type="button" role="tab" id="exp-tab-overview" aria-selected="true" aria-controls="exp-panel-overview" data-panel="overview">{{ t('exp_tab_overview') }}</button>
+    <button type="button" role="tab" id="exp-tab-corr" aria-selected="false" aria-controls="exp-panel-corr" data-panel="corr" tabindex="-1">{{ t('exp_tab_corr') }}</button>
     <button type="button" role="tab" id="exp-tab-dep" aria-selected="false" aria-controls="exp-panel-dep" data-panel="dep" tabindex="-1">{{ t('exp_tab_dep') }}</button>
     <button type="button" role="tab" id="exp-tab-dist" aria-selected="false" aria-controls="exp-panel-dist" data-panel="dist" tabindex="-1">{{ t('exp_tab_dist') }}</button>
     <button type="button" role="tab" id="exp-tab-memory" aria-selected="false" aria-controls="exp-panel-memory" data-panel="memory" tabindex="-1">{{ t('exp_tab_memory') }}</button>
@@ -89,8 +171,33 @@
     <button type="button" role="tab" id="exp-tab-multi" aria-selected="false" aria-controls="exp-panel-multi" data-panel="multi" tabindex="-1">{{ t('exp_tab_multi') }}</button>
 </div>
 
+{# ---- Vue d'ensemble ---- #}
+<section class="card exp-panel" role="tabpanel" id="exp-panel-overview" aria-labelledby="exp-tab-overview" data-study="overview">
+    <div class="exp-params">
+        <label>{{ t('exp_view') }}
+            <select id="exp-ov-view">
+                <option value="rebased">{{ t('exp_ov_rebased') }}</option>
+                <option value="level">{{ t('exp_ov_level') }}</option>
+                <option value="drawdown">{{ t('exp_ov_drawdown') }}</option>
+                <option value="vol">{{ t('exp_ov_vol') }}</option>
+            </select>
+        </label>
+        <label id="exp-ov-window-box" hidden>{{ t('exp_window') }}
+            <input type="number" id="exp-ov-window" min="10" max="500" step="5" value="60">
+        </label>
+        <button type="button" class="queue-action" id="exp-ov-run">{{ t('exp_apply') }}</button>
+    </div>
+    <div class="exp-params exp-view" data-out="exp-ov-out">
+        <label>{{ t('exp_focus') }}
+            <select id="exp-ov-focus" class="exp-any-asset" data-none="{{ t('exp_focus_none') }}"></select>
+        </label>
+    </div>
+    <p class="hint">{{ t('exp_ov_hint') }}</p>
+    <div class="exp-out" id="exp-ov-out"></div>
+</section>
+
 {# ---- Corrélations ---- #}
-<section class="card exp-panel" role="tabpanel" id="exp-panel-corr" aria-labelledby="exp-tab-corr" data-study="correlation">
+<section class="card exp-panel" role="tabpanel" id="exp-panel-corr" aria-labelledby="exp-tab-corr" data-study="correlation" hidden>
     <div class="exp-params">
         <label>{{ t('exp_method') }}
             <select id="exp-corr-method">
@@ -101,6 +208,7 @@
             </select>
         </label>
     </div>
+    {{ matrix_view('exp-corr') }}
     <p class="hint">{{ t('exp_corr_hint') }}</p>
     <div class="exp-out" id="exp-corr-out"></div>
 
@@ -159,6 +267,7 @@
             </select>
         </label>
     </div>
+    {{ matrix_view('exp-dep') }}
     <div class="exp-out" id="exp-dep-out"></div>
 
     <h3>{{ t('exp_gm_title') }}</h3>
@@ -187,7 +296,7 @@
 {# ---- Lien entre deux actifs ---- #}
 <section class="card exp-panel" role="tabpanel" id="exp-panel-link" aria-labelledby="exp-tab-link" hidden>
     <p class="hint">{{ t('exp_link_hint') }}</p>
-    <div class="exp-params">
+    <div class="exp-params" data-scope="panel">
         {{ asset_pair('exp-link') }}
         <label>{{ t('exp_lags') }}
             <input type="number" id="exp-link-lags" min="1" max="40" step="1" value="10">
@@ -206,6 +315,15 @@
         </label>
         <button type="button" class="queue-action" id="exp-link-run">{{ t('exp_apply') }}</button>
     </div>
+    <h3>{{ t('exp_scatter_title') }}</h3>
+    <p class="hint">{{ t('exp_scatter_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('exp_scatter_lag') }}
+            <input type="number" id="exp-scatter-lag" min="0" max="20" step="1" value="0">
+        </label>
+        <button type="button" class="queue-action" id="exp-scatter-run">{{ t('exp_apply') }}</button>
+    </div>
+    <div class="exp-out" id="exp-scatter-out"></div>
     <h3>{{ t('exp_xcorr_title') }} <button type="button" class="info-icon" data-term="exp_xcorr" data-term-label="{{ t('exp_xcorr_title') }}" aria-label="{{ t('glossary_open_aria', term=t('exp_xcorr_title')) }}">?</button></h3>
     <p class="hint">{{ t('exp_xcorr_hint') }}</p>
     <div class="exp-out" id="exp-xcorr-out"></div>
@@ -315,5 +433,6 @@
 </section>
 
 <script src="{{ asset('charts.js') }}" defer></script>
+<script src="{{ asset('exploration_state.js') }}" defer></script>
 <script src="{{ asset('exploration.js') }}" defer></script>
 {% endblock %}

@@ -107,3 +107,23 @@ optimisation exacte donne des empreintes identiques.
 | Grilles ARMA et GARCH de `/econometrie` en parallèle (OP40) | écarté | 24/12, 2 500 dates, machine occupée : grille GARCH complète 11,8 s en série, 8,5 puis 19,0 s avec 3 fils, 21 à 23 s avec 3 processus ; grille ARMA 11,6 à 15,3 s, puis 7,3 à 12,2 s et 6,9 à 33,8 s ; résultats identiques, aucun gain stable |
 | Cache de téléchargement | écarté | 93 % des instantanés viennent déjà du cache |
 | Élagage Optuna plus agressif, moins de sélections CPCV | décision | change les champions |
+
+## Ouverture des pages (25/12/2026, ADR 0052)
+
+Vraie base en lecture seule, deuxième lecture, temps du serveur. « Cadre » : le menu et le titre s'affichent, le corps suit.
+
+| Page | Avant | Après |
+|---|---|---|
+| `/rl` | 4 407 ms | 42 ms |
+| `/ml` | 1 076 ms | 37 ms |
+| `/runs` | 1 184 ms | 384 ms |
+| `/targets/AAPL` | 1 079 ms | 233 ms |
+| `/` | 296 ms | 121 ms |
+| `/analysis` | 3 700 ms | cadre 17 ms |
+| `/reel` | 1 900 ms | cadre 16 ms |
+| `/audit-fuite` | 834 ms | cadre 15 ms |
+| `/hypotheses` | 531 ms | cadre 13 ms |
+| `/universe` | 310 ms | cadre 18 ms |
+
+Une partie de l'écart sur `/`, `/runs` et `/targets/AAPL` vient d'une machine moins chargée à la seconde mesure. **À faire** : `/runs`, encore au-dessus de 200 ms ;
+`/fragments/launch-batches` (2 s dans SQLite, après la page).
