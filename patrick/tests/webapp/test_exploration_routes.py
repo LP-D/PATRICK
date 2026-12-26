@@ -60,7 +60,7 @@ def test_the_page_lists_every_target_group_and_the_presets(client):
     assert 'value="^GSPC"' in html and 'value="BAMLH0A0HYM2"' in html
     assert 'data-symbols="^GSPC,^NDX,^STOXX50E,^GDAXI,^FTSE,^N225"' in html
     assert "/static/exploration.js" in html
-    assert 'role="tablist"' in html and html.count('role="tabpanel"') == 8
+    assert 'role="tablist"' in html and html.count('role="tabpanel"') == 9
 
 
 def test_the_page_is_in_the_english_interface_without_leaking_keys(client):
@@ -86,6 +86,9 @@ def test_the_catalog_endpoint_carries_the_periodicity_of_fred_series(client):
 
 
 @pytest.mark.parametrize("study, extra, keys", [
+    ("overview", {}, {"dates", "series", "rows", "skipped", "step"}),
+    ("overview", {"view": "vol", "window": 30}, {"dates", "series"}),
+    ("scatter", {"a": "^GSPC", "b": "^NDX", "lag": 1}, {"x", "y", "slope", "corr", "n_shown"}),
     ("correlation", {}, {"labels", "matrix", "n_obs", "significant"}),
     ("describe", {}, {"rows", "n_obs"}),
     ("stationarity", {}, {"rows"}),
@@ -233,3 +236,32 @@ def test_the_new_studies_answer_readable_400s_to_bad_requests(client, calls):
         assert r.status_code == 400 and message in r.json()["error"], (study, r.text)
     two = client.get("/api/exploration/partial", params=_q(symbols="^GSPC,^NDX"))
     assert two.status_code == 400 and "trois actifs" in two.json()["error"]
+
+
+def test_the_overview_and_the_scatter_refuse_bad_settings_readably(client, calls):
+    for study, extra, message in [("overview", {"view": "nope"}, "vue inconnue"), ("overview", {"window": "5"}, "entre 10 et 500"),
+                                  ("scatter", {"a": "^GSPC", "b": "^NDX", "lag": "99"}, "entre 0 et 20"), ("scatter", {"a": "^GSPC", "b": "^GSPC"}, "différents")]:
+        r = client.get(f"/api/exploration/{study}", params=_q(**extra))
+        assert r.status_code == 400 and message in r.json()["error"], (study, r.text)
+
+
+def test_every_question_points_to_an_existing_tab_and_result(client):
+    html = client.get("/exploration").text
+    targets = re.findall(r'<option value="([a-z]+):(exp-[a-z-]+)">', html)
+    assert len(targets) == 11
+    for tab, out in targets:
+        panel = html.split(f'id="exp-panel-{tab}"', 1)[1].split("</section>", 1)[0]
+        assert f'id="{out}"' in panel, (tab, out)
+
+
+def test_every_text_the_script_asks_for_exists():
+    from pathlib import Path
+
+    from patrick.webapp import routes
+    from patrick.webapp.i18n.models import MODELS_STRINGS
+
+    script = (Path(routes.__file__).parents[1] / "static" / "exploration.js").read_text(encoding="utf-8")
+    asked = set(re.findall(r'"(exp_[a-z0-9_]*[a-z0-9])"', script)) - set(re.findall(r'term: "(exp_[a-z0-9_]+)"', script))
+    missing = {k for k in asked if k not in MODELS_STRINGS}
+    assert not missing
+    assert not {k for k in asked if k.endswith(("_hint", "_subtitle"))}, "ces textes ne sont pas envoyés au navigateur"

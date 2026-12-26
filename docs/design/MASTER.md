@@ -132,6 +132,12 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 | `NavEntry` | `slug` (unique), `label` (repli FR), `url`, `category`, `order`, `label_key` (i18n, optionnel), `child_routes` | Un lien de nav. `child_routes` = pages paramétrées rattachées à l'entrée mais non listées (ex. `/runs/{run_id}/detail`, `/targets/{ticker}`). |
 | `NON_PAGE_PREFIXES` / `NON_PAGE_ROUTES` | — | Routes GET qui ne sont pas des pages (`/api/*`, `/static`, `/set-lang/*`, statut/résultats/téléchargements de run). |
 
+**Onglets entre pages sœurs (ADR 0052) :** quand plusieurs pages parlent d'un même sujet, une seule a une entrée de menu ; les autres sont listées dans
+`PAGE_TABS` et rendues en onglets au-dessus du titre (`.run-tabs.page-tabs`). Ne pas ajouter une entrée de menu pour une page de même sujet.
+
+**Zoom des graphiques (ADR 0052) :** tout graphique se zoome, avec les mêmes gestes et boutons (`chart_kit.js`, `svg_zoom.js`). Interdit de couper le zoom ;
+un nouveau SVG `role="img"` rendu par le serveur s'ajoute à `CHARTS` dans `svg_zoom.js`.
+
 **Taxonomie — 6 catégories fixes, dans cet ordre :**
 
 | Clé | En-tête | Règle d'appartenance |

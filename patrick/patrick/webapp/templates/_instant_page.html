@@ -1,0 +1,10 @@
+{# Cadre affiché tout de suite d'une page découpée (`webapp/instant.py`) ; le bloc est remplacé en entier par la page, titre compris. #}
+{% extends "base_v2.html" %}
+{% from "_components.html" import lazy_block %}
+{% block title %}PATRICK — {{ t(title_key) }}{% endblock %}
+{% block content %}
+{% call lazy_block(body_url, 12, t('sb_loading'), t('lazy_retry')) %}
+<h1 class="page-title">{{ t(title_key) }}</h1>
+{% if subtitle_key %}<p class="page-subtitle">{{ t(subtitle_key) }}</p>{% endif %}
+{% endcall %}
+{% endblock %}

@@ -97,6 +97,7 @@ from patrick.webapp import (
     home_board,
     home_tiles,
     icons,
+    instant,
     instrument_profile,
     instruments,
     launch_batches,
@@ -120,8 +121,6 @@ from patrick.webapp import (
     visual_tags,
 )
 from patrick.webapp.glossary.core import GLOSSARY, TERM_LABEL_KEYS
-from patrick.webapp.glossary.extra import CATEGORIES as GLOSSARY_CATEGORIES
-from patrick.webapp.glossary.extra import TERM_CATEGORY
 from patrick.webapp.i18n import core as i18n
 from patrick.webapp.i18n import server as i18n_server
 from patrick.webapp.routes import (
@@ -317,6 +316,7 @@ templates.env.template_class = _TimedTemplate
 # (base_v2.html iterates `nav_sections(request.url.path)`).
 templates.env.globals["nav_sections"] = nav_registry.nav_sections
 templates.env.globals["utility_links"] = nav_registry.utility_links
+templates.env.globals["page_tabs"] = nav_registry.page_tabs
 # Bandeau défilant des plus fortes variations (base_v2.html, sur toutes les pages) : lu dans le cache en mémoire de `alerts`,
 # jamais recalculé à l'affichage.
 templates.env.globals["movers_snapshot"] = alerts.get_cached
@@ -358,6 +358,7 @@ templates.env.globals["instrument_names"] = instruments.names_for_browser
 templates.env.globals["instr_name"] = instruments.display_instrument
 templates.env.globals["asset"] = asset
 templates.env.globals["page_scripts"] = page_assets.for_page
+templates.env.globals["page_layout"] = instant.layout
 templates.env.globals["nav_icon"] = icons.nav_icon
 # 252/504/756-day horizons are descriptive (decisions of 2026-09-26 and ADR 0045): labelled everywhere.
 templates.env.globals["descriptive_horizons"] = D.DESCRIPTIVE_HORIZONS
@@ -599,26 +600,25 @@ def set_lang(lang: str, next: str = "/"):
     return resp
 
 
-def _recent_launches(*, cached_only: bool = False) -> tuple[list[dict], bool]:
-    """Les derniers lancements terminés et leur conclusion (`tracking/recent_launches.py`) : `(lancements, prêts)`. Lecture seule, sans
-    bruit : la page de lancement doit s'afficher même si la base n'existe pas encore (première installation). `cached_only` : ne lit
-    jamais les prédictions, `prêts = False` s'il manque des chiffres (la page les demandera au fragment)."""
+def _recent_launches() -> list[dict]:
+    """Les derniers lancements terminés et leur conclusion (`tracking/recent_launches.py`) : lecture seule, sans bruit : la
+    base peut ne pas exister encore (première installation)."""
     try:
         conn = trackdb.connect()
     except (sqlite3.Error, OSError):
-        return [], True
+        return []
     try:
-        return recent_launches.recent(conn, cached_only=cached_only)
+        return recent_launches.recent(conn)[0]
     except sqlite3.Error:
-        return [], True
+        return []
     finally:
         conn.close()
 
 
 @app.get("/fragments/recent-results")
 def recent_results_fragment(request: Request):
-    """Le cadre « Derniers résultats » : chargé après la page à froid, et redemandé par `app.js` à la fin de chaque run."""
-    launches, _ = _recent_launches()
+    """Le cadre « Derniers résultats » : chargé après la page (0,45 s de lectures sur la vraie base), et redemandé par `app.js` à la fin de chaque run."""
+    launches = _recent_launches()
     if not launches:
         return HTMLResponse(f'<p class="hint" data-keep>{i18n.translator(i18n.get_lang(request))("no_run_yet")}</p>')
     return templates.TemplateResponse(request, "_recent_results.html", {"launches": launches, **_i18n_context(request)})
@@ -691,7 +691,6 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
         family_options = {"all_algos": forms.ALL_DL_ALGOS, "optuna_param_specs": D.DL_OPTUNA_PARAM_SPECS,
                           "deep_groups": _deep_field_groups()}
     torch_ok = family != "dl" or deep_models.torch_available()
-    launches, launches_ready = _recent_launches(cached_only=True)
     return templates.TemplateResponse(
         request,
         f"{family}.html",
@@ -705,8 +704,6 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
             "duplicated_run_id": duplicated_run_id,
             "applied": applied,
             "training_profiles": _profile_gallery(family),
-            "launches": launches,
-            "launches_ready": launches_ready,
             **FORM_OPTIONS,
             **family_options,
             "target_groups": _target_groups_with_equity_badges(),
@@ -2010,6 +2007,8 @@ def universe_page(request: Request):
     par symbole ; seule la traduction des noms de groupe reste ici, car elle a besoin de `request`."""
     from patrick.data import freshness as data_freshness
 
+    if (frame := instant.frame(request, templates, _i18n_context, "nav_universe", "un_sub3")) is not None:
+        return frame
     conn = trackdb.connect()
     try:
         raw_groups = trackhistory.universe_overview(conn)
@@ -2060,24 +2059,9 @@ def data_quality_page(request: Request, min_history_years: int = D.DEFAULT_MIN_H
 
 
 @app.get("/vocabulary")
-def vocabulary_page(request: Request):
-    """Vocabulaire complet de l'application, par rubrique : les mêmes définitions que les bulles « ? », lisibles d'un
-    bloc et filtrables. Aucun appel base ni réseau."""
-    lang = i18n.get_lang(request)
-    t = i18n.translator(lang)
-    by_cat: dict[str, list[dict]] = {key: [] for key, _, _ in GLOSSARY_CATEGORIES}
-    for term, entry in GLOSSARY.items():
-        label_key = TERM_LABEL_KEYS.get(term)
-        by_cat[TERM_CATEGORY.get(term, "app")].append({
-            "key": term, "label": t(label_key) if label_key else term,
-            "text": entry.get(lang) or entry.get(i18n.DEFAULT_LANG) or ""})
-    categories = [{"key": key, "label": fr if lang == "fr" else en,
-                   "terms": sorted(by_cat[key], key=lambda x: x["label"].casefold())}
-                  for key, fr, en in GLOSSARY_CATEGORIES if by_cat[key]]
-    return templates.TemplateResponse(
-        request, "vocabulary.html",
-        {"categories": categories, "n_terms": sum(len(c["terms"]) for c in categories), **_i18n_context(request)},
-    )
+def vocabulary_redirect():
+    """Ancienne page « Vocabulaire » : ses termes sont tous dans le Dictionnaire, avec les mêmes ancres (`#term-p_value`)."""
+    return RedirectResponse("/connaissances/dictionnaire", status_code=308)
 
 
 @app.get("/analysis")
@@ -2085,11 +2069,23 @@ def analysis_page(request: Request):
     """Séries, features et modèles, vus de haut : lesquels reviennent le plus dans les modèles finaux, lesquels ne servent
     jamais, leur meilleure contribution, et les caractéristiques des modèles (algorithme, nombre de features, horizon, type).
     Lecture seule : base de suivi et fichiers méta des modèles exportés (`tracking/usage.py`)."""
-    snap = cached_views.ANALYSIS_USAGE.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    view = cached_views.ANALYSIS_USAGE
+    if (frame := instant.frame(request, templates, _i18n_context, "an_title", "an_subtitle", views=(view.name,))) is not None:
+        return frame
+    snap = view.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
     if snap is None:
-        return _preparing_page(request, (cached_views.ANALYSIS_USAGE, None, None))
+        return (_preparing_fragment if instant.wants_body(request) else _preparing_page)(request, (view, None, None))
     return templates.TemplateResponse(
         request, "analysis.html", {"a": snap.value, **_view_context((cached_views.ANALYSIS_USAGE, None, snap)), **_i18n_context(request)})
+
+
+@app.get("/fragments/analysis-models")
+def analysis_models_fragment(request: Request):
+    """La liste de tous les modèles finaux de /analysis (~5 000 lignes, 2,5 Mo) : demandée seulement quand on ouvre son bloc."""
+    snap = cached_views.ANALYSIS_USAGE.get(None, wait_first=cached_views.FIRST_BUILD_WAIT_S)
+    if snap is None:
+        return _preparing_fragment(request, (cached_views.ANALYSIS_USAGE, None, None))
+    return templates.TemplateResponse(request, "_analysis_models.html", {"models": snap.value["models"], **_i18n_context(request)})
 
 
 def _alpha_run_labels(conn) -> list[tuple[str, str, str | None]]:

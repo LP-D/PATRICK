@@ -150,7 +150,7 @@ def test_topbar_groups_secondary_buttons_in_an_overflow_menu(client):
     for hook in ('id="notify-toggle"', 'id="theme-toggle"'):
         assert hook in menu, hook
     footer = page[page.index('<div class="sidebar-footer">'):page.index("</aside>")]
-    for hook in ('id="nav-vocabulary"', 'id="nav-settings"', 'id="nav-health"', 'id="nav-diagnostics"'):
+    for hook in ('id="nav-settings"', 'id="nav-health"'):
         assert hook in footer and hook not in bar, hook
     # la palette (loupe) et l'épingle restent dans la barre, avant le bouton du menu
     assert bar.index('id="pin-toggle"') < bar.index('id="cmdk-open"') < bar.index('id="topbar-more-btn"')

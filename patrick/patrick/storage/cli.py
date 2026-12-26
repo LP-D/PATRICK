@@ -482,7 +482,9 @@ def _compact_checks(db: str) -> tuple[list[tuple[bool, str]], int]:
         for folder, need in _compact_need(Path(db), (pages - free) * page):
             have = shutil.disk_usage(folder).free
             out.append((have >= need, f"espace libre sur {folder.anchor or folder} : {_gb(have)} pour {_gb(need)} nécessaires"))
-        why = _why_not_now(in_nightly=False) or ("PATRICK est ouvert" if runtime.server_processes() else None)
+        # La sauvegarde relit toute la base : ici seulement, la purge des cours et l'archivage n'en sont pas gênés.
+        why = (_why_not_now(in_nightly=False) or ("PATRICK est ouvert" if runtime.server_processes() else None)
+               or ("une sauvegarde de la base est en cours" if runtime.backup_running() else None))
         out.append((why is None, "aucun programme ne tient la base" if why is None else f"{why} : ferme PATRICK et attends la fin"))
         path, age = backup_verify.latest_backup(), backup.latest_backup_age()
         if path is None or age is None or age.days >= BACKUP_MAX_AGE_DAYS:

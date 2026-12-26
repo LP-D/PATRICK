@@ -12,6 +12,7 @@ Mesures à froid sur la vraie base (76 Go) avant ce cache, ce que la page attend
 | Portefeuille | `portfolio`, `portfolio-bl` | 3-6 s, 1-3 s |
 | Résultat réel | `live-board` | 2 s |
 | Qualité des données | `data-quality` | 0,6-1 s |
+| Santé statistique | `stat-evidence` | 46 s |
 
 Les routes (`app.py`, `routes/fund.py`, `routes/analysis.py`) ne calculent plus rien : elles lisent la vue. Le tableau de `/predictions` a la sienne
 (`webapp/predictions_snapshot.py`). Deux familles de signal pour recalculer :
@@ -161,6 +162,21 @@ def _live_board(db_path, key, progress: Progress):
         conn.close()
 
 
+def _stat_evidence(db_path, key, progress: Progress) -> dict:
+    """Lectures d'ensemble des preuves de /sante-statistique (QT20, QT21, QT23) : 46 s à froid sur la vraie base (25/12/2026)."""
+    from patrick.config import asset_classes
+    from patrick.tracking import evidence_overview
+    from patrick.tracking.db import connect
+    from patrick.webapp import forms
+
+    class_of = {s: asset_classes.class_of_group(g) or evidence_overview.OTHER_CLASS for g, items in forms.TARGET_GROUPS.items() for s, _ in items}
+    conn = connect(db_path)
+    try:
+        return evidence_overview.overview(conn, class_of)
+    finally:
+        conn.close()
+
+
 def _models_marker(conn) -> tuple:
     from patrick.webapp.routes import fund as fund_routes
 
@@ -237,6 +253,7 @@ PORTFOLIO = CachedView("portfolio", _portfolio, max_age=timedelta(hours=6), min_
 PORTFOLIO_BL = CachedView("portfolio-bl", _portfolio_bl, max_age=timedelta(hours=6), min_interval=timedelta(minutes=30),
                           marker=judged_marker)
 LIVE_BOARD = CachedView("live-board", _live_board, max_age=timedelta(hours=2), min_interval=timedelta(minutes=5), marker=judged_marker)
+STAT_EVIDENCE = CachedView("stat-evidence", _stat_evidence, max_age=timedelta(hours=12), min_interval=timedelta(hours=1), marker=judged_marker)
 # La liste des modèles du sélecteur : change quand un run se termine ou qu'un champion est promu (de nouveaux signaux ne changent que les segments).
 FUND_MODELS = CachedView("fund-models", _fund_models, max_age=timedelta(minutes=30), min_interval=timedelta(minutes=1), marker=_models_marker)
 # Les fonds : la valeur dépend des cotations (douce : recalcul d'une heure à l'autre) ET de ce que l'utilisateur modifie (dure : on attend).
@@ -250,14 +267,14 @@ DATA_QUALITY = CachedView("data-quality", _data_quality, max_age=timedelta(hours
 DEFAULT_DATA_QUALITY_YEARS = D.DEFAULT_MIN_HISTORY_YEARS
 
 ALL = (HOME_SUMMARY, HOME_OVERVIEW, CLASS_STATS, ANALYSIS_USAGE, PORTFOLIO, PORTFOLIO_BL, LIVE_BOARD, FUND_MODELS, FUND_OVERVIEW,
-       LAUNCH_ADVICE, DATA_QUALITY)
+       LAUNCH_ADVICE, DATA_QUALITY, STAT_EVIDENCE)
 FIRST_BUILD_WAIT_S = view_cache.FIRST_BUILD_WAIT_S
 
 # Les clés que les pages demandent par défaut : ce sont elles qu'on prépare la nuit, à la fin d'une actualisation live et au démarrage ; une autre
 # clé (un autre seuil de FDR, d'autres paires, un autre horizon) se calcule à sa première demande.
 DEFAULT_KEYS = ((HOME_SUMMARY, None), (HOME_OVERVIEW, 0.10), (CLASS_STATS, None), (ANALYSIS_USAGE, None), (PORTFOLIO, ""),
                 (PORTFOLIO_BL, 5), (LIVE_BOARD, None), (FUND_MODELS, None), (FUND_OVERVIEW, None),
-                (DATA_QUALITY, DEFAULT_DATA_QUALITY_YEARS))
+                (DATA_QUALITY, DEFAULT_DATA_QUALITY_YEARS), (STAT_EVIDENCE, None))
 logger = logging.getLogger("patrick.cached_views")
 
 

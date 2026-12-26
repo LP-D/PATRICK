@@ -40,20 +40,20 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ Exploration : cadre
     "exp_title": _s("Exploration", "Exploration"),
     "exp_subtitle": _s(
-        "Études statistiques entre actifs : corrélations, distribution, mémoire, liens de causalité, structure, saisonnalité. "
+        "Études statistiques entre actifs : courbes comparées, corrélations, distribution, mémoire, liens de causalité, structure, saisonnalité. "
         "Les séries sont alignées sur leurs dates communes AVANT de calculer les rendements. Quand plusieurs tests sont lancés d'un "
         "coup, seule la p-value corrigée (Benjamini-Hochberg) permet de conclure. Ce qui existe déjà ailleurs n'est pas refait : "
         "statistiques par actif sur les pages de classes d'actifs, covariance et HRP sur Portefeuille, régime de marché, qualité des "
         "données.",
-        "Statistical studies between assets: correlations, distribution, memory, causal links, structure, seasonality. Series are "
+        "Statistical studies between assets: compared curves, correlations, distribution, memory, causal links, structure, seasonality. Series are "
         "aligned on their common dates BEFORE returns are computed. When several tests run at once, only the corrected p-value "
         "(Benjamini-Hochberg) allows a conclusion. What exists elsewhere is not redone: per-asset statistics on the asset-class pages, "
         "covariance and HRP on Portfolio, market regime, data quality."),
     "exp_sel_title": _s("Actifs", "Assets"),
     "exp_sel_hint": _s(
-        "Choisis 2 à 40 actifs (Ctrl/Cmd + clic pour en ajouter). Si une série macro est publiée chaque semaine, mois ou trimestre, "
+        "Coche jusqu'à 40 actifs, ou cherche un nom et appuie sur Entrée pour l'ajouter. Si une série macro est publiée chaque semaine, mois ou trimestre, "
         "tout le panneau passe automatiquement à cette fréquence (jamais de valeurs recopiées, ce qui fabriquerait des corrélations).",
-        "Pick 2 to 40 assets (Ctrl/Cmd + click to add). If a macro series is published weekly, monthly or quarterly, the whole panel "
+        "Tick up to 40 assets, or search a name and press Enter to add it. If a macro series is published weekly, monthly or quarterly, the whole panel "
         "switches to that frequency automatically (values are never forward-filled, which would fabricate correlations)."),
     "exp_filter": _s("Filtrer la liste", "Filter the list"),
     "exp_selected": _s("{n} sélectionné(s)", "{n} selected"),
