@@ -1,4 +1,4 @@
-"""AL9 et AL11 à AL18 : règles dans le temps, versements, enveloppes, retraits. Réponses calculées à la main, données inventées."""
+"""AL11, AL12, AL13 et AL18 : rééquilibrage, versements, enveloppes, retraits. Réponses calculées à la main, données inventées."""
 from __future__ import annotations
 
 import numpy as np
@@ -6,11 +6,9 @@ import pandas as pd
 import pytest
 
 from patrick.placements import asset_location as loc
-from patrick.placements import exposure_rules as ex
-from patrick.placements import horizon_rules as hz
-from patrick.placements import online_weights as ow
 from patrick.placements import oos_judge as J
 from patrick.placements import rebalance_rules as rb
+from patrick.placements import withdrawal_rules as wd
 
 T = pd.Series({"a": 0.5, "b": 0.5})
 
@@ -66,61 +64,6 @@ def test_saving_by_contributions_never_sells_and_stays_closer_than_pro_rata():
     assert up.final == pytest.approx(2400 - 0.186 * 1200)
 
 
-def test_managed_volatility_uses_last_month_only():
-    days = pd.bdate_range("2000-01-03", "2009-12-31")
-    rng = np.random.default_rng(2)
-    calm = pd.Series(rng.normal(0, 0.005, len(days)), index=days)
-    months = pd.date_range("2000-01-31", "2009-12-31", freq="ME")
-    base = ex.managed_exposure(calm, months)
-    wild = calm.copy()
-    wild["2008-10"] *= 6
-    shock = ex.managed_exposure(wild, months)
-    assert np.allclose(base[:"2008-10"].dropna(), shock[:"2008-10"].dropna()) and shock["2008-11-30"] < 0.1 * base["2008-11-30"]
-    assert base.dropna().between(0, 1).all() and base.isna().sum() == 60
-
-
-def test_the_cushion_keeps_its_floor_unless_the_fall_exceeds_one_over_m():
-    idx = pd.date_range("2000-01-31", periods=60, freq="ME")
-    fall, safe = pd.Series(-0.20, index=idx), pd.Series(0.002, index=idx)
-    got = ex.cushion_path(fall, safe, 0.8, 4)
-    assert (got["value"] >= got["floor"]).all() and got["share"].iloc[0] == pytest.approx(0.8) and got["share"].iloc[-1] < 0.01
-    crash = fall.copy() * 0
-    crash.iloc[0] = -0.5
-    assert ex.cushion_path(crash, safe, 0.8, 4)["value"].iloc[0] < 0.8
-    up_down = pd.Series([0.1] * 30 + [-0.15] * 30, index=idx)
-    ratchet = ex.cushion_path(up_down, safe, 0.8, 4, ratchet=True)["value"]
-    assert (ratchet / ratchet.cummax()).min() >= 0.8 - 1e-9 > (ex.cushion_path(up_down, safe, 0.8, 4)["value"].pipe(lambda v: v / v.cummax())).min()
-
-
-def test_kelly_by_hand():
-    x = np.tile([0.03, -0.01], 50)                                            # moyenne 0,01 ; variance 0,0004 × 100/99
-    full = 0.01 / x.var(ddof=1)
-    assert ex.kelly_share(x, cap=None) == pytest.approx(full) and ex.kelly_share(x) == 1
-    t = 0.01 / (x.std(ddof=1) / 10)
-    assert ex.kelly_share(x, 0.95, None) == pytest.approx(full * (1 - 1.644854 / t), rel=1e-6)
-    assert ex.kelly_share(-x) == 0
-
-
-def test_the_prudent_kelly_grows_faster_when_the_mean_is_barely_known():
-    rng = np.random.default_rng(3)
-    mu, sd = 0.004, 0.045
-    grow = lambda f: f * mu - f * f * sd * sd / 2
-    shares = np.array([[ex.kelly_share(x, c, None) for c in (0.5, 0.75)] for x in rng.normal(mu, sd, (400, 60))])
-    assert grow(shares[:, 1]).mean() > grow(shares[:, 0]).mean()
-
-
-def test_online_rules_start_equal_follow_the_winner_and_keep_their_guarantee():
-    rng = np.random.default_rng(4)
-    R = pd.DataFrame(rng.normal([0.012, 0.0, 0.004], 0.04, (400, 3)), columns=list("abc"))
-    for W in (ow.universal_weights(R), ow.gradient_weights(R)):
-        assert W.iloc[0].to_numpy() == pytest.approx([1 / 3] * 3, abs=0.02) and W.sum(axis=1).to_numpy() == pytest.approx(1) and W["a"].iloc[-1] > 0.36
-    best = max(float(np.log1p(R.to_numpy() @ w).sum()) for w in rng.dirichlet(np.ones(3), 3000))
-    ours = float(np.log1p((R * ow.universal_weights(R)).sum(axis=1)).sum())
-    assert ours >= best - 2 * np.log(401)                                      # borne de Cover : (n - 1) log(T + 1)
-    cut = ow.gradient_weights(R.iloc[:100])
-    assert np.allclose(cut, ow.gradient_weights(R).iloc[:100])
-
-
 def test_net_factors_by_hand():
     share = loc.Asset(growth=0.06, pea=True)
     gain = 1.06 ** 10 - 1
@@ -144,31 +87,16 @@ def test_location_respects_ceilings_and_eligibility_and_beats_the_opposite():
         loc.locate(assets, target, 10, {"pea": 150_000.0, "cto": 1e6})
 
 
-def test_glides_by_hand():
-    one = np.ones(1)
-    assert [float(hz.age_glide(0.75, 0.35)(y, 5, one)[0]) for y in range(5)] == pytest.approx([0.75, 0.65, 0.55, 0.45, 0.35])
-    g = hz.guarded_glide(0.75, 0.35)
-    assert [float(g(0, 5, np.array([r]))[0]) for r in (0.7, 1.0, 1.3)] == pytest.approx([0.95, 0.75, 0.55])
-    final, share = hz.accumulate(np.full((1, 3), 0.1), np.zeros((1, 3)), hz.fixed_glide(1.0))
-    assert final[0] == pytest.approx(1.1 + 1.21 + 1.331) and share[0] == 1
-
-
 def test_withdrawals_by_hand():
     zero = np.zeros((1, 25))
-    got = hz.withdraw(zero, zero, 0.04)
+    got = wd.withdraw(zero, zero, 0.04)
     assert not got["ruined"][0] and got["final"][0] == pytest.approx(0, abs=1e-12)
-    assert hz.withdraw(zero, zero, 0.041)["ruined"][0]
-    guard = hz.withdraw(zero, zero, 0.05, guard=True)["spending"][0]
+    assert wd.withdraw(zero, zero, 0.041)["ruined"][0]
+    guard = wd.withdraw(zero, zero, 0.05, guard=True)["spending"][0]
     # 0,05 / capital dépasse 0,06 quand le capital passe sous 0,8333 : après 4 retraits (0,80), donc à la 5e année
     assert guard[:4] == pytest.approx([0.05] * 4) and guard[4] == pytest.approx(0.045)
-    boom = hz.withdraw(np.full((1, 5), 0.5), np.full((1, 5), 0.5), 0.05, guard=True)["spending"][0]
+    boom = wd.withdraw(np.full((1, 5), 0.5), np.full((1, 5), 0.5), 0.05, guard=True)["spending"][0]
     assert boom[1] == pytest.approx(0.055)
     price = np.full((1, 3), 0.10)                                             # année de perte : pas de revalorisation, soit -1/11 en réel
-    froze = hz.withdraw(np.full((1, 3), -0.12), np.full((1, 3), -0.12), 0.05, guard=True, inflation=price)["spending"][0]
+    froze = wd.withdraw(np.full((1, 3), -0.12), np.full((1, 3), -0.12), 0.05, guard=True, inflation=price)["spending"][0]
     assert froze[1] == pytest.approx(0.05 / 1.1)
-
-
-def test_a_par_bond_earns_its_yield_when_rates_do_not_move():
-    assert hz.bond_returns(np.array([0.04, 0.04])) == pytest.approx([0.04])
-    # 4 % puis 5 % : 0,04 + 0,04 × 7,107822 + 0,644609 - 1
-    assert hz.bond_returns(np.array([0.04, 0.05])) == pytest.approx([-0.0310782], abs=1e-6)

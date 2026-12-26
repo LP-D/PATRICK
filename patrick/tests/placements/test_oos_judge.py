@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 
 from patrick.placements import oos_judge as J
-from patrick.placements.convex import equal_risk, min_variance, tangent
 
 
 def _frame(rows, start="2000-01-31"):
@@ -83,17 +82,3 @@ def test_judging_the_reference_against_itself_finds_no_gap():
     g = got["gaps"]["equal"]["copie"]
     assert g["gap"] == 0 and g["p"] == 1 and "copie" in J.table(got)
     assert got["rows"]["equal"]["cagr_cto"] < got["rows"]["equal"]["cagr_pea"] < got["rows"]["equal"]["cagr"]
-
-
-def test_convex_portfolios_match_closed_forms():
-    C = np.diag([0.01, 0.04])
-    assert min_variance(C) == pytest.approx([0.8, 0.2], abs=1e-6)
-    assert tangent(C, np.array([0.02, 0.04])) == pytest.approx([2 / 3, 1 / 3], abs=1e-6)
-    assert equal_risk(C) == pytest.approx([2 / 3, 1 / 3])
-    A = np.random.default_rng(0).normal(size=(60, 6))
-    S = np.cov(A, rowvar=False)
-    w = min_variance(S)
-    grad = S @ w
-    assert (w >= 0).all() and w.sum() == pytest.approx(1) and grad[w > 1e-9] == pytest.approx(grad.min(), rel=1e-4)
-    x = equal_risk(S, np.arange(1, 7))
-    assert x * (S @ x) / (x @ S @ x) == pytest.approx(np.arange(1, 7) / 21, abs=1e-8)

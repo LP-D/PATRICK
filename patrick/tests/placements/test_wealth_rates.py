@@ -1,11 +1,10 @@
-"""AL20 à AL25 : courbe des taux et obligations. Valeurs vérifiées à la main ou sur les chiffres publiés par la BCE."""
+"""AL20 et AL23 à AL25 : courbe des taux et obligations. Valeurs vérifiées à la main ou sur les chiffres publiés par la BCE."""
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
 
-from patrick.wealth import bonds, rates_bond, rates_forecast, rates_premium
+from patrick.wealth import bonds, rates_bond
 from patrick.wealth.rates_curve import Curve, fit_par, fit_zero
 
 # BCE, courbe AAA de la zone euro, 23/12/2026 : paramètres et taux zéro-coupon publiés (en %)
@@ -44,71 +43,6 @@ def test_the_fit_finds_a_known_curve_from_zero_or_par_rates():
     assert fit_zero(t, simple.zero(t), svensson=False).zero(check) == pytest.approx(simple.zero(check), abs=1e-6)
     with pytest.raises(ValueError):
         fit_zero([1, 2, 3], [0.01, 0.02, 0.03])
-
-
-def _factor_world(phi, seed=0, months=400, sd=0.3):
-    rng = np.random.default_rng(seed)
-    mean, F = np.array([5.0, -2.0, 0.5]), np.zeros((months, 3))
-    F[0] = mean
-    for t in range(1, months):
-        F[t] = mean + phi * (F[t - 1] - mean) + rng.normal(0, sd, 3)
-    m = np.array([12, 24, 36, 60, 84, 120])
-    return F, pd.DataFrame(F @ rates_forecast.loadings(m).T, columns=m, index=pd.date_range("1990-01-31", periods=months, freq="ME"))
-
-
-def test_diebold_li_recovers_the_factors_and_wins_only_when_rates_revert():
-    F, Y = _factor_world(0.85)
-    assert rates_forecast.factors(Y).to_numpy() == pytest.approx(F, abs=1e-8)
-    rmse = lambda e: float(np.sqrt((e ** 2).to_numpy().mean()))
-    ours, naive = rates_forecast.backtest(Y, 12, 200)
-    assert rmse(ours) < 0.85 * rmse(naive) and ours.index[0] == Y.index[212]
-    ours, naive = rates_forecast.backtest(_factor_world(1.0, 3)[1], 12, 200)
-    assert rmse(ours) > 0.98 * rmse(naive)
-
-
-def test_a_forecast_ignores_the_future():
-    _, Y = _factor_world(0.9, 1, 260)
-    other = Y.copy()
-    other.iloc[230:] += 9
-    a, b = (rates_forecast.backtest(x, 6, 150)[0].iloc[:60] for x in (Y, other))
-    assert np.allclose(a, b)
-
-
-def test_excess_returns_and_forwards_by_hand():
-    idx = pd.date_range("2000-01-31", periods=13, freq="ME")
-    z = pd.DataFrame({1: 0.02, 2: 0.03, 3: 0.035}, index=idx)
-    z.loc[idx[12], 1] = 0.01
-    rx, f = rates_premium.excess_returns(z), rates_premium.forwards(z)
-    assert f.iloc[0].tolist() == pytest.approx([0.02, 0.04, 0.045])
-    assert rx.iloc[0].tolist() == pytest.approx([2 * 0.03 - 0.01 - 0.02, 3 * 0.035 - 2 * 0.03 - 0.02]) and rx.iloc[1:].isna().all().all()
-
-
-def test_the_bond_premium_forecast_works_when_forwards_matter_and_only_then():
-    rng = np.random.default_rng(5)
-    n = 500
-    idx = pd.date_range("1980-01-31", periods=n, freq="ME")
-    short = np.full(n, 0.03)
-    premium = np.zeros(n)
-    for t in range(1, n):
-        premium[t] = 0.9 * premium[t - 1] + rng.normal(0, 0.002)
-    y2 = (short + short + 0.01 + premium) / 2                    # taux à terme = court + 1 % + prime : le rendement excédentaire est prévisible
-    z = pd.DataFrame({1: short + rng.normal(0, 0.0005, n), 2: y2}, index=idx)
-    got = rates_premium.cp_forecast(z, 150, (1, 2))
-    assert rates_premium.oos_r2(got["actual"], got["cp"], got["mean"]) > 0.8
-    scores = []
-    for _ in range(20):                                          # marche aléatoire, courbe plate : rien à prévoir (une seule histoire peut tromper)
-        walk = 0.05 + np.cumsum(rng.normal(0, 0.002, 360))
-        z = pd.DataFrame({k: walk + rng.normal(0, 0.00002, 360) for k in (1, 2, 3)}, index=idx[:360])
-        got = rates_premium.cp_forecast(z, 150, (1, 3))
-        scores.append(rates_premium.oos_r2(got["actual"], got["cp"], 0 * got["mean"]))          # vraie espérance : zéro
-    assert np.median(scores) < 0
-
-
-def test_the_term_premium_of_a_frozen_curve_is_the_slope():
-    m = np.arange(1, 11)
-    row = rates_forecast.loadings(m * 12) @ np.array([0.05, -0.02, 0.0])
-    z = pd.DataFrame(np.tile(row, (60, 1)), columns=m, index=pd.date_range("2000-01-31", periods=60, freq="ME"))
-    assert rates_premium.term_premium(z).to_numpy() == pytest.approx(row[-1] - row[0], abs=1e-9)
 
 
 def test_the_price_on_a_flat_curve_is_the_price_at_that_yield():

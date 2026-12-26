@@ -31,7 +31,7 @@ def cash_flows(rate: float, maturity, day) -> tuple[np.ndarray, np.ndarray]:
     if d >= mat:
         raise BondError("obligation échue")
     prev, nxt = coupon_period(mat, d)
-    first, n = (nxt - d).days / (nxt - prev).days, mat.year - nxt.year
+    first, n = (nxt - d).days / (nxt - prev).days, int(mat.year - nxt.year)
     t = first + np.arange(n + 1)
     cf = np.full(n + 1, float(rate))
     cf[-1] += 1.0

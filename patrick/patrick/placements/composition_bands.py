@@ -3,6 +3,9 @@
 L'allocation est recalculée sur des historiques retirés par blocs de mois consécutifs. Pour chaque ligne : bande de poids, fréquence de présence
 et part stable, c'est-à-dire le poids dépassé dans 90 % des tirages. Une ligne à 30 % dont la part stable est nulle doit ses 30 % au hasard
 de l'échantillon. `optimize.resampled_frontier` fait ce tirage pour la frontière entière ; ici, n'importe quelle méthode du juge convient.
+
+Limite mesurée : les bandes décrivent le hasard du tirage, pas les changements de régime. Sur trois univers publics, 44 à 92 % des poids recalculés
+sur la fenêtre SUIVANTE tombent dans la bande « à 90 % ». La lire comme un minimum d'incertitude (docs/research/quant-7-allocation-2026-12-26.md).
 """
 from __future__ import annotations
 
@@ -22,10 +25,3 @@ def composition_bands(R: pd.DataFrame, cash: str, fn: WeightFn, draws: int = 200
     low, stable, high = np.percentile(cloud, [5, 10, 95], axis=0)
     return pd.DataFrame({"weight": base, "mean": cloud.mean(axis=0), "low": low, "high": high, "stable": stable,
                          "present": (cloud > PRESENT).mean(axis=0)}, index=cols)
-
-
-def bagged(fn: WeightFn, draws: int = 30, block: int = 6) -> WeightFn:
-    """La même méthode, poids moyennés sur les tirages (pour la juger hors échantillon)."""
-    def out(train: pd.DataFrame, cash: str, held: pd.Series | None = None) -> pd.Series:
-        return composition_bands(train, cash, fn, draws, block)["mean"]
-    return out

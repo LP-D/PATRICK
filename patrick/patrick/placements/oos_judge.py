@@ -81,7 +81,7 @@ def simulate(R: pd.DataFrame, targets: Mapping[int, pd.Series] | Callable[[int, 
     qui rend les nouveaux poids ou `None` pour ne rien faire. Le monétaire s'échange sans frais ; ses intérêts sont taxés chaque année.
 
     `tax` : taux annuel sur les plus-values réalisées (compte-titres) ; `exit_tax` : taux sur le gain à la sortie (défaut : `tax`)."""
-    cols, X = list(R.columns), R.to_numpy(dtype=float)
+    cols, X, days = list(R.columns), R.to_numpy(dtype=float), pd.DatetimeIndex(R.index)
     get = targets if callable(targets) else (lambda t, _held: targets.get(t))
     is_cash = np.array([c == cash for c in cols])
     rate = np.where(is_cash, 0.0, cost)
@@ -106,10 +106,10 @@ def simulate(R: pd.DataFrame, targets: Mapping[int, pd.Series] | Callable[[int, 
             seen[R.index[t]] = want
         h = h * (1 + X[t])
         last = t == len(R) - 1
-        if tax > 0 and (R.index[t].month == 12 or last):
+        if tax > 0 and (days[t].month == 12 or last):
             year_gain += float((h - basis)[is_cash].sum())
             basis = np.where(is_cash, h, basis)
-            due = min(_tax(year_gain, losses, R.index[t].year, tax), 0.99 * h.sum())
+            due = min(_tax(year_gain, losses, days[t].year, tax), 0.99 * h.sum())
             if due > 0:                                                  # payé en vendant une part égale de chaque ligne
                 keep = 1 - due / h.sum()
                 year_carry = float((h - basis).sum()) * (1 - keep)
@@ -121,7 +121,7 @@ def simulate(R: pd.DataFrame, targets: Mapping[int, pd.Series] | Callable[[int, 
         values.append(float(h.sum()))
     leave = tax if exit_tax is None else exit_tax
     gain = h.sum() - (basis.sum() if tax > 0 else 1.0) + (year_gain if tax > 0 else 0.0)
-    due = _tax(float(gain), losses, R.index[-1].year, leave) if gain > 0 else 0.0
+    due = _tax(float(gain), losses, days[-1].year, leave) if gain > 0 else 0.0
     v = np.array(values)
     years = (len(R) - start) / FREQ
     return Path(pd.Series(v[1:] / v[:-1] - 1, index=R.index[start:]), traded / years, costs, taxes + due, float(v[-1] - due),

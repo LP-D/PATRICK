@@ -88,7 +88,7 @@ def save_monthly(R: pd.DataFrame, target: pd.Series, monthly: float, initial: fl
     if mode not in ("contributions", "pro_rata", "yearly"):
         raise ValueError(f"mode inconnu : {mode}")
     w = target.reindex(R.columns).fillna(0.0).to_numpy(dtype=float)
-    rate = np.full(len(w), cost)
+    rate, days = np.full(len(w), cost), pd.DatetimeIndex(R.index)
     h, basis = np.zeros(len(w)), np.zeros(len(w))
     losses: list[list[float]] = []
     flows, gaps = np.zeros(len(R) + 1), []
@@ -101,9 +101,9 @@ def save_monthly(R: pd.DataFrame, target: pd.Series, monthly: float, initial: fl
         add = contribution_split(h, w, buy) if mode == "contributions" else w * buy
         h, basis = h + add, basis + add
         h = h * (1 + r)
-        if mode == "yearly" and R.index[t].month == 12:
+        if mode == "yearly" and days[t].month == 12:
             h, basis, gain, paid, _ = _rebalance(h, basis, w, rate)
-            due = _tax(gain, losses, R.index[t].year, tax) if tax else 0.0
+            due = _tax(gain, losses, days[t].year, tax) if tax else 0.0
             keep = 1 - due / h.sum()                                      # la petite vente qui paie l'impôt n'est pas retaxée dans l'année
             h, basis = h * keep, basis * keep
             costs, taxes = costs + paid, taxes + due
@@ -112,6 +112,6 @@ def save_monthly(R: pd.DataFrame, target: pd.Series, monthly: float, initial: fl
     leave = tax if exit_tax is None else exit_tax
     if not tax and exit_tax is not None:                                  # enveloppe : gain total = valeur moins versements
         gain = float(h.sum() + flows.sum())
-    due = _tax(gain, losses, R.index[-1].year, leave) if gain > 0 else 0.0
+    due = _tax(gain, losses, days[-1].year, leave) if gain > 0 else 0.0
     flows[-1] += h.sum() - due
     return SavingPath(float(h.sum() - due), irr(flows) or 0.0, float(np.mean(gaps[FREQ:])), costs, taxes + due)
