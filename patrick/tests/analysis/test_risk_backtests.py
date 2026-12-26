@@ -71,26 +71,6 @@ def test_dynamic_quantile_sees_clusters_that_frequency_misses():
     assert b.dynamic_quantile(r[:150], var[:150], 0.99)["needed"] == 254
 
 
-# ------------------------------------------------------------------------------------------------------------------ RM7
-def test_multi_quantile_has_its_size_and_sees_a_tail_too_thin():
-    levels = b.tail_levels()
-    assert levels == pytest.approx([0.975, 0.98125, 0.9875, 0.99375])
-    rng, n = np.random.default_rng(7), 1000
-    var = {lv: np.full(n, stats.norm.ppf(lv)) for lv in levels}
-    size = np.mean([b.multi_quantile(rng.normal(size=n), var)["p"] < 0.05 for _ in range(1500)])
-    power = np.mean([b.multi_quantile(rng.standard_t(3, n) / np.sqrt(3), var)["p"] < 0.05 for _ in range(200)])
-    assert 0.03 < size < 0.075 and power > 0.45
-    out = b.multi_quantile(rng.normal(size=n), var)
-    assert sum(out["observed"]) == n and out["expected"] == pytest.approx([975, 6.25, 6.25, 6.25, 6.25])
-
-
-def test_multi_quantile_refuses_crossing_levels_and_short_histories():
-    r = np.random.default_rng(8).normal(size=100)
-    with pytest.raises(ValueError, match="plus petite"):
-        b.multi_quantile(r, {0.95: np.full(100, 2.0), 0.99: np.full(100, 1.0)})
-    assert b.multi_quantile(r, {lv: np.full(100, stats.norm.ppf(lv)) for lv in b.tail_levels()})["reason"] == "too_few_days"
-
-
 # ----------------------------------------------------------------------------------------------------------------- RM25
 def test_the_range_keeps_sound_models_and_drops_a_wrong_one():
     r, s = _garch(2500, 9)

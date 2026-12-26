@@ -1,8 +1,7 @@
-"""Juger une VaR et une perte extrême (ES) annoncées la veille (lot 6 des 200 idées quant, ADR 0066).
+"""Juger une VaR et une perte extrême (ES) annoncées la veille (lot 6 des 200 idées quant, docs/research/quant-6-risque-2026-12-26.md).
 
 * `fz_loss`, `compare_fz`  : score conjoint de Fissler et Ziegel, écart entre deux modèles testé par Diebold et Mariano (RM5) ;
 * `dynamic_quantile`       : les dépassements sont-ils imprévisibles ? Engle et Manganelli (2004) (RM6) ;
-* `multi_quantile`         : la queue entière, à plusieurs niveaux à la fois ; Kratz, Lok et McNeil (2018) (RM7) ;
 * `model_range`            : fourchette des VaR des modèles que les tests ne rejettent pas (RM25).
 
 Kupiec, Christoffersen et le test d'Acerbi et Szekely existent déjà (`econometrics/forecast_eval.py`, `risk_models.py`). VaR et ES : pertes
@@ -11,7 +10,6 @@ positives, alignées jour à jour sur les rendements.
 from __future__ import annotations
 
 import math
-from itertools import pairwise
 
 import numpy as np
 
@@ -91,36 +89,6 @@ def dynamic_quantile(returns, var, level: float, lags: int = 4, n_sim: int = 100
     obs = float(stat[0])
     return {"available": True, "n": len(r), "breaches": int(hits.sum()), "stat": obs, "df": k, "p_asymptotic": float(stats.chi2.sf(obs, k)),
             "p": float((1 + (sims >= obs - 1e-9).sum()) / (1 + len(sims)))}
-
-
-# ----------------------------------------------------------------------------------------------------- multi-quantiles (RM7)
-def tail_levels(base: float = 0.975, n: int = 4) -> list[float]:
-    """Niveaux de l'article : `n` niveaux à égale distance entre `base` et 1. À 97,5 % et n = 4 : 97,5, 98,125, 98,75 et 99,375 %."""
-    return [base + j * (1.0 - base) / n for j in range(n)]
-
-
-def multi_quantile(returns, vars_by_level: dict[float, np.ndarray]) -> dict:
-    """Test multinomial : les jours tombent-ils entre les VaR successives aussi souvent qu'annoncé ? Approximation de Nass (1959), que l'article
-    recommande parce que les cases attendues sont petites. Juger plusieurs quantiles juge implicitement la perte moyenne au-delà."""
-    levels = sorted(vars_by_level)
-    if len(levels) < 2:
-        raise ValueError("Il faut au moins deux niveaux de VaR.")
-    r, *vs = _aligned(returns, *[vars_by_level[lv] for lv in levels])
-    if any((b < a - 1e-12).any() for a, b in pairwise(vs)):
-        raise ValueError("Une VaR d'un niveau plus haut est plus petite qu'une autre d'un niveau plus bas.")
-    probs = np.diff([0.0, *levels, 1.0])
-    n = len(r)
-    need = math.ceil(1.0 / probs.min())
-    if n < need:
-        return {"available": False, "reason": "too_few_days", "n": n, "needed": need}
-    cell = np.sum([r < -v for v in vs], axis=0)
-    observed = np.bincount(cell, minlength=len(probs))
-    expected = n * probs
-    s = float(((observed - expected) ** 2 / expected).sum())
-    k = len(probs) - 1
-    c = 2 * k / (2 * k - (k * k + 4 * k + 1) / n + (1 / probs).sum() / n)
-    return {"available": True, "n": n, "levels": levels, "observed": observed.tolist(), "expected": expected.tolist(), "stat": s, "df": c * k,
-            "p": float(stats.chi2.sf(c * s, c * k))}
 
 
 # --------------------------------------------------------------------------------------------- incertitude du modèle (RM25)
