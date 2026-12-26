@@ -1,4 +1,4 @@
-"""Beaucoup de tests, un seul verdict (idées VS2, VS8, VS11, VS17, VS18 et VS25 du 26/12/2026 ; ADR 0061).
+"""Beaucoup de tests, un seul verdict (idées VS2, VS8, VS11, VS17, VS18 et VS25 du 26/12/2026).
 
 Complète `fdr.py` (Benjamini-Hochberg, LORD++), `dsr.py` et `tracking/live_record.e_process`. Fonctions pures, sans base, branchées sur aucune
 décision. Mesures : `docs/research/quant-1-inference-2026-12-26.md`."""

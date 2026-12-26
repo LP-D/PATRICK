@@ -1,6 +1,6 @@
 # Lot quant 1 : inférence et sélection sans illusion (VS1 à VS25)
 
-Mesuré le 26/12/2026. Décision : [ADR 0061](../adr/0061-inference-quant-lot-1.md). Code gardé : `validation/small_sample.py` et
+Mesuré le 26/12/2026. Décision : [en fin de rapport](#décision). Code gardé : `validation/small_sample.py` et
 `validation/multiplicity.py`. Rien n'est branché : aucune règle (duel, BH, champion) ne change.
 
 ## L'essentiel
@@ -200,3 +200,30 @@ elle s'utilise en médiane, pas pour un modèle isolé.
 - La taille de l'écart d'AUC fixed-b monte à 6,4 et 6,7 % à h17 et h20 : légèrement optimiste.
 - VS8 n'a pas été appliqué au réel, ni VS17, ni VS2 aux essais d'un même run (seuls les runs d'un même couple sont comparés).
 - VS4, VS3 et VS24 portent sur 246 champions tirés selon leur numéro, VS13 et VS14 (corrélations) sur 1 212, VS21 sur 179 runs.
+
+## Décision
+
+Statut : proposée, branchements à décider par Léon. L'ADR sera écrit après les fusions des lots.
+
+1. **Garder neuf idées, branchées nulle part** : `fixed_b_dm` et `fixed_b_auc_gap` (VS6), `equivalence_test` (VS16), `effective_sample_size` (VS23),
+   `romano_wolf` (VS2), `sharpe_haircut` (VS8), `weighted_bh` (VS11), `obrien_fleming_bounds` (VS17), `panel_auc` (VS18), `control_labels` (VS25).
+2. **Ne pas recoder** VS1 (`model_set.evaluate`) ni VS5 (`encompassing_test`).
+3. **Retirer le code** des quatorze autres : dix sans avantage, quatre écartées. Il reste lisible au commit `8e4f3a73`.
+4. **Aucune règle ne change** : duel, BH et champion restent ceux des ADR 0023, 0036, 0042 et 0046.
+
+### Reste à brancher, au choix de Léon
+
+| Proposition | Effet mesuré | Avis |
+|---|---|---|
+| Famille BH : fixed-b à partir de h = 10, DM actuel en dessous | mesuré avec fixed-b partout : 364 champions de plus testables, 7 cibles avant et après | pour ; le mélange des deux reste à mesurer |
+| SPA de la page « ensemble de confiance » : le remplacer par `romano_wolf`, contre le taux de hausse | 39 → 36 couples ; 11 des 39 s'expliquaient par le taux de hausse | pour |
+| Suivi du réel : seuils d'O'Brien et Fleming à calendrier fixé d'avance, à côté de l'e-valeur | puissance 32 → 67 % à h1, fausses alertes 4 % | pour, en affichage |
+| BH pondéré par l'AUC des plis | 11 → 15 couples ; perd 16 points de puissance si l'a priori est faux | à revoir après de nouveaux holdouts |
+| Duel : fixed-b au lieu de DeLong × h | 14 → 48 victoires sur 770, dont 38 attendues par hasard | contre, en l'état |
+
+### Conséquences
+
+- « Pas de différence prouvée » et « équivalents » ne se confondent plus : 716 duels sur 770 sont indécis à ±0,05 d'AUC.
+- Des modèles apportent de l'information sans battre le Brier de référence (78 couples contre 11). La recalibration, lot 2, est la piste à essayer.
+- Une ligne d'un fichier existant est modifiée : `docs/index.md`. `pyrightconfig.json` ne change pas :
+  les deux modules passent pyright et peuvent y être ajoutés.

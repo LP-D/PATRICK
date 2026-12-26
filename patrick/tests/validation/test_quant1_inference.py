@@ -1,4 +1,4 @@
-"""Lot 1 des idées quant (ADR 0061) : chaque outil gardé est jugé sous H0 (taille) et là où l'effet existe (puissance ou valeur connue)."""
+"""Lot 1 des idées quant (`docs/research/quant-1-inference-2026-12-26.md`) : chaque outil gardé est jugé sous H0 (taille) et là où l'effet existe (puissance ou valeur connue)."""
 from __future__ import annotations
 
 import numpy as np

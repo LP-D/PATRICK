@@ -1,11 +1,12 @@
-"""Écarts de perte et d'AUC jugés sur peu de blocs indépendants (idées VS6, VS16 et VS23 du 26/12/2026 ; ADR 0061).
+"""Écarts de perte et d'AUC jugés sur peu de blocs indépendants (idées VS6, VS16 et VS23 du 26/12/2026).
 
 À l'horizon h, des lignes voisines partagent h - 1 séances : 260 lignes de holdout n'en valent qu'une dizaine à 20 jours. Les tests en place
 (`diebold_mariano.py`, `forecast_tests.delong_test`) se taisent sous 15 blocs `n / h` et sont très prudents juste au-dessus. Ici, l'asymptotique
 « fixed-b » de Kiefer et Vogelsang (2005), dans sa version à cosinus (Lazarus, Lewis, Stock et Watson 2018) : la variance de long terme est
 la moyenne de `B` projections au carré, et l'incertitude sur cette variance passe dans une loi de Student à `B` degrés de liberté.
 
-Mesuré sous H0 (260 lignes, 5 % demandés) : 4,6 à 5,4 % de rejets de h = 1 à h = 30. Aucune fonction n'est branchée sur une décision."""
+Mesuré sous H0 (260 lignes, 5 % demandés) : 4,6 à 5,4 % de rejets de h = 1 à h = 30. Aucune fonction n'est branchée sur une décision.
+Mesures et décision : `docs/research/quant-1-inference-2026-12-26.md`."""
 from __future__ import annotations
 
 import numpy as np
