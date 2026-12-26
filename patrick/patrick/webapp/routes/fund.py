@@ -187,11 +187,163 @@ HARD_WAIT_S = 180.0                      # attente maximale d'une page après un
 REGIME_CACHE: dict = {}
 
 
-def register(app: FastAPI, templates, context) -> None:
-    """`context(request)` = constructeur de contexte i18n/glossaire de l'application."""
-    templates.env.filters.setdefault("eur", fmt_eur)
-    templates.env.filters.setdefault("pct", fmt_pct)
-    templates.env.filters.setdefault("qty", fmt_qty)
+def _category(value: str | None) -> str | None:
+    """Filtre `?categorie=` de /fonds : `quant`, `real` ou `lab` (ADR 0030) ; toute autre valeur (ou rien) = toutes les catégories."""
+    return value if value in store.CATEGORIES else None
+
+
+def _insight(conn, strategy_id: str, snap: dict, today) -> dict:
+    """Attribution, témoins et journal des remplacements du panneau. Une lecture en panne (cotation manquante pour un témoin)
+    n'empêche jamais le panneau de s'afficher : le bloc concerné est simplement absent."""
+    out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "replacements": [],
+           "replaced_total": None, "capacity": None, "results": insight.order_results(snap), "marks": insight.order_marks(snap["orders"])}
+    for key, read in (("attribution", lambda: insight.attribution(conn, strategy_id, snap)),
+                      ("witnesses", lambda: insight.witnesses(conn, snap["strategy"], snap, today)),
+                      ("capacity", lambda: insight.capacity(conn, snap["strategy"], snap)),
+                      ("replacements", lambda: insight.replacements(conn, strategy_id)),
+                      ("replaced_total", lambda: insight.replacement_totals(conn, strategy_id))):
+        try:
+            out[key] = read()
+        except Exception:
+            log.exception("fund insight %s failed for %s", key, strategy_id)
+    return out
+
+
+# ------------------------------------------------- pilote automatique (sélection des modèles + cycle quotidien)
+
+def _query_settings(params) -> dict:
+    """Réglages passés dans l'adresse de l'aperçu (`?tier=large&gross=0.5&max_models=10&allow_short=0`)."""
+    raw: dict = {}
+    for key in ("gross", "min_confidence", "alpha_dm", "alpha_bh", "auc_floor", "min_position"):
+        if key in params:
+            if key == "min_position" and params[key].strip() == "":
+                raw[key] = None                                  # vide : aucune taille minimale
+                continue
+            try:
+                raw[key] = float(params[key])
+            except ValueError as exc:
+                raise store.FundError(f"{key} invalide : nombre attendu ({params[key]!r})") from exc
+    for key in ("fresh_days", "max_models"):
+        if key in params:
+            if key == "max_models" and params[key].strip() == "":
+                raw[key] = None                                  # vide : aucun plafond
+                continue
+            try:
+                raw[key] = int(params[key])
+            except ValueError as exc:
+                raise store.FundError(f"{key} invalide : entier attendu ({params[key]!r})") from exc
+    if "tier" in params:
+        raw["tier"] = params["tier"]
+    if "allow_short" in params:
+        raw["allow_short"] = params["allow_short"].strip().lower() in ("1", "true", "on", "oui")
+    return raw
+
+
+# ------------------------------------------------- stratégies par classe d'actifs (création rapide)
+
+def _class_options(raw: dict) -> dict:
+    """Réglages d'une création, validés AVANT toute écriture : `family` (gamme), `split` (`classes` : une stratégie par classe ;
+    `tiers` : une par preuve statistique), `classes` (celles de la gamme, toutes si absent), `tiers` (dm, bh ; les deux si absent),
+    `horizons`, `tier` (niveau des stratégies par classe), `gross` (fraction du capital), `capital` (celui de la gamme si absent),
+    `max_models` (None : aucun plafond), `run`."""
+    keys = (*asset_classes.DEFAULTS, "classes", "run", "split", "tiers")
+    merged = {**asset_classes.DEFAULTS, **{k: v for k, v in raw.items() if k in keys}}
+    family = asset_classes.family_of(merged["family"])
+    if "capital" not in raw:
+        merged["capital"] = family.capital
+    split = merged.get("split") or "classes"
+    if split not in ("classes", "tiers"):
+        raise store.FundError(f"découpage inconnu : {split!r} (classes, tiers)")
+    classes = merged.get("classes") or list(family.classes)
+    if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes):
+        raise store.FundError("classes invalides : liste de noms attendue")
+    unknown = [c for c in classes if c not in family.classes]
+    if unknown and split == "classes":
+        raise store.FundError(f"classe inconnue dans la gamme {family.prefix} : {', '.join(unknown)}")
+    tiers = merged.get("tiers") or list(asset_classes.TIER_STRATEGIES)
+    if not isinstance(tiers, list) or any(t not in asset_classes.TIER_STRATEGIES for t in tiers):
+        raise store.FundError(f"preuves inconnues : {tiers!r} ({', '.join(asset_classes.TIER_STRATEGIES)})")
+    store._check_capital(merged["capital"], family.wrapper)
+    autopilot.Settings.from_dict({"tier": merged["tier"], "gross": merged["gross"], "max_models": merged["max_models"],
+                                  "horizons": merged["horizons"], "groups": ["x"]})
+    common = {"family": family.key, "horizons": tuple(merged["horizons"]), "gross": float(merged["gross"]),
+              "capital": merged["capital"], "max_models": merged["max_models"]}
+    if split == "tiers":
+        return {"split": split, "run": bool(merged.get("run")), "args": {**common, "tiers": tuple(tiers)}}
+    return {"split": split, "run": bool(merged.get("run")), "args": {**common, "only": classes, "tier": merged["tier"]}}
+
+
+def _class_setup(conn, options: dict, *, dry_run: bool) -> list[dict]:
+    """La création (ou l'aperçu) que `_class_options` décrit : par classe ou par preuve, dans la gamme choisie."""
+    make = asset_classes.setup_tiers if options["split"] == "tiers" else asset_classes.setup
+    return make(conn, today=service.current_date(), dry_run=dry_run, **options["args"])
+
+
+def _class_query(params) -> dict:
+    """Les mêmes réglages passés dans l'adresse (`?classes=Future,Devises&horizons=1,5&tier=large&capital=1e7`)."""
+    raw: dict = {}
+    if "classes" in params:
+        raw["classes"] = [c for c in params["classes"].split(",") if c]
+    if "horizons" in params:
+        try:
+            raw["horizons"] = [int(h) for h in params["horizons"].split(",") if h.strip()]
+        except ValueError as exc:
+            raise store.FundError(f"horizons invalides : entiers séparés par des virgules ({params['horizons']!r})") from exc
+    for key in ("gross", "capital"):
+        if key in params:
+            try:
+                raw[key] = float(params[key])
+            except ValueError as exc:
+                raise store.FundError(f"{key} invalide : nombre attendu ({params[key]!r})") from exc
+    for key in ("tier", "family", "split"):
+        if key in params:
+            raw[key] = params[key]
+    if "tiers" in params:
+        raw["tiers"] = [t for t in params["tiers"].split(",") if t]
+    if "max_models" in params:
+        try:
+            raw["max_models"] = int(params["max_models"]) if params["max_models"].strip() else None
+        except ValueError as exc:
+            raise store.FundError(f"max_models invalide : entier attendu ({params['max_models']!r})") from exc
+    return raw
+
+
+# ------------------------------------------------- fonds réels : un PEA et un CTO fictifs, 5 000 €, 1 € par ordre (ADR 0026)
+
+def _real_options(raw: dict) -> dict:
+    """Réglages d'une création des fonds réels (`only`, `capital`, `fee_flat`, `tier`, `gross`, `max_models`, `min_position`, `full_range`, `run`, `dry_run`),
+    les absents prenant `real_funds.DEFAULTS`. La validation fine (capital, plafond du PEA, réglages du pilote) est celle de `real_funds.setup`."""
+    merged = {**real_funds.DEFAULTS, **{k: v for k, v in raw.items() if k in (*real_funds.DEFAULTS, "only", "full_range", "run", "dry_run")}}
+    only = merged.get("only")
+    if only is not None and (not isinstance(only, list) or not all(isinstance(k, str) for k in only)):
+        raise store.FundError("only invalide : liste de fonds (PEA, CTO) attendue")
+    return {"only": only, "capital": merged["capital"], "fee_flat": merged["fee_flat"], "tier": merged["tier"], "gross": merged["gross"],
+            "max_models": merged["max_models"], "min_position": merged["min_position"], "full_range": bool(merged.get("full_range")),
+            "run": bool(merged.get("run")),
+            "dry_run": bool(merged.get("dry_run"))}
+
+
+# ------------------------------------------------- fonds de test combinés : ML/DL croisé avec le RL et la volatilité (ADR 0030)
+
+def _combo_options(raw: dict) -> dict:
+    """Réglages d'une création des fonds combinés (`only`, `capital`, `tier`, `horizons`, `max_models`, `gross`, `cost_multiple`, `run`,
+    `dry_run`), les absents prenant `combo.DEFAULTS`. La validation fine est celle de `combo.setup`."""
+    merged = {**combo.DEFAULTS, **{k: v for k, v in raw.items() if k in (*combo.DEFAULTS, "only", "run", "dry_run")}}
+    only = merged.get("only")
+    if only is not None and (not isinstance(only, list) or not all(isinstance(k, str) for k in only)):
+        raise store.FundError("only invalide : liste de fonds (reference, rl, vol, full) attendue")
+    if only == []:
+        raise store.FundError("aucun fonds combiné coché")
+    horizons = merged["horizons"]
+    if not isinstance(horizons, list) or not horizons or not all(isinstance(h, int) and not isinstance(h, bool) and h > 0 for h in horizons):
+        raise store.FundError("horizons invalides : liste d'entiers positifs attendue")
+    return {"only": only, "capital": merged["capital"], "tier": merged["tier"], "horizons": tuple(horizons),
+            "max_models": merged["max_models"], "gross": merged["gross"], "cost_multiple": merged["cost_multiple"],
+            "run": bool(merged.get("run")), "dry_run": bool(merged.get("dry_run"))}
+
+
+def _register_pages(app: FastAPI, templates, context) -> None:
+    """Pages Simulation et Fonds, et leurs fragments."""
 
     def _preparing(request: Request, ctx: dict):
         """Premier calcul des fonds (aucun instantané) : le cadre, un message et la barre de chargement ; la page se recharge toute seule."""
@@ -216,10 +368,6 @@ def register(app: FastAPI, templates, context) -> None:
             "today": today.isoformat(), "futures": futures_payload(today),
             "cfd_classes": list(instruments.CFD_LEVERAGE_CAPS),
             "ticker_bank": ticker_bank(ctx.get("group_labels") or {}), **_view_ctx(data), **ctx})
-
-    def _category(value: str | None) -> str | None:
-        """Filtre `?categorie=` de /fonds : `quant`, `real` ou `lab` (ADR 0030) ; toute autre valeur (ou rien) = toutes les catégories."""
-        return value if value in store.CATEGORIES else None
 
     @app.get("/fonds")
     def fonds_page(request: Request, strategy: str | None = None, categorie: str | None = None):
@@ -280,21 +428,9 @@ def register(app: FastAPI, templates, context) -> None:
         """Ancienne page « Simulateur patrimoine » : remplacée par /fonds."""
         return RedirectResponse("/fonds", status_code=308)
 
-    def _insight(conn, strategy_id: str, snap: dict, today) -> dict:
-        """Attribution, témoins et journal des remplacements du panneau. Une lecture en panne (cotation manquante pour un témoin)
-        n'empêche jamais le panneau de s'afficher : le bloc concerné est simplement absent."""
-        out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "replacements": [],
-               "replaced_total": None, "capacity": None, "results": insight.order_results(snap), "marks": insight.order_marks(snap["orders"])}
-        for key, read in (("attribution", lambda: insight.attribution(conn, strategy_id, snap)),
-                          ("witnesses", lambda: insight.witnesses(conn, snap["strategy"], snap, today)),
-                          ("capacity", lambda: insight.capacity(conn, snap["strategy"], snap)),
-                          ("replacements", lambda: insight.replacements(conn, strategy_id)),
-                          ("replaced_total", lambda: insight.replacement_totals(conn, strategy_id))):
-            try:
-                out[key] = read()
-            except Exception:
-                log.exception("fund insight %s failed for %s", key, strategy_id)
-        return out
+
+def _register_strategies(app: FastAPI, templates, context) -> None:
+    """Lecture, création, réglage et suppression d'une stratégie."""
 
     @app.get("/api/fund/strategies/{strategy_id}/panel")
     def api_strategy_panel(request: Request, strategy_id: str):
@@ -394,6 +530,10 @@ def register(app: FastAPI, templates, context) -> None:
             return {"ok": True}
         return _call(run)
 
+
+def _register_orders(app: FastAPI, templates, context) -> None:
+    """Instruments, cotations, ordres, ordres à cours limité et positions."""
+
     @app.get("/api/fund/instruments/search")
     def api_search_instruments(q: str = "", kind: str = "equity"):
         query = q.strip()
@@ -465,6 +605,10 @@ def register(app: FastAPI, templates, context) -> None:
             return {"ok": True}
         return _call(run)
 
+
+def _register_rules(app: FastAPI, templates, context) -> None:
+    """Modèles disponibles et règles qui les suivent."""
+
     # ------------------------------------------------- règles automatiques (mode ML à seuils)
 
     @app.get("/api/fund/models")
@@ -498,34 +642,9 @@ def register(app: FastAPI, templates, context) -> None:
             return {"ok": True}
         return _call(run)
 
-    # ------------------------------------------------- pilote automatique (sélection des modèles + cycle quotidien)
 
-    def _query_settings(params) -> dict:
-        """Réglages passés dans l'adresse de l'aperçu (`?tier=large&gross=0.5&max_models=10&allow_short=0`)."""
-        raw: dict = {}
-        for key in ("gross", "min_confidence", "alpha_dm", "alpha_bh", "auc_floor", "min_position"):
-            if key in params:
-                if key == "min_position" and params[key].strip() == "":
-                    raw[key] = None                                  # vide : aucune taille minimale
-                    continue
-                try:
-                    raw[key] = float(params[key])
-                except ValueError as exc:
-                    raise store.FundError(f"{key} invalide : nombre attendu ({params[key]!r})") from exc
-        for key in ("fresh_days", "max_models"):
-            if key in params:
-                if key == "max_models" and params[key].strip() == "":
-                    raw[key] = None                                  # vide : aucun plafond
-                    continue
-                try:
-                    raw[key] = int(params[key])
-                except ValueError as exc:
-                    raise store.FundError(f"{key} invalide : entier attendu ({params[key]!r})") from exc
-        if "tier" in params:
-            raw["tier"] = params["tier"]
-        if "allow_short" in params:
-            raw["allow_short"] = params["allow_short"].strip().lower() in ("1", "true", "on", "oui")
-        return raw
+def _register_autopilot(app: FastAPI, templates, context) -> None:
+    """Pilote automatique : réglages, cycle quotidien et aperçu ; corrélation, rapport mensuel et scénarios de crise."""
 
     @app.get("/api/fund/strategies/{strategy_id}/autopilot")
     def api_autopilot_status(strategy_id: str):
@@ -642,71 +761,9 @@ def register(app: FastAPI, templates, context) -> None:
         plan = await run_in_threadpool(_call, run)
         return templates.TemplateResponse(request, "_fund_autopilot_preview.html", {"plan": plan, **context(request)})
 
-    # ------------------------------------------------- stratégies par classe d'actifs (création rapide)
 
-    def _class_options(raw: dict) -> dict:
-        """Réglages d'une création, validés AVANT toute écriture : `family` (gamme), `split` (`classes` : une stratégie par classe ;
-        `tiers` : une par preuve statistique), `classes` (celles de la gamme, toutes si absent), `tiers` (dm, bh ; les deux si absent),
-        `horizons`, `tier` (niveau des stratégies par classe), `gross` (fraction du capital), `capital` (celui de la gamme si absent),
-        `max_models` (None : aucun plafond), `run`."""
-        keys = (*asset_classes.DEFAULTS, "classes", "run", "split", "tiers")
-        merged = {**asset_classes.DEFAULTS, **{k: v for k, v in raw.items() if k in keys}}
-        family = asset_classes.family_of(merged["family"])
-        if "capital" not in raw:
-            merged["capital"] = family.capital
-        split = merged.get("split") or "classes"
-        if split not in ("classes", "tiers"):
-            raise store.FundError(f"découpage inconnu : {split!r} (classes, tiers)")
-        classes = merged.get("classes") or list(family.classes)
-        if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes):
-            raise store.FundError("classes invalides : liste de noms attendue")
-        unknown = [c for c in classes if c not in family.classes]
-        if unknown and split == "classes":
-            raise store.FundError(f"classe inconnue dans la gamme {family.prefix} : {', '.join(unknown)}")
-        tiers = merged.get("tiers") or list(asset_classes.TIER_STRATEGIES)
-        if not isinstance(tiers, list) or any(t not in asset_classes.TIER_STRATEGIES for t in tiers):
-            raise store.FundError(f"preuves inconnues : {tiers!r} ({', '.join(asset_classes.TIER_STRATEGIES)})")
-        store._check_capital(merged["capital"], family.wrapper)
-        autopilot.Settings.from_dict({"tier": merged["tier"], "gross": merged["gross"], "max_models": merged["max_models"],
-                                      "horizons": merged["horizons"], "groups": ["x"]})
-        common = {"family": family.key, "horizons": tuple(merged["horizons"]), "gross": float(merged["gross"]),
-                  "capital": merged["capital"], "max_models": merged["max_models"]}
-        if split == "tiers":
-            return {"split": split, "run": bool(merged.get("run")), "args": {**common, "tiers": tuple(tiers)}}
-        return {"split": split, "run": bool(merged.get("run")), "args": {**common, "only": classes, "tier": merged["tier"]}}
-
-    def _class_setup(conn, options: dict, *, dry_run: bool) -> list[dict]:
-        """La création (ou l'aperçu) que `_class_options` décrit : par classe ou par preuve, dans la gamme choisie."""
-        make = asset_classes.setup_tiers if options["split"] == "tiers" else asset_classes.setup
-        return make(conn, today=service.current_date(), dry_run=dry_run, **options["args"])
-
-    def _class_query(params) -> dict:
-        """Les mêmes réglages passés dans l'adresse (`?classes=Future,Devises&horizons=1,5&tier=large&capital=1e7`)."""
-        raw: dict = {}
-        if "classes" in params:
-            raw["classes"] = [c for c in params["classes"].split(",") if c]
-        if "horizons" in params:
-            try:
-                raw["horizons"] = [int(h) for h in params["horizons"].split(",") if h.strip()]
-            except ValueError as exc:
-                raise store.FundError(f"horizons invalides : entiers séparés par des virgules ({params['horizons']!r})") from exc
-        for key in ("gross", "capital"):
-            if key in params:
-                try:
-                    raw[key] = float(params[key])
-                except ValueError as exc:
-                    raise store.FundError(f"{key} invalide : nombre attendu ({params[key]!r})") from exc
-        for key in ("tier", "family", "split"):
-            if key in params:
-                raw[key] = params[key]
-        if "tiers" in params:
-            raw["tiers"] = [t for t in params["tiers"].split(",") if t]
-        if "max_models" in params:
-            try:
-                raw["max_models"] = int(params["max_models"]) if params["max_models"].strip() else None
-            except ValueError as exc:
-                raise store.FundError(f"max_models invalide : entier attendu ({params['max_models']!r})") from exc
-        return raw
+def _register_creation(app: FastAPI, templates, context) -> None:
+    """Création rapide : par classe d'actifs, fonds réels, études et fonds combinés."""
 
     @app.get("/api/fund/asset-classes")
     def api_asset_classes(family: str = "systematic"):
@@ -733,20 +790,6 @@ def register(app: FastAPI, templates, context) -> None:
         rows = await run_in_threadpool(_call, run)
         return templates.TemplateResponse(request, "_fund_classes_preview.html",
                                           {"rows": rows, "tier_labels": asset_classes.TIER_STRATEGIES, **context(request)})
-
-    # ------------------------------------------------- fonds réels : un PEA et un CTO fictifs, 5 000 €, 1 € par ordre (ADR 0026)
-
-    def _real_options(raw: dict) -> dict:
-        """Réglages d'une création des fonds réels (`only`, `capital`, `fee_flat`, `tier`, `gross`, `max_models`, `min_position`, `full_range`, `run`, `dry_run`),
-        les absents prenant `real_funds.DEFAULTS`. La validation fine (capital, plafond du PEA, réglages du pilote) est celle de `real_funds.setup`."""
-        merged = {**real_funds.DEFAULTS, **{k: v for k, v in raw.items() if k in (*real_funds.DEFAULTS, "only", "full_range", "run", "dry_run")}}
-        only = merged.get("only")
-        if only is not None and (not isinstance(only, list) or not all(isinstance(k, str) for k in only)):
-            raise store.FundError("only invalide : liste de fonds (PEA, CTO) attendue")
-        return {"only": only, "capital": merged["capital"], "fee_flat": merged["fee_flat"], "tier": merged["tier"], "gross": merged["gross"],
-                "max_models": merged["max_models"], "min_position": merged["min_position"], "full_range": bool(merged.get("full_range")),
-                "run": bool(merged.get("run")),
-                "dry_run": bool(merged.get("dry_run"))}
 
     @app.get("/api/fund/real")
     def api_real_funds():
@@ -789,24 +832,6 @@ def register(app: FastAPI, templates, context) -> None:
             autopilot.start_cycles([r["strategy_id"] for r in rows])
         return {"rows": rows, "cycle_started": bool(start)}
 
-    # ------------------------------------------------- fonds de test combinés : ML/DL croisé avec le RL et la volatilité (ADR 0030)
-
-    def _combo_options(raw: dict) -> dict:
-        """Réglages d'une création des fonds combinés (`only`, `capital`, `tier`, `horizons`, `max_models`, `gross`, `cost_multiple`, `run`,
-        `dry_run`), les absents prenant `combo.DEFAULTS`. La validation fine est celle de `combo.setup`."""
-        merged = {**combo.DEFAULTS, **{k: v for k, v in raw.items() if k in (*combo.DEFAULTS, "only", "run", "dry_run")}}
-        only = merged.get("only")
-        if only is not None and (not isinstance(only, list) or not all(isinstance(k, str) for k in only)):
-            raise store.FundError("only invalide : liste de fonds (reference, rl, vol, full) attendue")
-        if only == []:
-            raise store.FundError("aucun fonds combiné coché")
-        horizons = merged["horizons"]
-        if not isinstance(horizons, list) or not horizons or not all(isinstance(h, int) and not isinstance(h, bool) and h > 0 for h in horizons):
-            raise store.FundError("horizons invalides : liste d'entiers positifs attendue")
-        return {"only": only, "capital": merged["capital"], "tier": merged["tier"], "horizons": tuple(horizons),
-                "max_models": merged["max_models"], "gross": merged["gross"], "cost_multiple": merged["cost_multiple"],
-                "run": bool(merged.get("run")), "dry_run": bool(merged.get("dry_run"))}
-
     @app.post("/api/fund/combo")
     async def api_combo_create(request: Request):
         """Crée (ou reprend) les fonds de test combinés en pilote automatique, puis, si `run`, un premier cycle en arrière-plan.
@@ -834,3 +859,13 @@ def register(app: FastAPI, templates, context) -> None:
         if start:
             autopilot.start_cycles([r["strategy_id"] for r in rows])
         return {"rows": rows, "cycle_started": bool(start)}
+
+
+def register(app: FastAPI, templates, context) -> None:
+    """`context(request)` = constructeur de contexte i18n/glossaire de l'application."""
+    templates.env.filters.setdefault("eur", fmt_eur)
+    templates.env.filters.setdefault("pct", fmt_pct)
+    templates.env.filters.setdefault("qty", fmt_qty)
+    # l'ordre compte : une route fixe doit être déclarée avant la route à paramètre qui la recouvre
+    for group in (_register_pages, _register_strategies, _register_orders, _register_rules, _register_autopilot, _register_creation):
+        group(app, templates, context)
