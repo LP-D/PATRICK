@@ -100,6 +100,16 @@ def _smoothed(c: Cell) -> np.ndarray:
     return p_up(labels.fit_soft(_lgbm, c.X_tr, soft), c.X_te)
 
 
+def _uniqueness(c: Cell) -> np.ndarray:
+    """Base de ML14 : unicité moyenne de chaque étiquette (même définition que `models/uniqueness.py`, sans matrice lignes x séances)."""
+    start = c.asset.calendar.get_indexer(c.asset.dates[c.train])
+    alive = np.zeros(start[-1] + c.horizon + 2)
+    np.add.at(alive, start, 1)
+    np.add.at(alive, start + c.horizon, -1)
+    total = np.r_[0.0, np.cumsum(1 / np.maximum(np.cumsum(alive), 1))]
+    return (total[start + c.horizon] - total[start]) / c.horizon
+
+
 def _clear(c: Cell) -> np.ndarray:
     keep = labels.clear_moves(c.z_tr)
     return p_up(_lgbm().fit(c.X_tr[keep], c.y_tr[keep]), c.X_te)
@@ -186,6 +196,7 @@ ENTRIES: list[Entry] = [
     Entry("rf", four(lambda: RandomForestClassifier(200, max_depth=6, min_samples_leaf=5, random_state=SEED, n_jobs=1))),
     Entry("logit_2", two(lambda c: _logit_two())),
     Entry("logit_suivie", refitted(lambda c: _logit_two())),
+    Entry("unicite", lambda c: p_up(_lgbm().fit(c.X_tr, c.y_tr, sample_weight=_uniqueness(c)), c.X_te)),
     Entry("lgbm_valeur", _value),
     Entry("lgbm_panel", _ranked("value")),
     Entry("reseau_seul", _net(False)),
@@ -206,7 +217,7 @@ ENTRIES: list[Entry] = [
     Entry("horseshoe", two(lambda c: linear.HorseshoeLogit(weight=1 / c.horizon)), "logit_2", "ML11"),
     Entry("focale", four(trees.FocalBoosting), "lgbm", "ML12"),
     Entry("lissage", _smoothed, "lgbm", "ML13"),
-    Entry("ampleur", lambda c: p_up(_lgbm().fit(c.X_tr, c.y_tr, sample_weight=labels.magnitude_weights(c.z_tr)), c.X_te), "lgbm", "ML14"),
+    Entry("ampleur", lambda c: p_up(_lgbm().fit(c.X_tr, c.y_tr, sample_weight=labels.magnitude_weights(c.z_tr)), c.X_te), "unicite", "ML14"),
     Entry("sans_ambigus", _clear, "lgbm", "ML15"),
     Entry("lambdarank", _ranked("rank"), "lgbm_panel", "ML16", main="ic"),
     Entry("sharpe_lin", _sharpe, "logit_2", "ML17", main="sharpe"),
