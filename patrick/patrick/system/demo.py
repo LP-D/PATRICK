@@ -64,7 +64,7 @@ def _is_demo(db: Path) -> bool:
 def prepare(root: Path) -> Path:
     """Crée les dossiers et la base si elle manque ; refuse le dossier des vraies données et toute base qui n'est pas de démonstration."""
     db = root / "patrick.db"
-    if root.resolve() in (paths.home_dir().resolve(), (Path.home() / ".patrick").resolve()) or (db.exists() and not _is_demo(db)):
+    if root.resolve() in (paths.home_dir().resolve(), paths.default_home_dir().resolve()) or (db.exists() and not _is_demo(db)):
         raise DemoRefused(f"{root} contient de vraies données : la démonstration ne s'y ouvre pas. Choisis un autre dossier.")
     for name in ("data", "shared"):
         (root / name).mkdir(parents=True, exist_ok=True)

@@ -41,3 +41,10 @@ def test_a_real_database_is_never_opened(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "maison" / "patrick.db"))
     with pytest.raises(demo.DemoRefused):
         demo.prepare(tmp_path / "maison")
+
+
+def test_the_real_home_is_refused_even_when_the_environment_points_elsewhere(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo.paths, "default_home_dir", lambda: tmp_path / "vraie-maison")
+    with pytest.raises(demo.DemoRefused):
+        demo.prepare(tmp_path / "vraie-maison")
+    assert not (tmp_path / "vraie-maison").exists()
