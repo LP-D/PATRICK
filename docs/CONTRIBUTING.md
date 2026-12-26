@@ -29,6 +29,9 @@ vérifie la version du code et le chemin importé.
 ## Branches et pull requests
 
 - Un chantier = une branche = une pull request vers `main`. Jamais de fusion locale poussée sur `main`.
+- La CI part à l'ouverture d'une PR et à chaque envoi dessus ; une branche sans PR n'en a pas, une PR en conflit avec sa cible non plus. Un nouvel
+  envoi annule le passage dépassé. Une PR de documents seuls (`docs/`, `idees/`, `README.md`) a une CI courte
+  ([ADR 0057](adr/0057-ci-un-passage-par-envoi-suite-lente-en-tranches.md)).
 - Une fusion attend que toute la CI soit verte. La branche `stable`, que suit l'application installée, n'avance qu'à ce moment-là.
 - Pendant une longue session, committer au plus tard toutes les 45 minutes ou tous les 5 fichiers modifiés. Un message `wip:` convient ; ces
   commits sont regroupés avant la pull request, jamais sur une branche déjà partagée.
@@ -46,6 +49,10 @@ ruff check .
 ```
 
 - Chaque test a sa base, ses caches et sa racine de données (`tests/conftest.py`). Aucun ne doit toucher `~/.patrick`.
+- La suite lente ne tourne en entier que sur `main`, en trois tranches parallèles (`.github/scripts/slow_slices.py`). Un nouveau test `slow` rejoint
+  la tranche `reste` sans rien déclarer ; `stable` n'avance que si les tranches réunies ont lancé exactement l'inventaire.
+- `tests/webapp/test_page_budget.py` refuse une page plus lourde de 20 % que sa référence (HTML, éléments, scripts). Si c'est voulu :
+  `PATRICK_UPDATE_BUDGET=1 pytest tests/webapp/test_page_budget.py`, puis le dire dans la PR.
 - Le golden master du pipeline n'est comparé que dans l'environnement qui l'a produit : voir [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 - `validity` tourne chaque lundi sur GitHub (`validity.yml`). `PATRICK_WORLD_CACHE_DIR=<dossier>` garde les mondes déjà calculés.
 - Les tests de mutation (`mutation.yml`, le 1er du mois) demandent Linux. Pour les lancer sans `gh`, pousser une branche `mutation-check/<nom>`.

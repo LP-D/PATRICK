@@ -153,7 +153,7 @@ def _page_run(conn, run_id="p10", target="^TEST", horizon=1, name="p10", folds=3
     return tid
 
 
-def test_the_run_page_shows_the_packet_10_blocks(web):
+def test_the_run_page_shows_the_evidence_blocks(web):
     tid = _page_run(web)
     for k, (when, purpose) in enumerate((("2026-01-01 10:00:00", "final_eval"), ("2026-02-01 10:00:00", "champion_duel_champion"))):
         trackdb.record_holdout_access(web, "^TEST", 1, purpose, run_id="p10" if k == 0 else "other", holdout_start="2025-01-01",
