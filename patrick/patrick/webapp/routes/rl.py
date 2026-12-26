@@ -120,7 +120,7 @@ def _summary(job: dict) -> dict:
 
 
 def list_rl_jobs(limit: int | None = LIST_LIMIT) -> list[dict]:
-    """Les runs RL les plus récents d'abord ; `limit=None` = tous (page Historique)."""
+    """Repli de `list_rl_history` : lit chaque résultat en entier (~130 Ko par run, 4 s sur la vraie base), donc tolère un résultat illisible."""
     conn = trackdb.connect(trackdb.default_db_path())
     try:
         rows = conn.execute("SELECT * FROM job WHERE config_json LIKE ? AND phase != ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
@@ -138,21 +138,22 @@ def list_rl_jobs(limit: int | None = LIST_LIMIT) -> list[dict]:
 _DONE_FIELDS: dict[tuple, tuple] = {}
 
 
-def _done_fields(conn: sqlite3.Connection, db: str, done: list[tuple]) -> dict[str, tuple]:
-    """Les chiffres clés (`rl_reading.FIELD_KEYS`) des jobs terminés `(job_id, fin)` : seuls les nouveaux sont lus dans leur résultat."""
+def _done_fields(conn: sqlite3.Connection, db: str, done: list[tuple], *, prune: bool = True) -> dict[str, tuple]:
+    """Les chiffres clés (`rl_reading.FIELD_KEYS`) des jobs terminés `(job_id, fin)` : seuls les nouveaux sont lus dans leur résultat.
+    `prune` : oublie les runs absents de `done` ; faux pour une lecture partielle, qui viderait la mémoire de l'Historique."""
     keys = {job_id: (db, job_id, finished_at) for job_id, finished_at in done}
     missing = [job_id for job_id, key in keys.items() if key not in _DONE_FIELDS]
     for chunk in chunked(missing):
         for job_id, *values in conn.execute(f"SELECT job_id, {rl_reading.sql_columns()} FROM job WHERE job_id IN ({','.join('?' for _ in chunk)})", chunk):
             _DONE_FIELDS[keys[job_id]] = tuple(values)
     wanted = set(keys.values())
-    for key in [k for k in list(_DONE_FIELDS) if k not in wanted]:
+    for key in [k for k in list(_DONE_FIELDS) if prune and k not in wanted]:
         _DONE_FIELDS.pop(key, None)
     return {job_id: _DONE_FIELDS[key] for job_id, key in keys.items() if key in _DONE_FIELDS}
 
 
-def list_rl_history() -> list[dict]:
-    """Tous les runs RL de l'Historique, au format de `list_rl_jobs(None)` : la liste par l'index partiel `idx_job_rl`, puis les chiffres clés
+def list_rl_history(limit: int | None = None) -> list[dict]:
+    """Les runs RL (`limit` : les plus récents ; tous par défaut, pour l'Historique), au format de `list_rl_jobs(None)` : la liste par l'index partiel `idx_job_rl`, puis les chiffres clés
     par `json_extract`, une seule fois par run terminé (`_done_fields`). Un résultat illisible fait échouer la requête : on retombe alors
     sur la lecture ligne à ligne, qui le tolère."""
     db = str(trackdb.default_db_path())
@@ -161,14 +162,14 @@ def list_rl_history() -> list[dict]:
         rows = conn.execute(
             "SELECT job_id, status, created_at, started_at, finished_at, error, "
             "json_extract(config_json, '$.name'), json_extract(config_json, '$.objective.target_symbol'), json_extract(config_json, '$.rl.algo') "
-            f"FROM job WHERE {RL_JOB_SQL} ORDER BY created_at DESC, rowid DESC").fetchall()
-        fields = _done_fields(conn, db, [(r[0], r[4]) for r in rows if r[1] == "done"])
+            f"FROM job WHERE {RL_JOB_SQL} ORDER BY created_at DESC, rowid DESC LIMIT ?", (-1 if limit is None else limit,)).fetchall()
+        fields = _done_fields(conn, db, [(r[0], r[4]) for r in rows if r[1] == "done"], prune=limit is None)
     except sqlite3.Error:
         rows = None
     finally:
         conn.close()
     if rows is None:
-        return list_rl_jobs(None)
+        return list_rl_jobs(limit)
     keys = ("run_id", "status", "created_at", "started_at", "finished_at", "error", "name", "target", "algo")
     out = []
     for row in rows:
@@ -307,7 +308,7 @@ def register(app: FastAPI, templates, context) -> None:
             "target_groups": forms_rl.rl_target_groups(), "untradable": forms_rl.untradable_targets(), "rl_ready": agents.rl_available(), "deps_error": _deps_error(),
             "field_groups": field_groups(), "algo_fields": ALGO_FIELDS, "rl_terms": FIELD_TERMS, "rl_algos": D.RL_ALGOS, "rl_rewards": D.RL_REWARDS, "rl_families": D.RL_FEATURE_FAMILIES,
             "rl_profiles": rl_profiles.gallery(forms_rl.to_view_rl(forms_rl.default_rl_config_dict())),
-            "recent_runs": list_rl_jobs(), "bounds": D.RL_BOUNDS,
+            "recent_runs": list_rl_history(LIST_LIMIT), "bounds": D.RL_BOUNDS,
         })
 
     @app.get("/rl")
@@ -373,7 +374,7 @@ def register(app: FastAPI, templates, context) -> None:
 
     @app.get("/api/rl/runs")
     def rl_runs():
-        return {"runs": list_rl_jobs()}
+        return {"runs": list_rl_history(LIST_LIMIT)}
 
     @app.get("/api/rl/profile-patch/{key}")
     def rl_profile_patch(key: str):

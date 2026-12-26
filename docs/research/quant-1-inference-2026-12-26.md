@@ -33,7 +33,7 @@ Mesuré le 26/12/2026. Décision : [ADR 0061](../adr/0061-inference-quant-lot-1.
 | Code | Verdict | Mesure décisive |
 |---|---|---|
 | VS1 SPA de Hansen | existe déjà | `model_set.evaluate` ; taille 7,6 % (h1), 12,4 % (h5), 11,2 % (h10) au lieu de 5 |
-| VS2 Romano-Wolf | **gardé** | au plus une fausse découverte : 4,6 à 6,7 % ; BH 9 à 13 % sur ce critère |
+| VS2 Romano-Wolf | **gardé** | au moins une fausse découverte : 4,6 à 6,7 % ; BH 9 à 13 % sur ce critère |
 | VS3 Fluctuation | sans avantage | puissance 27 % contre 40 % au test global (h5) ; 6 % ou moins sur un avantage temporaire |
 | VS4 Rupture plis / holdout | sans avantage | taille 9,4 % à h1 ; réel : 4 alertes sur 246 (12 attendues par hasard), 0 après BH |
 | VS5 Clark-West | existe déjà | c'est `encompassing_test` avec la référence comme champion |
