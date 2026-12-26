@@ -1,4 +1,4 @@
-"""Carte de Platt posée après coup sur P(hausse) (lot quant 2, 26/12/2026, ADR 0062).
+"""Carte de Platt posée après coup sur P(hausse) (lot quant 2, `docs/research/quant-2-probabilites-2026-12-26.md`).
 
 `models/calibration.py` calibre les 4 classes DANS un pli, sur 7,5 % de son historique. Ici la carte est ajustée sur toutes les P(hausse)
 hors échantillon déjà stockées d'un modèle (plis de test), puis appliquée à la suite : `fit(p, y)` sur des lignes PASSÉES et dénouées,

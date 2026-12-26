@@ -1,4 +1,6 @@
-"""Calibration de P(hausse) par actif, rétrécie vers sa classe d'actifs (PC7 du lot quant 2, ADR 0062). Outil non branché."""
+"""Calibration de P(hausse) par actif, rétrécie vers sa classe d'actifs (PC7 du lot quant 2). Outil non branché.
+
+Mesure et décision : `docs/research/quant-2-probabilites-2026-12-26.md`."""
 from __future__ import annotations
 
 import numpy as np

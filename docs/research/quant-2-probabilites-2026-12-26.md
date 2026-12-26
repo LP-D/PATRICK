@@ -4,7 +4,8 @@
 mesurés. Une carte de Platt à deux paramètres, ajustée après coup sur les plis de test, enlève 3 % du Brier à 1 jour, 7 % à 5 jours et
 16 % à 20 jours. Aucune méthode plus élaborée ne fait nettement mieux, et le résultat rejoint la fréquence de base sans la battre de façon
 utile : on corrige un excès de confiance, on ne crée pas de talent. Neuf codes gardés comme outils non branchés (dont PC19, déjà présent) ; seize sans
-avantage ou écartés. Décision : [ADR 0062](../adr/0062-probabilites-recalibrees-apres-coup.md).
+avantage ou écartés. Ce qui est gardé et ce qui reste à
+brancher : section « Décision », en fin de rapport.
 
 ## Méthode
 
@@ -109,3 +110,32 @@ toujours cohérentes. Entre indice et composants, seuls trois composants du CAC 
 - Trois horizons (1, 5, 20). Le réel à 20 jours tient sur 535 lignes et trop peu de dates pour un intervalle : non conclu.
 - À 20 jours, le holdout ne contient qu'une quinzaine de périodes indépendantes.
 - Une seule période de marché au holdout (avril 2025 à décembre 2026).
+
+## Décision (proposée, Léon tranche les branchements)
+
+Code gardé : `patrick/models/calib_binary.py`, `calib_grouped.py`, `patrick/validation/score_corp.py`, `score_pit.py`,
+`score_weighted.py`, `conformal_online.py`, `conformal_cqr.py`.
+
+1. **Rien n'est branché** : calibrateur par défaut, champions, signaux et fonds inchangés.
+2. **Gardés comme outils**, sans appelant :
+   - Platt après coup (`PlattMap`) et sa version groupée par classe d'actifs (`GroupedPlatt`, PC7) ;
+   - décomposition CORP (PC1, PC2), tests de densité (PC22), CRPS des queues (PC23), courbe risque-couverture (PC25) ;
+   - conforme en ligne avec délai, adaptatif (PC19) et PID (PC21), et CQR (PC20).
+3. **Code retiré** : PC3 à PC6, PC8 à PC18 et PC24, sans avantage ou nuisibles. Il reste lisible au commit `592d1bb1`.
+4. **À ne pas reproposer sans fait nouveau** : poids de combinaison ajustés ou en ligne, mélange logarithmique, correction de Saerens,
+   calibration glissante ou par régime.
+
+### Reste à brancher, si Léon le décide
+
+| Quoi | Où | Condition |
+|---|---|---|
+| Platt après coup sur la P(hausse) affichée et lue par les fonds | `live/predict.py`, sur option éteinte | Refaire d'abord la mesure sur des runs calibrés par température, le défaut actuel : un seul figurait dans l'échantillon |
+| Décomposition CORP à côté de l'ECE | page d'un run | Aucune |
+| PID à la place de l'adaptatif | `tracking/history.py` | Aucune ; la justesse ne change pas, seule la couverture annoncée devient exacte |
+| CQR | `models/value.py`, mode « quantile » | Seulement si ce mode est utilisé : la bande constante reste meilleure à 5 et 20 jours |
+
+### Conséquences
+
+- Recalibrer rapproche P(hausse) de la fréquence de base : les seuils des fonds, réglés sur des probabilités trop sûres, laisseraient passer
+  bien moins de signaux. Un branchement impose de les revoir.
+- À vérifier à part : les champions à 1 jour de DGS2, DGS10, DGS30 et EURUSD=X, paires dont certains modèles ont une AUC de 0,80 à 0,998.
