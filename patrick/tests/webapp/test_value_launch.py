@@ -104,14 +104,17 @@ def test_a_finished_value_run_no_longer_breaks_the_home_summary_and_has_its_own_
 def test_the_fragment_adds_value_cards_that_switch_the_form_objective(client, conn):
     _add_run(conn, "d1", "^VIX", 1)
     _add_run(conn, "v1", "^VIX", 1, task="value")
-    ml = client.get("/fragments/launch-batches?family=ml").text
-    assert 'data-task="direction"' in ml and 'data-task="value"' in ml
+    lots = client.get("/fragments/launch-batches?family=ml").text
+    assert 'data-task="direction"' in lots and 'data-task="value"' not in lots             # demandés à l'ouverture de leur bloc (PE4)
+    assert 'data-lazy-open="/fragments/launch-batches?family=ml&amp;task=value"' in lots and "Valeur exacte" in lots
+    ml = client.get("/fragments/launch-batches?family=ml&task=value").text
     value_part = ml.split('batch-grid-value')[1]
     gaps = json.loads(value_part.split("data-gaps='")[1].split("'")[0])
     assert gaps["^VIX"] == [2, 3, 5, 7, 10]
-    assert "Valeur exacte" in ml and "sans valeur exacte" in ml
+    assert 'data-task="direction"' not in ml and "sans valeur exacte" in ml
     rl = client.get("/fragments/launch-batches?family=rl").text
-    assert 'data-task="value"' not in rl                                                # le RL n'a pas cet objectif
+    assert "task=value" not in rl                                                       # le RL n'a pas cet objectif
+    assert client.get("/fragments/launch-batches?family=rl&task=value").status_code == 404
 
 
 @pytest.fixture

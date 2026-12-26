@@ -26,7 +26,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 _SCRIPT = re.compile(r'<script\b([^>]*?)\bsrc="/static/([\w.-]+\.js)[^"]*"([^>]*)>')
 _USES = {"chart_kit.js": re.compile(r"\bPatrick(?:Plot|Charts)\b"), "names.js": re.compile(r"\bPatrickNames\b")}
 # Scripts de pied de page : posés seulement si le contenu porte le repère qu'ils cherchent (ils ne font rien sans lui).
-MARKERS = {"market.js": 'id="target_symbols"', "asset_stats.js": "asset-panel", "shap_waterfall.js": 'id="shap-waterfall-widget"'}
+MARKERS = {"market.js": 'id="target_symbols"', "asset_stats.js": "asset-panel", "shap_waterfall.js": 'id="shap-waterfall-widget"',
+           "home_board.js": "data-live-weeks"}
 # Pages qui ont leurs textes à elles : l'adresse de référence suffit à retrouver le lot (`i18n.js_strings`).
 TEXT_SETS = ("/analyses", "/news", "/resultats", "/a-faire/", *PAGE_JS_KEYS)
 _uses_cache: dict[str, tuple[int, frozenset[str]]] = {}

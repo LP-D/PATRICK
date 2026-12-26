@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import threading
 from collections import Counter
@@ -39,6 +40,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
+from markupsafe import Markup
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -310,6 +312,16 @@ class _TimedTemplate(jinja2.Template):
             return super().render(*args, **kwargs)
 
 
+_KEPT_SPACES = re.compile(r"(<(pre|textarea)\b.*?</\2>)", re.DOTALL)
+
+
+def _squeeze(html: str) -> Markup:
+    """`{% filter squeeze %}` : une suite de blancs qui contient un retour à la ligne devient un seul retour à la ligne (même rendu : le navigateur
+    n'en garde qu'un), sauf dans <pre> et <textarea>. L'indentation des gabarits faisait un tiers du poids de /ml (PE4)."""
+    parts = _KEPT_SPACES.split(str(html))
+    return Markup("".join(re.sub(r"\s*\n\s*", "\n", part) if i % 3 == 0 else part for i, part in enumerate(parts) if i % 3 != 2))
+
+
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.template_class = _TimedTemplate
 # feature/nav-categories-registry: sidebar built from the registry only
@@ -323,6 +335,7 @@ templates.env.globals["movers_snapshot"] = alerts.get_cached
 templates.env.globals["world_map"] = alerts.world_map
 # Design system v3: inline Lucide SVG icons (webapp/icons.py).
 templates.env.globals["icon"] = icons.icon
+templates.env.filters["squeeze"] = _squeeze
 # visuels des fonds calculés côté serveur (VI2, VI6, 26/11)
 templates.env.globals["fund_tiles"] = fund_visuals.position_tiles
 templates.env.globals["fund_scatter"] = fund_visuals.risk_return_points
@@ -728,10 +741,11 @@ def launch_legacy_redirect(request: Request):
 
 
 @app.get("/fragments/launch-batches")
-def launch_batches_fragment(request: Request, family: str = "ml"):
+def launch_batches_fragment(request: Request, family: str = "ml", task: str = "direction"):
     """Fragment des lots prêts à lancer d'une page Modèles (chargé par `static/lazy.js` après l'affichage de la page) :
-    une carte par classe d'actifs, horizons jamais lancés (ML/DL) et runs conseillés (ML). Lecture seule ; rien n'est lancé ici."""
-    if family not in ("ml", "dl", "rl"):
+    une carte par classe d'actifs, horizons jamais lancés (ML/DL) et runs conseillés (ML). `task=value` : les lots de la valeur exacte, demandés à l'ouverture de leur bloc.
+    Lecture seule ; rien n'est lancé ici."""
+    if family not in ("ml", "dl", "rl") or task not in ("direction", "value") or (family == "rl" and task == "value"):
         raise HTTPException(status_code=404, detail="Famille inconnue")
     groups = forms_rl.rl_target_groups() if family == "rl" else forms.TARGET_GROUPS
     conn = trackdb.connect()
@@ -740,23 +754,20 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
         symbols = [sym for items in groups.values() for sym, _ in items]
         depths = data_health.depth_by_symbol_for_form()
         stale = data_health.stale_targets()           # cibles sans cotation récente : hors des lots, listées sous les cartes
+        tradable = [s for s in symbols if is_launchable(s) and s not in stale]
+        if task == "value":     # mêmes lots, comptés pour cet objectif, plus « là où la direction a un signal » et « déjà essayées dans l'autre famille »
+            value = launch_batches.overview(conn, family, symbols, depths, utc_today(), sources=forms.TARGET_SOURCE_BY_SYMBOL,
+                                            evidence=evidence, task="value", stale=stale)
+            value["signal"] = launch_batches.value_where_signal(conn, tradable, value["never"])
+            value["n_missing_pairs"] = sum(len(gaps) for gaps in value["missing"].values())
+            return templates.TemplateResponse(request, "_launch_batches_value.html", {"family": family, "value": value, **_i18n_context(request)})
         overview = launch_batches.overview(conn, family, symbols, depths, utc_today(),
                                            sources=forms.TARGET_SOURCE_BY_SYMBOL, evidence=evidence, stale=stale)
-        tradable = [s for s in symbols if is_launchable(s) and s not in stale]
         top_signal = [] if family == "rl" else launch_batches.top_signal(conn, tradable)
         rl = None
         if family == "rl":
             candidates = [s for group in overview["by_class"] for s in group["symbols"]]
             rl = launch_batches.rl_batches(conn, overview["never"], candidates, forms_rl.untradable_targets())
-        # Valeur exacte (ADR 0032) : mêmes lots, comptés pour cet objectif, plus « là où la direction a un signal » et « déjà essayées
-        # dans l'autre famille ». Le RL n'a pas cet objectif.
-        value = None
-        if family != "rl":
-            value = launch_batches.overview(conn, family, symbols, depths, utc_today(), sources=forms.TARGET_SOURCE_BY_SYMBOL,
-                                            evidence=evidence, task="value", stale=stale)
-            value["signal"] = launch_batches.value_where_signal(conn, tradable, value["never"])
-            value["n_missing_pairs"] = sum(len(gaps) for gaps in value["missing"].values())
-            value["missing_horizons"] = sorted({h for gaps in value["missing"].values() for h in gaps})
     finally:
         conn.close()
     missing = overview["missing"]
@@ -764,7 +775,7 @@ def launch_batches_fragment(request: Request, family: str = "ml"):
         launch_batches.prewarm()           # l'analyse des runs conseillés (~70 s) se fait pendant que la page est lue, pas au clic
     return templates.TemplateResponse(
         request, "_launch_batches.html",
-        {"family": family, "by_class": overview["by_class"], "missing": missing, "top_signal": top_signal, "value": value,
+        {"family": family, "by_class": overview["by_class"], "missing": missing, "top_signal": top_signal,
          "rl": rl, "stale": overview["stale"],
          "missing_horizons": sorted({h for gaps in missing.values() for h in gaps}),
          "n_missing_pairs": sum(len(gaps) for gaps in missing.values()), **_i18n_context(request)},
@@ -1623,6 +1634,18 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
         for g in section["groups"]:
             if g["target"]:
                 g["url"] = history_url(family=section["family"], target=g["target"], horizon=g["horizon"], groupes=None, page=None)
+    # VI1 : une puce par filtre actif, avec l'adresse de la page sans lui ; valeurs brutes, échappées par le gabarit.
+    t = i18n.translator(i18n.get_lang(request))
+    active = [("q", "hist_search", q), ("target", "col_target", instruments.display(target) if target else None),
+              ("horizon", "dq_col_horizon", _horizon_label(chosen_horizon) if chosen_horizon else None),
+              ("status", "col_status", run_status_label(status) if status else None),
+              ("scheme", "col_scheme", {"walkforward": "walk-forward", "cpcv": "CPCV"}.get(scheme, scheme) if scheme else None),
+              ("algo", "rd_c_algo", algo), ("etiquette", "hist_tag", etiquette),
+              ("started_after", "rn_since", started_after), ("started_before", "rn_until", started_before),
+              ("min_duration_s", "rn_dur_min", f"{min_duration_s:g}" if min_duration_s is not None else None),
+              ("max_duration_s", "rn_dur_max", f"{max_duration_s:g}" if max_duration_s is not None else None),
+              ("groupes", "hist_layout", t("hist_layout_groups") if groupes else None)]
+    chips = [{"label": t(label), "value": str(value), "url": history_url(**{key: None}, page=None)} for key, label, value in active if value not in (None, "")]
     page_base = history_url(page=None)
     page_base += ("&" if "?" in page_base else "?") + "page="
 
@@ -1639,7 +1662,8 @@ def runs_explorer(request: Request, target: str | None = None, status: str | Non
         {"view": "list", "family_sections": sections, "n_listed": n_listed, "n_shown": shown_total, "targets": targets,
          "filter_family": family or "", "family_counts": family_counts, "scope_dm": scope_dm, "scope_rl": scope_rl,
          "page": page, "n_pages": n_pages, "page_base": page_base, "page_size": HISTORY_PAGE_SIZE,
-         "family_links": {f: history_url(family=f, page=None) for f in by_family},
+         "family_links": {f: history_url(family=f, page=None) for f in by_family}, "chips": chips,
+         "clear_url": history_url(page=None, **{key: None for key, _, _ in active}),
          "n_empty": n_empty, "show_empty": bool(vides),
          "empty_link": history_url(vides=None if vides else 1, page=None),
          "filter_target": html.escape(target) if target else "",
@@ -1997,35 +2021,40 @@ def _extract_scheme(run: dict) -> str:
     return "walkforward"
 
 
-@app.get("/universe")
-def universe_page(request: Request):
-    """Univers de séries : chaque cible configurable (et chaque série d'entraînement FRED) avec la fraîcheur de ses données en cache
-    et son historique de runs, au même endroit (ancienne page « Fraîcheur » fusionnée ici).
-
-    La jointure DB/config (`DEFAULT_TARGET_GROUPS` x historique de runs) est faite par `tracking/history.py::universe_overview` ;
-    la fraîcheur est lue UNIQUEMENT depuis le data lake local (`data/freshness.py`, jamais d'appel réseau). Les deux sont jointes ici
-    par symbole ; seule la traduction des noms de groupe reste ici, car elle a besoin de `request`."""
+def _universe_groups(request: Request, key: str | None = None) -> list[dict]:
+    """Les classes de `/universe` (`key` : une seule) : chaque série avec sa fraîcheur (`data/freshness.py`, data lake local, jamais le réseau)
+    et son historique de runs (`tracking/history.py::universe_overview`), jointes par symbole."""
     from patrick.data import freshness as data_freshness
 
-    if (frame := instant.frame(request, templates, _i18n_context, "nav_universe", "un_sub3")) is not None:
-        return frame
     conn = trackdb.connect()
     try:
         raw_groups = trackhistory.universe_overview(conn)
     finally:
         conn.close()
     runs = {s["symbol"]: s for g in raw_groups for s in g["symbols"]}
-
     t = i18n.translator(i18n.get_lang(request))
-    groups = [
-        {"group": t(i18n.TARGET_GROUP_LABEL_KEYS.get(g["group"], f"group_{g['group']}")),
-         "rows": [{"fresh": r, "run": runs.get(r.symbol)} for r in g["results"]]}
-        for g in data_freshness.freshness_overview()
-    ]
+    return [{"key": g["group"], "group": t(i18n.TARGET_GROUP_LABEL_KEYS.get(g["group"], f"group_{g['group']}")),
+             "rows": [{"fresh": r, "run": runs.get(r.symbol)} for r in g["results"]]}
+            for g in data_freshness.freshness_overview() if key is None or g["group"] == key]
+
+
+@app.get("/universe")
+def universe_page(request: Request):
+    """Univers de séries : une ligne par classe (combien de séries, en cache, déjà modélisées) ; le tableau d'une classe arrive à son ouverture
+    (`/fragments/universe-class`, PE3) : la page entière faisait 8 126 éléments pour 474 cibles que personne ne lit d'un coup."""
+    if (frame := instant.frame(request, templates, _i18n_context, "nav_universe", "un_sub3")) is not None:
+        return frame
+    return templates.TemplateResponse(request, "universe.html", {"groups": _universe_groups(request), **_i18n_context(request)})
+
+
+@app.get("/fragments/universe-class")
+def universe_class_fragment(request: Request, classe: str):
+    """Le tableau d'une classe de `/universe`."""
+    groups = _universe_groups(request, classe)
+    if not groups:
+        raise HTTPException(status_code=404, detail="Classe inconnue")
     return templates.TemplateResponse(
-        request, "universe.html",
-        {"groups": groups, "known_targets": forms.TARGET_SOURCE_BY_SYMBOL, **_i18n_context(request)},
-    )
+        request, "_universe_class.html", {"g": groups[0], "known_targets": forms.TARGET_SOURCE_BY_SYMBOL, **_i18n_context(request)})
 
 
 @app.get("/data-freshness")
@@ -2359,6 +2388,8 @@ def _predictions_overview(kind: str = "directional", only: str | None = None, db
                     "direction": pred["direction"] if pred else None,
                     "signal": signal,
                     "confidence": pred["confidence"] if pred else None,
+                    "p_up": pred.get("p_up") if pred else None,
+                    "p_up_calibrated": bool(pred and pred.get("p_up_calibrated")),
                     "reliability": pred.get("reliability") if pred else None,
                     "ts": pred["ts"] if pred else None,
                     "split": pred["split"] if pred else None,

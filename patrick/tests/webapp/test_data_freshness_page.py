@@ -51,7 +51,7 @@ def test_data_freshness_details_are_behind_a_clickable_note(tmp_path, monkeypatc
 def test_data_freshness_page_shows_never_cached_state_for_uncached_ticker(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_STORE_ROOT", str(tmp_path / "store"))
     client = TestClient(app)
-    resp = client.get("/universe")
+    resp = client.get("/fragments/universe-class", params={"classe": "Indices"})
     assert resp.status_code == 200
     assert "jamais mis en cache" in resp.text
 
@@ -60,7 +60,7 @@ def test_data_freshness_page_shows_cached_ticker_freshness(tmp_path, monkeypatch
     monkeypatch.setenv("PATRICK_STORE_ROOT", str(tmp_path / "store"))
     _seed_store(tmp_path, "^GSPC", date_max="2026-09-04")
     client = TestClient(app)
-    resp = client.get("/universe")
+    resp = client.get("/fragments/universe-class", params={"classe": "Indices"})
     assert resp.status_code == 200
     assert "^GSPC" in resp.text
     assert "2026-09-04" in resp.text
@@ -100,8 +100,11 @@ def test_freshness_is_no_longer_a_separate_nav_entry_but_the_universe_is():
 def test_the_universe_page_carries_freshness_and_run_history_columns(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_STORE_ROOT", str(tmp_path / "store"))
     _seed_store(tmp_path, "^GSPC", date_max="2026-09-04")
-    resp = TestClient(app).get("/universe")
+    resp = TestClient(app).get("/fragments/universe-class", params={"classe": "Indices"})
     assert resp.status_code == 200
     for header in ("Périodicité", "Dernière donnée", "Fraîcheur", "Historique", "Dernier run"):
         assert header in resp.text, header
-    assert "Couverture du cache" in resp.text
+    page = TestClient(app).get("/universe").text
+    assert "Couverture du cache" in page and "^GSPC" not in page          # PE3 : une classe n'arrive qu'à son ouverture
+    assert 'data-lazy-open="/fragments/universe-class?classe=Indices"' in page and "data-lazy-url" not in page
+    assert TestClient(app).get("/fragments/universe-class?classe=inconnue").status_code == 404

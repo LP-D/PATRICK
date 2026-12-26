@@ -28,6 +28,7 @@
     <p class="adv-why">{{ t('adv_' ~ s.key ~ '_why', **s.facts) }}</p>
     <p class="hint adv-try">{{ t('adv_' ~ s.key ~ '_try', **s.facts) }}</p>
     {% if s.changes %}
+    <div class="table-scroll">
     <table class="data-table adv-changes" aria-label="{{ t('adv_' ~ s.key ~ '_title') }}">
         <thead><tr><th scope="col">{{ t('adv_changes') }}</th><th scope="col">{{ t('adv_before') }}</th><th scope="col">{{ t('adv_after') }}</th></tr></thead>
         <tbody>
@@ -36,6 +37,7 @@
         {% endfor %}
         </tbody>
     </table>
+    </div>
     {% endif %}
     {% if s.available and (s.changes or not s.manual) %}
     <p class="adv-actions"><a class="btn-secondary" href="/ml?run_id={{ d.run_id | urlencode }}&amp;suggest={{ s.key }}">{{ t('adv_prepare') }}</a></p>

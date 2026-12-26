@@ -21,6 +21,7 @@
 {% if c.no_signal %}<dt>{{ _t('pb_why') }}</dt><dd><span class="hint">{{ _t('why_' ~ c.no_signal) }}</span></dd>{% endif %}
 {% if s %}
 <dt>{{ _t('pb_direction') }}</dt><dd>{% if c.no_opinion %}{{ status_badge(_t('pb_no_opinion'), 'neutral') }} · {% endif %}{{ _t.tx(s[0]) }}{% if c.confidence is not none %} · {{ _t('pb_confidence') }} {{ '%.2f' | format(c.confidence) }}<br><span class="hint">{{ _t('pb_conf_help') }}</span>{% endif %}</dd>
+{% if c.p_up is defined and c.p_up is not none %}<dt>{{ _t('pb_pup_alpha' if '__alpha_' in (c.symbol or '') else 'pb_pup') }}</dt><dd>{{ (c.p_up | num(0, unit='%', scale=100)) if c.p_up_calibrated else (c.p_up | num(2)) }}<br><span class="hint">{{ _t('pb_pup_cal' if c.p_up_calibrated else 'pb_pup_raw') }}</span></dd>{% endif %}
 {# D13 : directions plausibles à 80 % (`conformal.live_set`) ; D12 : jour hors du domaine d'entraînement (`live/extrapolation.py`). #}
 {% if c.conformal %}<dt>{{ _t('pb_conformal') }}</dt><dd>{{ _t('pb_conformal_' ~ c.conformal) }}<br><span class="hint">{{ _t('pb_conformal_help') }}</span></dd>{% endif %}
 {% if c.extrapolation is not none and c.extrapolation > 0.99 %}<dt>{{ _t('pb_extrapolation') }}</dt><dd>{{ status_badge(_t('pb_extrapolation_on'), 'warning') }}<br><span class="hint">{{ _t('pb_extrapolation_help', p='%.1f' | format(100 * c.extrapolation)) }}</span></dd>{% endif %}
@@ -130,6 +131,13 @@
 {% endif %}
 {% endmacro %}
 
+{# VI4 : P(hausse) écrite, avec sa barre et le repère de 50 %. Calibrée : un pourcentage et une barre pleine. Non calibrée : un score sans « % » et une
+   barre hachurée, avec le mot « score » : la sortie brute d'un modèle n'est pas une probabilité. Donnée absente (ancien run) : rien. #}
+{% macro pred_pup(c, _t) %}{% if c.p_up is defined and c.p_up is not none %}
+{% set cal = c.p_up_calibrated %}{% set shown = (c.p_up | num(0, unit='%', scale=100)) if cal else (c.p_up | num(2)) %}
+<span class="pred-pup{% if not cal %} is-raw{% endif %}" title="{{ _t('pb_pup_cal' if cal else 'pb_pup_raw') }}"><span class="pred-bar" aria-hidden="true" style="--p: {{ '%.0f' | format(100 * c.p_up) }}%"></span><span class="visually-hidden">{{ _t('pb_pup_alpha' if '__alpha_' in (c.symbol or '') else 'pb_pup') }} </span>{% if not cal %}{{ _t('pb_pup_score') }} {% endif %}{{ shown }}</span>
+{% endif %}{% endmacro %}
+
 {# Une case = la prédiction seule ; son détail est dans le popover au survol (`pop_url` : chargé à la demande au lieu d'être embarqué). #}
 {% macro pred_cell(c, name, alpha, warn_thr, _t, symbol='', pop_url='') %}
 {% set s = c.signal %}
@@ -140,6 +148,7 @@
 {% elif s %}<span class="status-badge status-{{ s[2] }}"><span class="pred-arrows" aria-hidden="true">{{ s[1] }}</span> {{ _t.tx(s[0]) }}</span>{% else %}<span class="na"{% if c.no_signal %} title="{{ _t('why_' ~ c.no_signal) }}"{% endif %}>—</span>{% endif %}
 {% if s and not c.suspect and c.extrapolation is not none and c.extrapolation > 0.99 %}<span class="pred-extra" role="img" aria-label="{{ _t('pb_extrapolation_title') }}" title="{{ _t('pb_extrapolation_title') }}">⚠</span>{% endif %}
 {% if s and not c.suspect and not c.no_opinion and c.change and c.change.kind %}{% set moved = _t('pb_changed_title', d=c.change.date, m=_t.tx(c.change.before[0])) %}<span class="pred-extra pred-changed" role="img" aria-label="{{ moved }}" title="{{ moved }}">⇄</span>{% endif %}
+{% if s and not c.suspect %}{{ pred_pup(c, _t) }}{% endif %}
 {% if not pop_url %}<span class="pop-content">{{ pred_pop_body(c, name, alpha, warn_thr, _t) }}</span>{% endif %}
 </span>
 {% endmacro %}

@@ -1,14 +1,13 @@
 """Tout bloc repliable (`<details>`) s'affiche fermé au chargement : on l'ouvre en cliquant sur sa flèche.
 
-Seule exception, voulue : « Plus de filtres » de /runs, qui s'ouvre quand l'un de SES filtres est actif (sinon un filtre
-appliqué serait caché derrière une flèche fermée)."""
+Aucune exception : les filtres de /runs, seul bloc qui s'ouvrait d'office, disent ce qui est actif par des puces (VI1)."""
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "patrick" / "webapp" / "templates"
-ALLOWED = {("runs.html", "filter-more")}
+ALLOWED: set[tuple[str, str]] = set()
 
 
 def test_no_template_opens_a_details_block_by_default():

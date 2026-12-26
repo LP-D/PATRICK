@@ -5,7 +5,6 @@
 
 {% block session_context %}
 <div class="session-context">
-    <span><b>{{ t('rd_ctx_target') }}</b> <a href="/targets/{{ info.target | urlencode }}" title="{{ info.target }}">{{ info.target | iname }}</a>/{{ t('h_horizon_unit', h=info.horizon) }}</span>
     {% if info.snapshot_id %}<span><b>snapshot</b> {{ info.snapshot_id }}</span>{% endif %}
     {% if info.config_hash %}<span><b>config</b> {{ info.config_hash }}</span>{% endif %}
     {% if info.git_sha %}<span><b>git</b> {{ info.git_sha }}</span>{% endif %}

@@ -40,7 +40,7 @@ from patrick.tracking import (
 )
 from patrick.tracking import journal as journal_mod
 from patrick.validation import feasibility
-from patrick.webapp import cached_views, instant
+from patrick.webapp import cached_views, home_board, instant
 from patrick.webapp.i18n import core as i18n
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
@@ -560,7 +560,7 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/reel", response_class=HTMLResponse)
     async def live_board_page(request: Request):
         view = cached_views.LIVE_BOARD
-        if (frame := instant.frame(request, templates, context, "lb_title", "lb_subtitle", views=(view.name,), live=True)) is not None:
+        if (frame := instant.frame(request, templates, context, "lb_title", "lb_subtitle", views=(view.name,), live=True, marks="data-live-weeks")) is not None:
             return frame
         snap = await run_in_threadpool(view.get, None, None, False, cached_views.FIRST_BUILD_WAIT_S)     # lu dans le cache, jamais calculé ici
         info = {"snapshot_at": None if snap is None else snap.computed_at.astimezone().strftime("%Y-%m-%d %H:%M"),
@@ -568,7 +568,8 @@ def register(app: FastAPI, templates, context) -> None:
         if snap is None:
             waiting = "_view_preparing.html" if instant.wants_body(request) else "_preparing_page.html"
             return templates.TemplateResponse(request, waiting, {**context(request), **info, "auto_reload": True}, status_code=202)
-        return templates.TemplateResponse(request, "reel.html", {**context(request), **info, "board": snap.value})
+        return templates.TemplateResponse(request, "reel.html", {**context(request), **info, "board": snap.value,
+                                                                  "series": home_board.weekly_series(snap.value)})
 
     @app.get("/journal")
     def journal_page(request: Request):

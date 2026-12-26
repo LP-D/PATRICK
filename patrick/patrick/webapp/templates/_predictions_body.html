@@ -21,6 +21,10 @@
 {% endif %}
 
 {% for g in groups %}
+{# VI5 : un horizon sans aucun modèle dans cette section n'a pas de colonne ; il est nommé sous le tableau, jamais retiré en silence. #}
+{% set cols = namespace(shown=[], hidden=[]) %}
+{% for h in horizons %}{% set held = namespace(v=false) %}{% for a in g.assets %}{% if a.cells[h].no_signal != 'untrained' %}{% set held.v = true %}{% endif %}{% endfor %}
+{% if held.v %}{% set cols.shown = cols.shown + [h] %}{% else %}{% set cols.hidden = cols.hidden + [h] %}{% endif %}{% endfor %}
 <div class="group-block">
     <h2 class="group-title">{{ group_labels.get(g.group, g.group) }} <span class="hint">({{ t('pb_n_assets_paren', n=g.assets | length) }})</span></h2>
     <div class="table-scroll">
@@ -28,7 +32,7 @@
         <thead><tr>
             <th scope="col">{{ t('mv_col_asset') }}</th>
             {% if kind != 'alpha' %}<th scope="col" class="pred-trail" title="{{ t('pred_col_trail_tip') }}">{{ t('pred_col_trail') }}</th>{% endif %}
-            {% for h in horizons %}<th scope="col">{{ h | hlabel }}</th>{% endfor %}
+            {% for h in cols.shown %}<th scope="col">{{ h | hlabel }}</th>{% endfor %}
         </tr></thead>
         <tbody>
         {% for a in g.assets %}
@@ -36,7 +40,7 @@
             <td>{{ a.symbol | iclass }}{% if kind == 'alpha' %}<span title="{{ a.symbol }}">{{ a.symbol | iname }}</span>{% else %}<a href="/targets/{{ a.symbol }}" title="{{ a.symbol }}">{{ (a.symbol | iname_short) if a.symbol | iclass else (a.symbol | iname) }}</a>{% endif %}</td>
             {# VI15 : cours des dernières séances vus par les signaux, hors de la bulle de détail (donnée jamais repliée). #}
             {% if kind != 'alpha' %}{% set tr = a.trail %}<td class="pred-trail">{% if tr %}{{ spark(tr.prices, t('pred_trail', n=tr.prices | length, chg=(tr.prices[-1] / tr.prices[0] - 1) | num(1, unit='%', scale=100, signed=True))) }}{% else %}{{ spark(none) }}{% endif %}</td>{% endif %}
-            {% for h in horizons %}<td>{{ pred_cell(a.cells[h], a.symbol | iname, dm_significance_alpha, live_hit_rate_warning_threshold, t, a.symbol, '/fragments/pred-pop?kind=' ~ kind ~ '&symbol=' ~ (a.symbol | urlencode) ~ '&h=' ~ h ~ '&dm_alpha=' ~ dm_significance_alpha) }}</td>{% endfor %}
+            {% for h in cols.shown %}<td>{{ pred_cell(a.cells[h], a.symbol | iname, dm_significance_alpha, live_hit_rate_warning_threshold, t, a.symbol, '/fragments/pred-pop?kind=' ~ kind ~ '&symbol=' ~ (a.symbol | urlencode) ~ '&h=' ~ h ~ '&dm_alpha=' ~ dm_significance_alpha) }}</td>{% endfor %}
         </tr>
         {% endfor %}
         </tbody>
@@ -44,6 +48,6 @@
     </div>
     {% set n_pred = namespace(v=0) %}
     {% for a in g.assets %}{% for h in horizons %}{% if a.cells[h].direction %}{% set n_pred.v = n_pred.v + 1 %}{% endif %}{% endfor %}{% endfor %}
-    <p class="table-footer">{{ t('pb_foot', a=g.assets | length, p=n_pred.v) }}</p>
+    <p class="table-footer">{{ t('pb_foot', a=g.assets | length, p=n_pred.v) }}{% if cols.hidden %} · {{ t('pb_hidden_h', n=cols.hidden | length, l=cols.hidden | map('hlabel') | join(', ')) }}{% endif %}</p>
 </div>
 {% endfor %}

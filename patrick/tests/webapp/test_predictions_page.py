@@ -237,7 +237,7 @@ def test_predictions_page_shows_trained_assets_outside_the_default_list(tmp_path
 
     assert 'href="/targets/XLK"' in html and "Autres actifs" in html and "ZZZ.UNKNOWN" in html
     assert 'href="/targets/XLF"' not in html and "AAA__alpha_BBB" not in html
-    assert "Volatilité · VIX (S&amp;P 500)" in html                  # les actifs par défaut restent affichés, sous leur nom
+    assert "VIX (S&amp;P 500)" in html and "sans modèle, masqués : " in html   # les actifs par défaut restent, les horizons sans modèle sont nommés
 
 
 def test_a_prediction_cell_carries_the_reliability_hook_and_the_api_draws_it(tmp_path, monkeypatch):
