@@ -77,6 +77,7 @@ def _patch_explain(monkeypatch, explain_module, trial_id, raw):
                         lambda c, t, h: {"run_id": "r1", "trial_id": trial_id, "artifact_path": "x"})
     monkeypatch.setattr(explain_module.trackdb, "latest_prediction_for_trial",
                         lambda c, tid: {"ts": "2020-01-10", "y_pred": 1, "split": "test", "y_proba": 0.5})
+    monkeypatch.setattr(explain_module.model_files, "require_model", str)          # modèle factice : aucun fichier à trouver
     monkeypatch.setattr(explain_module.joblib, "load", lambda p: {
         "model": None, "scaler": None, "feature_pool": [], "feature_names": [], "target_col": "IDX_TEST"})
     monkeypatch.setattr(explain_module.trackdb, "get_run",

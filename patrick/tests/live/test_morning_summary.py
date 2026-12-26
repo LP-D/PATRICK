@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from patrick.cli import app as cli_app
 from patrick.live import morning
+from patrick.system import demo
 from patrick.tracking import db as trackdb
 
 NOW = dt.datetime(2026, 11, 26, 7, 0)  # noqa: DTZ001 -- heure locale, comme la page
@@ -67,8 +68,7 @@ def test_a_signal_whose_class_and_probability_disagree_is_not_ranked_as_convince
 
 def test_demo_builds_a_synthetic_database_in_its_own_folder(tmp_path, monkeypatch):
     started = {}
-    for name in ("PATRICK_DB_PATH", "PATRICK_LIVE_REFRESH", "PATRICK_NO_AUTO_WORKER", "PATRICK_DATA_ROOT", "PATRICK_CACHE_ROOT",
-                 "PATRICK_FEATURE_CACHE_ROOT", "PATRICK_SETTINGS_PATH", "PATRICK_INSTRUMENT_LOOKUP", "PATRICK_ADVICE_PREWARM"):
+    for name in demo.environment(tmp_path):
         monkeypatch.setenv(name, "avant")                  # la commande écrit ces variables : monkeypatch les rend après le test
     monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=lambda *a, **kw: started.update(kw)))
     result = CliRunner().invoke(cli_app, ["demo", "--folder", str(tmp_path / "demo"), "--port", "8799"])
