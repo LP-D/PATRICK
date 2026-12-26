@@ -1,20 +1,12 @@
-"""Tests d'écart de perte sur peu de blocs indépendants (lot 1 des idées quant du 26/12/2026 : VS5, VS6, VS7, VS16, VS22, VS23 ; ADR 0061).
+"""Écarts de perte et d'AUC jugés sur peu de blocs indépendants (idées VS6, VS16 et VS23 du 26/12/2026 ; ADR 0061).
 
-Le Diebold-Mariano du dépôt (`diebold_mariano.py`) se tait sous 15 blocs indépendants (n / h) et sa variance sous H0 le rend très prudent aux
-longs horizons. Ici, les outils mesurés à côté de lui ; aucun ne change une règle de décision.
+À l'horizon h, des lignes voisines partagent h - 1 séances : 260 lignes de holdout n'en valent qu'une dizaine à 20 jours. Les tests en place
+(`diebold_mariano.py`, `forecast_tests.delong_test`) se taisent sous 15 blocs `n / h` et sont très prudents juste au-dessus. Ici, l'asymptotique
+« fixed-b » de Kiefer et Vogelsang (2005), dans sa version à cosinus (Lazarus, Lewis, Stock et Watson 2018) : la variance de long terme est
+la moyenne de `B` projections au carré, et l'incertitude sur cette variance passe dans une loi de Student à `B` degrés de liberté.
 
-- `fixed_b_dm` (VS6) : asymptotique « fixed-b » (Kiefer et Vogelsang 2005) dans sa version à base de cosinus (Lazarus, Lewis, Stock et Watson
-  2018). La variance de long terme est la moyenne de `B` projections au carré ; son incertitude passe dans une loi de Student à `B` degrés
-  de liberté, au lieu d'être ignorée.
-- `wild_block_dm` (VS7) : bootstrap sauvage par blocs, signes tirés au hasard par bloc (exact quand les blocs sont indépendants et symétriques).
-- `equivalence_test` (VS16) : deux tests unilatéraux (TOST, Schuirmann 1987) : « équivalents à ± marge près », à distinguer de « pas de
-  différence prouvée ».
-- `automatic_block_length` (VS22) : longueur de bloc de Politis et White (2004, corrigée 2009), par `arch`.
-- `effective_sample_size` (VS23) : nombre de lignes indépendantes qui donneraient la même variance de la perte moyenne.
-"""
+Mesuré sous H0 (260 lignes, 5 % demandés) : 4,6 à 5,4 % de rejets de h = 1 à h = 30. Aucune fonction n'est branchée sur une décision."""
 from __future__ import annotations
-
-import itertools
 
 import numpy as np
 
@@ -64,29 +56,6 @@ def fixed_b_dm(loss_a, loss_b, h: int = 1) -> dict:
     return {**out, "stat": t, "p_value": float(2 * stats.t.sf(abs(t), b)), "p_better": float(stats.t.cdf(t, b)), "se": se, "df": b}
 
 
-def wild_block_dm(loss_a, loss_b, h: int = 1, n_boot: int = 1999, seed: int = 0) -> dict:
-    """DM par bootstrap sauvage : l'écart de perte est sommé par blocs de `2h` lignes (5 au moins) puis chaque bloc reçoit un signe au hasard,
-    ce que H0 autorise. Toutes les combinaisons de signes sont énumérées jusqu'à 12 blocs. `p_value` bilatérale, `p_better` unilatérale,
-    `min_p` : la plus petite p bilatérale atteignable (`2 / 2^blocs`)."""
-    d = _clean(np.asarray(loss_a, dtype=float) - np.asarray(loss_b, dtype=float))
-    n = len(d)
-    block = max(2 * int(h), 5)
-    k = n // block
-    out = {"p_value": _NAN, "p_better": _NAN, "mean": float(d.mean()) if n else _NAN, "blocks": k, "min_p": _NAN}
-    if k < 5:
-        return {**out, "untestable_reason": "too_few_blocks"}
-    sums = np.array([part.sum() for part in np.array_split(d, k)])
-    if k <= 12:
-        signs = np.array(list(itertools.product((1.0, -1.0), repeat=k)))
-        null, extra = signs @ sums, 0
-    else:
-        null, extra = np.random.default_rng(seed).choice((1.0, -1.0), size=(n_boot, k)) @ sums, 1
-    total, eps = sums.sum(), 1e-12 * np.abs(sums).sum()
-    m = len(null) + extra
-    return {**out, "p_value": float((extra + (np.abs(null) >= abs(total) - eps).sum()) / m),
-            "p_better": float((extra + (null <= total + eps).sum()) / m), "min_p": 2.0 / 2 ** k if k <= 12 else 1.0 / m}
-
-
 def equivalence_test(diff: float, se: float, margin: float, df: float | None = None, alpha: float = 0.05) -> dict:
     """TOST : H0 = |écart vrai| >= `margin`. `verdict` : `equivalent` (écart démontré sous la marge), `different` (écart démontré non nul),
     `different_but_small` (les deux), `undecided` (le holdout ne permet de conclure ni l'un ni l'autre). `ci` : intervalle à 1 - 2 alpha."""
@@ -133,16 +102,6 @@ def fixed_b_auc_gap(y_up, p_a, p_b, h: int = 1) -> dict:
     se = float(np.sqrt(var / n))
     t = diff / se
     return {**out, "diff": diff, "se": se, "p_value": float(2 * stats.t.sf(abs(t), k)), "p_better": float(stats.t.sf(t, k))}
-
-
-def automatic_block_length(d) -> float:
-    """Longueur moyenne de bloc du bootstrap stationnaire (Politis et White 2004, corrigée par Patton, Politis et White 2009) ; 1 au moins."""
-    from arch.bootstrap import optimal_block_length
-
-    x = _clean(d)
-    if len(x) < 20 or np.ptp(x) == 0:
-        return _NAN
-    return max(1.0, float(optimal_block_length(x)["stationary"].iloc[0]))
 
 
 def effective_sample_size(d, h: int = 1) -> dict:
