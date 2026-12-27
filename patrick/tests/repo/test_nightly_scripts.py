@@ -60,9 +60,9 @@ def test_the_night_runs_the_funds_first_then_backup_and_sync_then_the_other_pred
         "reseau", "mise a jour", "actualites", "resultats instantanes", "options du jour", "predictions utiles aux fonds et pilote automatique",
         "historique des cours", "sauvegarde",
         "verification de la sauvegarde", "signaux regroupes", "synchronisation", "autres predictions", "import des releves", "alertes", "resume du matin", "reentrainement automatique", "fin"]
-    assert "--funds-only" in lines[4] and "--skip-funds" in lines[10] and "verify-backup" in lines[7]
+    assert "--funds-only" in lines[5] and "--skip-funds" in lines[11] and "verify-backup" in lines[8]
     # 18/12/2026 : la passe du 14/12 a dure jusqu'au 18/12, Windows a refuse trois nuits ; elle s'arrete desormais a 21 h 30.
-    stop_at = dt.datetime.fromisoformat(lines[10].split("--stop-at ", 1)[1].split()[0])
+    stop_at = dt.datetime.fromisoformat(lines[11].split("--stop-at ", 1)[1].split()[0])
     assert stop_at.tzinfo is not None and (stop_at.hour, stop_at.minute) == (21, 30)
     assert dt.timedelta(hours=12) <= stop_at - dt.datetime.now().astimezone() <= dt.timedelta(hours=36)
-    assert "prune-prices --auto" in lines[5]
+    assert "prune-prices --auto" in lines[6]
