@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from patrick.analysis import hypotheses as H
 from patrick.tracking import db as trackdb
+from patrick.webapp import instant
 
 
 def _rows() -> list[dict]:
@@ -26,6 +27,8 @@ def _rows() -> list[dict]:
 def register(app: FastAPI, templates, context) -> None:
     @app.get("/hypotheses")
     async def hypotheses_page(request: Request):
+        if (frame := instant.frame(request, templates, context, "hyp_title", "hyp_subtitle")) is not None:
+            return frame
         rows = await run_in_threadpool(_rows)
         counts = {k: sum(r["verdict"] == k for r in rows) for k in ("confirmed", "refuted", "pending")}
         return templates.TemplateResponse(request, "hypotheses.html", {**context(request), "rows": rows, "counts": counts})

@@ -64,7 +64,6 @@ GROUPS: tuple[NavGroup, ...] = (
     NavGroup("suivi", "pilotage", "Suivi des modèles", "nav_grp_suivi"),
     NavGroup("signaux", "pilotage", "Signaux", "nav_grp_signaux"),
     NavGroup("recherche", "pilotage", "Recherche", "nav_grp_recherche"),
-    NavGroup("donnees", "pilotage", "Données", "nav_grp_donnees"),
     NavGroup("marches", "classes_actifs", "Marchés", "nav_grp_marches"),
 )
 
@@ -78,23 +77,22 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
                            "/runs/{run_id}/analyse", "/analyses/comparer")),
     NavEntry("models_registry", "Registre de modèles", "/modeles", "pilotage", 21, "nav_models_registry", group="suivi",
              child_routes=("/modeles/fiche",)),
-    NavEntry("guardrails", "Garde-fous", "/garde-fous", "pilotage", 22, "nav_guardrails", group="suivi"),
-    NavEntry("stat_health", "Santé statistique", "/sante-statistique", "pilotage", 23, "nav_stat_health", group="suivi"),
+    NavEntry("guardrails", "Garde-fous", "/garde-fous", "pilotage", 22, "nav_guardrails", group="suivi",
+             child_routes=("/sante-statistique",)),
     NavEntry("predictions", "Prédictions", "/predictions", "pilotage", 30, "nav_predictions", group="signaux"),
     NavEntry("drift", "Dérive", "/derive", "pilotage", 31, "nav_drift", group="signaux"),
     NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux"),
     NavEntry("live_board", "Résultat réel", "/reel", "pilotage", 33, "nav_live_board", group="signaux"),
-    NavEntry("analysis", "Séries & modèles", "/analysis", "pilotage", 40, "nav_analysis", group="recherche"),
-    NavEntry("variables", "Variables", "/variables", "pilotage", 41, "nav_variables", group="recherche"),
+    NavEntry("analysis", "Séries & modèles", "/analysis", "pilotage", 40, "nav_analysis", group="recherche",
+             child_routes=("/variables",)),
     NavEntry("exploration", "Exploration", "/exploration", "pilotage", 42, "nav_exploration", group="recherche"),
     NavEntry("econometrics", "Économétrie", "/econometrie", "pilotage", 43, "nav_econometrics", group="recherche"),
     NavEntry("news", "News", "/news", "pilotage", 44, "nav_news", group="recherche"),
     NavEntry("carnet", "Carnet", "/carnet", "pilotage", 45, "nav_carnet", group="recherche"),
     NavEntry("earnings", "Résultats", "/resultats", "pilotage", 46, "nav_earnings", group="recherche",
              child_routes=("/resultats/titre/{symbol}", "/resultats/evenement")),
-    NavEntry("donnees", "Données", "/donnees", "pilotage", 50, "nav_donnees", group="donnees",
-             child_routes=("/data-quality",)),
-    NavEntry("leak_audit", "Audit de fuite", "/audit-fuite", "pilotage", 51, "nav_leak_audit", group="donnees"),
+    NavEntry("donnees", "Données", "/donnees", "pilotage", 50, "nav_donnees",
+             child_routes=("/data-quality", "/audit-fuite")),
     # Écrans côte à côte : plusieurs pages de l'application affichées en même temps, dans des volets (dispositions de type Windows).
     NavEntry("split", "Côte à côte", "/split", "pilotage", 60, "nav_split"),
     # MODELES -- cadrer et lancer l'entrainement, une page par famille : machine learning (arbres, boosting),
@@ -142,10 +140,27 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
 # Pages d'USAGE de l'application (pas des classes d'analyse) : hors des 4 categories, elles ont leur propre
 # bouton en pied de barre laterale (engrenage) et figurent dans la palette de commandes.
 UTILITY_ENTRIES: tuple[NavEntry, ...] = (
-    NavEntry("vocabulary", "Vocabulaire", "/vocabulary", "utility", 5, "nav_vocabulary"),
     NavEntry("settings", "Réglages", "/reglages", "utility", 10, "nav_settings"),
-    NavEntry("diagnostics", "Diagnostics", "/diagnostics", "utility", 20, "nav_diagnostics"),
-    NavEntry("health", "Santé", "/sante", "utility", 15, "nav_health", child_routes=("/sante/rapport/{name}",)),
+    NavEntry("health", "Santé", "/sante", "utility", 15, "nav_health", child_routes=("/sante/rapport/{name}", "/diagnostics")),
+)
+
+
+@dataclass(frozen=True)
+class PageTab:
+    """Un onglet entre pages sœurs (ADR 0052) : même sujet, deux lectures. Chaque page garde son adresse."""
+    url: str
+    label: str
+    label_key: str
+
+
+# Pages sœurs réunies sous UNE entrée du menu (la première) ; les autres sont ses `child_routes` et restent dans la palette Ctrl K et dans
+# le choix des volets de /split. Avant, chacune avait sa ligne dans la barre latérale, le menu en blocs et la palette.
+PAGE_TABS: tuple[tuple[PageTab, ...], ...] = (
+    (PageTab("/garde-fous", "Garde-fous", "nav_guardrails"), PageTab("/sante-statistique", "Santé statistique", "nav_stat_health")),
+    (PageTab("/analysis", "Modèles finaux", "nav_tab_final_models"), PageTab("/variables", "Variables, run par run", "nav_tab_variables")),
+    (PageTab("/donnees", "Explorer", "nav_tab_data_explorer"), PageTab("/data-quality", "Qualité des données", "nav_data_quality"),
+     PageTab("/audit-fuite", "Audit de fuite", "nav_leak_audit")),
+    (PageTab("/sante", "Santé", "nav_health"), PageTab("/diagnostics", "Diagnostics", "nav_diagnostics")),
 )
 
 # Routes GET qui ne sont PAS des pages (JSON, fichiers, redirects).
@@ -162,6 +177,7 @@ NON_PAGE_ROUTES: frozenset[str] = frozenset({
     "/patrimoine-simulation",   # redirection permanente vers /fonds (ancienne page « Simulateur patrimoine »)
     "/equities",                # redirection permanente vers /equity (ancienne page « Actions individuelles »)
     "/data-freshness",          # redirection permanente vers /universe (page « Fraîcheur » fusionnée avec l'Univers)
+    "/vocabulary",              # redirection permanente vers /connaissances/dictionnaire (mêmes termes, mêmes ancres `#term-…`)
     "/analyses",                # redirection permanente vers /runs?vue=analyses (page « Analyses » fusionnée avec l'Historique)
 })
 
@@ -201,6 +217,24 @@ def is_active(entry: NavEntry, path: str) -> bool:
     return not any(other.url != entry.url and other.url.startswith(entry.url + "/")
                    and (path == other.url or path.startswith(other.url + "/"))
                    for other in NAV_ENTRIES + UTILITY_ENTRIES)
+
+
+def page_tabs(path: str) -> list[dict]:
+    """Les onglets de la page `path` (vide si elle n'a pas de page sœur)."""
+    group = next((g for g in PAGE_TABS if any(tab.url == path for tab in g)), ())
+    return [{"url": tab.url, "label": tab.label, "label_key": tab.label_key, "active": tab.url == path} for tab in group]
+
+
+def tab_pages() -> list[dict]:
+    """Pages atteintes par un onglet seulement, à la forme des entrées de `nav_sections` : la palette et /split les proposent encore."""
+    listed = {e.url for e in (*NAV_ENTRIES, *UTILITY_ENTRIES)}
+    return [{"slug": tab.url.strip("/"), "url": tab.url, "label": tab.label, "label_key": tab.label_key, "active": False}
+            for group in PAGE_TABS for tab in group if tab.url not in listed]
+
+
+def page_urls() -> list[str]:
+    """Toutes les pages sans paramètre : entrées, pages d'usage et onglets (contrôles de qualité page par page)."""
+    return sorted({e.url for e in (*NAV_ENTRIES, *UTILITY_ENTRIES)} | {tab.url for group in PAGE_TABS for tab in group})
 
 
 def utility_links(path: str) -> list[dict]:

@@ -17,6 +17,8 @@ from patrick.analysis import risk_measures as rm
 
 WINDOW = 250                    # rendements standardisés qui servent au quantile de chaque jour
 GARCH_TRAIN, GARCH_REFIT = 500, 60
+LONG_WINDOW = 1000              # fenêtre de la VaR filtrée par le GARCH : meilleur score que 250 jours (docs/research/quant-6-risque-2026-12-26.md)
+LONG_TESTED = 250               # jours à juger pour prendre la fenêtre longue : en dessous, la VaR à 99 % ne serait plus jugeable
 MAX_TESTED = 1000
 MIN_TESTED = 100
 LEVELS = (0.95, 0.99)
@@ -62,11 +64,13 @@ def es_test(returns, var, es, simulated, level: float) -> dict:
 def var_models(port: pd.Series, levels=LEVELS, n_sim: int = 500, seed: int = 0) -> dict:
     """Trois VaR à un jour jugées sur les mêmes jours, au plus `MAX_TESTED`.
 
-    Sans assez d'historique pour le GARCH, la comparaison se fait sans lui (`garch` : False) plutôt que sur moins de jours."""
+    La VaR filtrée par le GARCH lit `LONG_WINDOW` jours dès que l'historique laisse `LONG_TESTED` jours à juger (1 750 en tout), sinon `WINDOW`
+    comme les deux autres ; `window` de chaque ligne le dit. Sans assez d'historique pour le GARCH, la comparaison se fait sans lui
+    (`garch` : False) plutôt que sur moins de jours."""
     from patrick.econometrics.forecast_eval import christoffersen
     from patrick.validation.diebold_mariano import diebold_mariano
 
-    s = port.iloc[-(GARCH_TRAIN + WINDOW + MAX_TESTED):]
+    s = port.iloc[-(GARCH_TRAIN + LONG_WINDOW + MAX_TESTED):]
     r, n = s.to_numpy(dtype=float), len(s)
     out: dict = {"available": False, "n": 0, "needed": WINDOW + 30 + MIN_TESTED, "window": WINDOW, "garch": False, "levels": []}
     if n < out["needed"]:
@@ -75,10 +79,11 @@ def var_models(port: pd.Series, levels=LEVELS, n_sim: int = 500, seed: int = 0) 
     sigma = {"hist": np.ones(n + 1), "ewma": rm.ewma_vol(r)}
     if n >= GARCH_TRAIN + WINDOW + MIN_TESTED and (g := garch_vol(s)) is not None:
         sigma["garch"], out["garch"] = g, True
-    fc = {lvl: {k: rm.filtered_var(r, v, lvl, WINDOW) for k, v in sigma.items()} for lvl in levels}
+    span = {k: LONG_WINDOW if k == "garch" and n >= GARCH_TRAIN + LONG_WINDOW + LONG_TESTED else WINDOW for k in sigma}
+    fc = {lvl: {k: rm.filtered_var(r, v, lvl, span[k]) for k, v in sigma.items()} for lvl in levels}
     days = np.flatnonzero(np.all([np.isfinite(f["var"][:n]) for f in fc[levels[0]].values()], axis=0))[-MAX_TESTED:]
     out.update({"available": True, "n": len(days), "start": str(s.index[days[0]].date()), "end": str(s.index[days[-1]].date())})
-    pick = days - WINDOW + np.random.default_rng(seed).integers(0, WINDOW, (n_sim, len(days)))                 # tirage dans la fenêtre de chaque jour
+    pick = {k: days - size + np.random.default_rng(seed).integers(0, size, (n_sim, len(days))) for k, size in span.items()}     # tirage dans la fenêtre de chaque jour
     for lvl in levels:
         p, rows = 1.0 - lvl, []
         base = pinball(r[days], fc[lvl]["hist"]["var"][days], lvl)
@@ -86,14 +91,14 @@ def var_models(port: pd.Series, levels=LEVELS, n_sim: int = 500, seed: int = 0) 
             var, es = fc[lvl][name]["var"], fc[lvl][name]["es"]
             hits = r[days] < -var[days]
             test = christoffersen(hits, p)
-            row = {"model": name, "var_next": float(var[n]), "es_next": float(es[n]), "breaches": int(hits.sum()), "p_kupiec": test["unconditional"]["pvalue"],
+            row = {"model": name, "window": span[name], "var_next": float(var[n]), "es_next": float(es[n]), "breaches": int(hits.sum()), "p_kupiec": test["unconditional"]["pvalue"],
                    "p_joint": test["conditional"]["pvalue"] if hits.sum() >= 2 else None, "loss": float(pinball(r[days], var[days], lvl).mean()), "dm_p": None, "gain": None, "es_test": None}
             if name != "hist":
                 loss = pinball(r[days], var[days], lvl)
                 dm = diebold_mariano(loss, base, h=1)["p_value"]
                 row["dm_p"], row["gain"] = (None if math.isnan(dm) else dm), float(1.0 - loss.mean() / base.mean())
             if (es[days] > 0).all() and len(days) * p >= 2.5:
-                row["es_test"] = es_test(r[days], var[days], es[days], (r / sig[:n])[pick] * sig[days], lvl)
+                row["es_test"] = es_test(r[days], var[days], es[days], (r / sig[:n])[pick[name]] * sig[days], lvl)
             rows.append(row)
         out["levels"].append({"level": lvl, "expected": len(days) * p, "measurable": len(days) * p >= 2.5, "rows": rows})
     return out
