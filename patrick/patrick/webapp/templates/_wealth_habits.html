@@ -1,0 +1,28 @@
+{# Habitudes d'investissement (`/fragments/wealth-habits`, `wealth/behaviour.py`), chargées par lazy.js : un constat, jamais un conseil. #}
+{% from "_components.html" import metric, data_table %}
+{% if habits %}
+{% set d = habits.disposition %}{% set a = habits.aftermath %}
+{% macro days(v) %}{{ t('hab_days', n=(v | round | int)) if v is not none else '—' }}{% endmacro %}
+{% macro share(v) %}{{ v | pct(0) if v is not none else '—' }}{% endmacro %}
+<section class="card">
+  <h2>{{ t('hab_h') }}</h2>
+  <p class="hint">{{ t('hab_hint') }}</p>
+  <div class="metric-grid">
+    {{ metric(t('hab_gap'), (d.gap | pct(0, true)) if d.gap is not none else '—',
+              t('hab_gap_ci', lo=(d.ci95[0] | pct(0, true)), hi=(d.ci95[1] | pct(0, true)), n=d.n_days) if d.ci95 else t('hab_gap_few', n=d.n_days, m=habits.min_sales)) }}
+    {{ metric(t('hab_gains'), share(d.gains_share), t('hab_gains_rel')) }}
+    {{ metric(t('hab_losses'), share(d.losses_share), t('hab_losses_rel')) }}
+    {{ metric(t('hab_hold_w'), days(habits.holding.winners), t('hab_hold_rel')) }}
+    {{ metric(t('hab_hold_l'), days(habits.holding.losers), t('hab_hold_rel')) }}
+    {{ metric(t('hab_turn'), share(habits.turnover), t('hab_turn_rel') ~ ', ' ~ t('hab_since', d=habits.since)) }}
+    {{ metric(t('hab_fees'), (habits.fees_rate | pct(2)) if habits.fees_rate is not none else '—', t('hab_fees_rel', f=(habits.fees | eur))) }}
+  </div>
+  <h3>{{ t('hab_after_h') }}</h3>
+  {% set rows = [] %}
+  {% for key in ('winners', 'losers', 'sold', 'bought') if a[key].n %}
+  {% set _ = rows.append([t('hab_after_' ~ key), a[key].n, a[key].mean | pct(1, true)]) %}
+  {% endfor %}
+  {{ data_table([t('hab_after_col'), t('hab_after_n'), t('hab_after_mean')], rows, t('hab_after_none'), num_cols=[1, 2], footer=t('hab_after_foot'), title=t('hab_after_h')) }}
+  {% if a.ci95 %}<p class="hint" data-keep>{{ t('hab_after_gap', g=(a.gap | pct(1, true)), lo=(a.ci95[0] | pct(1, true)), hi=(a.ci95[1] | pct(1, true))) }}</p>{% endif %}
+</section>
+{% endif %}

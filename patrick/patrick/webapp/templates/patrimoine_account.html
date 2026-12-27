@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric, data_table, empty_state, status_badge, crumb, glossary_terms %}
+{% from "_components.html" import metric, data_table, empty_state, lazy_block, status_badge, crumb, glossary_terms %}
 {% from "_wealth_trade.html" import trade_buttons, trade_dialog %}
 {% set a = detail.account %}
 {% set perf = detail.performance %}
@@ -160,6 +160,7 @@
 
 {% set one_account = true %}
 {% include "_wealth_insights.html" %}
+{% if detail.movements %}{{ lazy_block('/fragments/wealth-habits?account=' ~ a.account_id, 3) }}{% endif %}
 </div>
 
 <section class="card">

@@ -37,6 +37,7 @@ from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
 from patrick.tracking import db as trackdb
 from patrick.wealth import (
+    behaviour,
     corporate,
     entry,
     importer,
@@ -209,6 +210,19 @@ def register(app: FastAPI, templates, context) -> None:
             "movement_kinds": ledger.MOVEMENT_KINDS, "strategies": strategies, "vs": vs, "vs_fund": vs_fund,
             "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),
             "symbol_groups": symbol_groups(_held_symbols([*detail["movements"], *({"symbol": a["new_symbol"]} for a in detail["actions"])])), **context(request)})
+
+    @app.get("/fragments/wealth-habits")
+    def wealth_habits_fragment(request: Request, account: str | None = None):
+        """Habitudes d'investissement d'un compte, ou de tous les comptes réels ensemble (`wealth/behaviour.py`). Cours déjà sur le disque."""
+        conn = trackdb.connect()
+        try:
+            chosen = [ledger.get_account(conn, account)] if account else [a for a in ledger.list_accounts(conn) if a["mode"] == "real"]
+            if chosen == [None]:
+                raise HTTPException(status_code=404, detail="Compte introuvable")
+            parts = [(a, ledger.list_movements(conn, a["account_id"])) for a in chosen]
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_wealth_habits.html", {"habits": behaviour.habits(parts, _page_prices(False)), **context(request)})
 
     @app.get("/mouvements")
     def movements_page(request: Request):
