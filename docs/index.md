@@ -54,6 +54,7 @@ Chaque document vaut à sa date.
 | [rapport-rl-2026-12-25](modelisation/rapport-rl-2026-12-25.md) | Le RL : fonctionnement, résultats sur 597 runs, améliorations, usage dans les fonds |
 | Recherche | [études d'événements](research/README.md), [Apple](research/event-study-apple-keynotes.md), [Netflix](research/event-study-netflix-earnings.md), [campagne alpha : protocole](research/alpha-campagne-valeurs-moyennes-2026-10.md) et [résultats](research/alpha-campagne-valeurs-moyennes-resultats-2026-10-07.md), [fuite du F1 parfait](research/fuite-f1-parfait-2026-10-09.md), [dérive après annonce et absorption](research/derive-et-absorption-2026-12-23.md), [récompense et scénarios en RL](research/rl-recompense-scenarios-2026-12-23.md) |
 | Recherche : lot quant 3 | [nouvelles variables](research/quant-3-variables-2026-12-26.md) |
+| Recherche : lot quant 7 | [allocation, épargne et taux](research/quant-7-allocation-2026-12-26.md) |
 | Audits | [vitesse des variables](audits/audit-vitesse-2026-09-25.md), [base](audits/audit-base-2026-10-23.md), [fonds](audits/etat-des-fonds-2026-11-27.md), [univers des cibles](audits/univers-des-cibles-2026-12-04.md), [tickers](audits/verification-tickers.md) |
 | Performance | [référence mesurée](../patrick/benchmarks/benchmark_reference.md) |
 | Notebook VIX | [recherche d'origine](../notebooks/README.md) |
