@@ -5,7 +5,7 @@
 {% set cls = chips[regime.label] %}
 <p class="fund-regime-line">
   {{ t('regime_title') }} : <span class="exp-chip {{ cls }}">{{ t('regime_' ~ (regime.label | lower)) }}</span>
-  <span class="pk-mono">{{ t('regime_detail', vix=('%.1f' | format(regime.vix) | replace('.', ',')), pct=('%.0f' | format(regime.vix_pct)), ret=(regime.ret20 | pct(1)), vol=(regime.vol20 | pct(0)), n=regime.days_in_regime) }}</span>
+  <span class="pk-mono">{{ t('regime_detail', vix=(regime.vix | num(1)), pct=(regime.vix_pct | num(0)), ret=(regime.ret20 | pct(1)), vol=(regime.vol20 | pct(0)), n=regime.days_in_regime) }}</span>
   {% if regime.triggers %}{% set names = [] %}{% for k in regime.triggers %}{% set _ = names.append(t('regime_tr_' ~ k)) %}{% endfor %}
   <span class="hint">{{ t('regime_triggers', what=(names | join(', '))) }}</span>{% endif %}
   <span class="hint">{{ t('regime_hint', day=regime.day) }}</span>
