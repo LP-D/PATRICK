@@ -114,6 +114,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
     NavEntry("rates", "Taux & crédit", "/rates", "classes_actifs", 28, "nav_rates", group="marches"),
     NavEntry("commodities", "Matières premières", "/commodities", "classes_actifs", 30, "nav_commodities", group="marches"),
     NavEntry("etfs", "ETF", "/etfs", "classes_actifs", 32, "nav_etfs", group="marches"),
+    NavEntry("volatility", "Volatilité", "/volatilite", "classes_actifs", 34, "nav_volatility", group="marches"),
     NavEntry("macro", "Macro (FRED)", "/macro", "classes_actifs", 40, "nav_macro", group="marches"),
     # SIMULATION -- ouvrir des positions fictives (ticket d'ordres) puis suivre les strategies du fonds.
     NavEntry("simulate", "Simulation", "/simulate", "simulation", 10, "nav_simulate"),

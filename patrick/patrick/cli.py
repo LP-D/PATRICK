@@ -1925,6 +1925,17 @@ def data_status_cmd() -> None:
                    f"{progress.get('total_bytes', 0) / 1e9:.1f} Go. Relance `patrick data move` pour la reprendre.")
 
 
+@data_app.command(name="options-snapshot")
+def data_options_snapshot_cmd(symbols: str = typer.Option("", "--symbols", help="Symboles séparés par des virgules ; défaut : 15 titres très échangés")) -> None:
+    """Archive la chaîne d'options du jour (Yahoo) : aucun fournisseur gratuit n'en donne le passé. Une séance déjà archivée n'est pas refaite."""
+    from patrick.data import option_chains
+
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] or option_chains.DEFAULT_SYMBOLS
+    done = option_chains.snapshot(names)
+    typer.echo(f"Options : {len(done['saved'])} titre(s) archivé(s), {len(done['kept'])} déjà fait(s), {len(done['missing'])} sans chaîne"
+               f"{' : ' + ', '.join(done['missing']) if done['missing'] else ''}. Dossier : {option_chains.folder()}")
+
+
 @data_app.command(name="init")
 def data_init_cmd(folder: str = typer.Argument(..., help="Racine de données à créer, par exemple \"D:\\PATRICK DATA\"")) -> None:
     """Crée la racine de données et ses sous-dossiers (ne déplace rien et ne change aucun réglage)."""

@@ -47,6 +47,9 @@ contrats **continus** raccordés sans ajustement documenté (sauts de roll), et 
 (remplacé par `LBR=F`, cf. vérification des tickers). Sans courbe : ni carry (roll yield), ni basis momentum,
 ni open interest (familles Guida marquées absentes dans `features/guida.py`).
 
+**Fait pour le VIX seulement (27/12/2026)** : le CBOE publie un fichier par échéance depuis 2013 (`data/sources/vix_futures.py`, page
+`/volatilite`). Rien d'équivalent et de gratuit pour les matières premières.
+
 **Prérequis** : une source de contrats individuels (échéances, OI) et une règle de roll explicite
 (back-adjusted ou ratio-adjusted), testée contre les sauts de roll. **Critère d'entrée** : la série continue
 reconstruite reproduit la performance d'un roll réel à ±10 pb/an.
