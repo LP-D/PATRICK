@@ -36,8 +36,8 @@ allers-retours, l'exposition moyenne tombe entre 6 et 40 % : le fonds ne fait pr
 
 `risk_parity.erc_weights` (A30) ne convergeait pas quand des actifs sont corrélés négativement. Sur les 28 indices, 100 % du poids allait à
 `^VIX` ; sur les 70 actions françaises, 26 % à un seul titre. Le rejeu donnait un repli de 40 % sur les indices. Le solveur est remplacé
-(Newton amorti) et chaque cible porte maintenant la même part de risque. Aucun fonds de la base n'utilise la parité de risque : aucun résultat ne
-change. Avec le solveur corrigé, la parité ordinaire fait mieux que la volatilité inverse, de façon concluante, sur 4 fonds sur 9 (PEA, indices,
+(Newton amorti) et chaque cible porte maintenant la même part de risque. Aucun fonds de la base n'utilise la parité de risque : aucun résultat de
+fonds ne change. `patrick simulate-portfolio --allocation erc` utilise le même solveur : ses poids changent quand des cibles sont corrélées négativement. Avec le solveur corrigé, la parité ordinaire fait mieux que la volatilité inverse, de façon concluante, sur 4 fonds sur 9 (PEA, indices,
 devises, futures).
 
 ## OP8 : écartée par la mesure
