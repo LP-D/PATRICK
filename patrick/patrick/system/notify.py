@@ -6,6 +6,7 @@ pendant la nuit, des fonds sont à l'arrêt sur leur seuil de perte (`max_drawdo
 Envoi par une notification « toast » Windows lancée via PowerShell (API Windows.UI.Notifications, sans module à installer), sous l'identifiant
 d'application de PowerShell (un identifiant inventé n'afficherait rien sans raccourci du menu Démarrer). Ailleurs que sous Windows, ou si
 l'envoi échoue, rien ne se passe : une notification ne fait jamais échouer la nuit. Désactivable : préférence `notify_night` (Réglages).
+Sur le téléphone (`phone`, préférence `notify_phone`, éteinte par défaut), seule l'invitation à ouvrir l'application est envoyée.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import subprocess
 
 logger = logging.getLogger(__name__)
 
+NTFY_URL = "https://ntfy.sh/"
 POWERSHELL_AUMID = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"
 
 
@@ -43,6 +45,22 @@ def toast(title: str, body: str) -> bool:
         logger.info("notification non affichée : %s: %s", type(exc).__name__, exc)
         return False
     return done.returncode == 0
+
+
+def phone(title: str, body: str) -> bool:
+    """Envoie une notification au téléphone par ntfy.sh, si elle est activée dans les Réglages. Ce service est public : `title` et `body` ne
+    portent ni nom de fonds, ni position, ni montant. False si elle est éteinte ou en cas d'échec (jamais d'exception)."""
+    from patrick.desktop import prefs
+
+    topic = prefs.phone_topic()
+    if topic is None:
+        return False
+    import requests
+    try:
+        return requests.post(NTFY_URL, json={"topic": topic, "title": title, "message": body}, timeout=10).ok
+    except requests.RequestException as exc:
+        logger.info("notification téléphone non envoyée : %s", type(exc).__name__)
+        return False
 
 
 def night_summary(conn: sqlite3.Connection, night: dict) -> list[str]:

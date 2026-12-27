@@ -98,7 +98,7 @@ def _models(holdings: dict, prices) -> dict:
 
 def _factors(holdings: dict, prices) -> dict:
     _, w, series = pr.common_returns(holdings, prices)
-    return jsonable(risk_factors.factor_shocks(series, w, {symbol: prices(symbol) for _, symbol, _, _ in risk_factors.FACTORS} if series else {}))
+    return jsonable(risk_factors.factor_shocks(series, w, {symbol: prices(symbol) for symbol in risk_factors.SYMBOLS} if series else {}))
 
 
 def _recent_bars(symbol: str):

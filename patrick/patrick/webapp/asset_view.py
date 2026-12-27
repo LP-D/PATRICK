@@ -58,6 +58,26 @@ def freshness(symbol: str, source: str, as_of=None, store=None) -> dict | None:
     return {"date_max": res.date_max, "late": int(res.business_days_late), "periodicity": res.periodicity, "level": level}
 
 
+def my_position(conn: sqlite3.Connection, symbol: str, prices, today: date) -> dict:
+    """Ce que les comptes réels détiennent de `symbol` (un compte par ligne) et la prochaine annonce de résultats connue. Lecture seule ;
+    les cours ne sont demandés que pour les comptes qui détiennent l'actif."""
+    from patrick.earnings import consensus, store
+    from patrick.wealth import ledger, performance
+
+    rows = []
+    for account in ledger.list_accounts(conn):
+        if account["mode"] != "real":
+            continue
+        movements = ledger.list_movements(conn, account["account_id"])
+        if symbol not in ledger.replay(movements, account=account).positions:
+            continue
+        table = performance.holdings_table(movements, prices, account=account)
+        rows += [{**r, "account_id": account["account_id"], "account": account["name"]} for r in table["rows"] if r["symbol"] == symbol]
+    store.ensure_schema(conn)
+    event = consensus.next_event(conn, symbol, today)
+    return {"rows": rows, "next_results": event and {"date": event["ann_date"], "days": (date.fromisoformat(event["ann_date"]) - today).days}}
+
+
 def fund_usage(conn: sqlite3.Connection, symbol: str) -> list[dict]:
     """Stratégies du fonds qui ont passé au moins un ordre sur `symbol` : `{strategy_id, name, wrapper, n_orders, last_order, kinds}`."""
     rows = conn.execute(

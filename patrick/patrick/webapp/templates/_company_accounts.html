@@ -2,7 +2,7 @@
 {% from "_components.html" import metric, data_table, empty_state %}
 {% macro share(v) %}{{ v | pct(1) if v is not none else '—' }}{% endmacro %}
 {% if not now %}
-{{ empty_state(t('acc_none')) }}
+{{ empty_state(t('acc_none'), t('acc_none_why')) }}
 {% else %}
 <p class="hint" data-keep>{{ t('acc_hint') }} {{ t('acc_end', d=now.end) | capitalize }}.</p>
 <div class="metric-grid">

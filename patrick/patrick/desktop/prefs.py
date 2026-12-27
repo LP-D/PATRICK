@@ -5,6 +5,8 @@ type et une validation ; `update()` refuse en bloc une valeur invalide (rien n'e
 """
 from __future__ import annotations
 
+import secrets
+
 from patrick.core import settings
 
 KEY_SETUP_DONE = "setup_done"          # l'assistant de premier démarrage a été traité (dossier choisi ou « aucun »)
@@ -13,6 +15,8 @@ KEY_SYNC_ON_START = "sync_on_start"    # fusionner le partage avant d'ouvrir PAT
 KEY_SYNC_ON_CLOSE = "sync_on_close"    # publier ce PC à la fermeture
 KEY_APP_WINDOW = "app_window"          # fenêtre dédiée (Chrome/Edge « mode app ») plutôt que le navigateur par défaut
 KEY_NOTIFY_NIGHT = "notify_night"      # notification Windows en fin de nuit quand il y a quelque chose à signaler (A15)
+KEY_NOTIFY_PHONE = "notify_phone"      # même occasion, sur le téléphone par ntfy.sh ; éteint par défaut, le message ne dit rien du contenu
+KEY_PHONE_TOPIC = "phone_topic"        # canal tiré au hasard : qui le connaît lit les messages, il sert donc de mot de passe
 KEY_PORT = "port"                      # port local du serveur
 
 DEFAULT_PORT = 8000
@@ -24,9 +28,10 @@ DEFAULTS: dict[str, bool | int] = {
     KEY_SYNC_ON_CLOSE: True,
     KEY_APP_WINDOW: True,
     KEY_NOTIFY_NIGHT: True,
+    KEY_NOTIFY_PHONE: False,
     KEY_PORT: DEFAULT_PORT,
 }
-BOOL_KEYS = (KEY_AUTO_UPDATE, KEY_SYNC_ON_START, KEY_SYNC_ON_CLOSE, KEY_APP_WINDOW, KEY_NOTIFY_NIGHT)
+BOOL_KEYS = (KEY_AUTO_UPDATE, KEY_SYNC_ON_START, KEY_SYNC_ON_CLOSE, KEY_APP_WINDOW, KEY_NOTIFY_NIGHT, KEY_NOTIFY_PHONE)
 
 
 class PrefError(ValueError):
@@ -61,6 +66,17 @@ def get_port() -> int:
         return DEFAULT_PORT
 
 
+def phone_topic() -> str | None:
+    """Canal ntfy de ce PC, tiré à la première lecture après l'activation. None tant que la notification téléphone est éteinte."""
+    if not get_bool(KEY_NOTIFY_PHONE):
+        return None
+    topic = settings.load().get(KEY_PHONE_TOPIC)
+    if not isinstance(topic, str) or not topic:
+        topic = secrets.token_hex(12)
+        settings.save({KEY_PHONE_TOPIC: topic})
+    return topic
+
+
 def setup_done() -> bool:
     return settings.load().get(KEY_SETUP_DONE) is True
 
@@ -69,12 +85,12 @@ def mark_setup_done() -> None:
     settings.save({KEY_SETUP_DONE: True})
 
 
-def all_prefs() -> dict[str, bool | int]:
+def all_prefs() -> dict[str, bool | int | str | None]:
     """Les préférences effectives (valeurs enregistrées, sinon défauts)."""
-    return {**{k: get_bool(k) for k in BOOL_KEYS}, KEY_PORT: get_port()}
+    return {**{k: get_bool(k) for k in BOOL_KEYS}, KEY_PORT: get_port(), KEY_PHONE_TOPIC: phone_topic()}
 
 
-def update(changes: dict) -> dict[str, bool | int]:
+def update(changes: dict) -> dict[str, bool | int | str | None]:
     """Valide puis enregistre `changes` (clés inconnues refusées). Renvoie les préférences effectives."""
     clean: dict[str, bool | int] = {}
     for key, value in changes.items():

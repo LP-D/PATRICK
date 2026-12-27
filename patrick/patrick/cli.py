@@ -903,6 +903,8 @@ def notify_night_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Affi
     typer.echo("[NOTIFY] " + " ".join(lines))
     if not dry_run and prefs.get_bool(prefs.KEY_NOTIFY_NIGHT):
         notify.toast("PATRICK : nuit à regarder", " ".join(lines))
+    if not dry_run:
+        notify.phone("Nuit à regarder", f"Points à voir : {len(lines)}. Le détail est dans l'application.")
 
 
 @app.command(name="explain-night")
