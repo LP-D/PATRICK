@@ -7,6 +7,7 @@ import yaml
 from patrick.config.schema import RunConfig
 from patrick.research import alpha_campaign as ac
 from patrick.tracking import db as trackdb
+from patrick.tracking import study_filter
 
 TEMPLATE = {
     "name": "mc_pa_alpha",
@@ -40,6 +41,25 @@ def test_write_configs_writes_one_yaml_per_symbol(tmp_path):
 
 
 # --------------------------------------------------------------------------- critère de découverte
+
+@pytest.fixture(autouse=True)
+def excluded(monkeypatch):
+    """Les runs de ce fichier n'ont ni vraie configuration ni table : le filtre d'alignement garde tout, sauf ce que le test ajoute ici."""
+    runs: dict[str, str] = {}
+    monkeypatch.setattr(study_filter, "select_runs", lambda conn, ids: study_filter.StudyRuns(
+        kept={r for r in ids if r not in runs}, suspect={r: runs[r] for r in ids if r in runs}))
+    return runs
+
+
+def test_a_symbol_with_a_run_excluded_by_the_alignment_filter_is_no_discovery(conn, excluded):
+    good, leaky = _result(conn, "A.PA", -4.0, 0.0001), _result(conn, "B.PA", -4.0, 0.0001)
+    excluded["r_BPA_5"] = "colonne hors univers"
+    report = _evaluate(conn, {good: 1.0, leaky: 1.0})
+    rows = {r["symbol"]: r for r in report["rows"]}
+    assert rows["A.PA"]["discovery"] and not rows["B.PA"]["discovery"]
+    assert rows["B.PA"]["status"] == "alignement douteux" and rows["B.PA"]["p_campaign"] == 1.0 and report["m"] == len(SYMBOLS)
+    text = ac.render_markdown(report)
+    assert "1 suspect(s) écarté(s)" in text and "colonne hors univers" in text
 
 def _result(conn, symbol, dm_stat, p_value, *, horizon=5, bench="^STOXX50E"):
     label = f"{symbol}__alpha_{bench}"

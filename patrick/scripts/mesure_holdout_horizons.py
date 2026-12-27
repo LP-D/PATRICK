@@ -11,6 +11,8 @@ LECTURE SEULE (`mode=ro`) : sans risque pendant qu'un worker tourne. Quelques mi
    consécutives qui n'ont qu'une direction, et accord entre la dernière étiquette du dernier pli et celles du holdout.
 3. À l'horizon long : issues des duels, champions, règles de fonds et p-values de Diebold-Mariano.
 4. Par horizon : duels jugés sur l'AUC, selon que le holdout du challenger est sous le seuil ou non.
+   Les sections 1 et 2 ne lisent que les runs gardés par le filtre d'alignement (`tracking/study_filter.py`), affiché en tête ; 3 et 4 comptent
+   ce que l'application a décidé, tous runs compris.
 5. Simulation : écart d'AUC entre deux modèles de même talent sur 10, 15 et 30 lignes indépendantes.
 """
 from __future__ import annotations
@@ -23,6 +25,7 @@ import sys
 from pathlib import Path
 
 from patrick.core import paths
+from patrick.tracking import study_filter
 from patrick.validation.forecast_tests import MIN_BLOCKS
 
 UP = (2, 3)                       # classes de hausse (UP_FAIBLE, UP_FORT)
@@ -49,11 +52,13 @@ def _counts(conn: sqlite3.Connection, trial_id: int) -> dict[str, list[tuple[int
     return out
 
 
-def by_horizon(conn: sqlite3.Connection) -> None:
-    runs = conn.execute("SELECT r.horizon, t.trial_id FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1 "
+def by_horizon(conn: sqlite3.Connection, kept: set[str]) -> None:
+    runs = conn.execute("SELECT r.horizon, t.trial_id, r.run_id FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1 "
                         "WHERE r.status = 'done'").fetchall()
     rows: dict[int, list[dict]] = collections.defaultdict(list)
-    for horizon, trial_id in runs:
+    for horizon, trial_id, run_id in runs:
+        if run_id not in kept:
+            continue
         counts = _counts(conn, trial_id)
         ho = counts.get("holdout", [])
         rows[horizon].append({"ho_n": sum(n for _, n, _ in ho), "ho_up": sum(u for _, _, u in ho), "test": counts.get("test", [])})
@@ -74,12 +79,13 @@ def by_horizon(conn: sqlite3.Connection) -> None:
         print(f"   {h} | {len(rs)} | {len(ho)} | {span} | {blocks} | {one} | {below} | {wf_blocks} | {wf_one}")
 
 
-def long_horizon(conn: sqlite3.Connection, horizon: int) -> None:
+def long_horizon(conn: sqlite3.Connection, horizon: int, kept: set[str]) -> None:
     latest: dict[str, int] = {}
-    for target, trial_id in conn.execute(
-            f"SELECT r.target, t.trial_id FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1 "
+    for target, trial_id, run_id in conn.execute(
+            f"SELECT r.target, t.trial_id, r.run_id FROM run r JOIN trial t ON t.run_id = r.run_id AND t.is_best = 1 "
             f"WHERE r.status = 'done' AND r.horizon = ? AND NOT ({_is_value('r.target')}) ORDER BY r.started_at", (horizon,)):
-        latest[target] = trial_id
+        if run_id in kept:
+            latest[target] = trial_id
     shares: dict[int, list[float]] = {w: [] for w in WINDOWS}
     agree: list[float] = []
     for trial_id in latest.values():
@@ -180,8 +186,10 @@ def equal_talent_gaps(rows: tuple[int, ...] = (10, 15, 30), n_sims: int = 2000, 
 def main(db_path: str, horizon: int = 252, n_sims: int = 2000) -> int:
     conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
     try:
-        by_horizon(conn)
-        long_horizon(conn, horizon)
+        runs = study_filter.select_runs(conn, [r for (r,) in conn.execute("SELECT run_id FROM run WHERE status = 'done'")])
+        print("\n".join(runs.describe()) + "\n")
+        by_horizon(conn, runs.kept)
+        long_horizon(conn, horizon, runs.kept)
         usage(conn, horizon)
         duels_by_blocks(conn)
     finally:

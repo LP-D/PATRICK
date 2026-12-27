@@ -292,5 +292,63 @@ def test_the_holdout_never_decides_for_an_imported_column():
 
 
 def test_a_run_without_imported_file_gets_the_same_decision():
-    df = _imported(1)
-    assert "user_pmi__v" not in alignment.decide(df, _objective("T", "yfinance"), UniverseConfig(yf_tickers=[]), 15).reasons
+    df = _imported(1).drop(columns="user_pmi__v")
+    spec = alignment.decide(df, _objective("T", "yfinance"), UniverseConfig(yf_tickers=[]), 15)
+    assert not spec.column_lags and not spec.dropped and not spec.reasons
+
+
+# --- Toute la table est auditée (27/12/2026) : séries FRED d'une cible FRED, colonnes hors univers ---------------------------------------
+
+def _rate_and_spread(same_day: bool):
+    """`DGS10` publié à J+1 ; `SPREAD` (T10Y3M) = le même taux moins un taux court, publié le jour même ou lui aussi à J+1."""
+    idx, rate = _market(seed=31)
+    spread = rate - 20 * _walk(len(idx), 32, 0.002)
+    return pd.DataFrame({"DGS10": rate.shift(1), "SPREAD": spread if same_day else spread.shift(1)}, index=idx).dropna()
+
+
+def _rate_universe(mode="alfred"):
+    return UniverseConfig(yf_tickers=[], fred_series={"SPREAD": "T10Y3M"}, fred_point_in_time=mode)
+
+
+def test_a_fred_spread_published_before_a_fred_target_is_delayed():
+    df = _rate_and_spread(same_day=True)
+    assert _label_corr(df, "DGS10", "SPREAD") > 0.9
+    spec = alignment.decide(df, _objective("DGS10", "fred"), _rate_universe(), 15)
+    assert spec.column_lags == {"SPREAD": 1} and not spec.dropped
+    assert abs(_label_corr(alignment.apply_spec(df, spec), "DGS10", "SPREAD")) < 0.1
+
+
+def test_a_fred_spread_published_with_its_fred_target_is_left_alone():
+    spec = alignment.decide(_rate_and_spread(same_day=False), _objective("DGS10", "fred"), _rate_universe("publication_lag"), 15)
+    assert not spec.column_lags and not spec.dropped
+
+
+def test_a_fred_spread_that_only_leaks_lately_is_delayed_too():
+    """T10Y3M et T10Y2Y ne sont publiés le soir même que depuis juillet 2019 : la fuite ne se voit que dans la fin de l'historique."""
+    late, honest = _rate_and_spread(same_day=True), _rate_and_spread(same_day=False)
+    df = honest.copy()
+    df.loc[df.index[-340]:, "SPREAD"] = late["SPREAD"]
+    cutoff = df.index.max() - pd.DateOffset(months=15)
+    assert not alignment.leaking_columns(df, "DGS10", ["SPREAD"], cutoff)
+    assert alignment.decide(df, _objective("DGS10", "fred"), _rate_universe(), 15).column_lags == {"SPREAD": 1}
+
+
+def test_a_daily_fred_series_is_delayed_by_its_lead_over_a_slower_fred_target():
+    idx, price = _market(seed=35)
+    df = pd.DataFrame({"DCOILWTICO": price, "VIX": 20 * _walk(len(idx), 36), "CPI": 250 * _walk(len(idx), 37, 0.001)}, index=idx)
+    for mode, lag in (("alfred", 7), ("publication_lag", 6)):
+        uni = UniverseConfig(yf_tickers=[], fred_series={"VIX": "VIXCLS", "CPI": "CPIAUCSL"}, fred_point_in_time=mode)
+        assert alignment.decide(df, _objective("DCOILWTICO", "fred"), uni, 15).column_lags == {"VIX": lag}
+
+
+def test_an_undeclared_column_is_delayed_like_a_market_series_for_a_fred_target():
+    df = _frame_fred_target()
+    spec = alignment.decide(df, _objective("SP500", "fred"), UniverseConfig(yf_tickers=["OTHER"], fred_series={}), 15)
+    assert spec.column_lags == {"IDX_GSPC": 1, "OTHER": 1}
+
+
+def test_an_undeclared_column_is_audited_for_a_quoted_target():
+    idx, price = _market(seed=33)
+    df = pd.DataFrame({"T": price, "STRAY": price.shift(-1), "HONEST": _walk(len(idx), 34), "TEXT": "x"}, index=idx).dropna()
+    spec = alignment.decide(df, _objective("T", "yfinance"), UniverseConfig(yf_tickers=[], fred_series={}), 15)
+    assert spec.column_lags == {"STRAY": 1} and not spec.dropped
