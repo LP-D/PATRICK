@@ -1,6 +1,6 @@
 # Lot 8 des 200 idées quant : stratégies et exécution (SX1 à SX25)
 
-Mesures du 26/12/2026. Études historiques avant impôt, aucun conseil d'achat ou de vente.
+Mesures du 26/12/2026 ; SX15 recalculé le 27/12/2026 avec le filtre d'alignement. Études historiques avant impôt, aucun conseil d'achat ou de vente.
 
 ## Résultat
 
@@ -156,17 +156,18 @@ SX4 : l'écart net vient des frais rapportés à une volatilité plus forte ; av
 
 ### SX15 : le modèle ajoute-t-il quelque chose ?
 
-Probabilités de hausse des champions sur 147 actions américaines. Régression en coupe avec momentum, volatilité et retour à 5 séances ; le chiffre est l'écart de rendement entre le rang le plus haut et le plus bas.
+Probabilités de hausse des champions sur 147 actions américaines (146 à 10 séances). Régression en coupe avec momentum, volatilité et retour à 5 séances ; le chiffre est l'écart de rendement entre le rang le plus haut et le plus bas.
 
 | Horizon | Partie | Dates | Modèle seul (t) | Modèle avec les autres (t) | Double tri, momentum tenu (t) | Double tri, volatilité tenue (t) |
 |---|---|---|---|---|---|---|
 | 5 séances | plis de test | 772 | +9,8 pb (2,2) | +7,9 pb (2,1) | +6,6 pb (2,4) | +5,3 pb (1,9) |
 | 5 séances | holdout | 64 | −3,3 pb (−0,1) | −9,8 pb (−0,5) | −11,4 pb (−0,7) | −15,7 pb (−0,9) |
-| 10 séances | plis de test | 386 | +17,7 pb (2,2) | +11,6 pb (1,7) | +12,7 pb (2,5) | +11,6 pb (2,2) |
-| 10 séances | holdout | 31 | −61,2 pb (−2,4) | −44,0 pb (−2,3) | −7,6 pb (−0,3) | −16,9 pb (−0,6) |
+| 10 séances | plis de test | 386 | +17,3 pb (2,2) | +11,3 pb (1,7) | +13,6 pb (2,7) | +10,0 pb (1,9) |
+| 10 séances | holdout | 31 | −59,2 pb (−2,3) | −43,3 pb (−2,2) | −3,8 pb (−0,2) | −12,7 pb (−0,5) |
 
 - Les plis de test ont servi à choisir les champions : leurs t sont surestimés.
-- Même pris tels quels, 5 à 13 points de base par période ne paient pas un aller-retour des deux côtés (environ 60).
+- **Filtre d'alignement** (`tracking/study_filter.py`, PR 257) : un seul champion retiré, à 10 séances ; rien ne change à 5 séances. Avant : +17,7 / +11,6 / +12,7 / +11,6 pb dans les plis, −61,2 / −44,0 / −7,6 / −16,9 pb sur le holdout. Les autres études du lot ne lisent aucun champion.
+- Même pris tels quels, 5 à 14 points de base par période ne paient pas un aller-retour des deux côtés (environ 60).
 - Le holdout est court ; il ne confirme rien et penche dans l'autre sens.
 
 ### SX19 : quand arrêter une stratégie réelle ?
