@@ -7,11 +7,14 @@ from __future__ import annotations
 
 from patrick.webapp.glossary.models import LABEL_STRINGS
 from patrick.webapp.i18n.browser import VITALS_JS_KEYS
+from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.dl import DL_STRINGS
 from patrick.webapp.i18n.econometrics import ECONOMETRICS_STRINGS
 from patrick.webapp.i18n.exploration import EXPLORATION_STRINGS
+from patrick.webapp.i18n.fundamentals import FUNDAMENTALS_STRINGS
 from patrick.webapp.i18n.knowledge import KNOWLEDGE_STRINGS
 from patrick.webapp.i18n.rl import RL_STRINGS
+from patrick.webapp.i18n.volatility import VOLATILITY_STRINGS
 
 
 def _s(fr: str, en: str) -> dict[str, str]:
@@ -435,6 +438,9 @@ def _browser_keys(*prefixes: str) -> tuple[str, ...]:
 
 
 PAGE_JS_KEYS: dict[str, tuple[str, ...]] = {
+    "/fondamentaux": tuple(k for k in FUNDAMENTALS_STRINGS if k.startswith("fdm_")),
+    "/volatilite": tuple(k for k in VOLATILITY_STRINGS if k.startswith("vlt_")),
+    "/decisions": tuple(k for k in DECISIONS_STRINGS if k.startswith("dec_")),
     "/exploration": _browser_keys("exp_"),
     "/econometrie": (*_browser_keys("eco_"), "exp_chart_aria", "exp_sig", "exp_vr_joint", "exp_vr_v_random_walk", "exp_vr_v_momentum", "exp_vr_v_mean_reversion"),
     "/ml": _browser_keys("batch_js_"),

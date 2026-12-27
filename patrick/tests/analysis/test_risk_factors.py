@@ -51,6 +51,24 @@ def test_effects_are_beta_times_shock_and_lines_add_up():
         assert sum(e["effect"] for e in f["lines"]) == pytest.approx(f["effect"])
 
 
+def test_scenarios_add_the_factor_effects_and_the_vix_row_overlaps_the_equity_one():
+    lines, weights, factors = _with_weights(_factor_world(3))
+    factors["^VIX"] = 20 - 150 * factors["^GSPC"].pct_change().fillna(0).cumsum()
+    out = rf.factor_shocks(lines, weights, factors)
+    betas = {f["key"]: f["beta"] for f in out["factors"]}
+    assert [s["key"] for s in out["scenarios"]] == [k for k, _ in rf.SCENARIOS]
+    for s in out["scenarios"]:
+        assert s["effect"] == pytest.approx(sum(betas[k] * v for k, v in s["moves"].items())) and s["effect_lo"] < s["effect"] < s["effect_hi"]
+    assert out["vix"]["effect"] == pytest.approx(0.5 * 0.9 * -rf.VIX_SHOCK / 150, abs=0.01) and out["vix"]["p"] < 0.001
+    without_oil = rf.factor_shocks(lines, weights, {**factors, "CL=F": None, "^VIX": None})
+    assert without_oil["scenarios"] == [] and without_oil["vix"] is None
+
+
+def test_the_reverse_stress_reaches_the_loss_with_the_risky_line_first():
+    out = rf.factor_shocks(*_with_weights(_factor_world(1)))["reverse"]
+    assert sum(r["contribution"] for r in out["rows"]) == pytest.approx(-rf.REVERSE_LOSS) and out["rows"][0]["symbol"] == "A"
+
+
 def test_negative_oil_and_a_missing_factor_do_not_break_the_estimate():
     lines, factors = _factor_world(2)
     factors["CL=F"].iloc[304] = -37.6                                      # un vendredi à prix négatif : deux semaines sans rendement

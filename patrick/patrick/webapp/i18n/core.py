@@ -21,8 +21,10 @@ from patrick.webapp.i18n.analysis import (
 from patrick.webapp.i18n.asset import ASSET_STRINGS
 from patrick.webapp.i18n.browser import BROWSER_JS_KEYS, BROWSER_STRINGS, VITALS_STRINGS
 from patrick.webapp.i18n.charts import CHART_JS_KEYS, CHART_STRINGS
+from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.earnings import EARN_JS_KEYS, EARN_STRINGS
 from patrick.webapp.i18n.fund import FUND_JS_KEYS, FUND_STRINGS
+from patrick.webapp.i18n.fundamentals import FUNDAMENTALS_STRINGS
 from patrick.webapp.i18n.health import HEALTH_STRINGS
 from patrick.webapp.i18n.legacy import LEGACY_STRINGS
 from patrick.webapp.i18n.live import LIVE_STRINGS
@@ -35,6 +37,7 @@ from patrick.webapp.i18n.strategies import STRATEGIES_STRINGS
 from patrick.webapp.i18n.text import TEXT_JS_KEYS, TEXT_STRINGS
 from patrick.webapp.i18n.todo import TODO_JS_KEYS, TODO_STRINGS
 from patrick.webapp.i18n.ui import UI_JS_KEYS, UI_STRINGS
+from patrick.webapp.i18n.volatility import VOLATILITY_STRINGS
 from patrick.webapp.i18n.wealth_trade import WEALTH_TRADE_STRINGS
 from patrick.webapp.i18n.workbench import WORKBENCH_JS_KEYS, WORKBENCH_STRINGS
 
@@ -872,6 +875,9 @@ STRINGS.update(WEALTH_TRADE_STRINGS)
 # Page Stratégies (webapp/i18n/strategies.py).
 STRINGS.update(STRATEGIES_STRINGS)
 # Suivi des calculs dans le navigateur (docs/design/suivi-et-vitesse-ressentie.md)
+STRINGS.update(DECISIONS_STRINGS)
+STRINGS.update(VOLATILITY_STRINGS)
+STRINGS.update(FUNDAMENTALS_STRINGS)
 STRINGS.update(BROWSER_STRINGS)
 STRINGS.update(VITALS_STRINGS)
 
@@ -970,7 +976,7 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
     ]
     keys = [*keys, *PAGE_JS_KEYS.get(path, ()), *(TEXT_JS_KEYS if path == "/news" else ()), *(EARN_JS_KEYS if path.startswith("/resultats") else ()),
             *(TODO_JS_KEYS if path.startswith("/a-faire/") else ())]
-    if path.startswith(("/analyses", "/garde-fous", "/variables", "/derive", "/modeles", "/journal", "/carnet", "/diagnostics", "/risque", "/donnees")) or (path.startswith("/runs/") and path.endswith("/analyse")):
+    if path.startswith(("/analyses", "/garde-fous", "/variables", "/derive", "/modeles", "/journal", "/decisions", "/volatilite", "/fondamentaux", "/carnet", "/diagnostics", "/risque", "/donnees")) or (path.startswith("/runs/") and path.endswith("/analyse")):
         keys = [*keys, *ANALYSIS_JS_KEYS]
     t = translator(lang)
     return {k: t(k) for k in keys}

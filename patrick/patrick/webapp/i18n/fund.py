@@ -554,6 +554,18 @@ FUND_STRINGS: dict[str, dict[str, str]] = {
     "fund_wit_long": _s("Toujours acheteur", "Always long"),
     "fund_wit_coin": _s("Pile ou face", "Coin flip"),
     "fund_wit_gap": _s("écart de la stratégie : {gap}", "strategy's gap: {gap}"),
+    "fund_rnd_title": _s("Témoin : les mêmes achats sur des titres tirés au hasard", "Witness: the same purchases on randomly drawn shares"),
+    "fund_rnd_hint": _s("Mêmes dates, mêmes montants, mêmes frais : {n} position(s) au comptant rejouée(s) {seeds} fois sur des titres du même marché et de la "
+                        "même devise, tirés parmi {pool} titres dont les cours sont déjà en base. Ces titres existent tous encore aujourd'hui : le témoin "
+                        "est un peu flatté.",
+                        "Same dates, same amounts, same fees: {n} cash position(s) replayed {seeds} times on shares of the same market and currency, drawn "
+                        "among {pool} shares whose prices are already stored. All these shares still exist today: the witness is slightly flattered."),
+    "fund_rnd_actual_hint": _s("avec les titres choisis", "with the chosen shares"),
+    "fund_rnd_mean": _s("Titres au hasard, en moyenne", "Random shares, on average"),
+    "fund_rnd_beaten": _s("Tirages dépassés", "Draws beaten"),
+    "fund_rnd_range": _s("tirages de {lo} à {hi} ; 50 % = pas mieux que le hasard", "draws from {lo} to {hi}; 50% = no better than chance"),
+    "fund_rnd_kept": _s("{n} position(s) gardée(s) telle(s) quelle(s), faute de titres comparables en base.",
+                        "{n} position(s) kept as they are, for lack of comparable shares in the database."),
     "fund_repl_title": _s("Modèles remplacés ou retirés", "Replaced or removed models"),
     "fund_repl_hint": _s("Quand un meilleur modèle prend une cellule, ou que la série d'une cible se révèle inexploitable, les ordres du modèle sont supprimés : son P&L et ses frais sortent du fonds. Cette liste en garde la trace.",
                          "When a better model takes a cell, or a target's series turns out to be unusable, the model's orders are deleted: its P&L and fees leave the fund. This list keeps the trace."),

@@ -335,7 +335,7 @@ def test_a_page_reached_by_a_tab_stays_in_the_palette_and_in_split():
     from patrick.webapp import page_assets
     from patrick.webapp.routes import workbench
     tabbed = {p["url"] for p in nav_registry.tab_pages()}
-    assert tabbed == {"/sante-statistique", "/variables", "/data-quality", "/audit-fuite", "/diagnostics"}
+    assert tabbed == {"/decisions", "/sante-statistique", "/variables", "/data-quality", "/audit-fuite", "/diagnostics"}
     for listed in (page_assets.palette("fr"), workbench.split_pages("en")):
         urls = [p["url"] for p in listed]
         assert tabbed <= set(urls) and len(urls) == len(set(urls))

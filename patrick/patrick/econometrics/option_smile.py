@@ -1,6 +1,6 @@
 """Sourire d'options : ajustement SVI sans arbitrage (VO16) et densité neutre au risque de Breeden et Litzenberger (VO15).
 
-Aucune source gratuite de chaînes d'options n'est branchée : `read_chain` lit un fichier CSV fourni, colonnes `maturity` (en années), `strike`, `type`
+Les chaînes viennent de l'archive quotidienne (`data/option_chains.quoted`) ou, avec `read_chain`, d'un fichier CSV fourni : colonnes `maturity` (en années), `strike`, `type`
 (C ou P) et `price` (milieu de fourchette). Le prix à terme et l'actualisation se déduisent de la parité call-put, sans taux à saisir.
 
 SVI brut (Gatheral 2004), k = ln(K/F), w = variance totale = sigma² T :

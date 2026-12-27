@@ -26,6 +26,7 @@ Tous les documents du projet partent d'ici.
 | [application-bureau.md](ops/application-bureau.md) | lanceur, mise à jour, réglages, installation d'un PC |
 | [partage-entre-pc.md](ops/partage-entre-pc.md) | échange entre PC, règles de fusion, dépannage |
 | [passage-de-nuit.md](ops/passage-de-nuit.md) | la tâche de nuit, étape par étape |
+| [`ops/serveur-mcp.md`](ops/serveur-mcp.md) | interroger PATRICK depuis un assistant, en lecture seule |
 | [racine-de-donnees-sur-un-autre-disque.md](ops/racine-de-donnees-sur-un-autre-disque.md) | mettre les données sur un autre disque |
 | [veille-windows-runs-de-reference.md](ops/veille-windows-runs-de-reference.md) | empêcher la veille pendant un run |
 | [integration-continue.md](ops/integration-continue.md) | la CI : quand elle part, tranches de la suite lente, ce qui fait avancer `stable` |

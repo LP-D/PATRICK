@@ -131,3 +131,18 @@ def test_an_unexpected_failure_is_a_readable_error(client, monkeypatch):
     monkeypatch.setattr(E, "run_study", broken)
     r = client.get("/api/exploration/pca", params=_q())
     assert r.status_code == 500 and "moteur arrêté" in r.json()["error"]
+
+
+def test_on_demand_studies_answer_once_then_come_from_the_cache(client):
+    page = client.get("/exploration").text
+    assert 'data-panel="ask"' in page and 'id="exp-ask-run"' in page
+    first, second = (client.get("/api/exploration/ask", params=_q(kind="contagion")).json()["result"] for _ in range(2))
+    assert first["kind"] == "contagion" and len(first["net"]) == 3 and (first["cached"], second["cached"]) == (False, True)
+    pair = client.get("/api/exploration/ask", params=_q(kind="response", a=SYMS[0], b=SYMS[1])).json()["result"]
+    assert pair["n_tests"] == 6 and pair["p_adj"] >= pair["p"]
+
+
+@pytest.mark.parametrize("extra", [{"kind": "autre"}, {"kind": "bubble"}, {"kind": "response", "a": SYMS[0], "b": SYMS[0]}, {"kind": "contagion", "symbols": SYMS[0]}])
+def test_on_demand_studies_refuse_a_bad_request_readably(client, extra):
+    r = client.get("/api/exploration/ask", params=_q(**extra))
+    assert r.status_code == 400 and r.json()["error"]

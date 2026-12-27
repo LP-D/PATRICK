@@ -76,6 +76,20 @@ def register(app: FastAPI, templates, i18n_context) -> None:
             **context, "p": instrument_profile.describe(known, context["lang"]), "slug": instrument_profile.slug})
 
 
+    @app.get("/fragments/my-position/{symbol}")
+    def my_position_fragment(request: Request, symbol: str):
+        """Position détenue dans les comptes réels et prochaine annonce de résultats (fiche d'un actif)."""
+        from patrick.wealth import prices as wealth_prices
+        from patrick.webapp import asset_view
+
+        conn = trackdb.connect()
+        try:
+            mine = asset_view.my_position(conn, symbol, wealth_prices.make_provider(), utc_today())
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_my_position.html", {**i18n_context(request), "mine": mine, "symbol": symbol})
+
+
     @app.get("/fragments/valuation/{symbol}")
     def valuation_fragment(request: Request, symbol: str, g: float = 0.05):
         """Valorisation d'une action (A8) : multiples, DCF inversé (croissance que le prix suppose) et DCF à hypothèse explicite `g`

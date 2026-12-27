@@ -309,6 +309,8 @@ _SIMPLE: dict[str, tuple[str, str]] = {
     "st_boot_h": ("Intervalle par rééchantillonnage", "Resampling interval"),
     "st_boot_line": ("Probabilité d'un rendement annualisé négatif sur une période de même longueur : {p} ({n} tirages par blocs).", "Probability of a negative annualised return over a same-length period: {p} ({n} block draws)."),
     "st_psr_line": ("Sharpe probabiliste (vrai Sharpe > 0) : {p}", "Probabilistic Sharpe (true Sharpe > 0): {p}"),
+    "st_dsr_earlier": ("Dont {n} essayés dans d'autres études sur les mêmes instruments (au moins la moitié en commun). Supprimer une étude n'efface pas ses essais.",
+                       "Of which {n} tried in other studies on the same instruments (at least half in common). Deleting a study does not erase its trials."),
     "st_dsr_line": ("Sharpe déflaté : {p} ({n} réglages essayés, seuil {s})", "Deflated Sharpe: {p} ({n} settings tried, threshold {s})"),
     "st_grid_h": ("Grille de sensibilité (Sharpe)", "Sensitivity grid (Sharpe)"),
     "st_pbo_line": ("Probabilité de sur-apprentissage (PBO) : {p} sur {n} réglages et {b} tranches de temps. Vers 50 % ou plus, le meilleur réglage doit sa place au hasard.", "Probability of backtest overfitting (PBO): {p} over {n} settings and {b} time slices. Around 50% or more, the best setting owes its rank to chance."),

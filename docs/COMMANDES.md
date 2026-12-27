@@ -13,6 +13,7 @@ pip install -e ".[web]"
 | Extra | Ce qu'il ajoute |
 |---|---|
 | `web` | l'interface (`patrick serve`) |
+| `mcp` | le serveur MCP en lecture seule pour un assistant (`patrick mcp`, [mémo](ops/serveur-mcp.md)) |
 | `dev` | les tests et ruff |
 | `deep` | PyTorch, pour `/dl` |
 | `rl` | PyTorch, Gymnasium et Stable-Baselines3, pour `/rl` |
@@ -91,6 +92,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `python scripts/bench_processus.py` | combien de processus par défaut : 1, 2 et 4 mesurés machine au repos ; `--nuits` donne la cadence des dernières nuits |
 | `patrick doctor` | état de l'installation : `main` local en retard, Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
 | `patrick data status` | où sont les données et combien il reste de place |
+| `patrick data options-snapshot` | archiver la chaîne d'options du jour de 15 titres (étape de nuit ; page `/volatilite`) |
 | `patrick data init`, `move`, `rollback`, `use` | changer de disque ([mémo](ops/racine-de-donnees-sur-un-autre-disque.md)) |
 | `patrick storage report` | ce qui pèse dans la base et les caches, taux de réussite du cache de variables sur 30 jours |
 | `patrick storage evict`, `prune-prices`, `prune-share`, `archive-predictions`, `compress-caches` | font de la place |

@@ -188,6 +188,11 @@ def register(app: FastAPI, templates, context) -> None:
         except prefs.PrefError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    @app.post("/api/app/notify-test")
+    def notify_test():
+        from patrick.system import notify
+        return {"sent": notify.phone("Essai", "La notification sur téléphone fonctionne.")}
+
     # --- dossier partagé -------------------------------------------------------------------------------------------
     @app.get("/api/app/share/suggestions")
     async def share_suggestions(request: Request):

@@ -1731,7 +1731,8 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .exp-more > summary, .exp-history summary, .exp-sel-list > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
 .exp-more > .exp-controls { margin-top: 12px; }
 /* Recalcul automatique : les boutons « Appliquer » n'ont plus d'objet (la DCC, longue, garde le sien). */
-.exp-auto-on .exp-panel .exp-params button[id$="-run"]:not(#exp-dcc-run) { display: none; }
+.exp-auto-on .exp-panel .exp-params button[id$="-run"]:not(#exp-dcc-run, #exp-ask-run) { display: none; }
+#exp-ask-out td.num { white-space: nowrap; }
 :is(.exp-item, .exp-params > label, .exp-swap, .exp-group, #exp-assets, #exp-list, .exp-pins, .exp-history-bar > button)[hidden] { display: none; }
 /* Historique */
 .exp-history-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; }

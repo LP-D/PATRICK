@@ -27,6 +27,7 @@ from patrick.strategylab import (
     rules,
     service,
     templates,
+    trials,
     universe,
 )
 from patrick.tabular import detect, reader
@@ -89,7 +90,7 @@ def prepare(spec_raw: str, prices_file: tuple[str, bytes] | None, events_file: t
         file_events = events.parse_events_any(events_file[0], events_file[1])
 
     def runner(progress: Callable[[float, str], None]) -> dict:
-        return service.run(spec, book, progress, file_events=file_events, partial=jobs.publish, known=jobs.find)
+        return service.run(spec, book, progress, file_events=file_events, partial=jobs.publish, known=jobs.find, register=trials.add)
     return runner
 
 

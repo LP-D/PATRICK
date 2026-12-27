@@ -335,6 +335,7 @@
     }
     // Réglages sans objet dans l'affichage choisi : cachés plutôt que grisés.
     function syncControls() {
+        askNeeds();
         $("exp-ov-window-box").hidden = $("exp-ov-view").value !== "vol";
         document.querySelectorAll(".exp-view [data-when]").forEach(function (el) {
             el.hidden = el.closest(".exp-view").querySelector("select[id$='-view']").value !== el.dataset.when;
@@ -1121,6 +1122,46 @@
         job("exp-dcc-out", "dcc", { model: $("exp-dcc-model").value, dist: $("exp-dcc-dist").value, window: $("exp-dcc-window").value }, renderDcc);
     }
 
+    var ASK_FMT = { n1: function (v) { return num(v, 1); }, n2: function (v) { return num(v, 2); }, int: function (v) { return num(v, 0); },
+        pct: function (v) { return pct(v, 1); }, p: pval };
+    function renderAsk(res) {
+        var box = h("div", {}), verdict = tr("exp_ask_v_" + res.verdict);
+        box.appendChild(h("p", { class: "exp-meta" }, [chip(verdict, /_(yes|after)$/.test(res.verdict) ? "warn" : "neutral")]));
+        var facts = res.p === null ? [] : [[tr("exp_col_p"), pval(res.p)], [fmtStr(tr("exp_ask_p_adj"), { n: res.n_tests }), pval(res.p_adj)]];
+        res.facts.forEach(function (f) { facts.push([tr("exp_ask_f_" + f[0]), f[1] === null ? "—" : ASK_FMT[f[2]](f[1])]); });
+        box.appendChild(named(table([tr("exp_dcc_col_param"), tr("exp_dcc_col_value")], facts.map(function (f) { return [f[0], { cell: f[1], cls: "num pk-mono" }]; })), verdict));
+        if (res.chart) {
+            var percent = res.kind === "response" || res.kind === "contagion";
+            box.appendChild(lineChart({ dates: res.chart.x, title: tr("exp_ask_k_" + res.kind), height: 220,
+                series: res.chart.series.map(function (s, i) { return { name: tr("exp_ask_s_" + s[0]), values: s[1], color: i ? "--text-3" : "--brand", width: i ? 1 : 1.6, dash: i ? "3 3" : null }; }),
+                hlines: (res.chart.hlines || []).map(function (y) { return { y: y, dash: y ? "4 3" : "0", color: "var(--line-strong)" }; }),
+                yFmt: function (v) { return percent ? pct(v, 1) : num(v, 2); } }));
+        }
+        if (res.episodes && res.episodes.length) {
+            var rise = res.kind === "bubble";
+            box.appendChild(table([tr("exp_ask_start"), tr("exp_ask_end")].concat(rise ? [tr("exp_ask_change")] : []), res.episodes.map(function (e) {
+                return [{ cell: e.start, cls: "pk-mono" }, { cell: e.end || tr("exp_ask_open"), cls: "pk-mono" }].concat(rise ? [numCell(pct(e.change, 0), e.change)] : []);
+            })));
+        }
+        if (res.net) {
+            box.appendChild(table(["", tr("exp_ask_to"), tr("exp_ask_from"), tr("exp_gm_net")], res.net.map(function (r) {
+                return [{ cell: PN.name(r.symbol), cls: "pk-mono" }, { cell: pct(r.to, 0), cls: "num pk-mono" }, { cell: pct(r.from, 0), cls: "num pk-mono" }, { cell: (r.net > 0 ? "+" : "") + pct(r.net, 0), cls: "num pk-mono" }];
+            })));
+        }
+        if (res.weekly) box.appendChild(note(tr("exp_ask_weekly")));
+        box.appendChild(note(tr("exp_ask_n_" + res.kind)));
+        return box;
+    }
+    function askNeeds() {
+        var kind = $("exp-ask-kind").value;
+        [["exp-ask-a", kind === "contagion"], ["exp-ask-b", kind === "contagion" || kind === "bubble"]].forEach(function (f) { $(f[0]).closest("label").hidden = f[1]; });
+        $("exp-ask-b").closest("label").nextElementSibling.hidden = kind === "contagion" || kind === "bubble";
+    }
+    function loadAsk() {
+        var kind = $("exp-ask-kind").value, p = pair("exp-ask");
+        if (kind === "bubble" || kind === "contagion" || needPair("exp-ask-out", p)) job("exp-ask-out", "ask", { kind: kind, a: p.a, b: p.b }, renderAsk);
+    }
+
     // ------------------------------------------------------------------ onglets
     function loadPanel(key) {
         if (loaded[key] === runId) return;
@@ -1234,8 +1275,7 @@
         runId += 1; loaded = {}; lastMeta = null;
         $("exp-status").textContent = tr("exp_running");
         $("exp-warnings").replaceChildren();
-        $("exp-dcc-out")._last = null;
-        $("exp-dcc-out").replaceChildren();                             // calculé au clic seulement : un résultat d'une autre sélection ne doit pas rester affiché
+        ["exp-dcc-out", "exp-ask-out"].forEach(function (id) { $(id)._last = null; $(id).replaceChildren(); });      // calculés au clic seulement : le résultat d'une autre sélection ne reste pas affiché
         loadPanel(activePanel);
     }
 
@@ -1247,7 +1287,7 @@
         var params = ev.target.closest(".exp-panel .exp-params");
         if (params && !params.matches(".exp-view") && ev.target.id !== "exp-var-shock") cancel(outputsOf(params));
     }, true);
-    // Mise à jour automatique : un réglage d'onglet changé vaut un clic sur son « Appliquer » (la DCC, longue, reste au clic).
+    // Mise à jour automatique : un réglage d'onglet changé vaut un clic sur son « Appliquer » (la DCC et les études à la demande, longues, restent au clic).
     var blockTimer = 0;
     document.addEventListener("change", function (ev) {
         var el = ev.target, block = el.closest(".exp-panel .exp-params");
@@ -1257,7 +1297,7 @@
         syncControls();
         if (block.matches(".exp-view")) { redraw($(block.dataset.out)); remember(); return; }
         if (el.id === "exp-var-shock") { redraw($("exp-var-out")); remember(); return; }
-        var run = block.querySelector("button[id$='-run']:not(#exp-dcc-run)");
+        var run = block.querySelector("button[id$='-run']:not(#exp-dcc-run, #exp-ask-run)");
         if (el.type === "number" && !el.checkValidity()) return;
         clearTimeout(blockTimer);
         if (prefs.auto && run && selected().length) blockTimer = setTimeout(function () { run.click(); }, 250);
@@ -1347,6 +1387,8 @@
     $("exp-var-run").addEventListener("click", loadVar);
     $("exp-joh-run").addEventListener("click", loadJohansen);
     $("exp-dcc-run").addEventListener("click", loadDcc);
+    $("exp-ask-run").addEventListener("click", loadAsk);
+    $("exp-ask-kind").addEventListener("change", askNeeds);
     document.querySelectorAll(".exp-tabs [role=tab]").forEach(function (tab, i, all) {
         tab.addEventListener("click", function () { showPanel(tab.dataset.panel); });
         tab.addEventListener("keydown", function (ev) {

@@ -81,7 +81,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
              child_routes=("/sante-statistique",)),
     NavEntry("predictions", "Prédictions", "/predictions", "pilotage", 30, "nav_predictions", group="signaux"),
     NavEntry("drift", "Dérive", "/derive", "pilotage", 31, "nav_drift", group="signaux"),
-    NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux"),
+    NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux", child_routes=("/decisions",)),
     NavEntry("live_board", "Résultat réel", "/reel", "pilotage", 33, "nav_live_board", group="signaux"),
     NavEntry("analysis", "Séries & modèles", "/analysis", "pilotage", 40, "nav_analysis", group="recherche",
              child_routes=("/variables",)),
@@ -108,12 +108,14 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
     # sur l'univers PATRICK : vue cross-actifs, pas gestion patrimoniale.
     NavEntry("portfolio", "Portefeuille", "/portfolio", "classes_actifs", 11, "nav_portfolio"),
     NavEntry("equity", "Equity", "/equity", "classes_actifs", 20, "nav_equity", group="marches"),
+    NavEntry("fundamentals", "Fondamentaux", "/fondamentaux", "classes_actifs", 21, "nav_fundamentals", group="marches"),
     NavEntry("indices", "Indices", "/indices", "classes_actifs", 22, "nav_indices", group="marches"),
     NavEntry("crypto", "Cryptos", "/crypto", "classes_actifs", 24, "nav_crypto", group="marches"),
     NavEntry("fx", "Devises", "/fx", "classes_actifs", 26, "nav_fx", group="marches"),
     NavEntry("rates", "Taux & crédit", "/rates", "classes_actifs", 28, "nav_rates", group="marches"),
     NavEntry("commodities", "Matières premières", "/commodities", "classes_actifs", 30, "nav_commodities", group="marches"),
     NavEntry("etfs", "ETF", "/etfs", "classes_actifs", 32, "nav_etfs", group="marches"),
+    NavEntry("volatility", "Volatilité", "/volatilite", "classes_actifs", 34, "nav_volatility", group="marches"),
     NavEntry("macro", "Macro (FRED)", "/macro", "classes_actifs", 40, "nav_macro", group="marches"),
     # SIMULATION -- ouvrir des positions fictives (ticket d'ordres) puis suivre les strategies du fonds.
     NavEntry("simulate", "Simulation", "/simulate", "simulation", 10, "nav_simulate"),
@@ -157,6 +159,7 @@ class PageTab:
 # le choix des volets de /split. Avant, chacune avait sa ligne dans la barre latérale, le menu en blocs et la palette.
 PAGE_TABS: tuple[tuple[PageTab, ...], ...] = (
     (PageTab("/garde-fous", "Garde-fous", "nav_guardrails"), PageTab("/sante-statistique", "Santé statistique", "nav_stat_health")),
+    (PageTab("/journal", "Prédictions", "nav_tab_predictions_journal"), PageTab("/decisions", "Mes décisions", "nav_decisions")),
     (PageTab("/analysis", "Modèles finaux", "nav_tab_final_models"), PageTab("/variables", "Variables, run par run", "nav_tab_variables")),
     (PageTab("/donnees", "Explorer", "nav_tab_data_explorer"), PageTab("/data-quality", "Qualité des données", "nav_data_quality"),
      PageTab("/audit-fuite", "Audit de fuite", "nav_leak_audit")),

@@ -36,6 +36,10 @@ class PatrickClient:
         resp.raise_for_status()
         return resp
 
+    def json(self, path: str, **params):
+        """Le JSON d'une route GET."""
+        return self._get(path, **params).json()
+
     def runs(self, target: str | None = None, horizon: int | None = None, status: str | None = None, limit: int = 200) -> pd.DataFrame:
         return pd.DataFrame(self._get("/api/runs", target=target, horizon=horizon, status=status, limit=limit).json())
 

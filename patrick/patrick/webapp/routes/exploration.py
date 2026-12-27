@@ -27,6 +27,7 @@ CO = lazy_module("patrick.econometrics.copulas")
 DCC = lazy_module("patrick.econometrics.dcc")
 MV = lazy_module("patrick.econometrics.multivariate")
 DEP = lazy_module("patrick.exploration.dependence")
+OD = lazy_module("patrick.exploration.on_demand")
 OV = lazy_module("patrick.exploration.overview")
 P = lazy_module("patrick.exploration.panel")
 S = lazy_module("patrick.exploration.studies")
@@ -36,7 +37,7 @@ log = logging.getLogger(__name__)
 
 STUDIES = ("overview", "scatter", "correlation", "partial", "rolling", "describe", "stationarity", "memory", "variance_ratio", "leadlag",
            "granger", "granger_matrix", "dependence", "dependence_pair", "cointegration", "pca", "beta", "tail", "copulas", "tail_index",
-           "seasonality", "var", "johansen", "dcc")
+           "seasonality", "var", "johansen", "dcc", "ask")
 PANEL_TTL_S = 900
 CLIENT_GONE = 499               # personne ne lit cette réponse : la page a coupé la requête
 PANEL_CACHE_MAX = 12
@@ -183,22 +184,40 @@ def _choice(params: dict, name: str, default: str, valid) -> str:
     return raw
 
 
-def _dcc(pan: P.Panel, params: dict) -> dict:
-    """DCC-GARCH sur les rendements de la sélection (calcul de quelques secondes) : mis en cache sur disque comme les études de /econometrie,
-    sous une clé qui contient l'empreinte de chaque série ; la même demande ne se recalcule pas, une nouvelle cotation change la clé."""
+def _on_disk(study: str, frame: pd.DataFrame, params: dict, compute) -> dict:
+    """Études de plusieurs secondes : mises en cache sur disque comme celles de /econometrie, sous une clé qui contient l'empreinte de chaque série ;
+    la même demande ne se recalcule pas, une nouvelle cotation change la clé."""
     from patrick.webapp import econometrics_cache as EC
 
-    model, dist = _choice(params, "model", "garch", DCC.MODELS), _choice(params, "dist", "normal", DCC.DISTS)
-    rolling = _bounded(params, "window", DCC.ROLLING_DEFAULT, 20, 500)
-    ret = pan.returns
-    key = EC.cache_key(study="exploration_dcc", freq=pan.freq, transforms=sorted(pan.transforms.items()), model=model, dist=dist, rolling=rolling,
-                       series={str(c): EC.fingerprint(ret[c]) for c in ret.columns})
+    key = EC.cache_key(study=study, **params, series={str(c): EC.fingerprint(frame[c]) for c in frame.columns})
     hit = EC.load(key)
     if hit is not None:
         return {**hit["result"], "cached": True}
-    result = S.clean(DCC.fit_dcc(ret, model, dist, rolling=rolling))
-    EC.save(key, {"study": "exploration_dcc", "result": result})
+    result = S.clean(compute())
+    EC.save(key, {"study": study, "result": result})
     return {**result, "cached": False}
+
+
+def _dcc(pan: P.Panel, params: dict) -> dict:
+    """DCC-GARCH sur les rendements de la sélection (calcul de quelques secondes)."""
+    model, dist = _choice(params, "model", "garch", DCC.MODELS), _choice(params, "dist", "normal", DCC.DISTS)
+    rolling = _bounded(params, "window", DCC.ROLLING_DEFAULT, 20, 500)
+    ret = pan.returns
+    return _on_disk("exploration_dcc", ret, {"freq": pan.freq, "transforms": sorted(pan.transforms.items()), "model": model, "dist": dist, "rolling": rolling},
+                    lambda: DCC.fit_dcc(ret, model, dist, rolling=rolling))
+
+
+def _ask(pan: P.Panel, params: dict) -> dict:
+    """Une étude à la demande (`exploration/on_demand.py`)."""
+    kind, cols = _choice(params, "kind", "bubble", OD.STUDIES), list(pan.returns.columns)
+    a = None if kind in OD.GROUP else _pick("a", params.get("a"), cols, pan.dropped)
+    b = None if kind in OD.GROUP or kind in OD.ALONE else _pick("b", params.get("b"), cols, pan.dropped)
+    if a is not None and a == b:
+        raise ValueError("Choisis deux actifs différents.")
+    if kind in OD.GROUP and len(cols) < 2:
+        raise ValueError("Il faut au moins deux actifs.")
+    return {"kind": kind, **_on_disk("exploration_ask", pan.levels, {"freq": pan.freq, "transforms": sorted(pan.transforms.items()), "kind": kind, "a": a, "b": b},
+                                     lambda: OD.run(kind, pan.levels, pan.returns, pan.freq, a, b))}
 
 
 def run_study(study: str, pan: P.Panel, params: dict) -> dict:
@@ -228,6 +247,8 @@ def run_study(study: str, pan: P.Panel, params: dict) -> dict:
         return _johansen(lev, params)
     if study == "dcc":
         return _dcc(pan, params)
+    if study == "ask":
+        return _ask(pan, params)
     a = _pick("a", params.get("a"), cols, pan.dropped)
     if study == "memory":
         return S.memory(ret[a], int(params.get("nlags", 20)))

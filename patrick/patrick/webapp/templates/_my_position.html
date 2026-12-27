@@ -1,0 +1,14 @@
+{# Bloc « Dans ton patrimoine » de la fiche d'un actif (`/fragments/my-position/{symbol}`) : comptes réels et prochaine annonce de résultats. #}
+{% if mine.rows %}
+<ul class="as-funds">
+{% for r in mine.rows %}
+    <li><a href="/patrimoine/comptes/{{ r.account_id | urlencode }}">{{ r.account }}</a> <span class="pk-mono">{{ r.value | eur }}</span>
+        <span class="hint" data-keep>{{ t('mp_line', q=r.quantity | qty, c=r.pru | eur, g=(r.latent_pnl_pct | pct(1, true)) if r.latent_pnl_pct is not none else '—', w=(r.weight | pct(1)) if r.weight is not none else '—') }}</span></li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="hint" data-keep>{{ t('mp_none') }}</p>
+{% endif %}
+{% if mine.next_results %}
+<p>{{ t('mp_results', d=mine.next_results.date, n=mine.next_results.days) }} <a href="/resultats/titre/{{ symbol | urlencode }}">{{ t('mp_results_link') }}</a></p>
+{% endif %}

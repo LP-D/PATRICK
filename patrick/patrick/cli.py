@@ -520,6 +520,19 @@ def worker_cmd(
     worker_module.run_worker_loop(poll_interval=poll_interval, idle_timeout=idle_timeout)
 
 
+@app.command(name="mcp")
+def mcp_cmd() -> None:
+    """Serveur MCP en lecture seule pour un assistant (Claude Desktop, Claude Code) : interroge l'application ouverte, jamais le patrimoine."""
+    try:
+        from patrick import mcp_server
+        mcp_server.main()
+    except ModuleNotFoundError as exc:
+        if not (exc.name or "").startswith("mcp"):
+            raise
+        typer.echo('Composant absent : pip install -e ".[mcp]"', err=True)
+        raise typer.Exit(code=1) from None
+
+
 @app.command(name="serve")
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Adresse d'écoute"),
@@ -890,6 +903,8 @@ def notify_night_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Affi
     typer.echo("[NOTIFY] " + " ".join(lines))
     if not dry_run and prefs.get_bool(prefs.KEY_NOTIFY_NIGHT):
         notify.toast("PATRICK : nuit à regarder", " ".join(lines))
+    if not dry_run:
+        notify.phone("Nuit à regarder", f"Points à voir : {len(lines)}. Le détail est dans l'application.")
 
 
 @app.command(name="explain-night")
@@ -1923,6 +1938,17 @@ def data_status_cmd() -> None:
         typer.echo(f"Copie en cours ou interrompue vers {progress.get('target')} : dossier {progress.get('component') or '...'}, "
                    f"{progress.get('files_done')} fichier(s), {progress.get('bytes_done', 0) / 1e9:.1f} Go sur "
                    f"{progress.get('total_bytes', 0) / 1e9:.1f} Go. Relance `patrick data move` pour la reprendre.")
+
+
+@data_app.command(name="options-snapshot")
+def data_options_snapshot_cmd(symbols: str = typer.Option("", "--symbols", help="Symboles séparés par des virgules ; défaut : 15 titres très échangés")) -> None:
+    """Archive la chaîne d'options du jour (Yahoo) : aucun fournisseur gratuit n'en donne le passé. Une séance déjà archivée n'est pas refaite."""
+    from patrick.data import option_chains
+
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] or option_chains.DEFAULT_SYMBOLS
+    done = option_chains.snapshot(names)
+    typer.echo(f"Options : {len(done['saved'])} titre(s) archivé(s), {len(done['kept'])} déjà fait(s), {len(done['missing'])} sans chaîne"
+               f"{' : ' + ', '.join(done['missing']) if done['missing'] else ''}. Dossier : {option_chains.folder()}")
 
 
 @data_app.command(name="init")

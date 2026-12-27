@@ -1,6 +1,7 @@
 """Fonds : lecture de ce qu'une stratégie a fait, au-delà de sa valeur.
 
 - `attribution` : le P&L par modèle (règle), par classe d'actifs et par sens ;
+- `random_shares` : les mêmes ordres au comptant (PEA, CTO) sur des titres tirés au hasard, pour savoir ce que le choix des titres a apporté ;
 - `witnesses` : les mêmes ordres rejoués « toujours acheteur » et « à pile ou face » (mêmes dates, mêmes tailles), pour savoir ce que le
   choix du sens par les modèles a apporté ;
 - `log_replacement` / `replacements` : le journal des modèles remplacés (leurs ordres sont supprimés, `systematic.purge_rule`).
@@ -14,6 +15,8 @@ import logging
 import random
 import sqlite3
 
+import pandas as pd
+
 from patrick.data.session_calendar import classify_asset_class
 from patrick.fund import engine, kpis, prices, service, store, systematic
 
@@ -21,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 MANUAL = "manual"
 COIN_SEEDS = 8               # tirages du témoin « pile ou face » (leur moyenne)
+SHARE_SEEDS = 40             # tirages du témoin « titres au hasard » : assez pour situer le fonds parmi eux
+MIN_POOL = 10                # titres du même marché déjà cotés en base : en dessous, tirer au hasard redonnerait presque les mêmes
 
 
 def _rule_of(note: str | None) -> str | None:
@@ -104,6 +109,77 @@ def witnesses(conn: sqlite3.Connection, strategy: dict, snapshot: dict, today: d
         coins.append(nav({pid: rng.choice(("long", "short")) for pid in flippable}))
     return {"nav": snapshot["kpis"]["nav"], "always_long": always_long, "coin_flip": sum(coins) / len(coins),
             "n_positions": len(flippable), "n_seeds": COIN_SEEDS}
+
+
+def _share_pool(conn: sqlite3.Connection, since: str, until: str) -> dict[tuple[str, str], list[str]]:
+    """Titres tirables, `{(classe d'actifs, devise): [symboles]}` : ceux dont les cours sont déjà en base de `since` à `until`. Aucun téléchargement."""
+    pool: dict[tuple[str, str], list[str]] = {}
+    for symbol, currency in conn.execute(
+            "SELECT m.symbol, m.currency FROM fund_price_meta m WHERE m.currency IS NOT NULL "
+            "AND (SELECT MIN(day) FROM fund_price p WHERE p.symbol = m.symbol) <= ? "
+            "AND (SELECT MAX(day) FROM fund_price p WHERE p.symbol = m.symbol) >= ? ORDER BY m.symbol", (since, until)):
+        asset_class = classify_asset_class(symbol)
+        if asset_class.startswith("equities") and not symbol.startswith("^"):
+            pool.setdefault((asset_class, currency), []).append(symbol)
+    return pool
+
+
+def _on_other_share(orders: list[dict], symbol_of: dict[str, str], market: engine.MarketData) -> list[dict]:
+    """Les mêmes ordres, chaque position prenant le titre `symbol_of[position]` : même jour, même montant, au cours de clôture ; une vente
+    partielle garde sa part de la position. Prix et quantités restent en titres du jour de l'ordre (le moteur applique les fractionnements)."""
+    held: dict[str, tuple[float, float]] = {}                 # position -> (titres d'origine, titres du témoin), fractionnements compris
+    out = []
+    for order in orders:
+        symbol = symbol_of.get(order["position_id"])
+        if symbol is None or order["action"] == "modify":
+            out.append(order)
+            continue
+        day = pd.Timestamp(order["ts"])
+        mine, other = market.split_factor_after(order["symbol"], day), market.split_factor_after(symbol, day)
+        price = float(market.close_at(symbol, day)) * other
+        real, shadow = held.get(order["position_id"], (0.0, 0.0))
+        quantity = float(order["quantity"] or 0.0)
+        if order["action"] in ("open", "increase"):
+            swapped = quantity * float(order["price"]) / price
+            held[order["position_id"]] = (real + quantity * mine, shadow + swapped * other)
+        else:
+            part = quantity * mine / real if order["action"] == "reduce" and real > 0 else 1.0
+            swapped = shadow * part / other
+            held[order["position_id"]] = (real * (1 - part), shadow * (1 - part))
+        out.append({**order, "symbol": symbol, "price": price, "quantity": swapped})
+    return out
+
+
+def random_shares(conn: sqlite3.Connection, strategy: dict, snapshot: dict, today: dt.date | None = None) -> dict | None:
+    """Ce qu'auraient donné les mêmes ordres au comptant sur des titres tirés au hasard du même marché et de la même devise : `{"nav", "mean",
+    "lo", "hi", "beaten", "n_positions", "n_kept", "n_pool", "n_seeds"}`. `beaten` : part des tirages que la stratégie dépasse. `n_kept` :
+    positions sans assez de titres comparables en base, gardées telles quelles. `None` si aucune position ne peut changer de titre."""
+    today = service._today(today)
+    orders = snapshot["orders"]
+    opened = {o["position_id"]: o for o in orders if o["action"] == "open" and o["instrument_kind"] in engine.EQUITY_KINDS}
+    if not opened:
+        return None
+    first = min(o["ts"] for o in opened.values())
+    pool = _share_pool(conn, first, (today - dt.timedelta(days=7)).isoformat())
+    choices = {pid: pool.get((classify_asset_class(o["symbol"]), o["currency"]), []) for pid, o in opened.items()}
+    choices = {pid: names for pid, names in choices.items() if len(names) >= MIN_POOL}
+    if not choices:
+        return None
+    draws = []
+    for seed in range(SHARE_SEEDS):
+        rng = random.Random(seed)
+        draws.append({pid: rng.choice(names) for pid, names in sorted(choices.items())})
+    market, _ = prices.build_market(conn, orders, strategy["base_currency"], opened_on=strategy.get("opened_on"))
+    drawn = {s for draw in draws for s in draw.values()} - market.bars.keys()
+    market.bars |= prices.load_many(conn, sorted(drawn), prices.history_start(orders, strategy.get("opened_on")))
+    navs = []
+    for draw in draws:
+        daily = engine.simulate(strategy, _on_other_share(orders, draw, market), market, end=today).daily
+        navs.append(float(daily["nav"].iloc[-1]) if len(daily) else float(strategy["initial_capital"]))
+    nav = float(snapshot["kpis"]["nav"])
+    return {"nav": nav, "mean": sum(navs) / len(navs), "lo": min(navs), "hi": max(navs), "beaten": sum(v < nav for v in navs) / len(navs),
+            "n_positions": len(choices), "n_kept": len(opened) - len(choices), "n_pool": len({s for names in choices.values() for s in names}),
+            "n_seeds": SHARE_SEEDS}
 
 
 def capacity(conn: sqlite3.Connection, strategy: dict, snapshot: dict) -> dict | None:

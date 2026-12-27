@@ -128,3 +128,30 @@ def test_the_class_signals_api_gives_the_signal_of_each_horizon_of_each_asset(co
     english = TestClient(app).get("/api/class-signals/indices?lang=en").json()
     assert english["^VIX"][0][3] != "Hausse forte"
     assert TestClient(app).get("/api/class-signals/nope").status_code == 404
+
+
+def test_the_page_says_what_the_real_accounts_hold_and_when_results_come(conn, monkeypatch):
+    from datetime import timedelta
+
+    import pandas as pd
+
+    from patrick.core.clock import utc_today
+    from patrick.earnings import store
+    from patrick.wealth import ledger, prices
+    monkeypatch.setattr(prices, "make_provider", lambda *a, **k: lambda s: pd.Series([110.0], index=[pd.Timestamp("2026-01-05")]))
+    client = TestClient(app)
+    assert 'data-lazy-url="/fragments/my-position/MC.PA"' in client.get("/targets/MC.PA").text
+    assert "Pas détenu" in client.get("/fragments/my-position/MC.PA").text
+    for name, mode in (("Compte essai", "real"), ("Compte fictif", "fictive")):
+        account = ledger.create_account(conn, name, "CTO", mode=mode)
+        ledger.add_movement(conn, account, {"kind": "deposit", "ts": "2026-01-02", "amount": 1000})
+        ledger.add_movement(conn, account, {"kind": "buy", "ts": "2026-01-05", "symbol": "MC.PA", "quantity": 5, "price": 100})
+    day = utc_today() + timedelta(days=9)
+    store.ensure_schema(conn)
+    store.upsert_calendar(conn, [{"symbol": "MC.PA", "ann_date": day.isoformat(), "ann_local_time": "", "timing": "BMO", "timing_source": "yahoo", "uncertain": 0, "source": "yahoo"}])
+    conn.commit()
+    html = client.get("/fragments/my-position/MC.PA").text.replace("\u202f", " ").replace("\xa0", " ")
+    assert "Compte essai" in html and "Compte fictif" not in html
+    assert "5 titres à 100,00 €" in html and "plus-value latente +10,0 %" in html
+    assert client.get(html.split('href="')[1].split('"')[0]).status_code == 200                      # le lien ouvre le compte
+    assert day.isoformat() in html and "Pas détenu" not in html
