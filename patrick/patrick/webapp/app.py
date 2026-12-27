@@ -151,6 +151,9 @@ from patrick.webapp.routes import (
     fund as fund_routes,
 )
 from patrick.webapp.routes import (
+    fundamentals as fundamentals_routes,
+)
+from patrick.webapp.routes import (
     hypotheses as hypotheses_routes,
 )
 from patrick.webapp.routes import (
@@ -2846,6 +2849,7 @@ analysis_routes.register(app, templates, lambda request: _i18n_context(request))
 risk_routes.register(app, templates, lambda request: _i18n_context(request))
 decisions_routes.register(app, templates, lambda request: _i18n_context(request))      # journal des décisions humaines
 volatility_routes.register(app, templates, lambda request: _i18n_context(request))
+fundamentals_routes.register(app, templates, lambda request: _i18n_context(request))
 hypotheses_routes.register(app, templates, lambda request: _i18n_context(request))     # D42
 
 # Page Données (/donnees) et API /api/donnees/* : data lake, vue point dans le temps, révisions, calendrier, listes de suivi, import (patrick/analysis/data_explorer.py).

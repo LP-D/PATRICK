@@ -92,6 +92,12 @@
     <h2>{{ t('ch_title') }}</h2>
     {{ lazy_block('/fragments/champion-history/' ~ (target | urlencode), 3, t('sb_loading'), t('lazy_retry')) }}
 </section>
+{% if fiche.context.us_accounts %}
+<section id="comptes" class="card">
+    <h2>{{ t('acc_h') }}</h2>
+    {{ lazy_block('/fragments/company-accounts/' ~ (target | urlencode), 4, t('sb_loading'), t('lazy_retry')) }}
+</section>
+{% endif %}
 {% else %}
 <section id="champions" class="card">
     <h2>{{ t('ch_title') }}</h2>

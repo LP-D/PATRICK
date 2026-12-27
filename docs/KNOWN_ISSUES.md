@@ -419,3 +419,10 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   dans les fonds.
 - **PBO walk-forward toujours « non fiable » à 5 plis** (4 blocs). Le PBO à lire est celui du CPCV.
 - **Appli locale seulement** : pas d'accès depuis le téléphone par le réseau local, faute d'authentification.
+- **Fondamentaux de la SEC (27/12/2026)** : sociétés déposant aux normes américaines seulement ; une société qui change de numéro après une
+  réorganisation (Exxon en 2026) perd son passé. Après une scission, la croissance sur douze mois mélange deux périmètres. L'univers rejoué est
+  celui d'aujourd'hui (biais du survivant). Rien n'entre dans les variables des modèles.
+- **Opérations des dirigeants (formulaire 4) absentes** : `www.sec.gov` refuse les programmes sans adresse de contact déclarée. En déclarer une
+  est une décision de Léon.
+- **Archive d'options (27/12/2026)** : sans passé avant la première nuit, 15 titres, fourchettes de clôture de Yahoo. Une nuit manquée est perdue.
+- **Essais du laboratoire de stratégies** comptés par PC : le registre n'est pas synchronisé.

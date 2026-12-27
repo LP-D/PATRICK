@@ -11,6 +11,10 @@ valeurs n'existe chez Yahoo (^CACS, ^CACMS : 404) ; ^FCHI est le substitut dispo
 """
 from __future__ import annotations
 
+import re
+
+_US_SYMBOL = re.compile(r"[A-Z]{1,5}(-[A-Z])?")
+
 HISTORY_PROXIES_DECLARED: dict[str, dict] = {
     "ALDAT.PA": {"proxy": "^FCHI", "proxy_vol_multiplier": 2.0},
 }
@@ -33,3 +37,8 @@ def equity_symbols() -> frozenset[str]:
 
 def is_equity_symbol(symbol: str) -> bool:
     return symbol in equity_symbols()
+
+
+def files_in_the_us(symbol: str) -> bool:
+    """Action de l'univers cotée aux États-Unis (symbole sans suffixe de place) : ses comptes sont déposés à la SEC."""
+    return is_equity_symbol(symbol) and _US_SYMBOL.fullmatch(symbol) is not None

@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date
 
 from patrick.config import asset_classes, equity_context
-from patrick.config.equity_universe import is_equity_symbol
+from patrick.config.equity_universe import files_in_the_us, is_equity_symbol
 from patrick.tracking import champions as trackchampions
 from patrick.tracking import data_health
 
@@ -113,4 +113,4 @@ def market_context(symbol: str) -> dict | None:
         return None
     euro = equity_context.uses_euro_composite(symbol)
     return {"region": equity_context.region_of(symbol), "home_index": equity_context.home_index(symbol),
-            "benchmark": equity_context.GLOBAL_BENCHMARK, "euro_members": list(equity_context.EURO_COMPOSITE) if euro else []}
+            "benchmark": equity_context.GLOBAL_BENCHMARK, "euro_members": list(equity_context.EURO_COMPOSITE) if euro else [], "us_accounts": files_in_the_us(symbol)}

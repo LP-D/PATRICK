@@ -1,0 +1,19 @@
+{# Bloc « Comptes publiés » de la fiche d'une action américaine (`/fragments/company-accounts/{symbol}`, SEC) : ratios connus ce jour et corrections. #}
+{% from "_components.html" import metric, data_table, empty_state %}
+{% macro share(v) %}{{ v | pct(1) if v is not none else '—' }}{% endmacro %}
+{% if not now %}
+{{ empty_state(t('acc_none')) }}
+{% else %}
+<p class="hint" data-keep>{{ t('acc_hint') }} {{ t('acc_end', d=now.end) | capitalize }}.</p>
+<div class="metric-grid">
+  {{ metric(t('fdm_c_revenue'), num1(now.revenue / 1e9) if now.revenue is not none else '—', t('fdm_r_growth') ~ ' ' ~ (now.growth | pct(1, true) if now.growth is not none else '—')) }}
+  {% for key in ('operating_margin', 'net_margin', 'cash_margin', 'roe', 'accruals', 'liabilities_share') %}{{ metric(t('fdm_r_' ~ key), share(now[key]), '') }}{% endfor %}
+</div>
+{% if fixes %}
+<h3>{{ t('acc_fixes_h') }}</h3>
+{% set rows = [] %}
+{% for f in fixes %}{% set _ = rows.append([f.end, num1(f.first / 1e9) ~ ' (' ~ f.filed ~ ')', num1(f['last'] / 1e9) ~ ' (' ~ f.changed ~ ')']) %}{% endfor %}
+{{ data_table([t('fdm_c_end'), t('acc_c_first'), t('acc_c_last')], rows, num_cols=[1, 2], title=t('acc_fixes_h')) }}
+{% endif %}
+<p><a href="/fondamentaux">{{ t('acc_more') }}</a></p>
+{% endif %}

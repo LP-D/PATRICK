@@ -108,6 +108,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
     # sur l'univers PATRICK : vue cross-actifs, pas gestion patrimoniale.
     NavEntry("portfolio", "Portefeuille", "/portfolio", "classes_actifs", 11, "nav_portfolio"),
     NavEntry("equity", "Equity", "/equity", "classes_actifs", 20, "nav_equity", group="marches"),
+    NavEntry("fundamentals", "Fondamentaux", "/fondamentaux", "classes_actifs", 21, "nav_fundamentals", group="marches"),
     NavEntry("indices", "Indices", "/indices", "classes_actifs", 22, "nav_indices", group="marches"),
     NavEntry("crypto", "Cryptos", "/crypto", "classes_actifs", 24, "nav_crypto", group="marches"),
     NavEntry("fx", "Devises", "/fx", "classes_actifs", 26, "nav_fx", group="marches"),

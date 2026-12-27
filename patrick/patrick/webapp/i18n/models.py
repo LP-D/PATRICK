@@ -11,6 +11,7 @@ from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.dl import DL_STRINGS
 from patrick.webapp.i18n.econometrics import ECONOMETRICS_STRINGS
 from patrick.webapp.i18n.exploration import EXPLORATION_STRINGS
+from patrick.webapp.i18n.fundamentals import FUNDAMENTALS_STRINGS
 from patrick.webapp.i18n.knowledge import KNOWLEDGE_STRINGS
 from patrick.webapp.i18n.rl import RL_STRINGS
 from patrick.webapp.i18n.volatility import VOLATILITY_STRINGS
@@ -437,6 +438,7 @@ def _browser_keys(*prefixes: str) -> tuple[str, ...]:
 
 
 PAGE_JS_KEYS: dict[str, tuple[str, ...]] = {
+    "/fondamentaux": tuple(k for k in FUNDAMENTALS_STRINGS if k.startswith("fdm_")),
     "/volatilite": tuple(k for k in VOLATILITY_STRINGS if k.startswith("vlt_")),
     "/decisions": tuple(k for k in DECISIONS_STRINGS if k.startswith("dec_")),
     "/exploration": _browser_keys("exp_"),

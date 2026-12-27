@@ -1,0 +1,23 @@
+{% extends "base_v2.html" %}
+{% block title %}PATRICK — {{ t('fdm_title') }}{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ asset('analysis.css') }}">
+<h1 class="page-title">{{ t('fdm_title') }}</h1>
+<p class="page-subtitle">{{ t('fdm_subtitle') }}</p>
+
+<div id="fdm-root" data-today="{{ today }}" data-ratios='{{ ratios | tojson }}'>
+    <section class="card ra-section">
+        <h2>{{ t('fdm_s_filter') }}</h2>
+        <p class="hint">{{ t('fdm_h_filter') }}</p>
+        <div class="ra-controls" id="fdm-controls"></div>
+        <div id="fdm-rules"></div>
+        <div id="fdm-status" aria-live="polite"></div>
+        <div id="fdm-table"><div class="ra-skeleton" role="status" aria-label="{{ t('ra_loading') }}"><div class="skeleton-line sk-90"></div><div class="skeleton-line sk-70"></div></div></div>
+    </section>
+    <section class="card ra-section"><h2>{{ t('fdm_s_replay') }}</h2><p class="hint">{{ t('fdm_h_replay') }}</p><div class="ra-controls" id="fdm-replay-controls"></div><div id="fdm-replay" aria-live="polite"></div></section>
+</div>
+
+<script src="{{ asset('analysis_kit.js') }}" defer></script>
+<script src="{{ asset('fondamentaux.js') }}" defer></script>
+{% endblock %}
