@@ -83,6 +83,23 @@ def test_squash_merges_come_from_github():
     assert COPIES.with_pull_request("sans commit propre", tree, prs) == "sans commit propre"
 
 
+def test_cleanup_names_only_what_is_merged_and_empty_of_results(repo, tmp_path):
+    _git(repo, "branch", "seule-fusionnee", "fusionnee")
+    prs = [{"number": 9, "headRefName": "ecrasee", "headRefOid": _git(repo, "rev-parse", "en-cours")}]
+    _git(repo, "branch", "ecrasee", "en-cours")                     # PR fusionnée en un seul commit : visible par GitHub seulement
+    rows = list(_states(repo).values())
+    commands, look = COPIES.cleanup(repo, rows, prs)
+    text = "\n".join(commands)
+    assert "worktree remove" in commands[0] and commands[0].count("fusionnee") == 1 and not look
+    assert 'branch -D "fusionnee"' in text and 'branch -D "seule-fusionnee"' in text and 'branch -D "ecrasee"' in text and "PR 9" in text
+    assert "neuve" not in text and '"en-cours"' not in text and '"main"' not in text
+    assert {b["branch"] for b in COPIES.branches(repo)} >= {"fusionnee", "seule-fusionnee", "ecrasee"}          # rien n'a été lancé
+
+    (tmp_path / "fusionnee" / "patrick" / "runs" / "R1").mkdir(parents=True)
+    commands, look = COPIES.cleanup(repo, rows, prs)
+    assert not any("worktree remove" in c or 'branch -D "fusionnee"' in c for c in commands) and "runs/" in look[0]
+
+
 @pytest.fixture
 def project(tmp_path):
     files = {

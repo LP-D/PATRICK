@@ -35,6 +35,7 @@
 <p class="banner banner-warning" role="alert">{{ t('rlp_no_deps', e=deps_error) }}</p>
 {% endif %}
 
+{% filter squeeze %}
 <div class="station-grid" id="rl-root" data-initial-run="{{ initial_run_id or '' }}">
 
 <section class="dash-panel dash-settings" aria-labelledby="rl-settings-title">
@@ -233,4 +234,5 @@
 <script id="rl-initial-runs" type="application/json">{{ recent_runs | tojson }}</script>
 <script src="{{ asset('charts.js') }}" defer></script>
 <script src="{{ asset('rl.js') }}" defer></script>
+{% endfilter %}
 {% endblock %}

@@ -152,7 +152,7 @@ def test_the_refresh_status_api_reports_the_step_and_progress_of_a_running_compu
     assert running["running"] is True and running["title"] == "séries et modèles"
     assert running["label"] == "Mesures de direction" and 0.2 <= running["fraction"] < 0.8
     assert all(v["name"] != "class-stats" or not v["running"] for v in data["views"])
-    assert data["live"] is not None and set(data["live"]) == {"running", "done", "total"}
+    assert data["live"] is not None and set(data["live"]) == {"running", "done", "total", "finished_at"}
     english = client.get("/api/refresh-status?views=analysis-usage&lang=en").json()["views"]
     assert not english or english[0]["title"] in ("series and models",)
     deadline = time.monotonic() + 5

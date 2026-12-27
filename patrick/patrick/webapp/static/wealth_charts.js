@@ -6,7 +6,8 @@
     var COLORS = ["--ra-c1", "--ra-c2", "--ra-c3", "--ra-c4", "--ra-c5", "--ra-c6"];
     var PAD = { left: 4, right: 62, top: 10, bottom: 22 };
 
-    function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+    var KIT = typeof module === "object" && module.exports ? require("./page_kit.js") : root.PatrickKit;
+    var esc = KIT.esc;
 
     /* Bandes cumulées : [{kind, low[], high[]}] de bas en haut, et le total. Une valeur négative (liquidités à découvert) compte pour 0 dans
        l'empilement, le total affiché reste le vrai. */

@@ -14,7 +14,7 @@ assert.equal(b.top, 200);
 
 const svg = C.stackSvg(data, 400, 240, (v) => v + " <€>");
 assert.equal((svg.match(/fill-opacity/g) || []).length, 2);
-assert.ok(svg.includes("&#60;€&#62;") && !svg.includes("<€>"), "le texte est échappé");
+assert.ok(svg.includes("&lt;€&gt;") && !svg.includes("<€>"), "le texte est échappé");
 assert.ok(!svg.includes("NaN"));
 assert.equal(C.stackSvg({ kinds: ["PEA"], dates: ["2024-01-01", "2024-01-02"], values: { PEA: [0, 0] }, labels: {} }, 400, 240, String), "");
 

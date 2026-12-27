@@ -9,6 +9,7 @@ import time
 import pandas as pd
 
 from patrick.config.schema import DataQualityConfig, ObjectiveConfig, UniverseConfig
+from patrick.core.run_log import run_logger
 from patrick.data import (
     freshness,
     history_repair,
@@ -23,6 +24,8 @@ from patrick.data.sources import fred_source, yfinance_source
 from patrick.data.sources.fred_source import FRED_API_KEY_ENV
 from patrick.data.store import DataStore
 from patrick.storage.cache_manager import LocalCache
+
+log = run_logger()
 
 
 def _apply_session_lag(yf_df: pd.DataFrame, tickers: list[str], objective: ObjectiveConfig) -> pd.DataFrame:
@@ -47,9 +50,9 @@ def _apply_session_lag(yf_df: pd.DataFrame, tickers: list[str], objective: Objec
             out[col] = out[col].shift(1)
             lagged.append(original_symbol)
     if lagged:
-        print(f"  [ALIGNMENT] {len(lagged)} tickers shifted by one bar "
-              f"(close later than the target's): {', '.join(lagged[:8])}"
-              f"{'...' if len(lagged) > 8 else ''}")
+        log.info(f"  [ALIGNMENT] {len(lagged)} tickers shifted by one bar "
+                 f"(close later than the target's): {', '.join(lagged[:8])}"
+                 f"{'...' if len(lagged) > 8 else ''}")
     return out
 
 
@@ -65,7 +68,7 @@ def _follow_served_bars(store: DataStore, yf_df: pd.DataFrame, yf_reported: pd.D
             yf_df[col] = history_repair.follow_bars(yf_df[col], bars, yf_df.index, lagged=False)
             yf_reported[col] = yf_reported[col].fillna(bars.reindex(yf_reported.index))
         except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
-            print(f"  [REPAIR] {col}: cached copy kept as is ({type(exc).__name__}: {exc}).")
+            log.info(f"  [REPAIR] {col}: cached copy kept as is ({type(exc).__name__}: {exc}).")
 
 
 def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[str, str], partial: dict,
@@ -81,14 +84,14 @@ def _restore_lost_series(store: DataStore, cache_key: str, pit: str, lost: dict[
     try:
         restored, observed = history_repair.restore(store, cache_key, pit, lost, partial, lagged, requested_end, calendar)
     except Exception as exc:  # noqa: BLE001 -- la reprise est un secours, jamais une cause d'échec
-        print(f"  [REPAIR] history repair failed ({type(exc).__name__}: {exc}) -- series stay excluded.")
+        log.warning(f"  [REPAIR] history repair failed ({type(exc).__name__}: {exc}) -- series stay excluded.")
         return {}
     if not restored:
         return {}
     store.record_series_observations(observed, source="yfinance")
     issues[:] = [i for i in issues if not (i.series in restored and i.reason in history_repair.PROVIDER_REASONS)]
-    print(f"  [REPAIR] {len(restored)} series truncated by the provider restored from the data lake: "
-          f"{', '.join(sorted(restored)[:8])}{'...' if len(restored) > 8 else ''}")
+    log.info(f"  [REPAIR] {len(restored)} series truncated by the provider restored from the data lake: "
+             f"{', '.join(sorted(restored)[:8])}{'...' if len(restored) > 8 else ''}")
     return restored
 
 
@@ -103,12 +106,12 @@ def _restore_truncated_target(store: DataStore, cache_key: str, pit: str, object
         rebuilt = history_repair.restore_target(store, cache_key, pit, objective.target_symbol, target, universe.start_date,
                                                 own_days=dq.ingest_version >= 1, just_served=just_served)
     except Exception as exc:  # noqa: BLE001 -- secours, jamais une cause d'échec
-        print(f"  [REPAIR] target {objective.target_symbol}: history repair failed ({type(exc).__name__}: {exc}).")
+        log.warning(f"  [REPAIR] target {objective.target_symbol}: history repair failed ({type(exc).__name__}: {exc}).")
         return target, False
     if rebuilt is None:
         return target, False
-    print(f"  [REPAIR] target {objective.target_symbol}: only {n_served} bar(s) served, history restored from the data lake "
-          f"({len(rebuilt)} sessions, {rebuilt.index[0].date()} -> {rebuilt.index[-1].date()}).")
+    log.info(f"  [REPAIR] target {objective.target_symbol}: only {n_served} bar(s) served, history restored from the data lake "
+             f"({len(rebuilt)} sessions, {rebuilt.index[0].date()} -> {rebuilt.index[-1].date()}).")
     return rebuilt, True
 
 
@@ -234,7 +237,7 @@ def ensure_launchable_target(raw: pd.DataFrame, objective: ObjectiveConfig, dq: 
     if (stale or unjudged) and not forced:
         why = (f"last recorded quote {raw.attrs.get(TARGET_LAST_OBS_ATTR)}" if stale
                else "cached snapshot predates the frozen-price check on the target")
-        print(f"[FRESHNESS] {objective.target_symbol}: {why} -- re-downloading.")
+        log.info(f"[FRESHNESS] {objective.target_symbol}: {why} -- re-downloading.")
         raw = reingest()
     check_target_fresh(raw, objective, dq)
     error = frozen_target(raw, objective, dq)
@@ -368,7 +371,7 @@ def load_snapshot(objective: ObjectiveConfig, universe: UniverseConfig, snapshot
     store = store or DataStore()
     df = store.load(objective.raw_cache_key(), snapshot_id=snapshot_id)
     _attach_snapshot_context(df, universe)
-    print(f"[REPLAY] {objective.raw_cache_key()}: snapshot {snapshot_id} {df.shape}.")
+    log.info(f"[REPLAY] {objective.raw_cache_key()}: snapshot {snapshot_id} {df.shape}.")
     return df
 
 
@@ -412,7 +415,7 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         if TARGET_FROZEN_ATTR in latest:
             df.attrs[TARGET_FROZEN_ATTR] = latest[TARGET_FROZEN_ATTR]
-        print(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
+        log.info(f"[CACHE] {cache_key}: {df.shape} already cached (force=True to refresh).")
         return df
     local_meta = local_cache.read_meta(f"{cache_key}_local") if cached_local is not None else {}
     # Une copie locale d'avant le contrôle ne dit pas de quel univers elle vient : servie, sauf si le magasin sait déjà que l'univers a changé.
@@ -429,13 +432,13 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
         _attach_snapshot_context(df, universe)
         df.attrs[TARGET_LAST_OBS_ATTR] = _cached_target_last_obs(store, objective)
         df.attrs.update(frozen_meta)
-        print(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
+        log.info(f"[CACHE_LOCAL] {cache_key}: {df.shape} reused from local cache (missing rows only).")
         return df
     if not force and latest is not None and latest.get("pit_version") == pit:
-        print(f"[CACHE] {cache_key}: cached snapshot was built for another list of series -- refetching.")
+        log.info(f"[CACHE] {cache_key}: cached snapshot was built for another list of series -- refetching.")
     elif not force and latest is not None:
-        print(f"[CACHE] {cache_key}: cached snapshot built without point-in-time alignment "
-              f"({latest.get('pit_version') or 'pre-F01'}) -- refetching.")
+        log.info(f"[CACHE] {cache_key}: cached snapshot built without point-in-time alignment "
+                 f"({latest.get('pit_version') or 'pre-F01'}) -- refetching.")
 
     t0 = time.time()
     target_issue = None
@@ -462,8 +465,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
             result = alfred.alfred_series(objective.target_symbol, universe.start_date, name=objective.target_symbol)
             target = result.series if not result.series.empty else None
             if target is not None:
-                print(f"  [ALFRED] target {objective.target_symbol}: {result.mode} "
-                      f"({result.info['n_alfred']} first releases, {result.info['n_backfilled']} dated by the lag table).")
+                log.info(f"  [ALFRED] target {objective.target_symbol}: {result.mode} "
+                         f"({result.info['n_alfred']} first releases, {result.info['n_backfilled']} dated by the lag table).")
         if target is None:
             target = fred_source.download_series(objective.target_symbol, objective.target_symbol,
                                                    universe.start_date)
@@ -551,8 +554,8 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
                 {universe.fred_series.get(c, c): pd.Timestamp(d) for c, d in fred_df.attrs["last_obs"].items() if d},
                 source="fred")
         if use_alfred and not already_pit:
-            print("  [WARN] fred_point_in_time='alfred' requires FRED_API_KEY: falling back to the "
-                  "publication-lag table (data/publication_lag.py).")
+            log.warning("  [WARN] fred_point_in_time='alfred' requires FRED_API_KEY: falling back to the "
+                        "publication-lag table (data/publication_lag.py).")
         if dq.enabled and len(fred_df.columns):
             # FRED series not pre-filled at this stage: all 4 checks apply.
             to_drop = _run_extra_quality_checks(fred_df, requested_end, dq, issues, prefilled=False,
@@ -573,15 +576,15 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     try:
         quarantine.report(store, suspects)
     except (OSError, TimeoutError) as exc:                     # une liste à relire, jamais une cause d'échec
-        print(f"  [QUARANTINE] not recorded ({type(exc).__name__}).")
+        log.info(f"  [QUARANTINE] not recorded ({type(exc).__name__}).")
 
     if dq.enabled and n_requested > 0:
         exclusion_frac = len(issues) / n_requested
         if issues:
-            print(f"  [QUALITY] {len(issues)}/{n_requested} series excluded from the universe "
-                  f"({exclusion_frac:.0%}):")
+            log.info(f"  [QUALITY] {len(issues)}/{n_requested} series excluded from the universe "
+                     f"({exclusion_frac:.0%}):")
             for i in issues:
-                print(f"    - {i.series}: {i.reason} -- {i.detail}")
+                log.info(f"    - {i.series}: {i.reason} -- {i.detail}")
 
     # Patrick's local business rule: no longer requiring a rejection threshold on
     # the percentage of excluded universe. The only real condition to start is
@@ -610,11 +613,11 @@ def ingest(objective: ObjectiveConfig, universe: UniverseConfig,
     df = df.sort_index().ffill().dropna(subset=[target.name])
     if dq.ingest_version >= 1 and objective.target_source == "yfinance":
         df = keep_target_days(df, target)
-    print(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
+    log.info(f"[INGEST] {df.shape} ({time.time()-t0:.1f}s) | cible={target.name}")
     verdict = _target_frozen_verdict(target, objective, dq, requested_end)
     frozen_meta = {TARGET_FROZEN_ATTR: verdict} if verdict is not None else {}
     if verdict is not None and verdict["issue"] is not None:
-        print(f"  [QUALITY] target {objective.target_symbol}: prix_figes -- {verdict['issue']['detail']}")
+        log.info(f"  [QUALITY] target {objective.target_symbol}: prix_figes -- {verdict['issue']['detail']}")
     meta = {"pit_version": pit, requested_series.META: [requested_series.remember(store, universe)], **frozen_meta}
     df = store.save_or_reuse(cache_key, df, meta=meta)
     local_cache.save_dataframe(f"{cache_key}_local", df, max_age_days=30, extra_meta=meta)

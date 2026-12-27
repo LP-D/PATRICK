@@ -65,10 +65,8 @@
     // une section (donc un tableau) par famille : ML, DL, RL
     document.querySelectorAll(".history-table tbody").forEach(function (tbody) {
         tbody.addEventListener("click", function (e) {
-            var rename = e.target.closest("[data-rename]");
-            if (rename) { openRename(rename); return; }
-            var tags = e.target.closest("[data-tags-for]");
-            if (tags) { openTags(tags); return; }
+            var more = e.target.closest("[data-run-menu]");
+            if (more) { openMenu(more); return; }
             if (e.target.closest("a, button, input, form, label")) return;
             var tr = e.target.closest(".history-row");
             if (tr) toggle(tr.dataset.runId);
@@ -81,13 +79,59 @@
         });
     });
 
+    /* PE6 : un seul menu d'actions pour toute la page (`#run-menu`), rempli pour la ligne d'où il s'ouvre ; `data-run-menu` dit ce que ce run
+       permet. Flèches, Début, Fin et Échap au clavier ; il se ferme au clic ailleurs et au défilement. */
+    var menu = document.getElementById("run-menu"), delForm = document.getElementById("run-delete-form"), opener = null;
+    function items() { return Array.prototype.filter.call(menu.children, function (el) { return !el.hidden; }); }
+    function closeMenu(focus) {
+        if (!opener) return;
+        var from = opener;
+        opener = null;
+        menu.hidden = true;
+        from.setAttribute("aria-expanded", "false");
+        if (focus) from.focus();
+    }
+    function openMenu(btn) {
+        if (opener === btn) { closeMenu(true); return; }
+        closeMenu(false);
+        var row = btn.closest(".history-row"), id = row.dataset.runId, can = btn.dataset.runMenu.split(" "), rl = !!row.closest(".history-table-rl");
+        Array.prototype.forEach.call(menu.children, function (el) { el.hidden = can.indexOf(el.dataset.act) === -1; });
+        menu.setAttribute("aria-label", menu.dataset.label.replace("{r}", id));
+        menu.querySelector("[data-act=open]").href = "/runs/" + encodeURIComponent(id) + "/analyse";
+        delForm.action = "/runs/" + encodeURIComponent(id) + "/delete";
+        delForm.setAttribute("data-confirm", rl ? (can.indexOf("open") === -1 ? delForm.dataset.textRlError : delForm.dataset.textRl) : delForm.dataset.textCls);
+        opener = btn;
+        btn.setAttribute("aria-expanded", "true");
+        menu.hidden = false;
+        var at = btn.getBoundingClientRect(), under = at.bottom + 4 + menu.offsetHeight <= window.innerHeight;
+        menu.style.left = Math.max(8, Math.min(at.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + "px";
+        menu.style.top = Math.max(8, under ? at.bottom + 4 : at.top - 4 - menu.offsetHeight) + "px";
+        items()[0].focus({ preventScroll: true });
+    }
+    menu.addEventListener("click", function (e) {
+        var item = e.target.closest("[data-act]");
+        if (!item || !opener) return;
+        var row = opener.closest(".history-row"), act = item.dataset.act;
+        closeMenu(act !== "open");
+        if (act === "rename") openRename(row);
+        if (act === "tags") openTags(row);
+    });
+    menu.addEventListener("keydown", function (e) {
+        var list = items(), at = list.indexOf(document.activeElement), next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
+        if (next !== undefined) { e.preventDefault(); list[(next + list.length) % list.length].focus(); }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+        if (e.key === "Tab") closeMenu(true);
+    });
+    document.addEventListener("click", function (e) { if (opener && !menu.contains(e.target) && !opener.contains(e.target)) closeMenu(false); });
+    window.addEventListener("scroll", function () { closeMenu(false); }, true);
+
     // Renommer
     var dialog = document.getElementById("rename-dialog");
     var form = document.getElementById("rename-form");
     var input = document.getElementById("rename-input");
-    function openRename(btn) {
-        form.action = "/runs/" + encodeURIComponent(btn.dataset.rename) + "/rename";
-        input.value = btn.dataset.name || "";
+    function openRename(row) {
+        form.action = "/runs/" + encodeURIComponent(row.dataset.runId) + "/rename";
+        input.value = row.dataset.name || "";
         dialog.showModal();
         input.select();
     }
@@ -95,9 +139,9 @@
 
     // IM27 : étiquettes d'un run
     var tagsDialog = document.getElementById("tags-dialog");
-    function openTags(btn) {
-        document.getElementById("tags-form").action = "/runs/" + encodeURIComponent(btn.dataset.tagsFor) + "/tags";
-        document.getElementById("tags-input").value = btn.dataset.tags || "";
+    function openTags(row) {
+        document.getElementById("tags-form").action = "/runs/" + encodeURIComponent(row.dataset.runId) + "/tags";
+        document.getElementById("tags-input").value = row.dataset.tags || "";
         tagsDialog.showModal();
     }
 
@@ -123,6 +167,15 @@
     document.querySelectorAll("[data-close-dialog]").forEach(function (btn) {
         btn.addEventListener("click", function () { btn.closest("dialog").close(); });
     });
+
+    // VI1 : le panneau des filtres se ferme par Échap ou un clic ailleurs, sans perdre ce qui est saisi
+    var filters = document.getElementById("history-filter-panel");
+    if (filters) {
+        document.addEventListener("click", function (e) { if (filters.open && !filters.contains(e.target)) filters.open = false; });
+        filters.addEventListener("keydown", function (e) {
+            if (e.key === "Escape") { e.stopPropagation(); filters.open = false; filters.querySelector("summary").focus(); }
+        });
+    }
 
     // --- recherches : {nom, requête} ; la page (`page=`) n'en fait pas partie
     var KEY = "patrick.runs.searches", box = document.getElementById("history-saved"), dialog = document.getElementById("search-dialog");

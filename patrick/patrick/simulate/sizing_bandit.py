@@ -155,7 +155,7 @@ def replay(positions_at_signals: pd.Series, close: pd.Series, *, cost_bps: float
     sharpe = simmetrics.sharpe_ratio(net)
     if not np.isfinite(sharpe) and float(net.abs().sum()) == 0.0:
         sharpe = 0.0                                                    # jamais en position : ni gain ni risque, pas une valeur manquante
-    return {"sharpe": sharpe, "mean_exposure": float(exposure.abs().mean()), "turnover": float(turnover.sum() / max(len(daily) / 252, 1e-9)),
+    return {"sharpe": sharpe, "mean_exposure": float(exposure.abs().mean()), "turnover": float(turnover.sum() / max(len(daily) / simmetrics.TRADING_DAYS_PER_YEAR, 1e-9)),
             "total_return": float((1 + net).prod() - 1), "n_days": len(daily)}
 
 

@@ -177,7 +177,7 @@ def test_save_dm_result_writes_the_giacomini_white_columns(conn):
     assert conn.execute("SELECT gw_stat, gw_p_value, gw_slope FROM dm_result WHERE run_id = 'r'").fetchone() == (None, None, None)
 
 
-def test_the_run_page_shows_the_packet_9_measures(tmp_path, monkeypatch):
+def test_the_run_page_shows_the_holdout_evidence(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from patrick.config.schema import RunConfig

@@ -22,8 +22,8 @@ Chaîne :
    aucune vue, la solution est exactement le portefeuille de référence.
 
 Limites : le signal P(hausse) est une probabilité par horizon sur une classe de rendement, pas une espérance de rendement ;
-la conversion ci-dessus est une hypothèse, pas une mesure. Aucune garantie que les tilts battent la pondération de référence :
-la comparaison hors échantillon reste à faire (critère d'entrée de `docs/modelisation/chantiers-lointains.md`).
+la conversion ci-dessus est une hypothèse, pas une mesure. Mesuré le 26/12/2026 (QT4, `docs/research/mesures-lot-a-2026-12-26.md`) : les
+tilts ne battent pas la pondération de référence, frais compris (Sharpe plus bas sur les plis de test, rien de prouvé sur le holdout).
 """
 from __future__ import annotations
 
@@ -32,11 +32,12 @@ import sqlite3
 import numpy as np
 import pandas as pd
 
+from patrick.core.clock import utc_today
 from patrick.core.lazy import lazy_module
+from patrick.core.perf import TRADING_DAYS
 
 _scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
-TRADING_DAYS = 252
 GAUSSIAN_MEAN_ABS = float(np.sqrt(2.0 / np.pi))
 DEFAULT_TAU = 0.05
 DEFAULT_RISK_AVERSION = 2.5
@@ -131,9 +132,11 @@ def black_litterman(cov_annual: pd.DataFrame, reference: pd.Series, p_up: pd.Ser
 
 
 def latest_calibrated_p_up(conn: sqlite3.Connection, targets: list[str], horizon: int, since: str | None = None,
-                           require_calibrated: bool = True) -> dict[str, float]:
-    """Dernière P(hausse) LIVE de chaque cible à l'horizon donné (une sous-requête corrélée par cible, comme les autres
-    lectures de `prediction` : pas de fonction de fenêtre sur 12 M de lignes). Par défaut, uniquement les lignes dont la `p_up`
+                           require_calibrated: bool = True, until: str | None = None) -> dict[str, float]:
+    """Dernière P(hausse) LIVE du CHAMPION de chaque cible à l'horizon donné (CO6 du 25/12 : avant, celle de n'importe quel run, un modèle
+    battu ou abandonné compris) ; une cible sans champion n'a pas de vue. `since`, `until` : premier et dernier jour admis
+    (`AAAA-MM-JJ`, inclus). Avec `until` (date passée), les lignes reconstituées après coup (`live_backfill`) sont écartées : personne ne les
+    avait ce jour-là. Le titre est celui d'aujourd'hui, l'historique des titres n'est pas gardé. Par défaut, uniquement les lignes dont la `p_up`
     a réellement traversé le calibrateur d'export (`prediction.p_up_calibrated = 1`, migration 0037) : le drapeau de configuration
     `models.calibration` ne suffit pas, il ne dit pas que la prédiction du jour a été calibrée."""
     if not targets:
@@ -141,13 +144,15 @@ def latest_calibrated_p_up(conn: sqlite3.Connection, targets: list[str], horizon
     marks = ",".join("?" for _ in targets)
     calibrated = "AND p.p_up_calibrated = 1 " if require_calibrated else ""
     recent = "AND p.ts >= ? " if since else ""
+    known = "AND p.ts < ? AND COALESCE(p.live_backfill, 0) = 0 " if until else ""
+    next_day = (pd.Timestamp(until) + pd.Timedelta(days=1)).strftime("%Y-%m-%d") if until else None      # `ts` peut porter une heure
+    # Clé primaire imposée : sinon SQLite peut parcourir l'index de toutes les lignes `live` pour chaque cible.
     sql = (
-        "SELECT r.target, (SELECT p.p_up FROM prediction p JOIN trial t ON t.trial_id = p.trial_id "
-        "JOIN run r2 ON r2.run_id = t.run_id "
-        f"WHERE r2.target = r.target AND r2.horizon = ? AND p.split = 'live' AND p.p_up IS NOT NULL {calibrated}{recent}"
+        "SELECT c.target, (SELECT p.p_up FROM prediction p INDEXED BY sqlite_autoindex_prediction_1 "
+        f"WHERE p.trial_id = c.trial_id AND p.split = 'live' AND p.p_up IS NOT NULL {calibrated}{recent}{known}"
         "ORDER BY p.ts DESC LIMIT 1) "
-        f"FROM (SELECT DISTINCT target FROM run WHERE target IN ({marks}) AND horizon = ?) r")
-    args = [horizon] + ([since] if since else []) + list(targets) + [horizon]
+        f"FROM champion c WHERE c.target IN ({marks}) AND c.horizon = ?")
+    args = [v for v in (since, next_day) if v] + list(targets) + [horizon]
     return {target: float(p) for target, p in conn.execute(sql, args).fetchall() if p is not None}
 
 
@@ -156,7 +161,7 @@ def bl_overview(conn: sqlite3.Connection, horizon: int, as_of=None, lookback: in
                 min_edge: float = 0.05, max_weight: float = 0.3, max_age_days: int | None = 14,
                 require_calibrated: bool = True) -> dict:
     """Portefeuille Black-Litterman de l'univers complet, lu sur les prix DÉJÀ en cache (jamais de téléchargement : même
-    discipline que `hrp_overview`) et sur les P(hausse) calibrées les plus récentes. Les actifs sans prix suffisant sont listés
+    discipline que `hrp_overview`) et sur les P(hausse) calibrées les plus récentes des champions, bornées elles aussi par `as_of`. Les actifs sans prix suffisant sont listés
     dans `skipped`."""
     from patrick.config import defaults as D
     from patrick.data.store import DataStore
@@ -192,8 +197,11 @@ def bl_overview(conn: sqlite3.Connection, horizon: int, as_of=None, lookback: in
     except ValueError:
         return {**empty, "skipped": sorted(set(skipped) | set(usable)), "as_of": as_of_ts}
 
-    since = (pd.Timestamp.now() - pd.Timedelta(days=max_age_days)).strftime("%Y-%m-%d") if max_age_days else None
-    p_up = pd.Series(latest_calibrated_p_up(conn, list(usable), horizon, since=since,
+    # CO7 : à une date passée, les probabilités sont celles de cette date (l'âge maximal se compte depuis elle, pas depuis aujourd'hui).
+    seen_from = as_of_ts if as_of is not None else pd.Timestamp(utc_today())
+    since = (seen_from - pd.Timedelta(days=max_age_days)).strftime("%Y-%m-%d") if max_age_days else None
+    until = as_of_ts.strftime("%Y-%m-%d") if as_of is not None else None
+    p_up = pd.Series(latest_calibrated_p_up(conn, list(usable), horizon, since=since, until=until,
                                             require_calibrated=require_calibrated), dtype=float)
     reference = hrp_weights(cov_daily)
     from patrick.simulate import moves

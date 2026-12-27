@@ -6,6 +6,7 @@ détecter une erreur de gabarit/route."""
 from __future__ import annotations
 
 import json
+import re
 
 from fastapi.testclient import TestClient
 
@@ -13,6 +14,12 @@ from patrick.tracking import db
 from patrick.tracking import history as trackhistory
 from patrick.webapp.app import app
 from patrick.webapp.forms import default_config_dict
+
+
+def _menu(html: str, run_id: str) -> set[str]:
+    """Ce que le menu d'actions propose pour ce run (`data-run-menu` de sa ligne, PE6)."""
+    row = re.search(rf'<tr class="history-row[^>]*data-run-id="{re.escape(run_id)}".*?</tr>', html, re.DOTALL).group(0)
+    return set(re.search(r'data-run-menu="([^"]*)"', row).group(1).split())
 
 
 def _seed_db(tmp_path, monkeypatch) -> None:
@@ -375,7 +382,8 @@ def test_universe_page_renders(tmp_path, monkeypatch):
     client = TestClient(app)
     resp = client.get("/universe")
     assert resp.status_code == 200
-    assert "VIX" in resp.text
+    assert "Volatilité" in resp.text
+    assert "VIX" in client.get("/fragments/universe-class", params={"classe": "Volatilité"}).text
 
 
 def test_universe_page_translates_every_group_label(tmp_path, monkeypatch):
@@ -429,7 +437,7 @@ def test_history_table_renders_html_and_side_panel_fragment(tmp_path, monkeypatc
 
     page = client.get("/runs").text
     assert "&lt;span" not in page and "&lt;a href" not in page
-    assert 'data-rename="run1"' in page and "/runs/run1/delete" in page
+    assert _menu(page, "run1") >= {"rename", "delete"}
 
     panel = client.get("/runs/run1/panel")
     assert panel.status_code == 200
