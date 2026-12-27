@@ -39,5 +39,5 @@ lots 3 et 4 se lisent avec prudence : le biais du vrai pipeline en l'absence de 
 - Rien ne change dans les entraînements, le laboratoire ni les fonds.
 - La rotation partielle est le résultat le plus net du lot 8 (Sharpe +0,29, q = 0,006, rotation divisée par 4,7). Elle réduit les frais d'une
   stratégie, elle ne crée pas de signal.
-- À décider à part : `strategylab.combine.equal_risk_weights` à la place de `fund/risk_parity.erc_weights`, qui ne converge pas avec des
-  corrélations négatives (49 mois sur 239). L'effet sur les fonds réels n'est pas mesuré.
+- Le défaut de `fund/risk_parity.erc_weights` relevé par le lot 8 (pas de convergence avec des corrélations négatives) est corrigé par
+  l'ADR 0054 : `strategylab.combine.equal_risk_weights` n'a plus à le remplacer.

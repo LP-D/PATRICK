@@ -51,6 +51,8 @@ def test_fragment_shows_the_regime_or_a_quiet_fallback(tmp_path, monkeypatch):
     fund_routes.REGIME_CACHE.clear()                     # le fragment garde le régime 30 min : un test précédent l'a peut-être rempli
     vix, px = _calm_market()
     monkeypatch.setattr(regime, "current", lambda loader=None: regime.classify(regime._series(vix), regime._series(px)))
+    monkeypatch.setattr(regime, "current_europe", lambda loader=None: regime.classify(None, regime._series(px)))
     client = TestClient(app)
     text = client.get("/fragments/market-regime").text
     assert "Régime de marché" in text and "calme" in text and "le pilote n&#39;en tient pas compte" in text
+    assert "Régime européen" in text and "faute d&#39;un indice de volatilité européen" in text

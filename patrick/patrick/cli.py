@@ -16,6 +16,7 @@ from patrick.config.schema import RunConfig
 from patrick.core import noise, paths
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore
+from patrick.fund import spread_cli
 from patrick.live import predict as predict_module
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage.cli import storage_app
@@ -35,6 +36,7 @@ champions_app = typer.Typer(help="Modèles en titre (champion/challenger) : un s
 app.add_typer(champions_app, name="champions")
 fund_app = typer.Typer(help="Fonds : règles du mode systématique (ordres générés par un modèle à seuils).")
 app.add_typer(fund_app, name="fund")
+spread_cli.register(fund_app)
 sync_app = typer.Typer(help="Partage de la base, des modèles et des données entre PC (GitHub ou dossier).")
 app.add_typer(sync_app, name="sync")
 retrain_app = typer.Typer(help="Ré-entraînement automatique des runs conseillés, dans un budget hebdomadaire (FO9).")

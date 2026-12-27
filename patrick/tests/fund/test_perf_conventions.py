@@ -90,6 +90,6 @@ def test_up_classes_and_trading_days_have_one_definition():
     assert [direction_classes.is_up(c) for c in (0, 1, 2.0, 3)] == [False, False, True, True]
     root = Path(perf.__file__).resolve().parents[1]
     rewritten = re.compile(r"^_?(UP_CLASSES\s*=\s*\(|(TRADING_DAYS\w*|TD|PERIODS)\s*=\s*252)", re.MULTILINE)
-    found = [p.relative_to(root).as_posix() for pkg in ("simulate", "validation", "rl", "models", "strategylab", "wealth", "tracking", "live")
+    found = [p.relative_to(root).as_posix() for pkg in ("simulate", "validation", "rl", "models", "strategylab", "wealth", "tracking", "live", "fund")
              for p in (root / pkg).rglob("*.py") if rewritten.search(p.read_text(encoding="utf-8"))]
     assert found == []

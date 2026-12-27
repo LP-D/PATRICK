@@ -38,7 +38,7 @@ from patrick.config.targets import is_withdrawn_target
 from patrick.core.sequences import chunked
 from patrick.data import session_calendar
 from patrick.features import alpha_target
-from patrick.fund import instruments, prices, service, store
+from patrick.fund import instruments, prices, service, signal_score, store
 from patrick.simulate import engine as sim_engine
 from patrick.tracking import db as trackdb
 from patrick.tracking import live_rows, trial_history
@@ -215,7 +215,14 @@ def _validate_signal(config: dict) -> dict:
     confidence = _float(signal.get("min_confidence", 0.0), "min_confidence")
     if not 0.0 <= confidence < 1.0:
         raise store.FundError("min_confidence doit être entre 0 (inclus) et 1 (exclu)")
-    return {"mode": "direction", "min_confidence": confidence}
+    out = {"mode": "direction", "min_confidence": confidence}
+    if signal.get("min_conviction") is not None:                       # zone sans ordre (QT8, ADR 0054) : absente = éteinte
+        out["min_conviction"] = _float(signal["min_conviction"], "min_conviction")
+        if out["min_conviction"] <= 0:
+            raise store.FundError("min_conviction invalide : nombre strictement positif attendu")
+        if (config.get("hold") or {}).get("mode") != "horizon":
+            raise store.FundError("zone sans ordre : sortie à l'horizon requise (hold.mode = horizon)")
+    return out
 
 
 def _validate_hold(config: dict) -> dict:
@@ -289,7 +296,8 @@ NO_P_UP = ("ce modèle n'a pas de P(hausse) enregistrée (essai antérieur à la
 
 
 def decide_directional(signals: pd.Series, allow_short: bool, sessions: int | None,
-                       retired_on: str | None = None, strong: dict | None = None, weights: dict | None = None) -> list[dict]:
+                       retired_on: str | None = None, strong: dict | None = None, weights: dict | None = None,
+                       hold_on_weak: bool = False) -> list[dict]:
     """Machine à états sur des signaux +1 (long) / -1 (short) / 0 (neutre) indexés par jour de signal.
 
     `sessions` : sortie à l'horizon. La position ouverte à l'exécution d'un signal (jour suivant) est fermée `sessions`
@@ -301,6 +309,8 @@ def decide_directional(signals: pd.Series, allow_short: bool, sessions: int | No
 
     `strong` (mode combo, jour -> bool) : seul un signal « fort » ouvre une position ; un signal faible de même sens la renouvelle, un signal
     faible opposé la ferme sans rouvrir. `weights` (jour -> fraction ou None) : taille de l'ouverture, portée par l'événement (`weight`).
+
+    `hold_on_weak` (zone sans ordre, avec `strong`) : un signal faible opposé ne ferme pas non plus, l'échéance décide.
 
     Chaque événement : `signal` (jour du signal, ou l'échéance pour une fermeture à l'horizon), `requested` (jour
     d'exécution demandé), `action`, `side`, `reason` (`signal` | `horizon`), `score` (None), et `weight` quand `weights` est donné."""
@@ -336,6 +346,8 @@ def decide_directional(signals: pd.Series, allow_short: bool, sessions: int | No
                 continue
             if want is None and sessions is not None:
                 continue                                                   # neutre : l'échéance décide
+            if hold_on_weak and sessions is not None and strong is not None and not strong.get(ts, True):
+                continue                                                   # opposé mais trop faible pour payer un aller-retour
             out.append(event(ts, requested, "close", side, "signal"))
             side, expiry = None, None
         if side is None and want is not None and (want == "long" or allow_short) and (strong is None or strong.get(ts, True)):
@@ -361,7 +373,7 @@ def load_signals(conn: sqlite3.Connection, config: dict) -> pd.Series:
         if df["ts"].duplicated().any():
             raise store.FundError("signaux dupliqués (essai CPCV) : choisir un essai walk-forward")
         y_pred, y_proba = df["y_pred"].to_numpy(), df["y_proba"].to_numpy()
-        values = np.where(np.isin(y_pred, sim_engine._UP_CLASSES), 1.0, -1.0)
+        values = np.where(np.isin(y_pred, signal_score.UP_CLASSES), 1.0, -1.0)
         values[y_proba < config["signal"]["min_confidence"]] = 0.0
         sign = pd.Series(values, index=pd.DatetimeIndex(df["ts"])).sort_index()
     return sign[sign.index >= pd.Timestamp(config["since"])] if config.get("since") else sign
@@ -755,7 +767,17 @@ def _events(conn: sqlite3.Connection, cfg: dict) -> list[dict]:
                            "action": "close", "side": events[-1]["side"], "score": None, "reason": "retired"})
         return events
     sessions = cfg["hold"]["sessions"] if cfg["hold"]["mode"] == "horizon" else None
-    return decide_directional(load_signals(conn, cfg), cfg["allow_short"], sessions, cfg.get("retired_on"))
+    strong = _strong_signals(conn, cfg) if cfg["signal"].get("min_conviction") else None
+    return decide_directional(load_signals(conn, cfg), cfg["allow_short"], sessions, cfg.get("retired_on"), strong=strong,
+                              hold_on_weak=strong is not None)
+
+
+def _strong_signals(conn: sqlite3.Connection, cfg: dict) -> dict:
+    """Zone sans ordre (QT8) : jour de signal -> la conviction `|2 P(hausse) - 1|` atteint-elle le seuil figé dans la règle ? Sans P(hausse)
+    enregistrée, la confiance de la classe prédite en tient lieu (`combo._p_up`)."""
+    from patrick.fund import combo
+    p_up = combo._p_up(sim_engine._load_predictions(conn, cfg["trial_id"], cfg["segment"]))
+    return {ts: abs(2.0 * p - 1.0) >= cfg["signal"]["min_conviction"] for ts, p in p_up.items()}
 
 
 # --------------------------------------------------------------------------- paire couverte (modèle d'alpha)
