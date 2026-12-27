@@ -16,7 +16,6 @@ from patrick.strategylab.backtest import BacktestError, Costs
 from patrick.strategylab.indicators import Market
 
 
-
 def simulate(m: Market, weights: pd.DataFrame, costs: Costs, start, end, lag: int = 1) -> pd.DataFrame:
     """Journal quotidien : `ret` (net), `ret_gross` (avant frais d'ordre), `cost`, `turnover`, `gross`, `net` (exposition à la clôture)."""
     if lag < 1:

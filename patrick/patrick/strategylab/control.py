@@ -12,7 +12,6 @@ from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab.robustness import stationary_bootstrap
 
 
-
 def sharpe(x: np.ndarray, axis: int = -1) -> np.ndarray:
     sd = x.std(axis=axis, ddof=1)
     return np.where(sd > 0, x.mean(axis=axis) / np.where(sd > 0, sd, 1.0), np.nan) * math.sqrt(TD)
