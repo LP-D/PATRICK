@@ -54,12 +54,13 @@ def restore(conn: sqlite3.Connection, undo: str) -> int:
     """Rend, depuis le fichier d'`apply`, les titres de cible macro dont la cellule est encore vide. Rend leur nombre."""
     with open(undo, encoding="utf-8") as fh:
         rows = json.load(fh)
+    known = [r[1] for r in conn.execute("PRAGMA table_info(champion)")]          # jamais un nom de colonne venu du fichier
     done = 0
     with conn:
         for row in rows:
             macro = conn.execute(f"SELECT 1 FROM run r WHERE r.run_id = ? AND {macro_run('r')}", (row["run_id"],)).fetchone()
             if macro:
-                cols = list(row)
+                cols = [c for c in known if c in row]
                 done += conn.execute(f"INSERT OR IGNORE INTO champion ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                                      [row[c] for c in cols]).rowcount
     return done
