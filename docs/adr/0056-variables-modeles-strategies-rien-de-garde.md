@@ -3,14 +3,14 @@
 Date : 2026-12-27. Statut : proposée (PR à fusionner par Léon). Mesures : `docs/research/quant-3-variables-2026-12-26.md`,
 `docs/research/quant-4-modeles-2026-12-26.md` et `docs/research/quant-8-strategies-2026-12-26.md`.
 
-**Chiffres provisoires** : ceux du lot 8 seront recalculés avec le filtre d'alignement de la PR 257, une fois fusionnée. Les AUC de direction des
+**Chiffres provisoires** : ceux du lot 8 restent à recalculer avec le filtre d'alignement de la PR 257, fusionnée le 27/12/2026. Les AUC de direction des
 lots 3 et 4 se lisent avec prudence : le biais du vrai pipeline en l'absence de signal est en cours de mesure.
 
 ## Constat
 
 - **Variables (FE).** 25 familles essayées, 25 sans avantage. La plus petite p corrigée (Holm) vaut 0,66. L'essai ne voit un gain qu'à partir
   d'environ 0,009 d'AUC : un effet plus petit reste possible, mais non démontré.
-- **Modèles (ML).** 16 sans avantage, 9 écartés. Aucun ne bat utilement la fréquence des hausses au Brier (0,2456 contre 0,2457).
+- **Modèles (ML).** 16 sans avantage, 9 écartés. Aucun ne bat la simple fréquence des hausses au Brier : 0,2456 pour elle, 0,2457 pour le meilleur modèle.
 - **Biais.** Sur des données sans signal, le banc du lot 4 donne déjà une AUC de 0,506 à 5 jours et 0,512 à 20 jours, pour 0,516 et 0,520 en
   réel. Une AUC un peu au-dessus de 0,50 n'est donc pas une preuve.
 - **Stratégies (SX).** 49 variantes, aucune avec un avantage démontré (plus grand t : 1,79).

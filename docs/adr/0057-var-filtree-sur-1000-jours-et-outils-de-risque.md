@@ -6,7 +6,7 @@ Mesures : `docs/research/quant-6-risque-2026-12-26.md` et `docs/research/quant-5
 ## Constat
 
 - **VaR.** Filtrée au GARCH, la VaR à 95 % a un meilleur score sur 1 000 jours que sur 250 : écart de −0,031, p corrigée (Holm) sous 0,001.
-- **Volatilité.** Une combinaison de prévisions simples bat le modèle HAR seul : QLIKE −4,4 % sur le panel (13 actifs sur 14) et −2,0 % sur
+- **Volatilité.** Une combinaison apprise de quatre prévisions bat le modèle HAR seul : QLIKE −4,4 % sur le panel (13 actifs sur 14) et −2,0 % sur
   30 autres actifs (28 sur 30). Les modèles lourds font 4 à 21 % moins bien que le HAR.
 
 ## Décision

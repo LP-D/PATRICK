@@ -3,8 +3,8 @@
 Date : 2026-12-27. Statut : proposée (PR à fusionner par Léon). Mesures : `docs/research/quant-1-inference-2026-12-26.md` et
 `docs/research/quant-2-probabilites-2026-12-26.md`.
 
-**Chiffres provisoires** : les deux lots ont été mesurés sans le filtre d'alignement de la PR 257 (séries FRED et colonnes hors univers).
-Ils seront recalculés une fois cette PR fusionnée. Le biais des AUC de direction en l'absence de signal est aussi en cours de mesure :
+**Chiffres provisoires** : les deux lots ont été mesurés avant le filtre d'alignement de la PR 257 (séries FRED et colonnes hors univers),
+fusionnée le 27/12/2026. Ils restent à recalculer avec ce filtre. Le biais des AUC de direction en l'absence de signal est aussi en cours de mesure :
 aucune AUC citée ici ne prouve à elle seule un signal.
 
 ## Constat
@@ -42,4 +42,4 @@ aucune AUC citée ici ne prouve à elle seule un signal.
 
 - Aucun champion, aucune probabilité affichée et aucun fonds ne change.
 - Si le recalcul renverse une conclusion, cet ADR est complété ou remplacé.
-- DGS2, DGS10, DGS30 et EURUSD=X à 1 jour (AUC de 0,80 à 0,998 pour certains modèles) restent suspects tant que l'alignement n'est pas corrigé.
+- DGS2, DGS10, DGS30 et EURUSD=X à 1 jour (AUC de 0,80 à 0,998 pour certains modèles) restent suspects tant que le recalcul n'est pas fait.
