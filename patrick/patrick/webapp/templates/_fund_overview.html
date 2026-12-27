@@ -12,7 +12,9 @@
 {% macro verdict_tag(v) %}{% if v and v != 'none' %}<span class="tag fund-edge fund-edge-{{ v }}" title="{{ t('fund_edge_' ~ v ~ '_hint') }}">{{ t('fund_edge_' ~ v) }}</span>{% elif v == 'none' %}<span class="hint">{{ t('fund_edge_none') }}</span>{% endif %}{% endmacro %}
 {% macro signed(value, pct_value) %}<span class="{{ 'pos' if value >= 0 else 'neg' }}">{{ value | eur }} · {{ pct_value | pct(1, true) }}</span>{% endmacro %}
 
-{% macro strategy_table(group_strategies) %}
+{% macro share_bar(share) %}<span class="fund-share-bar" aria-hidden="true"><span style="width: {{ '%.1f' % ((share or 0) * 100) }}%"></span></span>{% endmacro %}
+
+{% macro strategy_table(group_strategies, twins) %}
 <div class="table-scroll">
   <table class="data-table fund-table" aria-label="{{ t('tbl_fund_strategies') }}">
     <thead>
@@ -31,10 +33,10 @@
     </thead>
     <tbody>
       {% for s in group_strategies %}{% set k = s.kpis %}
-      <tr class="fund-row{% if s.strategy.strategy_id == selected_id %} is-selected{% endif %}" data-strategy-id="{{ s.strategy.strategy_id }}"
+      <tr class="fund-row{% if s.strategy.strategy_id == selected_id %} is-selected{% endif %}" data-strategy-id="{{ s.strategy.strategy_id }}" data-wrapper="{{ s.strategy.wrapper }}"
           tabindex="0" role="button" aria-controls="fund-panel">
         <td>{{ s.strategy.name }}</td>
-        <td><span class="tag">{{ s.strategy.wrapper }}</span>{% if s.strategy.fee_flat is not none %} <span class="tag" title="{{ t('fund_flat_fee_hint') }}">{{ t('fund_flat_fee', fee=(s.strategy.fee_flat | eur)) }}</span>{% endif %}</td>
+        <td><span class="tag">{{ s.strategy.wrapper }}</span>{% if s.strategy.fee_flat is not none %} <span class="tag" title="{{ t('fund_flat_fee_hint') }}">{{ t('fund_flat_fee', fee=(s.strategy.fee_flat | eur)) }}</span>{% endif %}{% set tw = twins.get(s.strategy.strategy_id) %}{% if tw %} <span class="tag fund-twin" title="{{ t('fund_twin_hint', n=tw.n, name=tw.name) }}">{{ t('fund_twin_same' if tw.same else 'fund_twin_inside', name=tw.name) }}</span>{% endif %}</td>
         <td class="num pk-mono">{{ k.nav | eur }}</td>
         <td class="num pk-mono">{{ signed(k.pnl, k.pnl_pct) }}</td>
         <td class="num pk-mono">{{ signed(k.gross_pnl, k.gross_pnl_pct) }}</td>
@@ -103,6 +105,7 @@
 
 {% for c in categories %}
 <section class="fund-category" id="fund-cat-{{ c.category }}" data-category="{{ c.category }}" aria-labelledby="fund-cat-title-{{ c.category }}">
+  {% set families = fund_families(c) %}
   <h2 class="fund-category-title" id="fund-cat-title-{{ c.category }}">{{ t('fund_cat_' ~ c.category) }}</h2>
   <p class="hint">{{ t('fund_cat_' ~ c.category ~ '_hint') }}</p>
   <div class="metric-grid">
@@ -117,13 +120,19 @@
   <section class="card" aria-labelledby="fund-share-title-{{ c.category }}">
     <div class="card-head"><h3 id="fund-share-title-{{ c.category }}">{{ t('fund_breakdown_title') }}</h3></div>
     <ul class="fund-breakdown">
-      {% for r in c.breakdown %}
+      {% if families | length > 1 %}{% for f in families %}
+      <li class="fund-share">
+        <span class="fund-share-name">{{ t('fund_fam_' ~ f.key) }} <span class="hint">({{ f.strategies | length }})</span></span>
+        {{ share_bar(f.share) }}
+        <span class="pk-mono">{{ f.fund.nav | eur }} · {{ f.share | pct(1) }}</span>
+      </li>
+      {% endfor %}{% else %}{% for r in c.breakdown %}
       <li class="fund-share" data-strategy-id="{{ r.strategy_id }}">
         <span class="fund-share-name">{{ r.name }} <span class="tag">{{ r.wrapper }}</span></span>
-        <span class="fund-share-bar" aria-hidden="true"><span style="width: {{ '%.1f' % ((r.share or 0) * 100) }}%"></span></span>
+        {{ share_bar(r.share) }}
         <span class="pk-mono">{{ r.nav | eur }} · {{ r.share | pct(1) }}</span>
       </li>
-      {% endfor %}
+      {% endfor %}{% endif %}
     </ul>
   </section>
 
@@ -152,11 +161,24 @@
 
   <section class="card" aria-labelledby="fund-table-title-{{ c.category }}">
     <div class="card-head"><h3 id="fund-table-title-{{ c.category }}">{{ t('fund_strategies_title') }}</h3></div>
-    {% for g in c.groups %}
-    {% if g.wrapper %}<h4 class="fund-group-title" data-wrapper="{{ g.wrapper }}">{{ t('fund_grp_' ~ (g.wrapper | lower)) }} <span class="hint">({{ g.strategies | length }})</span></h4>
-    <p class="hint pk-mono fund-group-total">{{ t('fund_group_subtotal', capital=(g.fund.capital | eur(0)), nav=(g.fund.nav | eur(0)), pnl=(g.fund.pnl | eur), gross=(g.fund.gross_pnl | eur)) }}</p>{% endif %}
-    {{ strategy_table(g.strategies) }}
+    {# Une famille = une question posée au marché (`fund/families.py`). Repliée, elle se lit en une ligne ; une seule famille : le tableau seul. #}
+    {% if families | length > 1 %}
+    <p class="hint">{{ t('fund_fam_hint') }}</p>
+    {% for f in families %}
+    <details class="fund-family" data-family="{{ c.category }}-{{ f.key }}">
+      <summary>
+        <span class="fund-family-name">{{ t('fund_fam_' ~ f.key) }}</span>
+        <span class="hint">{{ t('fund_fam_one' if f.strategies | length == 1 else 'fund_fam_n', n=f.strategies | length) }}{% if f.twins %} · {{ t('fund_fam_twins', n=f.twins | length) }}{% endif %}</span>
+        <span class="fund-family-pnl pk-mono">{{ signed(f.fund.pnl, f.fund.pnl_pct) }}</span>
+      </summary>
+      <p class="hint">{{ t('fund_fam_' ~ f.key ~ '_hint') }}</p>
+      <p class="hint pk-mono fund-group-total">{{ t('fund_group_subtotal', capital=(f.fund.capital | eur(0)), nav=(f.fund.nav | eur(0)), pnl=(f.fund.pnl | eur), gross=(f.fund.gross_pnl | eur)) }}</p>
+      {{ strategy_table(f.strategies, f.twins) }}
+    </details>
     {% endfor %}
+    {% else %}
+    {{ strategy_table(families[0].strategies, families[0].twins) }}
+    {% endif %}
     <p class="table-footer">{{ t('fund_table_footer') }}</p>
   </section>
 </section>

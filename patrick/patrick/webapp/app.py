@@ -63,6 +63,7 @@ from patrick.core.clock import utc_now, utc_today
 from patrick.core.lazy import lazy_module
 from patrick.data import session_calendar
 from patrick.features import equity_context, guida, parametric_parallel
+from patrick.fund import families as fund_families
 from patrick.live import refresh as live_refresh
 from patrick.pipeline import parallel as scan_parallel
 from patrick.rl import history as rl_history
@@ -348,6 +349,7 @@ templates.env.filters["squeeze"] = _squeeze
 # visuels des fonds calculés côté serveur (VI2, VI6, 26/11)
 templates.env.globals["fund_tiles"] = fund_visuals.position_tiles
 templates.env.globals["fund_scatter"] = fund_visuals.risk_return_points
+templates.env.globals["fund_families"] = fund_families.group
 templates.env.globals["ui_t"] = i18n.ui_t
 # A27 : la carte « Questions sur ce run » n'existe que si une clé Claude est posée (API payante à part, désactivée par défaut).
 def _run_qa_enabled() -> bool:
