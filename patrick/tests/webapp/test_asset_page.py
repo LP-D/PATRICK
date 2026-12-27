@@ -131,10 +131,11 @@ def test_the_class_signals_api_gives_the_signal_of_each_horizon_of_each_asset(co
 
 
 def test_the_page_says_what_the_real_accounts_hold_and_when_results_come(conn, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import timedelta
 
     import pandas as pd
 
+    from patrick.core.clock import utc_today
     from patrick.earnings import store
     from patrick.wealth import ledger, prices
     monkeypatch.setattr(prices, "make_provider", lambda *a, **k: lambda s: pd.Series([110.0], index=[pd.Timestamp("2026-01-05")]))
@@ -145,7 +146,7 @@ def test_the_page_says_what_the_real_accounts_hold_and_when_results_come(conn, m
         account = ledger.create_account(conn, name, "CTO", mode=mode)
         ledger.add_movement(conn, account, {"kind": "deposit", "ts": "2026-01-02", "amount": 1000})
         ledger.add_movement(conn, account, {"kind": "buy", "ts": "2026-01-05", "symbol": "MC.PA", "quantity": 5, "price": 100})
-    day = date.today() + timedelta(days=9)
+    day = utc_today() + timedelta(days=9)
     store.ensure_schema(conn)
     store.upsert_calendar(conn, [{"symbol": "MC.PA", "ann_date": day.isoformat(), "ann_local_time": "", "timing": "BMO", "timing_source": "yahoo", "uncertain": 0, "source": "yahoo"}])
     conn.commit()
