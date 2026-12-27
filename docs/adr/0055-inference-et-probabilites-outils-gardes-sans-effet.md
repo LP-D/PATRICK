@@ -42,4 +42,5 @@ aucune AUC citée ici ne prouve à elle seule un signal.
 
 - Aucun champion, aucune probabilité affichée et aucun fonds ne change.
 - Si le recalcul renverse une conclusion, cet ADR est complété ou remplacé.
-- DGS2, DGS10, DGS30 et EURUSD=X à 1 jour (AUC de 0,80 à 0,998 pour certains modèles) restent suspects tant que le recalcul n'est pas fait.
+- Les AUC de 0,80 à 0,998 vues à 1 jour sur DGS2, DGS10, DGS30 et EURUSD=X viennent d'une fuite d'alignement
+  (`docs/research/fuite-taux-eurusd-2026-12-27.md`) : ces modèles sont à écarter du recalcul.
