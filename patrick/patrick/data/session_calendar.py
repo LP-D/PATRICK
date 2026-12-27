@@ -131,7 +131,11 @@ def classify_asset_class(symbol: str, source: str = "yfinance") -> str:
 # daté d (prix d+1 / prix d) est donc le mouvement réel de la journée d : toute série cotée à sa vraie date (or, S&P 500...)
 # dont la clôture du jour d est « connue » à la ligne d recouvre le label. Placebo EURUSD h=1 : exactitude 70,8 % -> 45,8 %
 # et AUC 0,69 -> 0,51 quand les variables sont retardées d'un jour de plus.
-CURRENT_SESSION_RULE = 2
+# 3 (27/12/2026) = la règle 2, plus une barre de retard sur les volatilités haut/bas de la cible (`ohlc_lag_bars`) : la clôture de la barre d
+# est le cours du début de la journée d, mais son plus haut et son plus bas couvrent toute cette journée, donc le mouvement du label. Milieu
+# haut/bas moins clôture en d contre rendement d+1, 2010 à 09/2025 : corrélation de rang 0,74 à 0,77 (EURUSD, USDJPY, GBPUSD), 0,01 à 0,03 avec
+# une barre de retard. L'ouverture, elle, est un cours du début de journée (0,02) : la famille `overnight` n'est pas retardée.
+CURRENT_SESSION_RULE = 3
 
 
 def is_yahoo_fx_pair(symbol: str, source: str = "yfinance") -> bool:
@@ -144,6 +148,13 @@ def session_rule_tag(target_symbol: str, target_source: str, session_rule: int) 
     if session_rule >= 2 and is_yahoo_fx_pair(target_symbol, target_source):
         return ":fx-start-of-day"
     return ""
+
+
+def ohlc_lag_bars(target_symbol: str, target_source: str, session_rule: int) -> int:
+    """Barres de retard des variables qui lisent le plus haut ou le plus bas de la cible : 1 pour une paire `=X` sous la règle 3, 0 sinon (tout
+    run enregistré sous la règle 1 ou 2 rejoue ses variables d'origine). Les données brutes sont celles de la règle 2 : `session_rule_tag` ne
+    change pas, donc les instantanés non plus."""
+    return 1 if session_rule >= 3 and is_yahoo_fx_pair(target_symbol, target_source) else 0
 
 
 # Clôture américaine des séries FRED quotidiennes de marché (VIXCLS, VXNCLS, écarts de crédit ICE BofA, anticipations d'inflation...) :

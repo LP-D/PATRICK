@@ -232,4 +232,6 @@ def test_the_sessions_an_ohlc_volatility_misses():
     assert missing(["CT=F_yz_10d"], days[36]) == []
     assert missing(["CT=F_yz_10d"], days[36], extra_rows=1) == [days[25]]  # réseau à fenêtre : les lignes d'avant comptent aussi
     assert missing(["X__ratio__CT=F_pk_20d"], days[39]) == [days[25]]      # interaction
+    assert missing(["CT=F_yz_10d"], days[25], lag=1) == []                 # volatilité retardée : la barre du jour n'est pas lue
+    assert missing(["CT=F_yz_10d"], days[36], lag=1) == [days[25]] and missing(["CT=F_yz_10d"], days[37], lag=1) == []
     assert list(history_repair.missing_ohlc_sessions(None, closes, ["CT=F_pk_10d"], "CT=F")) == [days[29], *days[31:]]
