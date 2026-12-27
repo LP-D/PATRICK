@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+import fund_support as fs
 import pytest
 from test_fund_selection import World
 
@@ -10,6 +11,15 @@ from patrick.config import universe_extension as UX
 from patrick.fund import asset_classes, autopilot, envelopes, store
 
 TODAY = dt.date(2026, 1, 16)
+# (devise, prix, dérive) : contrats continus de l'or et de l'argent, absents des cotations factices communes
+EXTRA = {"GC=F": ("USD", 4000.0, 1.0), "SI=F": ("USD", 50.0, 0.02)}
+
+
+@pytest.fixture(autouse=True)
+def _quotes(monkeypatch):
+    fs.install(monkeypatch)
+    for symbol, row in EXTRA.items():
+        monkeypatch.setitem(fs.FAKE, symbol, row)
 
 
 def test_every_tradable_group_belongs_to_exactly_one_class():
