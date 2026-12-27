@@ -162,7 +162,11 @@ via quatre garde-fous dans `patrick/validation/` :
   à part. Sur un indice non négociable (volatilité : `^VIX`, `^VVIX`...,
   taux : `^TNX`, `^IRX`...), le P&L n'est qu'illustratif : pas de Sharpe
   déflaté, un avertissement à la place, et le pilote des fonds n'en suit
-  jamais le signal (C35, `session_calendar.untradable_kind`).
+  jamais le signal (C35, `session_calendar.untradable_kind`). Le laboratoire
+  de stratégies compte tous les réglages essayés sur le même terrain, d'une
+  étude à l'autre (`strategylab/trials.py`, au moins la moitié des
+  instruments en commun) : ses essais survivent à la suppression d'une
+  étude, et sont comptés depuis le 27/12/2026 sur ce PC seulement.
 - **PBO** (`pbo.py::compute_pbo`, CSCV par blocs) : probabilité que la
   config gagnante en échantillon (IS) soit perdante hors échantillon (OOS),
   estimée en partitionnant les blocs temporels en toutes les combinaisons

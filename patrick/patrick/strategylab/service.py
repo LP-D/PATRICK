@@ -27,6 +27,7 @@ from patrick.strategylab import (
     robustness,
     rules,
     templates,
+    trials,
     universe,
 )
 
@@ -290,19 +291,24 @@ def _grid_axes(s: dict) -> list[tuple[str, list]]:
     return axes
 
 
+def _daily_sharpe(ret: pd.Series) -> float:
+    sd = ret.std()
+    return float(ret.mean() / sd) if sd > 0 else math.nan
+
+
 def run_grid(m: indicators.Market, s: dict, costs: backtest.Costs, axes: list[tuple[str, list]], say) -> dict:
     combos = [[]]
     for name, values in axes:
         combos = [c + [(name, v)] for c in combos for v in values]
-    returns, cells = {}, []
+    returns, cells, tried = {}, [], {}
     for i, combo in enumerate(combos):
         say(0.55 + 0.30 * i / len(combos), f"Grille {i + 1}/{len(combos)}")
         cell, res = _cell(m, s, costs, dict(combo))
         cells.append(cell)
         if res is not None:
             returns[", ".join(f"{k} = {v}" for k, v in combo)] = res.daily["ret"]
+            tried[trials.key({**s, "params": templates.resolve(s["template"], {**s["params"], **dict(combo)})})] = _daily_sharpe(res.daily["ret"])
     frame = pd.DataFrame(returns).fillna(0.0) if returns else pd.DataFrame()
-    daily_sr = np.array([(frame[c].mean() / frame[c].std()) if frame[c].std() > 0 else np.nan for c in frame.columns]) if len(frame.columns) else np.array([])
     wf = robustness.walk_forward(frame, list(frame.columns)) if len(frame.columns) >= 2 else None
     valid = [c for c in cells if c.get("sharpe") is not None and c["sharpe"] == c["sharpe"]]
     plateau = None
@@ -311,7 +317,7 @@ def run_grid(m: indicators.Market, s: dict, costs: backtest.Costs, axes: list[tu
         plateau = float(np.mean([c["sharpe"] >= 0.5 * best for c in valid])) if best > 0 else 0.0
     pbo = robustness.pbo_of(frame) if len(frame.columns) >= 2 else None
     return {"axes": [{"param": n, "values": v} for n, v in axes], "cells": cells, "walk_forward": wf, "plateau": plateau, "pbo": pbo,
-            "_daily_sharpes": daily_sr}
+            "_tried": tried}
 
 
 def _cell(m: indicators.Market, s: dict, costs: backtest.Costs, combo: dict) -> tuple[dict, backtest.Result | None]:
@@ -446,9 +452,10 @@ def fingerprint(m: indicators.Market, s: dict, extra: dict[str, pd.Series], sour
 
 
 def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None] | None = None, file_events: pd.DataFrame | None = None,
-        earnings_fetch: Callable | None = None, partial: Callable[[dict], None] | None = None, known: Callable[[str, list[float]], dict | None] | None = None) -> dict:
+        earnings_fetch: Callable | None = None, partial: Callable[[dict], None] | None = None, known: Callable[[str, list[float]], dict | None] | None = None,
+        register: Callable[[list[str], dict[str, float]], dict[str, float]] | None = None) -> dict:
     """`partial` (RA7) reçoit les résultats sans robustesse ni verdict dès qu'ils sont prêts. `known` (RA8) reçoit l'empreinte de l'étude et le résumé
-    de ses cours, et peut rendre le résultat déjà enregistré : il est alors renvoyé tel quel, sans calcul."""
+    de ses cours, et peut rendre le résultat déjà enregistré : il est alors renvoyé tel quel, sans calcul. `register` (`trials.add`) note les réglages essayés et rend tous ceux du même terrain."""
     say = progress or (lambda _f, _m: None)
     s = normalise(spec)
     strat, readable = compile_strategy(s)
@@ -573,6 +580,9 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         "regimes": diagnostics.by_regime(daily["ret"], bench_known, ref, ref_label, cash), "composition": composition,
         "fingerprint": mark, "price_signature": sign, "robustness": None, "verdict": None,
     }
+    own = {trials.key(s): _daily_sharpe(daily["ret"])}
+    if register is not None:                                                 # avant de montrer quoi que ce soit : une étude arrêtée ensuite a été vue
+        register(m.traded, own)
     if partial is not None:                                                  # RA7 : l'essentiel tout de suite, sans verdict
         partial(_num({**result, "partial": True}))
     say(0.46, "Robustesse")
@@ -587,12 +597,13 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     gap = robustness.sharpe_gap(daily["ret"], bench_known, cash)
     delay = run_delays(m, s, strat, costs, core)
     psr = robustness.psr(daily["ret"].to_numpy())
-    grid = None
-    dsr = None
     axes = _grid_axes(s)
-    if axes:
-        grid = run_grid(m, s, costs, axes, say)
-        dsr = robustness.deflated(daily["ret"].to_numpy(), grid.pop("_daily_sharpes"))
+    grid = run_grid(m, s, costs, axes, say) if axes else None
+    tried = {**own, **(grid.pop("_tried") if grid else {})}
+    ground = register(m.traded, tried) if register is not None else tried
+    dsr = robustness.deflated(daily["ret"].to_numpy(), np.array(list(ground.values())))
+    if dsr:
+        dsr["earlier"] = len(ground) - len(tried)
     around = run_neighbourhood(m, s, costs, core, len(res.trades), say) if s["robustness"]["neighbourhood"] else None
     judged = bench_core if common_core is None or len(bench_known) >= robustness.MIN_GAP_DAYS else None      # trop peu de dates communes : épreuve non jouée
     verdict = robustness.verdict(core, judged, rand, split, cost_sens, dsr, trades_stats.get("count", 0), common=common_core)
