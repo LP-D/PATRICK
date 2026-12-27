@@ -90,3 +90,18 @@ additionnait un capital virtuel de 10 M€ et des fonds de 5 000 €. Le seul P&
 - Limites : coût d'aller-retour au tarif médian (pas le tirage réel de l'ordre), volatilité prévue par une moyenne exponentielle (pas les modèles
   GARCH des variables), un seul modèle de régime par famille (le premier indice qui a un champion à 1 jour avec des signaux live). Les fonds combinés
   ne commencent qu'à leur création : pas de rejeu du passé.
+
+## Complément du 26/12/2026 : les fonds rangés par familles
+
+Demande de Léon : regrouper par familles les fonds en double. La gamme réelle est passée de 2 à plusieurs dizaines de fonds, et beaucoup posent la même
+question au marché avec une enveloppe ou un horizon différents.
+
+- Dans chaque catégorie de `/fonds`, les fonds sont rangés en familles repliables (`fund/families.py`) : tous les signaux, signaux significatifs, signaux
+  robustes, par classe d'actifs, autres. La famille vient du nom donné par les gammes. PEA et CTO d'une même question se suivent.
+- Une famille n'est jamais à cheval sur deux catégories : la règle « pas de total entre quant et réel » reste vraie. Avec une seule famille, le tableau
+  s'affiche comme avant.
+- Un fonds est signalé « en double » quand tous ses titres (3 au moins) ont aussi été pris, dans le même sens, par un autre fonds de la même catégorie.
+  Les dates et les montants ne sont pas comparés : c'est un indice de répétition, pas la preuve de deux fonds identiques.
+- Affichage seulement : aucun fonds, ordre, règle ou calcul n'est modifié. Archiver un fonds en double reste une décision de Léon.
+
+Tests : `tests/fund/test_fund_families.py`.
