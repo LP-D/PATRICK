@@ -264,15 +264,17 @@ Une recherche par mots-clés dans le code a écarté les méthodes déjà prése
 Un lot = une conversation = une branche = une PR. Les huit lots tournent en même temps que les lots A à G des 70 idées : ils ajoutent des modules neufs et ne
 modifient pas les fichiers existants, qui appartiennent à ces lots. Le branchement des idées gardées vient dans une PR suivante, une fois les lots A à G fusionnés.
 
-| Lot | Codes | ADR réservé |
+| Lot | Codes | ADR |
 |---|---|---|
-| 1 Inférence | VS1-VS25 | 0061 |
-| 2 Prévision probabiliste | PC1-PC25 | 0062 |
-| 3 Variables | FE1-FE25 | 0063 |
-| 4 Modèles | ML1-ML25 | 0064 |
-| 5 Volatilité et séries temporelles | VO1-VO25 | 0065 |
-| 6 Risque | RM1-RM25 | 0066 |
-| 7 Allocation et taux | AL1-AL25 | 0067 |
-| 8 Stratégies et exécution | SX1-SX25 | 0068 |
+| 1 Inférence | VS1-VS25 | 0055 |
+| 2 Prévision probabiliste | PC1-PC25 | 0055 |
+| 3 Variables | FE1-FE25 | 0056 |
+| 4 Modèles | ML1-ML25 | 0056 |
+| 5 Volatilité et séries temporelles | VO1-VO25 | 0057 |
+| 6 Risque | RM1-RM25 | 0057 |
+| 7 Allocation et taux | AL1-AL25 | 0058 |
+| 8 Stratégies et exécution | SX1-SX25 | 0056 |
+
+Les numéros 0061 à 0068, réservés au départ, n'ont pas servi : quatre ADR regroupent les huit lots.
 
 Aucune migration de base : les mesures s'écrivent dans `docs/research/`.
