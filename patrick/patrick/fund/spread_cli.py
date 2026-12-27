@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import typer
 
-VERDICTS = {"short": "trop peu de jours pour conclure", "holds": "la médiane du modèle tient", "under": "le modèle sous-estime l'écart",
+VERDICTS = {"none": "aucun écart relevé", "short": "trop peu de jours pour conclure", "holds": "la médiane du modèle tient", "under": "le modèle sous-estime l'écart",
             "over": "le modèle surestime l'écart"}
 
 
@@ -18,7 +18,8 @@ def spread_record() -> None:
 
     done = spread_log.record()
     typer.echo(f"{len(done['recorded'])} écart(s) relevé(s), {len(done['closed'])} titre(s) hors séance, "
-               f"{len(done['missing'])} sans cotation exploitable{' : ' + ', '.join(done['missing']) if done['missing'] else ''}")
+               f"{len(done['missing'])} sans cotation exploitable{' : ' + ', '.join(done['missing']) if done['missing'] else ''}, "
+               f"{len(done['untraded'])} indice(s) sans carnet d'ordres")
     typer.echo(f"Historique : {spread_log.history_path()}")
 
 
