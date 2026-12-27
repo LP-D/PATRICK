@@ -174,9 +174,9 @@ TODO_STRINGS: dict[str, dict[str, str]] = {
                                       "credit spreads, closing in New York after the Asian session, foretold the next session (median direction AUC 0.65 at one "
                                       "day, 0.53 after the fix). The retraining delays them by one day."),
     "td_g_fx_champions_why": _s("Chaque ligne est un lancement dont un modèle est encore champion d'une paire de devises. Le réentraînement le refait avec les mêmes "
-                                "réglages et la règle d'alignement d'aujourd'hui ; le nouveau modèle remplace le champion quand il gagne le duel.",
+                                "réglages et la règle d'alignement d'aujourd'hui ; le nouveau modèle, s'il est sain, remplace le champion sans duel.",
                                 "Each line is a launch whose model is still a champion of a currency pair. The retraining redoes it with the same settings and "
-                                "today's alignment rule; the new model replaces the champion when it wins the duel."),
+                                "today's alignment rule; the new model, if sane, replaces the champion without a duel."),
     "td_g_running_title": _s("En cours", "Running"),
     "td_g_running_why": _s("Jobs en cours d'exécution.", "Jobs being executed."),
     "td_g_queued_title": _s("En attente", "Waiting"),

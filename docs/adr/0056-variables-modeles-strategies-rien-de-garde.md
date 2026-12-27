@@ -3,8 +3,8 @@
 Date : 2026-12-27. Statut : proposée (PR à fusionner par Léon). Mesures : `docs/research/quant-3-variables-2026-12-26.md`,
 `docs/research/quant-4-modeles-2026-12-26.md` et `docs/research/quant-8-strategies-2026-12-26.md`.
 
-**Chiffres provisoires** : ceux du lot 8 restent à recalculer avec le filtre d'alignement de la PR 257, fusionnée le 27/12/2026. Les AUC de direction des
-lots 3 et 4 se lisent avec prudence : le biais du vrai pipeline en l'absence de signal est en cours de mesure.
+Seule mesure du lot 8 qui lit des champions, SX15 a été recalculée avec le filtre d'alignement de la PR 257 : un champion retiré, même conclusion.
+Les AUC de direction des lots 3 et 4 se lisent avec prudence : le biais du vrai pipeline en l'absence de signal est en cours de mesure.
 
 ## Constat
 

@@ -26,7 +26,7 @@ beautifulsoup4==4.15.0
     # via yfinance
 catboost==1.2.10
     # via patrick (patrick/pyproject.toml)
-certifi==2026.7.22
+certifi==2026.11.20
     # via
     #   curl-cffi
     #   httpcore
@@ -207,7 +207,7 @@ patsy==1.0.3
     # via statsmodels
 peewee==4.5.2
     # via yfinance
-pillow==12.3.0
+pillow==13.0.0
     # via matplotlib
 platformdirs==4.12.1
     # via yfinance
@@ -377,7 +377,7 @@ typing-inspection==0.4.4
     #   fastapi
     #   mcp
     #   pydantic
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
 uvicorn==0.54.0
     # via

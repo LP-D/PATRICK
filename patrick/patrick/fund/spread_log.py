@@ -5,7 +5,9 @@ titre à `~/.patrick/spread_history.csv` ; le bilan prend la médiane du jour pa
 partir de `MIN_DAYS` jours. Rien ici ne change un frais : la décision reste à Léon.
 
 Un titre dont la place est fermée à l'heure du passage n'est pas lu (hors séance, Yahoo rend des écarts nuls ou figés), un jour férié non
-plus (`marketState` de Yahoo). Un seul passage peut couvrir l'Europe et les États-Unis : entre 15 h 30 et 17 h 30, heure de Paris.
+plus (`marketState` de Yahoo, et l'âge du dernier cours : les contrats à terme restent « REGULAR » marché fermé, avec l'écart figé de la
+veille). Les indices au comptant (`^GSPC`) ne sont pas relevés : un indice ne se traite pas, son `bid`/`ask` n'est pas un écart. Yahoo ne
+donne pas de `bid`/`ask` pour les cryptos : ces deux classes restent sans mesure. Un seul passage peut couvrir l'Europe et les États-Unis : entre 15 h 30 et 17 h 30, heure de Paris.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from patrick.fund.fees import SPREAD_MEDIAN_BPS
 
 FIELDS = ("at_utc", "fee_class", "symbol", "bid", "ask", "bps")
 MIN_DAYS = 20                      # un mois de séances
+MAX_AGE = dt.timedelta(hours=1)    # dernier cours plus vieux : cotation périmée (les places différées de Yahoo ont 15 minutes de retard)
 TOLERANCE = 1.5                    # la médiane du modèle « tient » si l'observé reste entre 1/1,5 et 1,5 fois sa valeur
 
 
@@ -29,32 +32,38 @@ def history_path() -> Path:
     return paths.home_dir() / "spread_history.csv"
 
 
-def _yahoo_quote(symbol: str) -> tuple[float | None, float | None, str | None]:
+def _yahoo_quote(symbol: str) -> tuple[float | None, float | None, str | None, float | None]:
     import yfinance as yf
     info = yf.Ticker(symbol).info or {}
-    return info.get("bid"), info.get("ask"), info.get("marketState")
+    return info.get("bid"), info.get("ask"), info.get("marketState"), info.get("regularMarketTime")
 
 
 def record(now: dt.datetime | None = None, quote: Callable[[str], tuple] | None = None, path: Path | None = None) -> dict:
-    """Relève les titres dont la place est en séance principale et ajoute leurs écarts à l'historique. Rend `{recorded, closed, missing}`
-    (symboles) ; rien n'est écrit pour une place fermée ni pour une cotation inexploitable."""
+    """Relève les titres dont la place est en séance principale et ajoute leurs écarts à l'historique. Rend `{recorded, closed, missing,
+    untraded}` (symboles) ; rien n'est écrit pour une place fermée ni pour une cotation inexploitable."""
     now, quote, path = now or dt.datetime.now(dt.UTC), quote or _yahoo_quote, path or history_path()
-    out: dict[str, list[str]] = {"recorded": [], "closed": [], "missing": []}
+    out: dict[str, list[str]] = {"recorded": [], "closed": [], "missing": [], "untraded": []}
     rows = []
     for fee_class, symbols in spread_check.SAMPLES.items():
         for symbol in symbols:
+            if symbol.startswith("^"):
+                out["untraded"].append(symbol)
+                continue
             if not session_calendar.market_is_open(session_calendar.classify_asset_class(symbol), now, symbol):
                 out["closed"].append(symbol)
                 continue
             try:
-                bid, ask, state = quote(symbol)
+                bid, ask, state, last = quote(symbol)
             except Exception:  # noqa: BLE001 -- frontière fournisseur : un titre en échec manque au relevé, il ne l'arrête pas
-                bid = ask = state = None
+                bid = ask = state = last = None
             if state not in (None, "REGULAR"):                   # jour férié : l'horaire dit ouvert, Yahoo dit fermé
                 out["closed"].append(symbol)
                 continue
+            if last is not None and now.timestamp() - last > MAX_AGE.total_seconds():
+                out["closed"].append(symbol)
+                continue
             bps = spread_check.relative_spread_bps(bid, ask)
-            if bps is None:
+            if bps is None or last is None:                      # sans heure de cotation, rien ne dit que l'écart est du jour
                 out["missing"].append(symbol)
                 continue
             rows.append((now.astimezone(dt.UTC).isoformat(timespec="seconds"), fee_class, symbol, bid, ask, round(bps, 3)))
@@ -72,7 +81,7 @@ def record(now: dt.datetime | None = None, quote: Callable[[str], tuple] | None 
 
 def report(path: Path | None = None) -> list[dict]:
     """Une ligne par classe de frais : `{fee_class, model_bps, measured_bps, days, low, high, ratio, verdict}`. `measured_bps` : médiane des
-    médianes quotidiennes, `low` / `high` leurs extrêmes ; `verdict` : `short` (moins de `MIN_DAYS` jours), `holds`, `under` (le modèle
+    médianes quotidiennes, `low` / `high` leurs extrêmes ; `verdict` : `none` (aucun relevé), `short` (moins de `MIN_DAYS` jours), `holds`, `under` (le modèle
     sous-estime l'écart) ou `over`."""
     path = path or history_path()
     by_day: dict[str, dict[str, list[float]]] = {}
@@ -86,7 +95,7 @@ def report(path: Path | None = None) -> list[dict]:
         model = SPREAD_MEDIAN_BPS[fee_class]
         measured = statistics.median(days) if days else None
         ratio = measured / model if measured is not None else None
-        verdict = ("short" if ratio is None or len(days) < MIN_DAYS else "under" if ratio > TOLERANCE
+        verdict = ("none" if ratio is None else "short" if len(days) < MIN_DAYS else "under" if ratio > TOLERANCE
                    else "over" if ratio < 1 / TOLERANCE else "holds")
         out.append({"fee_class": fee_class, "model_bps": model, "measured_bps": measured, "days": len(days),
                     "low": min(days, default=None), "high": max(days, default=None), "ratio": ratio, "verdict": verdict})

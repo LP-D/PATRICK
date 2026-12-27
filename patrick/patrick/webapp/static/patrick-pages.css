@@ -1249,7 +1249,14 @@ a.visually-hidden[href="#main"]:focus {
 .fund-cat-tabs [role="tab"] { text-decoration: none; }
 .fund-category { margin-top: var(--space-lg); }
 .fund-category-title { margin: 0 0 var(--space-xs); }
-.fund-group-title { margin: var(--space-md) 0 var(--space-xs); }
+.fund-family { border-top: 1px solid var(--line); }
+.fund-family > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-md); padding: var(--space-md) 0; cursor: pointer; }
+.fund-family > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.fund-family-name { font-weight: 600; }
+.fund-family-name::before { content: "▸"; display: inline-block; width: 1.2em; color: var(--text-3); }
+.fund-family[open] > summary > .fund-family-name::before { content: "▾"; }
+.fund-family-pnl { margin-left: auto; }
+.fund-twin { color: var(--text-2); }
 /* synthèse séparée par catégorie et lecture avant / après frais (ADR 0030) */
 .fund-summary { margin-top: var(--space-md); }
 .fund-summary-table th[scope="row"] { text-align: left; font-weight: 600; }
@@ -2616,6 +2623,8 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 /* A11 : régime de marché sur /fonds (une ligne de contexte) */
 .fund-regime { margin: 4px 0 12px; }
 .fund-regime-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 0; }
+.fund-regime-line .hint { margin: 0; }
+.fund-regime p + p { margin-top: 16px; }
 
 /* A27 : questions en langage naturel sur un run */
 .run-qa-form { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
