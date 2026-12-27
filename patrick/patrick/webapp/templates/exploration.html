@@ -169,6 +169,7 @@
     <button type="button" role="tab" id="exp-tab-struct" aria-selected="false" aria-controls="exp-panel-struct" data-panel="struct" tabindex="-1">{{ t('exp_tab_struct') }}</button>
     <button type="button" role="tab" id="exp-tab-season" aria-selected="false" aria-controls="exp-panel-season" data-panel="season" tabindex="-1">{{ t('exp_tab_season') }}</button>
     <button type="button" role="tab" id="exp-tab-multi" aria-selected="false" aria-controls="exp-panel-multi" data-panel="multi" tabindex="-1">{{ t('exp_tab_multi') }}</button>
+    <button type="button" role="tab" id="exp-tab-ask" aria-selected="false" aria-controls="exp-panel-ask" data-panel="ask" tabindex="-1">{{ t('exp_tab_ask') }}</button>
 </div>
 
 {# ---- Vue d'ensemble ---- #}
@@ -430,6 +431,23 @@
         <button type="button" class="queue-action" id="exp-dcc-run">{{ t('exp_dcc_run') }}</button>
     </div>
     <div class="exp-out" id="exp-dcc-out"></div>
+</section>
+
+{# ---- Études à la demande : longues, jamais lancées sans un clic ---- #}
+<section class="card exp-panel" role="tabpanel" id="exp-panel-ask" aria-labelledby="exp-tab-ask" hidden>
+    <p class="hint">{{ t('exp_ask_hint') }}</p>
+    <div class="exp-params">
+        <label>{{ t('exp_ask_kind') }}
+            <select id="exp-ask-kind">
+                {% for k in ('bubble', 'threshold', 'response', 'granger_time', 'contagion') %}
+                <option value="{{ k }}">{{ t('exp_ask_k_' ~ k) }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {{ asset_pair('exp-ask') }}
+        <button type="button" class="queue-action" id="exp-ask-run">{{ t('exp_ask_run') }}</button>
+    </div>
+    <div class="exp-out" id="exp-ask-out"></div>
 </section>
 
 <script src="{{ asset('charts.js') }}" defer></script>
