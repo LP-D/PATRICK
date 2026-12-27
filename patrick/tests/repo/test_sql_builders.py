@@ -22,6 +22,7 @@ REVIEWED: dict[str, str] = {
     "storage/cache_eviction.py": "DELETE FROM {table} : tables d'une liste fixe du module",
     "sync/merge.py": "tables des listes fixes du module, colonnes lues des deux schémas (PRAGMA) et croisées ; le reste vient de constantes (relue le 13/12)",
     "sync/packets.py": "INSERT dans les tables temporaires `_runs` et `_jobs` (noms écrits dans la fonction), valeurs en marques `?` (relue le 13/12)",
+    "tracking/champion_retire.py": "INSERT INTO champion : colonnes du PRAGMA table_info, jamais celles du fichier de retour (relue le 27/12)",
     "tracking/champions.py": "DELETE FROM {table} : tables d'une liste fixe du module",
     "tracking/jobs.py": "UPDATE job : fragments littéraux `col = ?` écrits dans la fonction",
     "tracking/prediction_archive.py": "DELETE/INSERT prediction : `COLUMNS` du module, clause WHERE de marques `?`",

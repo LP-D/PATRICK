@@ -23,6 +23,11 @@ Version 2 de l'audit (ADR 0007) : le seuil fixe de 0,30 laissait passer les fuit
 actions asiatiques : VIX, VXN, écarts de crédit FRED à 0,20-0,30) ; le seuil est maintenant statistique, `max(0,10 ; 5 / racine(n))`
 (cinq écarts-types d'un bruit de corrélation de rang, soit 0,08 pour 4 000 lignes), et l'audit couvre aussi les séries FRED d'une cible cotée.
 
+Toute la table est auditée (27/12/2026, `docs/research/fuite-taux-eurusd-2026-12-27.md`) : les séries FRED d'une cible FRED aussi (T10Y3M est
+publié le soir même, DGS10 le lendemain : AUC de 0,94 sans aucun modèle), et les colonnes que l'univers du run ne déclare pas
+(`undeclared_columns`). Le numéro de version ne change pas : il entre dans l'empreinte de config de chaque run, et la décision est la même pour
+une cible cotée dont la table ne contient que son univers.
+
 Fichiers importés (`data/user_series.py`, 23/12/2026) : leurs dates sont celles que l'utilisateur a données, personne d'autre ne les a
 vérifiées. Leurs colonnes passent le même audit, pour toute cible, et sur les `IMPORTED_LEADS` prochaines séances au lieu d'une : un fichier
 daté quelques jours trop tôt ne ressemble pas au lendemain. Une colonne qui varie trop rarement pour être auditée (fichier mensuel) est
@@ -134,8 +139,9 @@ def market_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set[s
 
 
 def fred_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set[str]) -> list[str]:
-    """Colonnes FRED de `universe` présentes dans `raw`, hors cible : auditées elles aussi pour une cible cotée (un VIX ou un écart
-    de crédit FRED daté du jour recouvre le label d'une cible qui clôture avant les États-Unis)."""
+    """Colonnes FRED de `universe` présentes dans `raw`, hors cible : auditées elles aussi (un VIX ou un écart de crédit FRED daté du
+    jour recouvre le label d'une cible cotée qui clôture avant les États-Unis ; un écart de taux publié le soir même, celui d'un taux FRED
+    publié le lendemain)."""
     return [c for c in dict.fromkeys(universe.fred_series) if c in raw.columns and c not in protected]
 
 
@@ -143,6 +149,30 @@ def imported_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set
     """Colonnes de `raw` venues d'un fichier importé (`user_<nom>__<colonne>`)."""
     prefixes = tuple(f"{key}__" for key in universe.user_series)
     return [c for c in raw.columns if prefixes and str(c).startswith(prefixes) and c not in protected]
+
+
+def undeclared_columns(raw: pd.DataFrame, universe: UniverseConfig, protected: set[str]) -> list[str]:
+    """Colonnes numériques de `raw` que l'univers du run ne déclare pas (table resservie d'un autre univers : dix cas jusqu'au 02/11/2026).
+    Elles servent de variables comme les autres ; leur origine étant inconnue, elles sont traitées comme des séries cotées."""
+    declared = {*market_columns(raw, universe, protected), *fred_columns(raw, universe, protected),
+                *imported_columns(raw, universe, protected), *protected}
+    return [c for c in raw.columns if c not in declared and pd.api.types.is_numeric_dtype(raw[c])]
+
+
+def protected_columns(objective: ObjectiveConfig) -> set[str]:
+    """Colonnes jamais retardées : la cible, et le benchmark d'une cible alpha, qui garde son calendrier (`features/alpha_target.py`)."""
+    benchmark = objective.benchmark if objective.target_kind == "alpha" else None
+    return {clean_symbol(s) for s in (objective.target_symbol, benchmark) if s}
+
+
+def undeclared_leaks(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConfig, holdout_months: int) -> dict[str, float]:
+    """{colonne: corrélation} des colonnes hors univers qui recouvrent le label APRÈS les décalages enregistrés d'un run : ce que la garde
+    d'avant le 27/12/2026 laissait passer."""
+    columns = undeclared_columns(raw, universe, protected_columns(objective))
+    if not columns or not isinstance(raw.index, pd.DatetimeIndex) or not len(raw):
+        return {}
+    cutoff = pd.Timestamp(raw.index.max()) - pd.DateOffset(months=holdout_months) if holdout_months > 0 else None
+    return leaking_columns(apply_spec(raw, objective.alignment), clean_symbol(objective.target_symbol), columns, cutoff)
 
 
 def _imported_leaks(df: pd.DataFrame, target_col: str, columns: list[str], cutoff: pd.Timestamp | None) -> dict[str, float]:
@@ -172,11 +202,9 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
     target_col = clean_symbol(objective.target_symbol)
     if not isinstance(raw.index, pd.DatetimeIndex):
         return AlignmentSpec(version=ALIGNMENT_VERSION)      # pas de calendrier : rien à aligner (ni à rogner)
-    protected = {target_col}
-    if objective.target_kind == "alpha" and objective.benchmark:
-        protected.add(clean_symbol(objective.benchmark))   # le benchmark garde son calendrier : `features/alpha_target.py`
-    market = market_columns(raw, universe, protected)
-    audited = market + (fred_columns(raw, universe, protected) if objective.target_source == "yfinance" else [])
+    protected = protected_columns(objective)
+    market = market_columns(raw, universe, protected) + undeclared_columns(raw, universe, protected)
+    audited = market + fred_columns(raw, universe, protected)
     imported = imported_columns(raw, universe, protected)
     base: dict[str, int] = {}
     reasons: dict[str, list[str]] = {}
@@ -187,6 +215,17 @@ def decide(raw: pd.DataFrame, objective: ObjectiveConfig, universe: UniverseConf
             for col in market:
                 base[col] = delay
                 reasons[col] = [f"cible FRED publiée avec {delay} barre(s) de retard : le marché est connu jusque-là"]
+            # Une série FRED quotidienne publiée plus tôt que la cible la devance d'autant (T10Y3M le soir même depuis juillet 2019, DGS2 le
+            # lendemain). Règle de calendrier et non d'audit : sur tout l'historique, une fuite apparue en 2019 se dilue sous le seuil
+            # (T10Y2Y contre DGS2). ALFRED : publication le soir même au plus tôt ; table des retards : celui de la série.
+            for col in fred_columns(raw, universe, protected):
+                sid = universe.fred_series.get(col, col)
+                if fred_periodicity(sid) != "daily":
+                    continue
+                own = 0 if universe.fred_point_in_time == "alfred" else publication_lag.publication_delay_bars(sid, raw.index)
+                if delay > own:
+                    base[col] = delay - own
+                    reasons[col] = [f"série FRED quotidienne publiée jusqu'à {delay - own} barre(s) avant la cible FRED"]
 
     if objective.target_source == "yfinance" and universe.fred_point_in_time == "alfred":
         # Une cible qui clôture avant les États-Unis (Asie, Europe, changes) : la valeur FRED quotidienne du jour d, publiée le

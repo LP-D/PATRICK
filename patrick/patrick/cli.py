@@ -1340,6 +1340,52 @@ def champions_repair_sync_cmd(
         conn.close()
 
 
+@champions_app.command(name="retire-macro")
+def champions_retire_macro_cmd(
+    expect: int = typer.Option(None, "--expect", help="Appliquer, si le nombre de titres est bien celui-ci (défaut : simulation)"),
+    undo: str = typer.Option(None, "--undo", help="Rendre les titres depuis le fichier écrit par le retrait"),
+) -> None:
+    """Retire leur titre aux champions à cible macro (FRED), sans supprimer ni run, ni modèle, ni prédiction. Voir
+    `tracking/champion_retire.py`. La simulation ouvre la base en lecture seule. L'écriture est refusée tant qu'un worker tourne ou qu'un
+    échange avec l'autre PC est en cours."""
+    import sqlite3
+    from pathlib import Path
+
+    from patrick.sync import core as sync_core
+    from patrick.tracking import champion_retire
+    from patrick.tracking import jobs as jobs_db
+
+    db_path = paths.db_path()
+    if expect is None and undo is None:
+        conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        try:
+            rows = champion_retire.plan(conn)
+        finally:
+            conn.close()
+        for row in rows:
+            typer.echo(f"{row['target']:<14} h={row['horizon']:<4} {row['run_id']} (essai {row['trial_id']})")
+        typer.echo(f"Simulation : {len(rows)} titre(s) à retirer. Rien n'a été modifié -- relance avec --expect {len(rows)} pour appliquer.")
+        return
+    conn = trackdb.connect()
+    try:
+        running = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
+        if running or jobs_db.worker_is_alive(conn):
+            typer.echo("Un run est en cours : refusé, relance la commande quand plus aucun run ne tourne.")
+            raise typer.Exit(code=1)
+        try:
+            with sync_core.exchange_lock():
+                if undo is not None:
+                    typer.echo(f"Fait : {champion_retire.restore(conn, undo)} titre(s) rendu(s).")
+                    return
+                done = champion_retire.apply(conn, db_path, expect)
+        except (sync_core.SyncError, ValueError) as exc:
+            typer.echo(f"Refusé, rien n'a été modifié : {exc}.")
+            raise typer.Exit(code=1) from exc
+        typer.echo(f"Fait : {done['retired']} titre(s) retiré(s), {done['left']} champion(s) restant(s). Retour arrière : {done['undo']}")
+    finally:
+        conn.close()
+
+
 @champions_app.command(name="restore-models")
 def champions_restore_models_cmd(
     apply: bool = typer.Option(False, "--apply", help="Copier les fichiers (défaut : simulation, rien n'est écrit)"),
