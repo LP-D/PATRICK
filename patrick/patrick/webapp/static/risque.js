@@ -315,7 +315,7 @@
             var rows = [];
             v.levels.forEach(function (l) {
                 l.rows.forEach(function (r) {
-                    rows.push([pct(l.level, 0), T("rk_mod_" + r.model), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
+                    rows.push([pct(l.level, 0), T("rk_mod_row", { m: T("rk_mod_" + r.model), n: int(r.window) }), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
                         r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—"]);
                 });
             });
