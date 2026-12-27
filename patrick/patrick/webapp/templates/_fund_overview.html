@@ -165,8 +165,7 @@
     {% if families | length > 1 %}
     <p class="hint">{{ t('fund_fam_hint') }}</p>
     {% for f in families %}
-    {% set chosen = f.strategies | selectattr('strategy.strategy_id', 'equalto', selected_id) | list %}
-    <details class="fund-family" data-family="{{ c.category }}-{{ f.key }}"{% if chosen %} open{% endif %}>
+    <details class="fund-family" data-family="{{ c.category }}-{{ f.key }}">
       <summary>
         <span class="fund-family-name">{{ t('fund_fam_' ~ f.key) }}</span>
         <span class="hint">{{ t('fund_fam_one' if f.strategies | length == 1 else 'fund_fam_n', n=f.strategies | length) }}{% if f.twins %} · {{ t('fund_fam_twins', n=f.twins | length) }}{% endif %}</span>

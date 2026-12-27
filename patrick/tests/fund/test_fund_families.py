@@ -57,7 +57,7 @@ def client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def test_the_page_folds_the_families_and_opens_the_one_that_was_asked_for(client):
+def test_the_page_folds_the_families_even_the_one_of_the_fund_that_was_asked_for(client):
     assert client.post("/api/fund/real", json={}).status_code == 200
     mine = client.post("/api/fund/strategies", json={"name": "Mon essai", "wrapper": "PEA", "initial_capital": 5_000, "opened_on": "2026-01-05",
                                                      "category": "real", "fee_flat": 1}).json()["strategy_id"]
@@ -66,7 +66,7 @@ def test_the_page_folds_the_families_and_opens_the_one_that_was_asked_for(client
     assert re.findall(r'data-family="([^"]+)"( open)?', html) == [("real-signals", ""), ("real-other", "")]
     assert html.count('class="fund-row') == 3 and "Tous les signaux" in html and "Autres fonds" in html
     asked = client.get(f"/fragments/fund-overview?strategy={mine}").text
-    assert re.findall(r'data-family="([^"]+)"( open)?', asked) == [("real-signals", ""), ("real-other", " open")]
+    assert re.findall(r'data-family="([^"]+)"( open)?', asked) == [("real-signals", ""), ("real-other", "")]
     assert "All signals" in client.get("/fragments/fund-overview?lang=en").text
 
 
