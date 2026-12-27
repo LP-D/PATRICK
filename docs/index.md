@@ -66,6 +66,7 @@ Chaque document vaut à sa date.
 | Recherche : lot quant 4 | [modèles et apprentissage](research/quant-4-modeles-2026-12-26.md) |
 | Audits | [vitesse des variables](audits/audit-vitesse-2026-09-25.md), [base](audits/audit-base-2026-10-23.md), [fonds](audits/etat-des-fonds-2026-11-27.md), [univers des cibles](audits/univers-des-cibles-2026-12-04.md), [tickers](audits/verification-tickers.md), [cache des variables](audits/cache-variables-2026-12-26.md) |
 | Performance | [référence mesurée](../patrick/benchmarks/benchmark_reference.md) |
+| Cache des variables | [empreintes, réussite, 32 bits](audits/cache-variables-2026-12-26.md) |
 | Notebook VIX | [recherche d'origine](../notebooks/README.md) |
 
 ## Spécifications des chantiers livrés
