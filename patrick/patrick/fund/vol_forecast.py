@@ -16,6 +16,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS
+
 HISTORY = 504                 # ~2 ans de séances pour l'ajustement
 MIN_ROWS = 160                # en dessous : pas de HAR, la volatilité glissante reste
 TRAILING_WINDOW = 60          # la volatilité glissante que le pilote utilisait (`autopilot.VOL_WINDOW`)
@@ -111,7 +113,7 @@ def implied_vs_forecast(symbol: str, sigma_daily: float | None, implied_close: f
     krach. Une prime négative (le marché d'options attend MOINS de mouvement que le modèle) est rare et mérite un coup d'œil."""
     if sigma_daily is None or implied_close is None or implied_close <= 0:
         return None
-    forecast_ann = sigma_daily * math.sqrt(252)
+    forecast_ann = sigma_daily * math.sqrt(TRADING_DAYS)
     implied = implied_close / 100.0
     return {"index": IMPLIED_INDEX.get(symbol), "implied": implied, "forecast": forecast_ann,
             "premium_var": implied ** 2 - forecast_ann ** 2, "ratio": implied / forecast_ann if forecast_ann else None}
