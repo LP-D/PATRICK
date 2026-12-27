@@ -8,21 +8,25 @@ que l'empreinte est la même (et pendant `ttl` secondes au plus).
 - une seule exécution à la fois par clé : deux onglets ou deux fragments qui demandent la même vue attendent le premier calcul
   au lieu de le refaire en parallèle ;
 - la clé contient le chemin de la base : jamais de résultat d'une base servi pour une autre (tests, bases temporaires) ;
-- un échec de calcul n'est jamais mis en cache.
+- un échec de calcul n'est jamais mis en cache ;
+- au plus `MAX_ENTRIES` vues, la moins récemment lue part d'abord, avec son verrou.
 """
 from __future__ import annotations
 
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from typing import Any
 
 DEFAULT_TTL_S = 300.0
 
+MAX_ENTRIES = 128          # une clé par run consulté : sans borne, chaque résultat restait en mémoire jusqu'à l'arrêt du serveur
+
 _lock = threading.Lock()
 _key_locks: dict[Hashable, threading.Lock] = {}
-_cache: dict[Hashable, tuple[float, tuple, Any]] = {}
+_cache: OrderedDict[Hashable, tuple[float, tuple, Any]] = OrderedDict()      # la moins récemment lue d'abord
 
 
 def fingerprint(conn: sqlite3.Connection) -> tuple:
@@ -53,12 +57,29 @@ def memoize(conn: sqlite3.Connection, key: Hashable, compute: Callable[[], Any],
     with _lock:
         guard = _key_locks.setdefault(full_key, threading.Lock())
     with guard:
-        hit = _cache.get(full_key)
-        if hit is not None and hit[1] == fp and time.monotonic() - hit[0] < ttl:
-            return hit[2]
-        value = compute()
-        _cache[full_key] = (time.monotonic(), fp, value)
-        return value
+        with _lock:
+            hit = _cache.get(full_key)
+            if hit is not None and hit[1] == fp and time.monotonic() - hit[0] < ttl:
+                _cache.move_to_end(full_key)
+                return hit[2]
+        try:
+            value = compute()
+            with _lock:
+                _cache[full_key] = (time.monotonic(), fp, value)
+                _cache.move_to_end(full_key)
+            return value
+        finally:
+            _trim(full_key)
+
+
+def _trim(current: Hashable) -> None:
+    """Retire les vues les moins récemment lues au-delà de `MAX_ENTRIES`, puis les verrous sans vue. Un verrou tenu reste : un calcul est en
+    cours. Celui qui vient d'être pris par un autre fil sans être encore tenu peut partir : au pire, un calcul de plus, jamais un faux résultat."""
+    with _lock:
+        while len(_cache) > MAX_ENTRIES:
+            _cache.popitem(last=False)
+        for key in [k for k, guard in _key_locks.items() if k not in _cache and (k == current or not guard.locked())]:
+            del _key_locks[key]
 
 
 def clear() -> None:

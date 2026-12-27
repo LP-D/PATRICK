@@ -61,6 +61,7 @@ class _Lab:
         conn.close()
         bundle = {"model": model(len(self.names), seed=1), "feature_pool": self.names, "feature_names": self.names, "target_col": col,
                   "scaler": RobustScaler().fit(pool[self.names].dropna().to_numpy()), "interaction_formulas": []}
+        monkeypatch.setattr(predict_module.model_files, "require_model", str)          # modèle factice : aucun fichier à trouver
         monkeypatch.setattr(predict_module, "joblib", SimpleNamespace(load=lambda path: bundle))
         monkeypatch.setattr(predict_module, "utc_now", lambda: self.now)
         monkeypatch.setattr(predict_module, "ingest", self._ingest)

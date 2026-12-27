@@ -27,10 +27,15 @@ class DataRootUnavailable(RuntimeError):
     """La racine de données configurée n'existe pas (message destiné à l'utilisateur)."""
 
 
+def default_home_dir() -> Path:
+    """Dossier maison sans aucune variable d'environnement : celui des vraies données."""
+    return Path.home() / ".patrick"
+
+
 def home_dir() -> Path:
     """Dossier de la base active, des journaux et de l'état de la machine."""
     db = os.environ.get("PATRICK_DB_PATH")
-    return Path(db).parent if db else Path.home() / ".patrick"
+    return Path(db).parent if db else default_home_dir()
 
 
 def db_path() -> str:

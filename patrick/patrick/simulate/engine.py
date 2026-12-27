@@ -49,6 +49,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.config.target_label import is_alpha_label
+from patrick.core.direction_classes import UP_CLASSES
 from patrick.core.lazy import lazy_module
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.data.store import DataStore
@@ -60,7 +61,7 @@ from patrick.validation.dsr import deflated_sharpe_ratio, probabilistic_sharpe_r
 
 _scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
-_UP_CLASSES = (2, 3)
+_UP_CLASSES = UP_CLASSES          # nom historique, lu par `fund/`
 
 # Coûts de friction par défaut (spread + commission combinés, en bps,
 # "round-turn" = aller-retour complet) par classe d'actif, prélevés
@@ -623,7 +624,8 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         # compteur d'essais du run et des pages d'analyse (cible x horizon du run, METHODOLOGY.md section 4) ; les horizons
         # descriptifs (252/504/756 j) n'y entrent plus pour un run à un horizon de décision.
         dsr_n_trials = trackstats.count_cumulative_trials(conn, run["target"], run["horizon"]) + 1
-        dsr = deflated_sharpe_ratio(strategy_returns.values, n_trials=dsr_n_trials)
+        lags = max(horizon, simmetrics.newey_west_lags(len(strategy_returns)))        # positions en tranches sur h jours
+        dsr = deflated_sharpe_ratio(strategy_returns.values, n_trials=dsr_n_trials, lags=lags)
         untradable = untradable_target(run["target"])
         strat_summary["deflated_sharpe"] = None if untradable else dsr["dsr"]
         strat_summary["sharpe_p_value"] = None if untradable else dsr["p_value"]
@@ -633,12 +635,11 @@ def simulate(trial_id: int, params: SimParams, db_path: str | None = None,
         strat_summary["dsr_n_trials_effective"] = eff["effective"] + 1 if eff["ratio"] is not None else None
         strat_summary["deflated_sharpe_effective"] = (
             None if untradable or eff["ratio"] is None
-            else deflated_sharpe_ratio(strategy_returns.values, n_trials=eff["effective"] + 1)["dsr"])
+            else deflated_sharpe_ratio(strategy_returns.values, n_trials=eff["effective"] + 1, lags=lags)["dsr"])
         # I15 : Sharpe probabiliste (P(vrai Sharpe > 0), sans déflation) ; I14 : intervalle du Sharpe corrigé de l'autocorrélation
         # (positions en tranches sur h jours : au moins h retards).
-        strat_summary["psr"] = None if untradable else probabilistic_sharpe_ratio(strategy_returns.values)
-        ci = simmetrics.sharpe_confidence_interval(
-            strategy_returns, lags=max(horizon, simmetrics.newey_west_lags(len(strategy_returns))))
+        strat_summary["psr"] = None if untradable else probabilistic_sharpe_ratio(strategy_returns.values, lags=lags)
+        ci = simmetrics.sharpe_confidence_interval(strategy_returns, lags=lags)
         strat_summary["sharpe_ci_low"], strat_summary["sharpe_ci_high"] = ci["low"], ci["high"]
         strat_summary["sharpe_se_hac"], strat_summary["sharpe_se_iid"] = ci["se"], ci["se_iid"]
 

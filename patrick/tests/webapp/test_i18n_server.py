@@ -3,6 +3,7 @@ langue de la requête, et deux garde-fous de l'audit d'interface : aucun lien mo
 configuration d'un ancien run."""
 from __future__ import annotations
 
+import html
 import json
 import re
 
@@ -103,7 +104,8 @@ def test_data_freshness_links_only_existing_target_pages(tmp_path, monkeypatch):
     """Les séries macro (FRED) figurent dans le tableau mais n'ont pas de page de cible : pas de lien vers un 404."""
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
     db.connect(str(tmp_path / "patrick.db")).close()
-    page = TestClient(app).get("/universe").text
+    client = TestClient(app)
+    page = "".join(client.get(html.unescape(u)).text for u in re.findall(r'data-lazy-open="([^"]+)"', client.get("/universe").text))
     linked = set(re.findall(r'href="/targets/([^"]+)"', page))
     assert linked, "les cibles réelles doivent rester cliquables"
     assert not [s for s in linked if s not in forms.TARGET_SOURCE_BY_SYMBOL]

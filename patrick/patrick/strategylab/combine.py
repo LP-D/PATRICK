@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-TD = 252
+from patrick.core.perf import TRADING_DAYS as TD
 
 
 def _hac_t(x: np.ndarray, lags: int) -> tuple[float, float]:

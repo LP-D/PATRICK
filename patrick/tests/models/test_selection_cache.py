@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from patrick.config.schema import RunConfig
-from patrick.pipeline import engine as engine_module
+from patrick.pipeline import fold_selection
 
 
 def _tiny_config(**overrides) -> RunConfig:
@@ -32,17 +32,17 @@ def _synthetic_xy(n_rows=300, n_cols=30, seed=0):
 def counting_select_features(monkeypatch):
     """Counts the SQLite cache MISSES of `_select` (each one computes, then saves, a selection) while the real computation still runs --
     S6's identity check needs it. Since 2026-11-24 the shap method computes the full ranking once per training set in memory
-    (`engine._SHAP_ORDERS`, B10) and cuts it to N, so `select_features` is no longer the place where a miss shows up : the save is.
+    (`fold_selection._SHAP_ORDERS`, B10) and cuts it to N, so `select_features` is no longer the place where a miss shows up : the save is.
     The in-memory ranking is cleared first, so every test starts cold."""
     calls = {"n": 0}
-    original = engine_module.trackdb.save_cached_selection
-    engine_module._SHAP_ORDERS.clear()
+    original = fold_selection.trackdb.save_cached_selection
+    fold_selection._SHAP_ORDERS.clear()
 
     def _wrapped(*args, **kwargs):
         calls["n"] += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(engine_module.trackdb, "save_cached_selection", _wrapped)
+    monkeypatch.setattr(fold_selection.trackdb, "save_cached_selection", _wrapped)
     return calls
 
 
@@ -54,8 +54,8 @@ def test_second_call_with_identical_key_does_not_recompute(conn, counting_select
     X_tr, y_tr = _synthetic_xy()
     config = _tiny_config()
 
-    cols1 = engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
-    cols2 = engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
+    cols1 = fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
+    cols2 = fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
 
     assert counting_select_features["n"] == 1, "second call should have been served from cache"
     assert cols1 == cols2
@@ -68,8 +68,8 @@ def test_different_snapshot_id_triggers_a_distinct_computation(conn, counting_se
     X_tr, y_tr = _synthetic_xy()
     config = _tiny_config()
 
-    engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
-    engine_module._select(conn, "^VIX", 5, "snap2", config, X_tr, y_tr, 5, seed=42)
+    fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
+    fold_selection._select(conn, "^VIX", 5, "snap2", config, X_tr, y_tr, 5, seed=42)
 
     assert counting_select_features["n"] == 2, "different snapshot_id must not share a cache entry"
 
@@ -81,8 +81,8 @@ def test_different_selector_config_hash_triggers_a_distinct_computation(conn, co
     X_tr, y_tr = _synthetic_xy()
     config = _tiny_config()
 
-    engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
-    engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 8, seed=42)  # n_feat differs
+    fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 5, seed=42)
+    fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 8, seed=42)  # n_feat differs
 
     assert counting_select_features["n"] == 2, "a different n_feat must not share a cache entry"
 
@@ -94,10 +94,10 @@ def test_cached_result_is_byte_identical_to_a_fresh_computation(conn, counting_s
     X_tr, y_tr = _synthetic_xy(seed=7)
     config = _tiny_config()
 
-    cols_cold = engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 6, seed=42)
+    cols_cold = fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 6, seed=42)
     assert counting_select_features["n"] == 1
 
-    cols_warm = engine_module._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 6, seed=42)
+    cols_warm = fold_selection._select(conn, "^VIX", 5, "snap1", config, X_tr, y_tr, 6, seed=42)
     assert counting_select_features["n"] == 1, "second call must have hit the cache, not recomputed"
 
     assert cols_warm == cols_cold, "cached selection differs from the fresh computation -- silent corruption"
@@ -107,7 +107,7 @@ def test_cached_result_is_byte_identical_to_a_fresh_computation(conn, counting_s
     # config) must select the exact same columns, confirming the cached
     # value isn't just internally consistent with itself but matches what
     # the real, uncached selector actually produces for this input.
-    cols_independent = engine_module._select(conn, "^VIX", 5, "snap_independent",
+    cols_independent = fold_selection._select(conn, "^VIX", 5, "snap_independent",
                                                config, X_tr, y_tr, 6, seed=42)
     assert counting_select_features["n"] == 2
     assert cols_independent == cols_cold

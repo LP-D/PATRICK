@@ -25,10 +25,17 @@
   {{ metric(t('lb_k_bias'), pct(total.pred_up_rate), t('lb_k_bias_hint', up=pct(total.up_rate))) }}
 </div>
 
-{% macro block(title, hint, rows, first_header, labeller) %}
+{% macro block(title, hint, rows, first_header, labeller, chart=false) %}
 <section class="card">
   <h2>{{ title }}</h2>
-  <p class="hint">{{ hint }}</p>
+  <p class="hint">{{ hint }}{% if chart and series.weeks | length > 1 %} {{ t('lb_week_band') }}{% endif %}</p>
+  {# VI6 : la même courbe que la Synthèse (`home_board.js`, zoom du moteur commun), avec la bande de l'intervalle à 95 % ; les chiffres suivent dans le
+     tableau. Les données sont dans un élément caché et non un script : cette page arrive par `innerHTML` (ADR 0052). #}
+  {% if chart and series.weeks | length > 1 %}
+  <div class="home-live-chart" id="home-live-chart" data-live-weeks role="img" aria-label="{{ t('lb_week_aria') }}"
+       data-l-rate="{{ t('lb_k_rate') }}" data-l-naive="{{ t('hb_naive') }}" data-l-chance="{{ t('hb_chance') }}"></div>
+  <span id="home-live-data" hidden>{{ series | tojson | forceescape }}</span>
+  {% endif %}
   {% set out = [] %}
   {% for r in rows %}
     {% set _ = out.append([labeller(r.key), r.n, pct(r.rate), (pct(r.ci_low) ~ ' – ' ~ pct(r.ci_high)) | replace(' ', ' '), pct(r.up_rate), pct(r.pred_up_rate), pts(r.edge)]) %}
@@ -42,7 +49,7 @@
 {% macro class_label(key) %}{{ t('mkt_' ~ key) }}{% endmacro %}
 {% macro horizon_label(key) %}{{ t('lb_horizon_days', h=key) }}{% endmacro %}
 
-{{ block(t('lb_s_week'), t('lb_h_week'), board.by_week, t('lb_c_week'), plain) }}
+{{ block(t('lb_s_week'), t('lb_h_week'), board.by_week, t('lb_c_week'), plain, chart=true) }}
 {{ block(t('lb_s_class'), t('lb_h_class'), board.by_class, t('lb_c_class'), class_label) }}
 {{ block(t('lb_s_horizon'), t('lb_h_horizon'), board.by_horizon, t('lb_c_horizon'), horizon_label) }}
 {{ block(t('lb_s_algo'), t('lb_h_algo'), board.by_algo, t('lb_c_algo'), plain) }}
