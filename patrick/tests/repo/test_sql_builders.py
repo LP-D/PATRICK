@@ -25,6 +25,7 @@ REVIEWED: dict[str, str] = {
     "tracking/champion_retire.py": "INSERT INTO champion : colonnes du PRAGMA table_info, jamais celles du fichier de retour (relue le 27/12)",
     "tracking/champions.py": "DELETE FROM {table} : tables d'une liste fixe du module",
     "tracking/jobs.py": "UPDATE job : fragments littéraux `col = ?` écrits dans la fonction",
+    "tracking/decisions.py": "INSERT user_decision : `_FIELDS` du module, valeurs en marques `?` (relue le 27/12)",
     "tracking/prediction_archive.py": "DELETE/INSERT prediction : `COLUMNS` du module, clause WHERE de marques `?`",
     "tracking/relaunch_stats.py": "INSERT duel_outcome : colonnes littérales de `record_duel`, valeurs en marques `?`",
     "wealth/corporate.py": "INSERT wealth_corporate_action : clés littérales de `normalise`, valeurs en marques `?` (relue le 24/12)",

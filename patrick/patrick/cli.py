@@ -520,6 +520,19 @@ def worker_cmd(
     worker_module.run_worker_loop(poll_interval=poll_interval, idle_timeout=idle_timeout)
 
 
+@app.command(name="mcp")
+def mcp_cmd() -> None:
+    """Serveur MCP en lecture seule pour un assistant (Claude Desktop, Claude Code) : interroge l'application ouverte, jamais le patrimoine."""
+    try:
+        from patrick import mcp_server
+        mcp_server.main()
+    except ModuleNotFoundError as exc:
+        if not (exc.name or "").startswith("mcp"):
+            raise
+        typer.echo('Composant absent : pip install -e ".[mcp]"', err=True)
+        raise typer.Exit(code=1) from None
+
+
 @app.command(name="serve")
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Adresse d'écoute"),

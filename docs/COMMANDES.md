@@ -13,6 +13,7 @@ pip install -e ".[web]"
 | Extra | Ce qu'il ajoute |
 |---|---|
 | `web` | l'interface (`patrick serve`) |
+| `mcp` | le serveur MCP en lecture seule pour un assistant (`patrick mcp`, [mémo](ops/serveur-mcp.md)) |
 | `dev` | les tests et ruff |
 | `deep` | PyTorch, pour `/dl` |
 | `rl` | PyTorch, Gymnasium et Stable-Baselines3, pour `/rl` |

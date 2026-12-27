@@ -13,11 +13,15 @@ from starlette.concurrency import run_in_threadpool
 from patrick.analysis import volatility
 from patrick.analysis.stats_core import jsonable
 from patrick.core.clock import utc_today
+from patrick.core.lazy import lazy_module
 from patrick.data import option_chains
 from patrick.data.sources import vix_futures
-from patrick.econometrics import option_pricing, option_smile, variance_premium
 from patrick.fund.vol_forecast import IMPLIED_INDEX
 from patrick.wealth import prices as wealth_prices
+
+option_pricing = lazy_module("patrick.econometrics.option_pricing")          # scipy : chargé au premier calcul, pas au démarrage
+option_smile = lazy_module("patrick.econometrics.option_smile")
+variance_premium = lazy_module("patrick.econometrics.variance_premium")
 
 CURVE_MONTHS = 36
 CHART_DAYS = 1260

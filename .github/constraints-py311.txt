@@ -11,10 +11,17 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   httpx
+    #   httpx2
+    #   mcp
+    #   sse-starlette
     #   starlette
     #   watchfiles
 arch==8.0.0
     # via patrick (patrick/pyproject.toml)
+attrs==26.1.0
+    # via
+    #   jsonschema
+    #   referencing
 beautifulsoup4==4.15.0
     # via yfinance
 catboost==1.2.10
@@ -26,7 +33,9 @@ certifi==2026.7.22
     #   httpx
     #   requests
 cffi==2.1.1
-    # via curl-cffi
+    # via
+    #   cryptography
+    #   curl-cffi
 charset-normalizer==3.5.1
     # via requests
 click==8.5.0
@@ -40,7 +49,9 @@ colorlog==6.12.0
 contourpy==1.3.3
     # via matplotlib
 cryptography==50.0.2
-    # via patrick (patrick/pyproject.toml)
+    # via
+    #   patrick (patrick/pyproject.toml)
+    #   pyjwt
 curl-cffi==0.16.3
     # via yfinance
 cycler==0.12.1
@@ -62,21 +73,27 @@ graphviz==0.21
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
 hmmlearn==0.3.3
     # via patrick (patrick/pyproject.toml)
 httpcore==1.0.9
     # via httpx
+httpcore2==2.18.2
+    # via httpx2
 httptools==0.8.0
     # via uvicorn
 httpx==0.28.1
     # via patrick (patrick/pyproject.toml)
+httpx2==2.18.2
+    # via mcp
 hypothesis==6.170.17
     # via patrick (patrick/pyproject.toml)
 idna==3.20
     # via
     #   anyio
     #   httpx
+    #   httpx2
     #   requests
 imbalanced-learn==0.14.2
     # via patrick (patrick/pyproject.toml)
@@ -91,6 +108,10 @@ joblib==1.6.0
     #   patrick (patrick/pyproject.toml)
     #   imbalanced-learn
     #   scikit-learn
+jsonschema==4.26.0
+    # via mcp
+jsonschema-specifications==2025.9.1
+    # via jsonschema
 kiwisolver==1.5.1
     # via matplotlib
 lightgbm==4.7.0
@@ -113,6 +134,10 @@ markupsafe==3.0.3
     #   mako
 matplotlib==3.11.2
     # via catboost
+mcp==2.4.1
+    # via patrick (patrick/pyproject.toml)
+mcp-types==2.4.1
+    # via mcp
 mdurl==0.1.2
     # via markdown-it-py
 multitasking==0.0.13
@@ -151,6 +176,8 @@ nvidia-nccl-cu12==2.32.3
     # via xgboost
 openpyxl==3.1.5
     # via patrick (patrick/pyproject.toml)
+opentelemetry-api==1.46.2
+    # via mcp
 optuna==5.0.0
     # via patrick (patrick/pyproject.toml)
 packaging==26.3
@@ -200,12 +227,16 @@ pydantic==2.13.5
     # via
     #   patrick (patrick/pyproject.toml)
     #   fastapi
+    #   mcp
+    #   mcp-types
 pydantic-core==2.46.5
     # via pydantic
 pygments==2.21.0
     # via
     #   pytest
     #   rich
+pyjwt==2.15.1
+    # via mcp
 pykalman==0.11.2
     # via patrick (patrick/pyproject.toml)
 pyparsing==3.3.3
@@ -226,7 +257,9 @@ python-dateutil==2.9.0.post0
 python-dotenv==1.2.3
     # via uvicorn
 python-multipart==0.0.32
-    # via patrick (patrick/pyproject.toml)
+    # via
+    #   patrick (patrick/pyproject.toml)
+    #   mcp
 pytz==2026.4
     # via yfinance
 pyyaml==6.0.3
@@ -234,6 +267,10 @@ pyyaml==6.0.3
     #   patrick (patrick/pyproject.toml)
     #   optuna
     #   uvicorn
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
 requests==2.34.2
     # via
     #   patrick (patrick/pyproject.toml)
@@ -241,6 +278,10 @@ requests==2.34.2
     #   yfinance
 rich==15.0.0
     # via typer
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
 ruff==0.16.9
     # via patrick (patrick/pyproject.toml)
 scikit-base==0.13.2
@@ -288,8 +329,13 @@ sqlalchemy==2.1.1
     # via
     #   alembic
     #   optuna
+sse-starlette==5.0.0
+    # via mcp
 starlette==1.7.0
-    # via fastapi
+    # via
+    #   fastapi
+    #   mcp
+    #   sse-starlette
 statsmodels==0.15.0
     # via
     #   patrick (patrick/pyproject.toml)
@@ -302,6 +348,10 @@ tqdm==4.70.1
     # via
     #   optuna
     #   shap
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
 typer==0.27.2
     # via patrick (patrick/pyproject.toml)
 typing-extensions==4.16.0
@@ -311,8 +361,13 @@ typing-extensions==4.16.0
     #   beautifulsoup4
     #   fastapi
     #   formulaic
+    #   httpx2
+    #   mcp
+    #   mcp-types
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
+    #   referencing
     #   shap
     #   sqlalchemy
     #   starlette
@@ -320,11 +375,14 @@ typing-extensions==4.16.0
 typing-inspection==0.4.4
     # via
     #   fastapi
+    #   mcp
     #   pydantic
 urllib3==2.8.0
     # via requests
 uvicorn==0.54.0
-    # via patrick (patrick/pyproject.toml)
+    # via
+    #   patrick (patrick/pyproject.toml)
+    #   mcp
 uvloop==0.22.1
     # via uvicorn
 watchfiles==1.3.0
