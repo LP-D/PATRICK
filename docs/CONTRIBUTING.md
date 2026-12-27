@@ -84,7 +84,8 @@ ruff check .
 ## Garde-fous git (dépôt public)
 
 - `.gitignore` exclut `.env`, les bases SQLite, `runs/` et l'état des outils d'agent (`.claude/`, sauf `settings.json`). `test_repo_hygiene.py` le vérifie.
-- `.claude/settings.json` soumet à approbation les outils avec lesquels un agent planifie une tâche.
+- `.claude/settings.json` soumet à approbation les outils avec lesquels un agent planifie une tâche, lui interdit les suppressions récursives, les
+  pushs forcés et la lecture des `.env`, et lance Ruff après chaque modification (`patrick/scripts/agent_ruff_hook.py`).
 - Le hook `pre-push` refuse de supprimer une branche ou de réécrire un historique publié, sauf sur `wip/`, `tmp/`, `golden-regen/` et
   `mutation-check/`. Passage exprès : `PATRICK_ALLOW_UNSAFE_PUSH=1 git push …`.
 - `sh patrick/scripts/git_facts.sh` imprime branche, commit, avance et retard : de quoi vérifier le compte rendu d'un agent.

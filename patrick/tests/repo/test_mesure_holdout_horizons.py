@@ -15,10 +15,13 @@ UP, DOWN = 3, 0
 
 
 @pytest.fixture
-def script():
+def script(monkeypatch):
     spec = importlib.util.spec_from_file_location("mesure_holdout_horizons", SCRIPT_PATH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # Les runs de ce fichier n'ont ni vraie configuration ni table : le filtre garde tout, sauf « run_suspect ».
+    monkeypatch.setattr(module.study_filter, "select_runs", lambda conn, ids: module.study_filter.StudyRuns(
+        kept=set(ids) - {"run_suspect"}, suspect={r: "motif test" for r in ids if r == "run_suspect"}))
     return module
 
 
@@ -85,3 +88,13 @@ def test_report_reads_the_database_without_writing(script, db_path):
     before = Path(db_path).read_bytes()
     script.main(db_path, 252, n_sims=50)
     assert Path(db_path).read_bytes() == before
+
+
+def test_a_run_excluded_by_the_alignment_filter_is_counted_but_not_measured(script, db_path, capsys):
+    conn = db.connect(db_path)
+    _run(conn, "run_suspect", 10, [[UP] * 400], [UP] * 40)
+    conn.close()
+    script.main(db_path, 252, n_sims=50)
+    out = capsys.readouterr().out
+    assert "2 run(s) gardé(s) sur 3, 1 suspect(s)" in out and "suspect, 1 run(s) : motif test" in out
+    assert "   10 | 1 | 1 | 300/300/300 | 30.00 | 0 % | 0 % | 80.0 | 0 %" in out

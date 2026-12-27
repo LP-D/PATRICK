@@ -1,5 +1,30 @@
 {
   "permissions": {
+    "deny": [
+      "Bash(rm -rf:*)",
+      "Bash(rm -fr:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push -f:*)",
+      "Bash(reg:*)",
+      "Bash(reg.exe:*)",
+      "Bash(sudo:*)",
+      "Bash(runas:*)",
+      "PowerShell(Remove-Item -Recurse -Force:*)",
+      "PowerShell(ri -Recurse -Force:*)",
+      "PowerShell(git push --force:*)",
+      "PowerShell(git push --force-with-lease:*)",
+      "PowerShell(git push -f:*)",
+      "PowerShell(reg:*)",
+      "PowerShell(reg.exe:*)",
+      "PowerShell(runas:*)",
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/secrets/**)",
+      "Edit(**/.env)",
+      "Edit(**/.env.local)",
+      "Edit(**/secrets/**)"
+    ],
     "ask": [
       "CronCreate",
       "ScheduleWakeup",
@@ -9,5 +34,19 @@
   },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/patrick/scripts/agent_ruff_hook.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

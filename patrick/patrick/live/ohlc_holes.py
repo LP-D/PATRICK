@@ -12,6 +12,7 @@ import pandas as pd
 from patrick.config.schema import RunConfig
 from patrick.data.history_repair import missing_ohlc_sessions
 from patrick.data.ingest import TARGET_REPAIRED_ATTR
+from patrick.data.session_calendar import ohlc_lag_bars
 from patrick.data.sources.yfinance_source import download_ohlc
 
 logger = logging.getLogger(__name__)
@@ -26,9 +27,10 @@ def bars_without_signal(raw: pd.DataFrame, config: RunConfig, horizon: int, mode
     objective, closes = config.objective, raw[target_col]
     extra = model.window - 1 if getattr(model, "needs_history", False) else 0
     ohlc = download_ohlc(objective.target_symbol, config.universe.start_date)          # le cache disque, que le pool vient de remplir
+    lag = ohlc_lag_bars(objective.target_symbol, objective.target_source, objective.session_rule)
     bars = raw.index[raw.index > since] if since is not None else raw.index[-1:]
     holes = {t: missing for t in bars
-             if len(missing := missing_ohlc_sessions(ohlc, closes.loc[:t], feature_names, target_col, extra_rows=extra))}
+             if len(missing := missing_ohlc_sessions(ohlc, closes.loc[:t], feature_names, target_col, extra_rows=extra, lag=lag))}
     if holes:
         absent = sorted(set().union(*holes.values()))
         logger.warning("NO SIGNAL target=%s horizon=%s : %d barre(s) du %s au %s, le modèle lit une volatilité OHLC de la cible et il manque "

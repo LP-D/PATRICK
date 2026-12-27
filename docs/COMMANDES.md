@@ -45,6 +45,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick champions list`, `history`, `init` | modèle en titre de chaque (cible, horizon), et ceux qu'il a remplacés |
 | `patrick why <cible> <horizon>` | pourquoi ce modèle tient le titre : depuis quand, contre qui, selon quelle règle |
 | `patrick champions restore-models`, `repair-sync` | rapporte les fichiers de modèle manquants ; rend leur titre aux champions écrasés |
+| `patrick champions retire-macro` | retire leur titre aux champions à cible macro (FRED), sans rien supprimer d'autre ; simulation par défaut, `--expect N` pour appliquer, `--undo <fichier>` pour revenir en arrière |
 | `patrick alerts add`, `list`, `check`, `remove` | alertes sur un cours ou un signal |
 | `patrick morning` | résumé du matin lisible sur téléphone, sans montant ni compte |
 | `patrick notify-night` | notification Windows de fin de nuit |
@@ -77,6 +78,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick fund autopilot-classes`, `autopilot-tiers`, `real-setup`, `combo-setup` | créent les gammes de fonds |
 | `patrick fund rule-create`, `rule-list`, `rule-apply`, `rule-roll` | règles « modèle avec seuils » d'une stratégie |
 | `patrick fund rl-live`, `repair`, `spreads` | rejeu des agents RL, réparation des doublons, écarts achat-vente |
+| `patrick fund spread-record`, `spread-report` | relève les écarts achat-vente en séance et en fait le bilan ; tâche quotidienne : `scripts/schtasks_spreads.ps1 -Install` |
 | `patrick wealth import-folder` | importe les relevés CSV d'un dossier |
 | `patrick earnings parse`, `run`, `study`, `studies`, `ledger`, `manual`, `snapshot` | événements de résultats ([mode d'emploi](ops/evenements-resultats.md)) |
 | `patrick news refresh`, `summary`, `readiness`, `lexicon` | collecte des nouvelles ([exploitation](ops/collecte-news.md)) |

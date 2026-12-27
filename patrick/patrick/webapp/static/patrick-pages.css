@@ -2615,6 +2615,8 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 /* A11 : régime de marché sur /fonds (une ligne de contexte) */
 .fund-regime { margin: 4px 0 12px; }
 .fund-regime-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 0; }
+.fund-regime-line .hint { margin: 0; }
+.fund-regime p + p { margin-top: 16px; }
 
 /* A27 : questions en langage naturel sur un run */
 .run-qa-form { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }

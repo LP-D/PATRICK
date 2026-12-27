@@ -3195,7 +3195,7 @@ def _run_method_context(conn, run_id: str, detail: dict | None) -> dict:
         out["profile"] = None
     out["method"] = int((cfg.get("validation") or {}).get("method_version", 1) or 1)
     out["session_rule"] = int((cfg.get("objective") or {}).get("session_rule", 1) or 1)
-    out["alignment_reason"] = suspicion.alignment_reason(detail["run"].get("target"), cfg)
+    out["alignment_reason"] = suspicion.alignment_reason(detail["run"].get("target"), cfg, trackdb.fx_model_features(conn, [run_id]).get(run_id))
     placebo = trackdb.get_placebo(conn, run_id)
     if placebo.get("real") and placebo.get("lag1"):
         out["placebo"] = placebo

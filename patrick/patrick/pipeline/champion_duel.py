@@ -33,7 +33,6 @@ champion that stays in title.
 from __future__ import annotations
 
 import inspect
-import json
 import logging
 import math
 import sqlite3
@@ -232,21 +231,15 @@ def _replace_mute_champion(st, target: str, horizon: int, run_id: str, trial_id:
     return {"decision": "challenger_wins", "why": "mute champion", "challenger_f1_dir": chal_f1, "pruned_run": champion["run_id"]}
 
 
-def legacy_reason(st, champion: dict) -> str | None:
-    """Motif d'alignement du titulaire (`suspicion.alignment_reason` : change sous la règle des séances 1, Asie d'avant l'alignement version 2)
-    quand le challenger, lui, en est exempt ; None sinon. Une cible macro retirée a son propre traitement : elle n'est pas concernée.
+def legacy_reason(st, champion: dict, run_id: str | None = None) -> str | None:
+    """Motif d'alignement du titulaire (`suspicion.alignment_reason` : change sous la règle des séances 1, modèle de change de la règle 2
+    qui lit le haut et le bas du jour, Asie d'avant l'alignement version 2) quand le challenger (`run_id`), lui, en est exempt ; None sinon. Une cible macro retirée a son propre traitement : elle n'est pas concernée.
     N'appelle que des fonctions déjà là avant le 18/12/2026 : un worker démarré avant la mise à jour charge ce module en fin de run."""
-    row = st.conn.execute("SELECT target, config_json FROM run WHERE run_id = ?", (champion["run_id"],)).fetchone()
-    if row is None:
-        return None
-    try:
-        cfg = json.loads(row[1]) if row[1] else {}
-    except (TypeError, ValueError):
-        return None
-    reason = suspicion.alignment_reason(row[0], cfg if isinstance(cfg, dict) else {})
+    reason = champions.alignment_reason_of(st.conn, champion["run_id"])
     if not reason or reason == suspicion.MACRO_TARGET_REASON:
         return None
-    if suspicion.alignment_reason(st.config.objective.run_label(), st.config.model_dump(mode="json")):
+    if suspicion.alignment_reason(st.config.objective.run_label(), st.config.model_dump(mode="json")) or (
+            run_id is not None and champions.alignment_reason_of(st.conn, run_id)):
         return None                         # un challenger sous la même règle ne vaut pas mieux : duel ordinaire
     return reason
 
@@ -493,7 +486,7 @@ def _judge(st, target: str, horizon: int, run_id: str, trial_id: int, best_h: di
     mute = relaunch_stats.live_failure(st.conn, champion["run_id"])
     if mute is not None:
         return _replace_mute_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, mute)
-    legacy = legacy_reason(st, champion)
+    legacy = legacy_reason(st, champion, run_id)
     if legacy is not None:
         return _replace_legacy_champion(st, target, horizon, run_id, trial_id, champion, chal_f1, legacy)
     if horizon in D.DESCRIPTIVE_HORIZONS:

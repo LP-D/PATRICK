@@ -1459,6 +1459,7 @@ from patrick.tracking.run_queries import (  # noqa: F401
     best_trials,
     cited_snapshots,
     enrich_runs,
+    fx_model_features,
     latest_live_signals,
     legacy_alignment_champions,
     list_all_runs,
