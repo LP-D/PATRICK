@@ -46,8 +46,9 @@ def _utc_now() -> str:
     return datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
-def entry_hash(prev_hash: str, row: dict) -> str:
-    payload = [row.get(f) for f in _PAYLOAD_FIELDS]
+def entry_hash(prev_hash: str, row: dict, fields: tuple[str, ...] = _PAYLOAD_FIELDS) -> str:
+    """Empreinte d'une ligne ; `fields` : les champs couverts (le journal des décisions a les siens, `tracking/decisions.py`)."""
+    payload = [row.get(f) for f in fields]
     return hashlib.sha256((prev_hash + "|" + json.dumps(payload, separators=(",", ":"), ensure_ascii=False)).encode("utf-8")).hexdigest()
 
 

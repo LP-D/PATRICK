@@ -195,10 +195,11 @@ def _category(value: str | None) -> str | None:
 def _insight(conn, strategy_id: str, snap: dict, today) -> dict:
     """Attribution, témoins et journal des remplacements du panneau. Une lecture en panne (cotation manquante pour un témoin)
     n'empêche jamais le panneau de s'afficher : le bloc concerné est simplement absent."""
-    out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "replacements": [],
+    out = {"attribution": {"by_rule": [], "by_class": [], "by_side": []}, "witnesses": None, "random_shares": None, "replacements": [],
            "replaced_total": None, "capacity": None, "results": insight.order_results(snap), "marks": insight.order_marks(snap["orders"])}
     for key, read in (("attribution", lambda: insight.attribution(conn, strategy_id, snap)),
                       ("witnesses", lambda: insight.witnesses(conn, snap["strategy"], snap, today)),
+                      ("random_shares", lambda: insight.random_shares(conn, snap["strategy"], snap, today)),
                       ("capacity", lambda: insight.capacity(conn, snap["strategy"], snap)),
                       ("replacements", lambda: insight.replacements(conn, strategy_id)),
                       ("replaced_total", lambda: insight.replacement_totals(conn, strategy_id))):

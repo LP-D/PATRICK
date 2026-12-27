@@ -312,6 +312,16 @@
   {{ metric(t('fund_wit_coin'), w.coin_flip | eur, t('fund_wit_gap', gap=((w.nav - w.coin_flip) | eur)), "ok" if w.nav >= w.coin_flip else "warning") }}
 </div>
 {% endif %}
+{% if insight.random_shares %}{% set w = insight.random_shares %}
+<h3>{{ t('fund_rnd_title') }}</h3>
+<p class="hint">{{ t('fund_rnd_hint', n=w.n_positions, seeds=w.n_seeds, pool=w.n_pool) }}</p>
+<div class="metric-grid">
+  {{ metric(t('fund_wit_actual'), w.nav | eur, t('fund_rnd_actual_hint'), "neutral") }}
+  {{ metric(t('fund_rnd_mean'), w.mean | eur, t('fund_wit_gap', gap=((w.nav - w.mean) | eur)), "neutral") }}
+  {{ metric(t('fund_rnd_beaten'), w.beaten | pct(0), t('fund_rnd_range', lo=(w.lo | eur), hi=(w.hi | eur)), "neutral") }}
+</div>
+{% if w.n_kept %}<p class="hint">{{ t('fund_rnd_kept', n=w.n_kept) }}</p>{% endif %}
+{% endif %}
 {% if insight.replacements %}
 {% set rt = insight.replaced_total %}
 <h3>{{ t('fund_repl_title') }} <span class="hint">({{ rt.n if rt else insight.replacements | length }})</span></h3>

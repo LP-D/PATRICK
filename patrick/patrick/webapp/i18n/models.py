@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from patrick.webapp.glossary.models import LABEL_STRINGS
 from patrick.webapp.i18n.browser import VITALS_JS_KEYS
+from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.dl import DL_STRINGS
 from patrick.webapp.i18n.econometrics import ECONOMETRICS_STRINGS
 from patrick.webapp.i18n.exploration import EXPLORATION_STRINGS
@@ -435,6 +436,7 @@ def _browser_keys(*prefixes: str) -> tuple[str, ...]:
 
 
 PAGE_JS_KEYS: dict[str, tuple[str, ...]] = {
+    "/decisions": tuple(k for k in DECISIONS_STRINGS if k.startswith("dec_")),
     "/exploration": _browser_keys("exp_"),
     "/econometrie": (*_browser_keys("eco_"), "exp_chart_aria", "exp_sig", "exp_vr_joint", "exp_vr_v_random_walk", "exp_vr_v_momentum", "exp_vr_v_mean_reversion"),
     "/ml": _browser_keys("batch_js_"),

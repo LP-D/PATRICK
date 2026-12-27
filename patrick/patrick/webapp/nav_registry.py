@@ -81,7 +81,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
              child_routes=("/sante-statistique",)),
     NavEntry("predictions", "Prédictions", "/predictions", "pilotage", 30, "nav_predictions", group="signaux"),
     NavEntry("drift", "Dérive", "/derive", "pilotage", 31, "nav_drift", group="signaux"),
-    NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux"),
+    NavEntry("journal", "Journal", "/journal", "pilotage", 32, "nav_journal", group="signaux", child_routes=("/decisions",)),
     NavEntry("live_board", "Résultat réel", "/reel", "pilotage", 33, "nav_live_board", group="signaux"),
     NavEntry("analysis", "Séries & modèles", "/analysis", "pilotage", 40, "nav_analysis", group="recherche",
              child_routes=("/variables",)),
@@ -157,6 +157,7 @@ class PageTab:
 # le choix des volets de /split. Avant, chacune avait sa ligne dans la barre latérale, le menu en blocs et la palette.
 PAGE_TABS: tuple[tuple[PageTab, ...], ...] = (
     (PageTab("/garde-fous", "Garde-fous", "nav_guardrails"), PageTab("/sante-statistique", "Santé statistique", "nav_stat_health")),
+    (PageTab("/journal", "Prédictions", "nav_tab_predictions_journal"), PageTab("/decisions", "Mes décisions", "nav_decisions")),
     (PageTab("/analysis", "Modèles finaux", "nav_tab_final_models"), PageTab("/variables", "Variables, run par run", "nav_tab_variables")),
     (PageTab("/donnees", "Explorer", "nav_tab_data_explorer"), PageTab("/data-quality", "Qualité des données", "nav_data_quality"),
      PageTab("/audit-fuite", "Audit de fuite", "nav_leak_audit")),

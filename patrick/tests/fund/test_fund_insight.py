@@ -7,7 +7,7 @@ import fund_support as fs
 import pytest
 from test_fund_selection import World
 
-from patrick.fund import autopilot, insight, service, store, systematic
+from patrick.fund import autopilot, insight, prices, service, store, systematic
 
 DAY0, DAY1 = dt.date(2026, 1, 15), dt.date(2026, 1, 16)
 UP, DOWN = 3, 0
@@ -115,6 +115,59 @@ def test_a_strategy_of_cash_equities_only_has_no_witness(conn):
                                "amount": 3000, "date": "2026-01-12"}, DAY1)
 
     assert insight.witnesses(conn, store.get_strategy(conn, sid), _snapshot(conn, sid), DAY1) is None
+
+
+def _stored_quotes(conn, monkeypatch, n: int, drift) -> None:
+    """`n` actions américaines déjà stockées par le fonds, de dérive quotidienne `drift(i)`."""
+    for i in range(n):
+        monkeypatch.setitem(fs.FAKE, f"Z{i}", ("USD", 100.0, drift(i)))
+        prices.ensure_bars(conn, f"Z{i}")
+
+
+def _cash_strategy(conn) -> str:
+    sid = _strategy(conn)
+    service.place_order(conn, {"strategy_id": sid, "action": "open", "instrument_kind": "equity", "symbol": "AAPL", "side": "long",
+                               "amount": 30_000, "date": "2026-01-12"}, DAY1)
+    return sid
+
+
+def test_random_shares_replay_the_same_dates_and_amounts(conn, monkeypatch):
+    """Tous les titres tirables montent plus vite que celui choisi : le témoin finit au-dessus, du montant exact de l'écart de performance."""
+    _stored_quotes(conn, monkeypatch, insight.MIN_POOL, lambda i: 5.0)
+    sid, today = _cash_strategy(conn), dt.date(2026, 1, 20)
+    snap = _snapshot(conn, sid, today)
+
+    seen = insight.random_shares(conn, store.get_strategy(conn, sid), snap, today)
+
+    assert (seen["n_positions"], seen["n_kept"], seen["n_pool"]) == (1, 0, insight.MIN_POOL + 1)            # AAPL est aussi tirable
+    order, day0, day1 = snap["orders"][0], "2026-01-12", "2026-01-20"
+    fx0, fx1 = order["fx_rate"], fs.fx_on(day1)
+    quantity = order["quantity"] * order["price"] / fs.price_on("Z0", day0)
+    expected = 100_000 - order["fees"] + quantity * (fs.price_on("Z0", day1) * fx1 - fs.price_on("Z0", day0) * fx0)
+    assert seen["hi"] == pytest.approx(expected) and seen["nav"] < seen["mean"] <= seen["hi"]
+    assert seen["beaten"] == 0.0
+    assert insight.random_shares(conn, store.get_strategy(conn, sid), snap, today) == seen                  # tirages reproductibles
+    assert len(store.list_orders(conn, sid)) == 1
+
+
+def test_a_partial_sale_keeps_its_share_of_the_position(conn, monkeypatch):
+    _stored_quotes(conn, monkeypatch, insight.MIN_POOL, lambda i: 0.0)
+    sid, today = _cash_strategy(conn), dt.date(2026, 1, 20)
+    pid = store.list_orders(conn, sid)[0]["position_id"]
+    qty = store.list_orders(conn, sid)[0]["quantity"]
+    service.place_order(conn, {"strategy_id": sid, "action": "reduce", "position_id": pid, "quantity": qty // 2, "date": "2026-01-14"}, DAY1)
+    snap = _snapshot(conn, sid, today)
+    market, _ = prices.build_market(conn, snap["orders"], "EUR", opened_on="2026-01-05")
+    market.bars |= prices.load_many(conn, ["Z0"])
+    first, second = insight._on_other_share(snap["orders"], {pid: "Z0"}, market)
+    assert second["quantity"] / first["quantity"] == pytest.approx((qty // 2) / qty)
+    assert first["quantity"] * first["price"] == pytest.approx(snap["orders"][0]["quantity"] * snap["orders"][0]["price"])
+
+
+def test_too_few_stored_shares_give_no_random_witness(conn, monkeypatch):
+    _stored_quotes(conn, monkeypatch, 2, lambda i: 1.0)
+    sid = _cash_strategy(conn)
+    assert insight.random_shares(conn, store.get_strategy(conn, sid), _snapshot(conn, sid), DAY1) is None
 
 
 # --------------------------------------------------------------------------- plafonds de risque
