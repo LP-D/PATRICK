@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from patrick.config.schema import RunConfig, SelectionConfig
-from patrick.pipeline import engine
+from patrick.pipeline import engine, fold_selection
 from patrick.selection import preselect
 from patrick.selection.registry import SELECTION_METHODS, select_features
 from patrick.selection.shap_select import shap_order
@@ -56,6 +56,6 @@ def test_options_change_the_selection_cache_key_only_when_used():
     plain = RunConfig.model_validate(base)
     used = RunConfig.model_validate({**base, "selection": {"drop_constant": True}})
     assert {"drop_constant", "correlation_prefilter"}.isdisjoint(SelectionConfig().model_dump())
-    assert engine._pre(plain) == {} and engine._pre(used) == {"pre": {"drop_constant": True}}
-    assert engine._selector_config_hash(plain, 10, 1) != engine._selector_config_hash(used, 10, 1)
+    assert fold_selection._pre(plain) == {} and fold_selection._pre(used) == {"pre": {"drop_constant": True}}
+    assert fold_selection._selector_config_hash(plain, 10, 1) != fold_selection._selector_config_hash(used, 10, 1)
     assert engine._config_hash(plain) != engine._config_hash(used)

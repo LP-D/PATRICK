@@ -38,7 +38,7 @@ def test_components_with_their_own_display_still_obey_hidden():
 
 def test_history_column_widths_follow_classes_not_ranks():
     assert not re.search(r"\.history-table-(?:cls|rl)[^{]*nth-child", CSS)
-    for name in ("kind", "horizon", "state", "m1", "gap", "dm", "date", "actions", "verdict", "excess", "dsr"):
+    for name in ("kind", "state", "m1", "gap", "dm", "actions", "verdict", "excess", "dsr"):
         assert f".hc-{name}" in CSS, name
 
 
@@ -61,7 +61,7 @@ def _rl_table_layout():
 def test_the_name_of_an_rl_run_stays_readable_at_every_width():
     # En `table-layout: fixed`, le nom prend ce que laissent les colonnes fixes : il tombait à 0 px sous ~1 255 px de fenêtre.
     columns, widths, tiers, floor = _rl_table_layout()
-    assert len(columns) == 16 and columns[1] == "name" and tiers
+    assert len(columns) == 14 and columns[1] == "name" and tiers
     assert all(c in widths for c in columns if c != "name"), "toute colonne RL sauf le nom a une largeur fixe"
     assert not {"name", "verdict", "excess"} & set().union(*tiers.values())   # jamais le nom, la lecture ni l'écart annuel
     for room in [floor] + [t + 1 for t in tiers]:   # la place la plus étroite de chaque palier
@@ -72,7 +72,7 @@ def test_the_name_of_an_rl_run_stays_readable_at_every_width():
 
 def test_the_suspect_tag_is_never_cut_with_the_name_of_the_run():
     template = (STATIC.parent / "templates" / "runs.html").read_text(encoding="utf-8")
-    assert '<span class="hc-name-text">{{ (r.name or r.run_id) | safe }}</span>' in template
+    assert '· {{ r.horizon | hlabel }}</span>{% if r.partial %}' in template           # le titre se coupe, le repère est à côté de lui
     assert ".hc-name-line > .tag { flex: none; }" in CSS
 
 

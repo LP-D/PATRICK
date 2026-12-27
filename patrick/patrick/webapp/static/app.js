@@ -1,9 +1,7 @@
 (function () {
     const I18N = window.I18N || {};
     function tr(key, fallback) { return I18N[key] || fallback || key; }
-    function fmtStr(str, params) {
-        return window.PatrickPlural(str, params).replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? params[k] : m));
-    }
+    function fmtStr(text, values) { return window.PatrickKit.fill(text, values); }
 
     const PHASE_LABELS = {
         ingestion: tr("phase_ingestion", "Downloading data"),
@@ -610,11 +608,7 @@
         recentResults.addEventListener("animationend", () => recentResults.classList.remove("results-arriving"), { once: true });
     }
 
-    function escapeHtml(s) {
-        const div = document.createElement("div");
-        div.textContent = s;
-        return div.innerHTML;
-    }
+    function escapeHtml(s) { return window.PatrickKit.esc(s); }
 
     // --- file d'attente et run en cours : la carte `machine.js` (commune à ML, DL et RL) les affiche et les pilote ; ici on ne garde que
     // le suivi détaillé du run actif et le nombre de runs déjà en file (récapitulatif de lancement). ---
@@ -1194,9 +1188,7 @@
     var input = document.querySelector("input[name=min_history_years]");
     var note = document.getElementById("target-greyed-note");
     if (!select || !input) return;
-    function fmt(text, vars) {
-        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
-    }
+    function fmt(text, vars) { return window.PatrickKit.fill(text, vars); }
     function refresh() {
         var years = parseFloat(input.value);
         if (!isFinite(years) || years <= 0) return;

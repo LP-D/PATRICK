@@ -41,14 +41,12 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 
+from patrick.core.direction_classes import UP_CLASSES
 from patrick.core.perf import TRADING_DAYS
 from patrick.system import interprocess_lock
 
 TAU2_FLOOR = 1e-4                  # (0,01)² : dispersion des compétences d'au moins un point d'AUC, pour que le classement garde un sens
 REF_DAILY_VOL = 0.0175             # σ quotidienne médiane des actions cotées dans la base (1,75 % le 29/11/2026)
-# Classes « hausse » et « forte hausse » : la seule copie de `fund/`. La référence est `models.calibration.UP_CLASSES`, mais l'importer charge
-# scikit-learn (6 s) au démarrage de l'application (`tests/repo/test_startup_imports.py`) ; un test garde les deux égales.
-UP_CLASSES = (2, 3)
 FULL_SCAN_FROM = 2000              # au-delà de ce nombre d'essais à lire, une lecture du holdout entier est plus rapide qu'un essai à la fois
 MIN_SWING = 0.05                   # part minimale des séances à la hausse (et à la baisse) d'un signal qu'un fonds sans vente à découvert peut suivre
 

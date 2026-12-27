@@ -34,7 +34,7 @@ def test_no_native_browser_dialog_remains_in_templates_and_scripts():
 
 def test_a_delete_form_asks_through_the_page_not_through_an_inline_handler():
     runs = (WEBAPP / "templates" / "runs.html").read_text(encoding="utf-8")
-    assert re.search(r'<form[^>]*action="/runs/\{\{ r\.run_id \}\}/delete"[^>]*data-confirm="[^"]+"', runs)
+    assert re.search(r'<form[^>]*id="run-delete-form"[^>]*data-confirm="[^"]+"', runs)          # un seul formulaire, visé par le menu de la ligne (PE6)
     assert "onsubmit" not in runs
 
 

@@ -159,9 +159,34 @@ def test_dsr_zero_standard_error_gives_no_verdict(monkeypatch):
     from patrick.validation import dsr as dsr_mod
 
     monkeypatch.setattr(dsr_mod, "_sharpe_std_error", lambda *_: 0.0)
-    out = deflated_sharpe_ratio(_returns(n=60, seed=33), 5, benchmark_sr=0.1)
+    out = deflated_sharpe_ratio(_returns(n=60, seed=33), 5, benchmark_sr=0.1, lags=0)
     assert np.isnan(out["dsr"]) and np.isnan(out["p_value"])
     assert out["benchmark_sr"] == 0.1 and np.isfinite(out["sr"])
+
+
+# --- autocorrélation (QT1, ADR 0053) ---------------------------------------------------------------------------------------
+
+def _null_rejections(returns: np.ndarray, **kw) -> float:
+    return float(np.mean([deflated_sharpe_ratio(r, 1, **kw)["p_value"] < 0.05 for r in returns]))
+
+
+def test_overlapping_returns_no_longer_reject_five_times_too_often():
+    """Rendements à 5 jours notés chaque jour, vrai Sharpe nul : la formule indépendante conclut « positif » 24 fois sur 100 au lieu de 5."""
+    e = np.random.default_rng(26).standard_normal((400, 505))
+    r = 0.01 * np.stack([e[:, k:k + 500] for k in range(5)]).sum(axis=0)
+    assert _null_rejections(r, lags=0) > 0.18
+    assert _null_rejections(r) < 0.13
+
+
+def test_the_autocorrelation_can_only_widen_the_standard_error():
+    """Newey-West seul rejette trop sur un petit échantillon : une erreur-type plus petite que la formule indépendante n'est pas retenue."""
+    wider = 0
+    for seed in range(30):
+        r = np.random.default_rng(seed).normal(0.001, 0.01, 250)
+        plain, corrected = (deflated_sharpe_ratio(r, 1, lags=k)["dsr"] for k in (0, 21))
+        assert abs(corrected - 0.5) <= abs(plain - 0.5) + 1e-9
+        wider += abs(corrected - 0.5) < abs(plain - 0.5) - 1e-4
+    assert 0 < wider < 30
 
 
 # --- SR0 d'après la dispersion des Sharpe essayés (2026-12-06) -------------------------------------------------------------

@@ -12,7 +12,8 @@
     </div>
 </div>
 
-<div id="st-app">
+{# Code des résultats : demandé par strategies.js à la première étude affichée (PE5). #}
+<div id="st-app" data-results="{{ asset('chart_kit.js') }} {{ asset('strategies_results.js') }}">
     <section class="card" id="st-form" aria-labelledby="st-form-h">
         <div class="st-head-row">
             <h2 id="st-form-h">{{ t('st_s1') }}</h2>

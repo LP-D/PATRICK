@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-TRADING_DAYS = 252
+from patrick.core.perf import TRADING_DAYS
 
 # Catalogue affiché par la page : clé -> (paramètres et valeurs par défaut, bornes). L'ordre est celui des menus.
 INDICATORS: dict[str, dict] = {

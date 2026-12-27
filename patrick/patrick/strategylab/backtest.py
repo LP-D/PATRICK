@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab import indicators, limits, rules
 
 FREQS = ("daily", "weekly", "monthly", "quarterly", "annual", "never")
@@ -337,7 +338,7 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
         if overlay and np.abs(w).sum() > 0 and s >= ov_n:
             window = R[s - ov_n + 1:s + 1]
             cov = np.cov(window, rowvar=False) if K > 1 else np.array([[np.var(window, ddof=1)]])
-            est = float(np.sqrt(max(w @ np.atleast_2d(cov) @ w, 0.0) * 252))
+            est = float(np.sqrt(max(w @ np.atleast_2d(cov) @ w, 0.0) * TD))
             if est > 1e-9:
                 lev = float(sizing.get("leverage", 1.0) or 1.0)
                 w = w * min(ov_target / est, lev / max(np.abs(w).sum(), 1e-12))
@@ -351,9 +352,9 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
     open_trade: dict[int, dict] = {}
     pnl_asset = np.zeros(K)
     costs_total = 0.0
-    daily_cash = costs.cash_rate / 252
-    daily_fin = (costs.cash_rate + costs.financing_spread) / 252
-    daily_borrow = costs.borrow / 252
+    daily_cash = costs.cash_rate / TD
+    daily_fin = (costs.cash_rate + costs.financing_spread) / TD
+    daily_borrow = costs.borrow / TD
     prev_equity = float(capital)
     notes: list[str] = []
     if lag == 0:

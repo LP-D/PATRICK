@@ -20,9 +20,7 @@
     // ------------------------------------------------------------------ formats
     function isNum(v) { return typeof v === "number" && isFinite(v); }
     function num(v, d) {
-        if (!isNum(v)) return "—";
-        d = d === undefined ? 2 : d;
-        return v.toLocaleString(LANG, { minimumFractionDigits: d, maximumFractionDigits: d });
+        return isNum(v) ? window.PatrickKit.num(v, d) : "—";          // un texte ou une date n'est jamais mis en forme comme un nombre
     }
     function signed(v, d) { return !isNum(v) ? "—" : (v > 0 ? "+" : "") + num(v, d); }
     function pct(v, d) { return !isNum(v) ? "—" : num(v * 100, d === undefined ? 1 : d) + " %"; }
@@ -39,23 +37,7 @@
     }
 
     // ------------------------------------------------------------------ DOM / SVG
-    function h(tag, attrs, children) {
-        var el = document.createElement(tag);
-        Object.keys(attrs || {}).forEach(function (k) {
-            var v = attrs[k];
-            if (v === null || v === undefined || v === false) return;
-            if (k === "class") el.className = v;
-            else if (k === "text") el.textContent = v;
-            else if (k === "html") el.innerHTML = v;
-            else if (k === "style" && typeof v === "object") Object.keys(v).forEach(function (p) { el.style.setProperty(p, v[p]); });
-            else el.setAttribute(k, v === true ? "" : v);
-        });
-        [].concat(children === undefined ? [] : children).forEach(function (c) {
-            if (c === null || c === undefined || c === false) return;
-            el.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
-        });
-        return el;
-    }
+    var h = window.PatrickKit.h;
     function s(tag, attrs, children) {
         var el = document.createElementNS(NS, tag);
         Object.keys(attrs || {}).forEach(function (k) {

@@ -21,6 +21,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from patrick.config import universe_extension as UX
+from patrick.core.perf import TRADING_DAYS
 from patrick.data.session_calendar import classify_asset_class
 from patrick.fund import (
     asset_classes,
@@ -170,7 +171,7 @@ def paired_interval(a: pd.Series, b: pd.Series, draws: int = 1000, block: int = 
     idx = ((starts[:, :, None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
     sample = x[idx]
     std = sample.std(axis=1, ddof=1)
-    sharpe = np.where(std > 0, sample.mean(axis=1) / np.where(std > 0, std, 1.0), 0.0) * np.sqrt(252)
+    sharpe = np.where(std > 0, sample.mean(axis=1) / np.where(std > 0, std, 1.0), 0.0) * np.sqrt(TRADING_DAYS)
     low, high = np.percentile(sharpe[:, 1] - sharpe[:, 0], [2.5, 97.5])
     return float(low), float(high)
 

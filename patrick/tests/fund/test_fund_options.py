@@ -184,6 +184,5 @@ def test_the_sign_is_the_last_signal_and_long_only_funds_stay_long():
 # --------------------------------------------------------------------------- PR3
 
 def test_there_is_one_definition_of_up():
-    from patrick.models import calibration
-    from patrick.simulate import engine
-    assert signal_score.UP_CLASSES == calibration.UP_CLASSES == engine._UP_CLASSES
+    from patrick.core import direction_classes
+    assert signal_score.UP_CLASSES is direction_classes.UP_CLASSES

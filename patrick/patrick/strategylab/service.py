@@ -30,9 +30,10 @@ from patrick.strategylab import (
     universe,
 )
 
-VERSION = 6                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
+VERSION = 7                 # 3 (23/12/2026) : le P&L de chaque opération compte ses frais d'entrée;
                             # 4 : référence qui commence tard comparée aux dates communes ; 5 : de même si elle s'arrête avant la fin;
-                            # 6 (24/12/2026) : décomposition, régimes, facteurs, excursions, instruments au hasard, empreinte
+                            # 6 (24/12/2026) : décomposition, régimes, facteurs, excursions, instruments au hasard, empreinte;
+                            # 7 (26/12/2026) : les frais du premier jour comptent dans la pire baisse et le rendement annualisé
 BENCH_GAP = 5               # séances sans cours tolérées pour la référence, comme pour les instruments (`data.build_market`)
 MAX_GRID = 144
 MAX_TRADES_SHOWN = 4000
@@ -322,7 +323,7 @@ def _cell(m: indicators.Market, s: dict, costs: backtest.Costs, combo: dict) -> 
         res = run_once(m, variant, strat, costs)
     except (templates.TemplateError, backtest.BacktestError, rules.RuleError, StudyError) as exc:
         return {"params": combo, "error": str(exc)}, None
-    core = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate)
+    core = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate, start=s["capital"])
     return {"params": combo, "sharpe": core["sharpe"], "cagr": core["cagr"], "max_dd": core["max_dd"], "trades": len(res.trades)}, res
 
 
@@ -395,7 +396,7 @@ def run_delays(m: indicators.Market, s: dict, strat: backtest.Strategy, costs: b
             c = {}
             if lag <= backtest.MAX_LAG:
                 res = run_once(m, {**s, "execution": {**s["execution"], "lag": lag}}, strat, costs)
-                c = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate)
+                c = metrics.core(res.daily["ret"], res.daily["equity"], costs.cash_rate, start=s["capital"])
         rows.append({"extra": extra, "lag": lag, **{k: c.get(k) for k in ("cagr", "sharpe", "max_dd")}})
     return {"rows": rows}
 
@@ -491,7 +492,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     notes += res.notes
     daily = res.daily
     cash = costs.cash_rate
-    core = metrics.core(daily["ret"], daily["equity"], cash)
+    core = metrics.core(daily["ret"], daily["equity"], cash, start=s["capital"])
     trades_stats = metrics.trade_stats(res.trades)
     say(0.42, "Indice de référence")
     bench_eq, bench_label = _benchmark(m, s, costs, pd.Timestamp(s["start"]), pd.Timestamp(s["end"]), s["capital"])
@@ -516,7 +517,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
             own_ret = daily["ret"].loc[first:bench_until].copy()
             if bench_since is not None:
                 own_ret.iloc[0] = 0.0
-            common_core = metrics.core(own_ret, daily["equity"].loc[first:bench_until], cash)
+            common_core = metrics.core(own_ret, daily["equity"].loc[first:bench_until], cash,
+                                       start=s["capital"] if bench_since is None else None)
         if bench_since is not None:
             bench_eq = bench_eq * (daily["equity"].loc[first] / known.iloc[0])
         bench_core = metrics.core(bench_ret, known, cash)
@@ -527,7 +529,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     ref, ref_label = diagnostics.reference_curve(m, s["benchmark"])
 
     eq = daily["equity"]
-    dd = metrics.drawdown(eq)
+    from_start = metrics.with_start(eq, s["capital"])                         # CO1 : les frais du premier jour comptent dans les baisses
+    dd = metrics.drawdown(from_start).iloc[1:]
     dates, eq_s = metrics.sample(eq)
     keep = [daily.index.get_loc(pd.Timestamp(d)) for d in dates]
     # D39 (200 idées, 2026-12-08) : la même courbe sans aucun frais (mêmes ordres, rendements bruts) -- l'écart entre les deux est le coût
@@ -548,7 +551,7 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
     gain = float(eq.iloc[-1] - s["capital"])
     contrib = sorted(({"symbol": k, "pnl": v, "share": (v / gain) if gain else None} for k, v in res.contributions.items()), key=lambda x: -abs(x["pnl"]))
     by_year = daily["costs"].groupby(daily.index.year).sum()
-    years = max(core["years"], 1 / 252)
+    years = max(core["years"], 1 / metrics.TD)
     result = {
         "version": VERSION, "generated_at": datetime.now(UTC).isoformat(timespec="seconds"), "spec": s, "strategy": readable,
         "universe": [{"symbol": c, "first": m.close[c].first_valid_index().date().isoformat(), "last": m.close[c].last_valid_index().date().isoformat(),
@@ -561,8 +564,8 @@ def run(spec: dict, book: data.PriceBook, progress: Callable[[float, str], None]
         "trade_stats": trades_stats, "trade_distribution": metrics.trade_distribution(res.trades),
         "benchmark": {"label": bench_label, "metrics": bench_core, "versus": vs, "since": bench_since, "until": bench_until,
                       "strategy": common_core} if bench_core else {"label": bench_label, "metrics": None},
-        "periodic": metrics.periodic(eq), "bench_periodic": metrics.periodic(bench_eq.dropna()) if bench_eq is not None else None,
-        "drawdowns": metrics.drawdown_periods(eq), "series": series, "allocation": allocation,
+        "periodic": metrics.periodic(eq, s["capital"]), "bench_periodic": metrics.periodic(bench_eq.dropna()) if bench_eq is not None else None,
+        "drawdowns": metrics.drawdown_periods(from_start), "series": series, "allocation": allocation,
         "rolling": metrics.rolling(daily["ret"], cash_rate=cash),
         "trades": res.trades[-MAX_TRADES_SHOWN:], "trades_total": len(res.trades), "contributions": contrib,
         "costs": {"total": res.costs_total, "by_year": {str(k): float(v) for k, v in by_year.items()}},
