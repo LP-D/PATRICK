@@ -25,7 +25,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from patrick.config.target_label import split_run_label
-from patrick.core import paths
+from patrick.core import model_files
+from patrick.core.model_files import (  # noqa: F401 -- relais : lus ici par le partage et les tests
+    ARTIFACT_BASE_ENV,
+    artifact_roots,
+)
 from patrick.data.sources.yfinance_source import clean_symbol
 from patrick.tracking import db as trackdb
 from patrick.validation import metric_panel, suspicion
@@ -33,7 +37,6 @@ from patrick.validation import metric_panel, suspicion
 logger = logging.getLogger("patrick.usage")
 
 _OPERATORS = re.compile(r"__(?:prod|ratio|sum|minus|zrel)__")
-ARTIFACT_BASE_ENV = "PATRICK_ARTIFACT_BASE"
 
 # (famille, motif sur ce qui suit le nom de la série). Ordre = priorité.
 _FAMILIES: list[tuple[str, re.Pattern]] = [
@@ -47,29 +50,7 @@ _FAMILIES: list[tuple[str, re.Pattern]] = [
 FAMILY_ORDER = ("technical", "volatility_model", "long_cycle", "spike", "optional", "macro", "interaction", "other")
 
 
-def artifact_roots() -> list[Path]:
-    """Dossiers où chercher les fichiers d'un run : `artifact_path` est relatif au dossier de travail du worker (`patrick/`)."""
-    roots = []
-    env = os.environ.get(ARTIFACT_BASE_ENV)
-    if env:
-        roots.append(Path(env))
-    here = Path(__file__).resolve()
-    roots += [Path.cwd(), here.parents[2], here.parents[3] / "patrick", paths.home_dir()]
-    try:
-        roots.append(paths.models_dir())
-    except paths.DataRootUnavailable:               # disque de données absent : le modèle « n'est pas sur ce PC »
-        pass
-    return list(dict.fromkeys(roots))
-
-
-def find_model(artifact_path: str | None, roots: list[Path] | None = None) -> Path | None:
-    """Le fichier de modèle d'un essai sur ce PC, ou None. `roots` : `artifact_roots()`, à calculer une fois pour toute une liste."""
-    if not artifact_path:
-        return None
-    rel = Path(artifact_path.replace("\\", "/"))
-    if rel.is_absolute():
-        return rel if rel.is_file() else None
-    return next((root / rel for root in (artifact_roots() if roots is None else roots) if (root / rel).is_file()), None)
+find_model = model_files.find_file
 
 
 _META_FIELDS = ("algo", "sampler", "regime", "N", "feature_names")

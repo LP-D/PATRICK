@@ -47,12 +47,14 @@ import pandas as pd
 from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.core import settings
+from patrick.core.run_log import run_logger
 from patrick.pipeline import engine
 from patrick.tracking import champions, relaunch_stats, side_hits
 from patrick.tracking import db as trackdb
 from patrick.validation import metric_panel, suspicion
 
 logger = logging.getLogger(__name__)
+log = run_logger()
 
 
 
@@ -127,7 +129,7 @@ def _rebuilt_pool(st, duel_config: RunConfig, pools: OrderedDict | None):
     key = None if pools is None else _pool_key(duel_config)
     if key is not None and key in pools:
         pools.move_to_end(key)
-        print("[CHAMPION] pool du champion déjà construit à un horizon précédent (mêmes réglages) : resservi")
+        log.info("[CHAMPION] pool du champion déjà construit à un horizon précédent (mêmes réglages) : resservi")
         return pools[key]
     if pools is not None:
         while len(pools) >= POOL_MEMO_SIZE:
@@ -676,5 +678,5 @@ def duel_and_promote(st, final_best_by_horizon: dict[int, dict], trial_id_by_hor
         if linear:
             scores += (f" ; référence logistique {linear['criterion']}={linear['linear_score']:.4f} : "
                        + ("battue" if linear["challenger_beats_linear"] else "NON battue"))
-        print(f"[CHAMPION] h={horizon}d: {d['decision']}{scores} [{time.time() - t_start:.0f}s]")
+        log.info(f"[CHAMPION] h={horizon}d: {d['decision']}{scores} [{time.time() - t_start:.0f}s]")
     return decisions

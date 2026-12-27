@@ -7,4 +7,5 @@
 <h1 class="page-title">{{ t(title_key) }}</h1>
 {% if subtitle_key %}<p class="page-subtitle">{{ t(subtitle_key) }}</p>{% endif %}
 {% endcall %}
+{% if marks %}<span hidden {{ marks }}></span>{% endif %}
 {% endblock %}

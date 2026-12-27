@@ -54,7 +54,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | Commande | Effet |
 |---|---|
 | `patrick serve [--host] [--port] [--reload]` | interface sur `http://127.0.0.1:8000` |
-| `patrick demo` | interface sur une base synthétique, sans toucher aux vraies données |
+| `patrick demo` | interface sur une base synthétique dans des dossiers à part, port 8765 ou un port libre ; refuse un dossier de vraies données |
 | `patrick amplitude-test` | vérifie la mesure d'usage facultative (voir plus bas) |
 
 ## Comprendre un run
@@ -85,10 +85,12 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 
 | Commande | Effet |
 |---|---|
-| `patrick doctor` | état de l'installation : Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
+| `python scripts/copies_inactives.py --jours 0 --nettoyage` | copies de travail et branches fusionnées, avec les commandes de rangement à lancer soi-même ; ne supprime rien |
+| `python scripts/bench_processus.py` | combien de processus par défaut : 1, 2 et 4 mesurés machine au repos ; `--nuits` donne la cadence des dernières nuits |
+| `patrick doctor` | état de l'installation : `main` local en retard, Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
 | `patrick data status` | où sont les données et combien il reste de place |
 | `patrick data init`, `move`, `rollback`, `use` | changer de disque ([mémo](ops/racine-de-donnees-sur-un-autre-disque.md)) |
-| `patrick storage report` | ce qui pèse dans la base et les caches |
+| `patrick storage report` | ce qui pèse dans la base et les caches, taux de réussite du cache de variables sur 30 jours |
 | `patrick storage evict`, `prune-prices`, `prune-share`, `archive-predictions`, `compress-caches` | font de la place |
 | `patrick storage analyze`, `reindex`, `vacuum`, `repair-store-index` | entretien de la base et de l'index des cours |
 | `patrick storage verify-backup`, `offsite`, `offsite-restore` | contrôle de la sauvegarde, copie hors site chiffrée |

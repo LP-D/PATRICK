@@ -19,6 +19,10 @@ import os
 import numpy as np
 import pandas as pd
 
+from patrick.core.run_log import run_logger
+
+log = run_logger()
+
 DEFAULT_GROUP_COLS: tuple[str, ...] = ("horizon", "regime", "N", "sampler", "algo")
 CARRIED_METRICS: tuple[str, ...] = ("F1_dir", "AUC_dir")     # moyennes toujours renvoyées avec la configuration, quel que soit le critère
 _TIEBREAK_ORDER: tuple[str, ...] = ("N", "horizon", "regime", "sampler", "algo")
@@ -110,5 +114,5 @@ class Leaderboard:
         try:
             df.to_excel(xlsx_path, index=False)
         except (ImportError, OSError, ValueError) as e:
-            print(f"  [WARN] export xlsx: {str(e)[:100]}")
+            log.warning(f"  [WARN] export xlsx: {str(e)[:100]}")
         return csv_path

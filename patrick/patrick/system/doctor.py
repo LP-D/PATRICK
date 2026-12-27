@@ -10,7 +10,9 @@ import platform
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
+import time
 from importlib import metadata
 from pathlib import Path
 
@@ -20,6 +22,7 @@ OK, INFO, WARNING, ERROR = "ok", "info", "warning", "error"
 MARKS = {OK: "[ok]", INFO: "[--]", WARNING: "[!]", ERROR: "[X]"}
 LOW_DISK_GB, NO_DISK_GB = 50, 15          # mêmes seuils que la page Santé
 OLD_BACKUP_DAYS = 3
+STALE_MAIN = 20                            # au-delà, le code lu n'est plus celui dont on parle
 KEYS = (("FRED_API_KEY", "séries macro par l'API de la Fed de Saint-Louis ; sans elle, lecture publique plus lente et données révisées"),
         ("PATRICK_BACKUP_PASSPHRASE", "copie hors site chiffrée"),
         ("PATRICK_SYNC_PASSPHRASE", "patrimoine chiffré sur le partage entre PC"),
@@ -175,7 +178,51 @@ def launch_items() -> list[dict]:
     return out
 
 
-SECTIONS = (("Python", python_items), ("Dépendances", dependency_items), ("Clés et phrases secrètes", key_items), ("Disques", disk_items),
+def _git(*args: str) -> str | None:
+    """Sortie d'une commande Git de lecture sur le dossier du code ; None si elle échoue ou si Git manque."""
+    try:
+        done = subprocess.run(["git", "-C", str(_project_dir()), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=15, check=False, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _main_folder() -> str | None:
+    """La copie de travail où `main` est ouvert, s'il y en a une."""
+    for block in (_git("worktree", "list", "--porcelain") or "").split("\n\n"):
+        lines = block.splitlines()
+        if "branch refs/heads/main" in lines:
+            return lines[0].removeprefix("worktree ")
+    return None
+
+
+def repository_items() -> list[dict]:
+    """`main` local et code ouvert, comparés au dernier `origin/main` reçu (EF7) : une session peut raisonner sur du vieux code. Sans réseau."""
+    if _git("rev-parse", "--verify", "-q", "origin/main") is None:
+        return [_item(INFO, "Dépôt Git", "pas de copie d'origin/main ici : rien à comparer")]
+    received = _git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    fetch = max((p.stat().st_mtime for p in (Path(received or "") / "FETCH_HEAD", Path(_git("rev-parse", "--absolute-git-dir") or "") / "FETCH_HEAD")
+                 if p.is_file()), default=None)
+    seen = "" if fetch is None else f", d'après le dernier `git fetch` (il y a {(time.time() - fetch) / 86400:.0f} jour(s))"
+    out = []
+    behind = _git("rev-list", "--count", "main..origin/main")
+    if behind is None:
+        out.append(_item(INFO, "Pas de branche main locale"))
+    elif int(behind) == 0:
+        out.append(_item(OK, "main local à jour", seen.removeprefix(", ")))
+    else:
+        folder = _main_folder()
+        fix = f'git -C "{folder}" pull --ff-only' if folder else "git fetch origin main:main"
+        out.append(_item(WARNING if int(behind) >= STALE_MAIN else INFO, f"main local en retard de {behind} commit(s) sur origin/main",
+                         f"la référence est origin/main{seen} ; pour l'avancer : {fix}"))
+    here = _git("rev-list", "--count", "HEAD..origin/main")
+    if here is not None and int(here) >= STALE_MAIN:
+        out.append(_item(WARNING, f"Le code ouvert ici est en retard de {here} commit(s) sur origin/main", str(_project_dir())))
+    return out
+
+
+SECTIONS = (("Python", python_items), ("Dépôt", repository_items), ("Dépendances", dependency_items), ("Clés et phrases secrètes", key_items), ("Disques", disk_items),
             ("Tâches Windows", task_items), ("Démarrage", launch_items), ("Base", database_items))
 
 

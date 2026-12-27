@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from patrick.config.schema import RunConfig
+from patrick.core import model_files
 from patrick.core.clock import parse_utc, utc_now
 from patrick.data import alignment, session_calendar
 from patrick.data.freshness import short_history_error
@@ -387,7 +388,7 @@ def predict_live(run_id: str, db_path: str | None = None, store: DataStore | Non
         if best is None:
             raise ValueError(f"No exported model (winning trial) for run {run_id}.")
 
-        bundle = joblib.load(best["artifact_path"])
+        bundle = joblib.load(model_files.require_model(best["artifact_path"]))
         model, scaler = bundle["model"], bundle["scaler"]
         calibrator = bundle.get("calibrator")      # calibrateur de P(hausse) ajusté à l'export (absent : exports plus anciens)
         feature_pool, feature_names = bundle["feature_pool"], bundle["feature_names"]
