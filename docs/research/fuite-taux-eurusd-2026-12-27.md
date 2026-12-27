@@ -126,6 +126,7 @@ toute garde, ou si sa configuration ou sa table manque. Une étude ne mesure que
 
 | Runs lus sur la base réelle | Gardés | Suspects | Inconnus |
 |---|---|---|---|
+| 6 972 runs terminés | 6 389 | 441 | 142 |
 | 751 champions à 1 jour | 714 | 34 | 3 |
 | 915 runs à 5 jours | 821 | 66 | 28 |
 | 619 runs à 20 jours | 595 | 11 | 13 |

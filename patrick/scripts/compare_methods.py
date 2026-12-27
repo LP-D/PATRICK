@@ -22,6 +22,7 @@ HORIZON = int(sys.argv[2]) if len(sys.argv) > 2 else 5
 from patrick.core import paths
 
 REAL_DB_PATH = paths.db_path()                      # la vraie base, lue en lecture seule : relevée avant la redirection ci-dessous
+REAL_STORE = str(paths.store_dir())                 # relevé avant la redirection : le magasin suit le dossier de la base
 tmp = tempfile.mkdtemp(prefix="methods_")
 os.environ["PATRICK_DB_PATH"] = os.path.join(tmp, "p.db")
 os.environ["PATRICK_CACHE_ROOT"] = os.path.join(tmp, "cache")
@@ -49,7 +50,7 @@ candidates = ro.execute("""SELECT r.run_id, r.config_json, r.snapshot_id, r.seed
                     JOIN dm_result d ON d.run_id = r.run_id AND d.sample = 'holdout'
                     WHERE r.status = 'done' AND r.horizon = ? AND r.target = ? AND t.algo NOT IN ('MLP', 'Stacking')
                     ORDER BY r.started_at DESC""", (HORIZON, SYMBOL)).fetchall()
-runs = study_filter.select_runs(ro, [c[0] for c in candidates])
+runs = study_filter.select_runs(ro, [c[0] for c in candidates], REAL_STORE)
 print("\n".join(runs.describe()))
 row = next((c for c in candidates if c[0] in runs.kept), None)
 if row is None:
@@ -58,7 +59,7 @@ run_id, cfg_json, snap_id, seed, trial_id, regime, n_feat, sampler, algo, params
 print(f"run {run_id} trial {trial_id} regime={regime} N={n_feat} {sampler} {algo} snapshot={snap_id}")
 base_cfg = RunConfig.model_validate_json(cfg_json)
 target_col = clean_symbol(base_cfg.objective.target_symbol)
-raw = DataStore().load(f"raw_{base_cfg.objective.target_symbol}", snapshot_id=snap_id)
+raw = DataStore(REAL_STORE).load(f"raw_{base_cfg.objective.target_symbol}", snapshot_id=snap_id)
 raw = alignment.apply_spec(raw, base_cfg.objective.alignment)
 conn = trackdb.connect()
 all_dates = raw.index
