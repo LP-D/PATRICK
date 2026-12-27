@@ -982,7 +982,8 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
     if not targets or not horizons:
         return {}
     columns = ("prediction.ts, prediction.split, prediction.y_pred, prediction.y_proba, trial.trial_id, run.run_id, "
-               "prediction.live_bar_final, prediction.live_ref_price, prediction.live_extrapolation, prediction.live_conformal")
+               "prediction.live_bar_final, prediction.live_ref_price, prediction.live_extrapolation, prediction.live_conformal, "
+               "prediction.p_up, prediction.p_up_calibrated")
     joins = "JOIN trial ON trial.trial_id = prediction.trial_id JOIN run ON run.run_id = trial.run_id"
     if len(targets) >= GROUPED_LATEST_FROM:
         rowids = _latest_rowids(conn, targets, horizons)
@@ -1011,7 +1012,8 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
             tuple(targets) + tuple(horizons),
         ).fetchall()
     out: dict[tuple[str, int], dict] = {}
-    for target, horizon, ts, split, y_pred, y_proba, trial_id, run_id, bar_final, ref_price, extrapolation, conformal_set in rows:
+    for (target, horizon, ts, split, y_pred, y_proba, trial_id, run_id, bar_final, ref_price, extrapolation, conformal_set,
+         p_up, p_up_calibrated) in rows:
         cls = round(y_pred)
         out[(target, horizon)] = {
             "ts": ts, "split": split, "trial_id": trial_id, "run_id": run_id, "horizon": horizon,
@@ -1026,6 +1028,8 @@ def latest_predictions_by_target_and_horizon(conn: sqlite3.Connection, targets: 
             "extrapolation": extrapolation,
             # I48 / D13 : ensemble conforme de direction ('up', 'down', 'both' = pas d'avis, 'none'), None = non calculé.
             "conformal": conformal_set,
+            # P(hausse) ; `p_up_calibrated` faux = sortie brute du modèle, un score et non une probabilité (migration 0037).
+            "p_up": p_up, "p_up_calibrated": bool(p_up_calibrated),
         }
     skill = holdout_brier_skill(conn, [c["trial_id"] for c in out.values()])
     for cell in out.values():

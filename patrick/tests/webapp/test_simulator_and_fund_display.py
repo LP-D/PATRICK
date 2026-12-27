@@ -60,7 +60,7 @@ def test_the_trade_distribution_sees_fat_tails():
 
 
 def test_the_strategy_page_draws_the_new_charts():
-    js = (STATIC / "strategies.js").read_text(encoding="utf-8")
+    js = (STATIC / "strategies_results.js").read_text(encoding="utf-8")
     for key in ("st_before_costs", "st_tdist_h", "st_qq_h", "st_breakeven", "st_costs_now"):
         assert f't("{key}"' in js, key
     html = TestClient(app).get("/strategies").text

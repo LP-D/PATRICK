@@ -1,5 +1,5 @@
 {% extends page_layout(request) %}
-{% from "_components.html" import status_badge, data_table, help_icon %}
+{% from "_components.html" import help_icon, lazy_block %}
 {% block title %}PATRICK — {{ t('un_title') }}{% endblock %}
 
 {# Univers de séries : une ligne par cible ou série d'entraînement, avec la fraîcheur de ses données (data lake local) et son
@@ -34,35 +34,13 @@
     <span class="scope-rel">{{ t('fr_cache_rel') }}</span>
 </p>
 
+{# PE3 : une classe = une ligne ; son tableau est demandé à l'ouverture. #}
 {% for g in groups %}
-<div class="group-block">
-    <h2 class="group-title">{{ g.group }} <span class="hint">({{ g.rows | length }})</span></h2>
-    {% set rows = [] %}
-    {% for row in g.rows %}
-    {% set r = row.fresh %}
-    {% set symbol_cell %}{% if r.symbol in known_targets %}<a href="/targets/{{ r.symbol }}" title="{{ r.symbol }}">{{ r.symbol | iname }}</a>{% else %}<span title="{{ r.symbol }}">{{ r.symbol | iname }}</span>{% endif %}{% endset %}
-    {% if r.cached %}
-        {% set fresh_cell = status_badge(t('fr_days_late', n=r.business_days_late), 'ok' if r.state == 'ok' else 'warning') %}
-        {% set date_cell = r.date_max %}
-    {% else %}
-        {% set fresh_cell = status_badge(t('fr_never_cached'), 'disabled') %}
-        {% set date_cell = '<span class="na">—</span>' %}
-    {% endif %}
-    {% if row.run %}
-        {% set state = 'ok' if row.run.n_done > 0 else ('neutral' if row.run.n_runs > 0 else 'disabled') %}
-        {% set run_label = t('un_state_done', n=row.run.n_done) if row.run.n_done > 0 else (t('un_state_running', n=row.run.n_runs) if row.run.n_runs > 0 else t('un_state_never')) %}
-        {% set run_cell = status_badge(run_label, state) %}
-        {% set last_cell = row.run.last_started_at or '—' %}
-    {% else %}
-        {% set run_cell = '<span class="na">—</span>' %}
-        {% set last_cell = '<span class="na">—</span>' %}
-    {% endif %}
-    {% set _ = rows.append([symbol_cell, r.periodicity, date_cell, fresh_cell, run_cell, last_cell]) %}
-    {% endfor %}
-    {% set n_cached = g.rows | map(attribute='fresh') | selectattr('cached') | list | length %}
-    {% set n_done = g.rows | selectattr('run') | selectattr('run.n_done', 'gt', 0) | list | length %}
-    {{ data_table([t('un_col_instrument'), t('fr_col_period'), t('fr_col_last'), t('fr_col_fresh'), t('un_col_history'), t('un_col_last_run')], rows,
-                  footer=t('un_footer_all', n=(g.rows | length), c=n_cached, d=n_done), title=g.group) }}
-</div>
+{% set n_cached = g.rows | map(attribute='fresh') | selectattr('cached') | list | length %}
+{% set n_done = g.rows | selectattr('run') | selectattr('run.n_done', 'gt', 0) | list | length %}
+<details class="card universe-class">
+    <summary><h2 class="group-title">{{ g.group }}</h2> <span class="hint">{{ t('un_footer_all', n=(g.rows | length), c=n_cached, d=n_done) }}</span></summary>
+    {{ lazy_block('/fragments/universe-class?classe=' ~ (g.key | urlencode), 6, t('sb_loading'), t('lazy_retry'), on_open=true) }}
+</details>
 {% endfor %}
 {% endblock %}

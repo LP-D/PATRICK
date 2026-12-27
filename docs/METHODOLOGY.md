@@ -246,8 +246,10 @@ titre, dividendes reversés) ; sans taux court, le même taux (comportement d'av
 
 Mesures ajoutées au résultat : Sharpe probabiliste (I15, P(vrai Sharpe > 0) sans déflation, `validation/dsr.probabilistic_sharpe_ratio`,
 la seule implémentation du dépôt) et intervalle de confiance du Sharpe corrigé de l'autocorrélation (I14, Lo 2002 : méthode delta sur
-moyenne et variance, covariance de long terme de Newey-West avec au moins h retards — des tranches de h jours qui se recouvrent rendent
-les rendements quotidiens autocorrélés ; l'erreur-type iid `sharpe_se_iid` est rapportée à côté pour comparaison).
+moyenne et variance, covariance de long terme de Newey-West avec au moins h retards ; l'erreur-type iid `sharpe_se_iid` est rapportée à côté
+pour comparaison). Depuis l'ADR 0053, le Sharpe déflaté et le Sharpe probabiliste prennent la plus grande des deux erreurs-types : les
+tranches de h jours n'autocorrèlent presque pas les rendements quotidiens (mesuré, `research/mesures-lot-a-2026-12-26.md`), mais des
+rendements qui le sont faisaient conclure jusqu'à 37 fois sur 100 au lieu de 5.
 
 ### Convention de timing (rapport de correction, C6)
 

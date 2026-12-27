@@ -2,6 +2,9 @@
 default feature pool of every run."""
 from __future__ import annotations
 
+import html
+import re
+
 from fastapi.testclient import TestClient
 
 from patrick.config import defaults as D
@@ -43,7 +46,9 @@ def test_launch_and_universe_pages_list_the_extension(tmp_path, monkeypatch):
     client = TestClient(app)
     assert 'value="MC.PA"' in client.get("/ml").text
     universe = client.get("/universe").text
-    assert "XLK" in universe and "Actions France (CAC 40)" in universe
+    assert "ETFs sectoriels" in universe and "Actions France (CAC 40)" in universe
+    lazy = [html.unescape(u) for u in re.findall(r'data-lazy-open="([^"]+)"', universe)]
+    assert any("XLK" in client.get(u).text for u in lazy)
 
 
 def test_extended_candidates_are_verified_extension_symbols_outside_the_default_pool():

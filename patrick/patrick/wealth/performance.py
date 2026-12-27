@@ -49,6 +49,7 @@ import pandas as pd
 
 from patrick.core.clock import utc_today
 from patrick.core.lazy import lazy_module
+from patrick.core.perf import TRADING_DAYS
 from patrick.wealth import bonds, corporate
 from patrick.wealth.ledger import (
     EXTERNAL_FLOW_KINDS,
@@ -61,7 +62,6 @@ from patrick.wealth.ledger import (
 _scipy_optimize = lazy_module("scipy.optimize")      # A48 (200 idées) : chargé au premier calcul, pas au démarrage
 
 PriceProvider = Callable[[str], "pd.Series | None"]
-TRADING_DAYS = 252
 
 
 def dict_price_provider(prices: dict[str, pd.Series]) -> PriceProvider:

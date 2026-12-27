@@ -189,6 +189,8 @@ FastAPI + Jinja2, système de design **v5 « Tuiles »** ([design/MASTER.md](des
 - Les graphiques passent tous par `static/chart_kit.js` (`PatrickPlot`, canvas HiDPI, zoom / déplacement / échelle recalculée /
   infobulle / légende ; `charts.js` en est l'enveloppe pour Exploration et RL). Ils lisent leurs couleurs dans les jetons CSS au moment
   du tracé et se redessinent sur l'événement `patrick:themechange`. Détail et contrat : `docs/design/MASTER.md`, section Graphiques.
+- Suivi d'un calcul : `static/watch.js` (`PatrickWatch.start` : arrêt onglet caché, trois essais puis message) ; échappement et formats communs :
+  `static/page_kit.js` (`PatrickKit`). `page_assets.py` les sert d'eux-mêmes aux pages dont un script les utilise ([détail](design/suivi-et-vitesse-ressentie.md)).
 - Traductions : `webapp/i18n/` (clés FR/EN), `i18n/server.py` (messages du domaine traduits à l'affichage, filtre `tx`), `ui_t()` pour les
   macros, `LangMiddleware` pour la langue de la requête.
 - Fil de localisation : barre du haut seulement (`crumb_trail` pour les pages enfants) ; pas de fil d'Ariane dans le corps des pages.

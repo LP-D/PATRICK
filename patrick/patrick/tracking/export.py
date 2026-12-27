@@ -90,7 +90,8 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
                        best_cfg: dict, out_dir: str, seed: int = 42,
                        interaction_formulas: list[str] | None = None,
                        conn=None, symbol: str | None = None,
-                       universe_reduction: dict | None = None, run_id: str | None = None) -> str:
+                       universe_reduction: dict | None = None, run_id: str | None = None,
+                       drift_out: dict[str, dict] | None = None) -> str:
     """`run_id`: the run the model belongs to. The end of it goes in the file
     name: a run never writes over the model of another one (`_model_path`).
 
@@ -106,7 +107,9 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
     is an upsert), since a feature's reference is only meaningful as of the
     LATEST training window. Uses the RAW (pre-`RobustScaler`) training-window
     values already computed below for the real fit -- no second feature
-    pass, no parallel data path. Optional and backward compatible: omitted
+    pass, no parallel data path. `drift_out`: a dict that receives these
+    references by feature instead of the database (an export run in another
+    process has no connection). Optional and backward compatible: omitted
     (the default), this function's behavior is unchanged from before this
     parameter existed."""
     horizon = int(best_cfg["horizon"])
@@ -161,7 +164,7 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
         # champions), reconstruit le MÊME réseau, pas celui qu'un autre jeu de réglages donnerait.
         best_params = {**{k: v for k, v in clf.get_params().items() if k in D.DEFAULT_DEEP}, **best_params}
 
-    if conn is not None and symbol is not None:
+    if drift_out is not None or (conn is not None and symbol is not None):
         from patrick.tracking import db as trackdb
         from patrick.validation.drift import decile_reference
 
@@ -171,7 +174,10 @@ def export_best_model(pool, target_col: str, feature_pool: list[str], config: Ru
             reference = decile_reference(raw_feature_values[:, i])
             if train_end is not None:
                 reference["train_end"] = train_end      # le seuil propre de la variable se lit sur son passé d'entraînement (drift_measure)
-            trackdb.save_drift_reference(conn, symbol, horizon, feature, reference)
+            if drift_out is not None:
+                drift_out[feature] = reference
+            else:
+                trackdb.save_drift_reference(conn, symbol, horizon, feature, reference)
 
     os.makedirs(out_dir, exist_ok=True)
     # Fix report [per-horizon export]: horizon is always part of the filename

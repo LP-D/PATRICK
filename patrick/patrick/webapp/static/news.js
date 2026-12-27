@@ -1,8 +1,8 @@
-/* Page /news : bouton « Actualiser » (collecte en arrière-plan, suivie par interrogation) et étude d'événement au clic. */
+/* Page /news : bouton « Actualiser » (collecte en arrière-plan, suivie par `watch.js`) et étude d'événement au clic. */
 (function () {
     "use strict";
     var I = window.I18N || {};
-    var timer = null;
+    var watching = null;
 
     // `?lang=` dans l'adresse de la page (sans cookie de langue) vaut aussi pour ce qu'elle demande ensuite, comme dans lazy.js.
     function inLang(url) {
@@ -10,9 +10,7 @@
         return lang && url.indexOf("lang=") === -1 ? url + (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang) : url;
     }
 
-    function fmt(template, values) {
-        return window.PatrickPlural((template || ""), values).replace(/\{(\w+)\}/g, function (_, k) { return values[k] !== undefined ? values[k] : ""; });
-    }
+    function fmt(template, values) { return window.PatrickKit.fill(template, values, ""); }
 
     function status(text) {
         var el = document.getElementById("news-status");
@@ -20,8 +18,7 @@
     }
 
     function finish(s, btn) {
-        clearInterval(timer);
-        timer = null;
+        watching = null;
         btn.disabled = false;
         if (s.error) { status(fmt(I.news_refresh_failed, { e: s.error })); return; }
         var r = s.result || {};
@@ -32,12 +29,14 @@
     }
 
     function poll(btn) {
-        if (timer) return;
-        timer = setInterval(function () {
-            fetch(btn.dataset.statusUrl, { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (s) {
-                if (!s.running) finish(s, btn);
-            }).catch(function () { clearInterval(timer); timer = null; btn.disabled = false; });
-        }, 1500);
+        if (watching) return;
+        watching = window.PatrickWatch.start({
+            url: btn.dataset.statusUrl, every: 1500,
+            read: function (s) { if (s.running) return true; finish(s, btn); return false; },
+            miss: function (n, max) { status(fmt(I.watch_retry, { n: n, max: max })); },
+            back: function () { status(I.news_refreshing || ""); },
+            lost: function () { watching = null; btn.disabled = false; status(I.watch_lost || ""); }
+        });
     }
 
     /* Suite du fil : le serveur rend la page suivante du même tableau ; ses lignes rejoignent le tableau affiché. */
@@ -94,8 +93,10 @@
         if (refresh && !refresh.disabled) {
             refresh.disabled = true;
             status(I.news_refreshing || "");
-            fetch(refresh.dataset.url, { method: "POST", credentials: "same-origin" }).then(function () { poll(refresh); })
-                .catch(function () { refresh.disabled = false; });
+            fetch(refresh.dataset.url, { method: "POST", credentials: "same-origin" }).then(function (r) {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                poll(refresh);
+            }).catch(function (e) { refresh.disabled = false; status(fmt(I.news_refresh_failed, { e: e.message })); });
             return;
         }
         var study = event.target.closest && event.target.closest("#news-es-run");
