@@ -17,7 +17,9 @@ Mesure : [options des fonds](../research/options-des-fonds-2026-12-26.md).
 4. **`weighting = "risk_parity_signed"` (QT9).** La parité de risque prend le sens du dernier signal de chaque cible.
 5. **Solveur de la parité de risque remplacé.** L'ancien ne convergeait pas avec des corrélations négatives.
 6. **Relevé quotidien des écarts achat-vente (QT10)** dans `~/.patrick/spread_history.csv`, sans table ni migration. Les médianes de
-   `fund/fees.py` ne changent pas. Un cours de plus d'une heure est écarté (Yahoo dit l'or et le pétrole « en séance » marché fermé). Les
+   `fund/fees.py` ne changent pas. Un cours de plus d'une heure est écarté (Yahoo dit l'or et le pétrole « en séance » marché fermé),
+   de même qu'une fourchette achat-vente qui n'entoure pas le dernier cours à 5 pb près, ou plus large que 20 fois la médiane du modèle :
+   le 28/12/2026, en séance, Yahoo servait des fourchettes figées pour New York et les devises, et aucune pour Paris. Les
    classes `cfd_index` (un indice n'a pas de carnet d'ordres) et `cfd_crypto` (Yahoo n'en donne pas l'écart) restent sans mesure.
 
 Les options éteintes n'apparaissent ni dans les réglages enregistrés, ni dans les règles, ni dans l'historique des réglages.
