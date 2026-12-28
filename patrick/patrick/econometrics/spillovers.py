@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.econometrics.sample_size import require
 
 
@@ -86,6 +87,49 @@ def _sse(cxx, cxy, cyy, idx) -> np.ndarray:
     return cyy - np.sum(b * xy, axis=1)
 
 
+@compiled.loop
+def _largest_wald(cxx: np.ndarray, cxy: np.ndarray, cyy: np.ndarray, ends: np.ndarray, own: np.ndarray, window: int,
+                  step: int) -> tuple[np.ndarray, bool]:
+    """Boucle de `_evolving_wald` : moindres carrés par Cholesky sur chaque fenêtre, avec puis sans la cause (`own` : colonnes gardées).
+    Le drapeau est faux si une matrice n'est pas définie positive."""
+    k = cxy.shape[1]
+    every = np.arange(k)
+    out = np.full(len(ends), -np.inf)
+    low, w = np.zeros((k, k)), np.zeros(k)
+    for a in range(len(ends)):
+        e = ends[a]
+        for s in range(e - window, -1, -step):
+            sse = [0.0, 0.0]
+            for model in range(2):
+                cols = every if model == 0 else own
+                m = len(cols)
+                trace = 0.0
+                for i in range(m):
+                    trace += cxx[e, cols[i], cols[i]] - cxx[s, cols[i], cols[i]]
+                explained = 0.0
+                for i in range(m):
+                    for j in range(i + 1):
+                        v = cxx[e, cols[i], cols[j]] - cxx[s, cols[i], cols[j]]
+                        if i == j:
+                            v += 1e-10 * trace
+                        for q in range(j):
+                            v -= low[i, q] * low[j, q]
+                        if i == j:
+                            if not v > 0.0:
+                                return out, False
+                            low[i, i] = np.sqrt(v)
+                        else:
+                            low[i, j] = v / low[j, j]
+                    v = cxy[e, cols[i]] - cxy[s, cols[i]]
+                    for q in range(i):
+                        v -= low[i, q] * w[q]
+                    w[i] = v / low[i, i]
+                    explained += w[i] * w[i]
+                sse[model] = cyy[e] - cyy[s] - explained
+            out[a] = max(out[a], (e - s - k) * (sse[1] - sse[0]) / sse[0])
+    return out, True
+
+
 def _evolving_wald(y: np.ndarray, x: np.ndarray, p: int, window: int, step: int) -> tuple[np.ndarray, np.ndarray]:
     """Plus grand Wald sur les fenêtres finissant en e (longueur >= `window`), pour e = window, window + step, ..."""
     Y, X = _lagged(np.column_stack([y, x]), p)
@@ -95,14 +139,33 @@ def _evolving_wald(y: np.ndarray, x: np.ndarray, p: int, window: int, step: int)
     cxy = np.concatenate([np.zeros((1, k)), np.cumsum(X * t[:, None], axis=0)])
     cyy = np.concatenate([[0.0], np.cumsum(t * t)])
     ends = np.arange(window, n + 1, step)
+    own = [0, *[1 + 2 * lag for lag in range(p)]]
+    if compiled.available():
+        largest, ok = _largest_wald(cxx, cxy, cyy, ends, np.array(own), window, step)
+        if ok:
+            return ends + p - 1, largest
     pairs = [(e, s) for e in ends for s in range(e - window, -1, -step)]
     e, s = np.array([a for a, _ in pairs]), np.array([b for _, b in pairs])
-    own = [0, *[1 + 2 * lag for lag in range(p)]]
     dxx, dxy, dyy = cxx[e] - cxx[s], cxy[e] - cxy[s], cyy[e] - cyy[s]
     full, restricted = _sse(dxx, dxy, dyy, list(range(k))), _sse(dxx, dxy, dyy, own)
     wald = (e - s - k) * (restricted - full) / full
     first = np.searchsorted(e, ends)
     return ends + p - 1, np.maximum.reduceat(wald, first)
+
+
+@compiled.loop
+def _causeless_path(y0: np.ndarray, x0: np.ndarray, by: np.ndarray, bx: np.ndarray, uy: np.ndarray, ux: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Paire simulée où y ne dépend que de son passé et x des deux."""
+    lags = len(y0)
+    ys, xs = np.empty(lags + len(uy)), np.empty(lags + len(uy))
+    ys[:lags], xs[:lags] = y0, x0
+    for t in range(lags, len(ys)):
+        ny, nx = 0.0, 0.0
+        for k in range(lags):
+            ny += by[1 + k] * ys[t - 1 - k]
+            nx += bx[1 + 2 * k] * ys[t - 1 - k] + bx[2 + 2 * k] * xs[t - 1 - k]
+        ys[t], xs[t] = by[0] + ny + uy[t - lags], bx[0] + nx + ux[t - lags]
+    return ys, xs
 
 
 def time_varying_granger(effect: pd.Series, cause: pd.Series, *, lags: int = 2, window: int | None = None, step: int = 5, reps: int = 199,
@@ -123,13 +186,8 @@ def time_varying_granger(effect: pd.Series, cause: pd.Series, *, lags: int = 2, 
     rng, null = np.random.default_rng(seed), np.empty((reps, len(stat)))
     for r in range(reps):                                             # y sans x, x libre ; même multiplicateur pour les deux chocs du jour
         w = rng.standard_normal(len(ry))
-        ys, xs = y[:lags].tolist(), x[:lags].tolist()
-        for uy, ux in zip((ry * w).tolist(), (rx * w).tolist(), strict=True):
-            ny = by[0] + sum(by[1 + k] * ys[-1 - k] for k in range(lags)) + uy
-            nx = bx[0] + sum(bx[1 + 2 * k] * ys[-1 - k] + bx[2 + 2 * k] * xs[-1 - k] for k in range(lags)) + ux
-            ys.append(ny)
-            xs.append(nx)
-        null[r] = _evolving_wald(np.array(ys), np.array(xs), lags, size, step)[1]
+        ys, xs = _causeless_path(y[:lags].copy(), x[:lags].copy(), by, bx, ry * w, rx * w)
+        null[r] = _evolving_wald(ys, xs, lags, size, step)[1]
     critical = np.quantile(null, 1 - level, axis=0)
     above, min_run = stat > critical, 3
     edges = np.flatnonzero(np.diff(np.concatenate([[0], above.astype(int), [0]])))

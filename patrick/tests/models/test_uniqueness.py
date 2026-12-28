@@ -228,3 +228,18 @@ def test_uniqueness_weights_disabled_no_regression(tmp_path, monkeypatch):
     db_path = str(tmp_path / "patrick.db")
     result = engine_module.run_pipeline(config, store=DataStore(root=str(tmp_path / "store")), db_path=db_path)
     assert len(result["leaderboard"]) > 0
+
+
+def test_sequential_bootstrap_equals_the_textbook_version():
+    """Recalculer toute la matrice à chaque tirage (Lopez de Prado) donne les mêmes tirages ; les observations 3 et 50 ne couvrent aucune barre."""
+    ind = build_indicator_matrix(np.arange(120), 10, 130)
+    ind[[3, 50]] = 0
+    size = ind.sum(axis=1)
+    rng, drawn, expected = np.random.default_rng(4), np.zeros(130, dtype=np.int64), []
+    for _ in range(120):
+        candidate = drawn[None, :] + ind.astype(np.int64)
+        inverse = np.divide(1.0, candidate, out=np.zeros(candidate.shape), where=candidate > 0)
+        avg = np.divide((inverse * ind).sum(axis=1), size, out=np.zeros(120), where=size > 0)
+        expected.append(rng.choice(120, p=avg / avg.sum()))
+        drawn += ind[expected[-1]].astype(np.int64)
+    np.testing.assert_array_equal(sequential_bootstrap(ind, rng=np.random.default_rng(4)), expected)

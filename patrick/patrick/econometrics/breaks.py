@@ -16,6 +16,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.lazy import lazy_module
 from patrick.econometrics.sample_size import MINIMUM, require
 
@@ -35,6 +36,19 @@ def _two_segments(min_frac: float) -> int:
     return next(n for n in itertools.count(1) if n >= 2 * max(math.ceil(min_frac * n), 5))
 
 
+@compiled.loop
+def _split_costs(cum: np.ndarray, cum2: np.ndarray, best: np.ndarray, arg: np.ndarray, h: int) -> None:
+    """Remplit `best[m]` et `arg[m]` (m >= 1) d'après `best[0]` ; premier indice en cas d'égalité."""
+    n = len(cum) - 1
+    for m in range(1, best.shape[0]):
+        for j in range((m + 1) * h, n + 1):
+            for i in range(m * h, j - h + 1):
+                gap = cum[j] - cum[i]
+                total = best[m - 1, i] + (cum2[j] - cum2[i] - gap * gap / (j - i))
+                if total < best[m, j]:
+                    best[m, j], arg[m, j] = total, i
+
+
 def bai_perron(x: pd.Series, max_breaks: int = 5, min_frac: float = 0.15) -> dict:
     """Ruptures de moyenne : `{"n_breaks", "breaks": [dates], "segments": [{start, end, mean, n}], "bic": {m: bic}}`."""
     s = pd.Series(x).dropna().astype(float)
@@ -52,18 +66,7 @@ def bai_perron(x: pd.Series, max_breaks: int = 5, min_frac: float = 0.15) -> dic
     arg = np.zeros((max_breaks + 1, n + 1), dtype=int)
     for j in range(h, n + 1):
         best[0, j] = _segment_cost(cum, cum2, 0, j)
-    for m in range(1, max_breaks + 1):
-        for j in range((m + 1) * h, n + 1):
-            # Vectorisé (I22, 2026-12-08 : appelé chaque semaine par cellule) ; même minimum, premier indice en cas d'égalité.
-            i = np.arange(m * h, j - h + 1)
-            prev = best[m - 1, i]
-            ok = prev < INF
-            if not ok.any():
-                continue
-            seg = cum2[j] - cum2[i] - (cum[j] - cum[i]) ** 2 / (j - i)
-            total = np.where(ok, prev + seg, INF)
-            k = int(np.argmin(total))
-            best[m, j], arg[m, j] = float(total[k]), int(i[k])
+    _split_costs(cum, cum2, best, arg, h)
     bic = {}
     for m in range(max_breaks + 1):
         ssr = best[m, n]

@@ -35,6 +35,7 @@ WITHOUT_HASH = {
     "kalman_fast": "identique au bit près à vol_models, vérifié par son test",
     "kalman_variants_fast": "identique au bit près à kalman_variants, vérifié par son test",
     "hmm_fast": "égal à vol_models à l'arrondi près (1e-9), vérifié par son test ; l'original varie lui-même d'un appel à l'autre",
+    "particle_fast": "identique au bit près à spike.particle_filter_vol, vérifié par son test",
     "regime_detection": "chargé par hmm_fast, qui en remplace une fonction ; aucune colonne du pool",
 }
 
