@@ -66,6 +66,7 @@ Chaque document vaut à sa date.
 | Recherche : lot quant 6 | [mesure du risque](research/quant-6-risque-2026-12-26.md) |
 | Recherche : lot quant 5 | [volatilité et séries temporelles](research/quant-5-volatilite-2026-12-26.md) |
 | Recherche : lot quant 4 | [modèles et apprentissage](research/quant-4-modeles-2026-12-26.md) |
+| Recherche : AUC sans signal | [biais de l'AUC de direction](research/auc-sans-signal-2026-12-27.md) |
 | Audits | [vitesse des variables](audits/audit-vitesse-2026-09-25.md), [base](audits/audit-base-2026-10-23.md), [fonds](audits/etat-des-fonds-2026-11-27.md), [univers des cibles](audits/univers-des-cibles-2026-12-04.md), [tickers](audits/verification-tickers.md), [cache des variables](audits/cache-variables-2026-12-26.md) |
 | Recherche : lot B des 70 idées | [options des fonds](research/options-des-fonds-2026-12-26.md) |
 | Performance | [référence mesurée](../patrick/benchmarks/benchmark_reference.md) |
