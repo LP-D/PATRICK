@@ -149,7 +149,9 @@ narwhals==2.26.0
     #   plotly
     #   scikit-learn
 numba==0.67.0
-    # via shap
+    # via
+    #   patrick (patrick/pyproject.toml)
+    #   shap
 numpy==2.4.6
     # via
     #   patrick (patrick/pyproject.toml)

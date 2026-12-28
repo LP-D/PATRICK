@@ -150,7 +150,9 @@ narwhals==2.24.0
 networkx==3.6.1
     # via torch
 numba==0.67.0
-    # via shap
+    # via
+    #   patrick (patrick/pyproject.toml)
+    #   shap
 numpy==2.5.3
     # via
     #   patrick (patrick/pyproject.toml)
