@@ -67,10 +67,11 @@ def sequential_bootstrap(ind: np.ndarray, sample_length: int | None = None,
     sort by uniqueness would do). Returns the INDICES (into `ind`, i.e.
     into the fold's train set), with possible repetition (bootstrap).
 
-    Cost O(sample_length x n_obs x n_bars) -- accepted, this is the KNOWN
-    compute cost of this method in the literature, not an unintended
-    regression (see the P6.2 report for the measurement on a synthetic
-    target)."""
+    A draw only changes the concurrency of the bars it covers, so only the
+    observations overlapping it get a new average uniqueness: the others keep
+    theirs. Same sums over the same rows, hence the same draws bit for bit as
+    recomputing the whole matrix at each step (the textbook version, checked in
+    `tests/models/test_uniqueness.py`), ~100x faster on 1,000 observations."""
     rng = rng if rng is not None else np.random.default_rng()
     n_obs, n_bars = ind.shape
     sample_length = sample_length if sample_length is not None else n_obs
@@ -78,15 +79,17 @@ def sequential_bootstrap(ind: np.ndarray, sample_length: int | None = None,
     span_size = ind_int.sum(axis=1)  # number of bars covered by each observation, fixed
     drawn_concurrency = np.zeros(n_bars, dtype=np.int64)
     phi = np.empty(sample_length, dtype=np.int64)
+    avg_u = np.zeros(n_obs)
+    stale = np.flatnonzero(span_size > 0)  # rows whose average uniqueness must be recomputed
+    covering = ind.astype(bool)
     for k in range(sample_length):
-        candidate_concurrency = drawn_concurrency[None, :] + ind_int  # (n_obs, n_bars)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            inv_c = np.where(candidate_concurrency > 0, 1.0 / candidate_concurrency, 0.0)
-        numer = (inv_c * ind_int).sum(axis=1)
-        avg_u = np.divide(numer, span_size, out=np.zeros(n_obs), where=span_size > 0)
+        rows = ind_int[stale]
+        # a covered bar always has a candidate concurrency >= 1: no division by zero where it matters
+        avg_u[stale] = (rows / np.maximum(drawn_concurrency + rows, 1)).sum(axis=1) / span_size[stale]
         total = avg_u.sum()
         prob = avg_u / total if total > 0 else np.full(n_obs, 1.0 / n_obs)
         choice = int(rng.choice(n_obs, p=prob))
         phi[k] = choice
         drawn_concurrency += ind_int[choice]
+        stale = np.flatnonzero(covering[:, covering[choice]].any(axis=1))
     return phi

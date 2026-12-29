@@ -28,6 +28,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab import limits, metrics
 
@@ -124,10 +125,18 @@ def stationary_bootstrap(r: np.ndarray, n: int, mean_block: int, seed: int, leng
     starts = rng.integers(0, T, size=(n, L))
     new_block = rng.random((n, L)) < p
     new_block[:, 0] = True
-    idx = np.empty((n, L), dtype=np.int64)
-    idx[:, 0] = starts[:, 0]
-    for t in range(1, L):
-        idx[:, t] = np.where(new_block[:, t], starts[:, t], (idx[:, t - 1] + 1) % T)
+    return _follow_blocks(starts, new_block, T)
+
+
+@compiled.loop
+def _follow_blocks(starts: np.ndarray, new_block: np.ndarray, T: int) -> np.ndarray:
+    """Dates tirées : début de bloc là où `new_block` est vrai (toujours à la première colonne), sinon le lendemain de la précédente."""
+    idx = np.empty(starts.shape, dtype=np.int64)
+    for i in range(idx.shape[0]):
+        day = 0
+        for t in range(idx.shape[1]):
+            day = starts[i, t] if new_block[i, t] else (day + 1) % T
+            idx[i, t] = day
     return idx
 
 

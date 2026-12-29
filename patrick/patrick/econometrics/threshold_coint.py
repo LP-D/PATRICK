@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.econometrics.sample_size import require
 
 MIN_OBS = 250
@@ -41,6 +42,28 @@ def _sup_wald(y, prev, extra, grid) -> tuple[float, float]:
     return len(y) * (sse0 - sse[i]) / sse[i], float(grid[i])
 
 
+@compiled.loop
+def _linear_path(start: np.ndarray, coef: np.ndarray, shocks: np.ndarray) -> np.ndarray:
+    """Écart simulé sans seuil : `coef` = vitesse de retour, puis un coefficient par variation passée (la plus récente d'abord)."""
+    first = len(start)
+    out = np.empty(first + len(shocks))
+    out[:first] = start
+    past = np.zeros(first)                                     # une place de trop : évite un tableau vide sans retard
+    for k in range(first - 1):
+        past[k] = start[first - 1 - k] - start[first - 2 - k]
+    for t in range(len(shocks)):
+        drift = 0.0
+        for k in range(first - 1):
+            drift += coef[k + 1] * past[k]
+        level = out[first + t - 1]
+        step = coef[0] * level + drift + shocks[t]
+        out[first + t] = level + step
+        for k in range(first - 2, 0, -1):
+            past[k] = past[k - 1]
+        past[0] = step
+    return out
+
+
 def threshold_cointegration(a: pd.Series, b: pd.Series, *, lags: int = 1, reps: int = 199, seed: int = 0) -> dict:
     """`a`, `b` : niveaux strictement positifs. Rend la relation de long terme, le seuil (écart en log), les deux vitesses, leurs demi-vies, la p-value du
     seuil et celle d'Engle-Granger (sans cointégration, les vitesses ne veulent rien dire)."""
@@ -64,15 +87,7 @@ def threshold_cointegration(a: pd.Series, b: pd.Series, *, lags: int = 1, reps: 
     rng, null = np.random.default_rng(seed), np.empty(reps)
     for r in range(reps):                                                        # série simulée sous l'ajustement linéaire, écart reconstruit pas à pas
         shocks = resid0 * rng.standard_normal(len(resid0))
-        sim = np.empty(len(e))
-        sim[:lags + 1] = e[:lags + 1]
-        level, past = float(e[lags]), [float(v) for v in np.diff(e[:lags + 1])[::-1]]
-        for t, u in enumerate(shocks.tolist(), start=lags + 1):
-            step = coef0[0] * level + sum(c * p for c, p in zip(coef0[1:], past, strict=True)) + u
-            level += step
-            past = [step, *past][:lags]
-            sim[t] = level
-        ys, ps, xs = _design(sim, lags)
+        ys, ps, xs = _design(_linear_path(e[:lags + 1].copy(), coef0, shocks), lags)
         null[r] = _sup_wald(ys, ps, xs, np.unique(np.quantile(np.abs(ps), np.linspace(TRIM, 1 - TRIM, GRID))))[0]
     coef, _ = _fit(y, prev, extra, threshold)
     half = [float(np.log(0.5) / np.log1p(c)) if -1 < c < 0 else None for c in coef[:2]]

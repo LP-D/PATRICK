@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.lazy import lazy_module
 
 # A48 (200 idées, 2026-12-09) : scipy chargé au premier calcul, pas à l'import (démarrage de l'application).
@@ -28,10 +29,47 @@ def _garch_step(r: pd.Series) -> tuple[np.ndarray, float]:
     return z, sigma_next
 
 
+@compiled.loop
+def _dcc_loop(z: np.ndarray, qbar: np.ndarray, a: float, b: float) -> tuple[float, np.ndarray]:
+    """Boucle de `_dcc_path` : déterminant et forme quadratique par Cholesky."""
+    T, n = z.shape
+    q, low, d, w = qbar.copy(), np.zeros((n, n)), np.empty(n), np.empty(n)
+    ll = 0.0
+    for t in range(T):
+        for i in range(n):
+            d[i] = np.sqrt(max(q[i, i], 1e-12))
+        logdet, quad, own = 0.0, 0.0, 0.0
+        for i in range(n):
+            for j in range(i + 1):
+                v = q[i, j] / (d[i] * d[j])
+                for k in range(j):
+                    v -= low[i, k] * low[j, k]
+                if i == j:
+                    if not v > 0.0:
+                        return -1e12, q
+                    low[i, i] = np.sqrt(v)
+                else:
+                    low[i, j] = v / low[j, j]
+            v = z[t, i]
+            for k in range(i):
+                v -= low[i, k] * w[k]
+            w[i] = v / low[i, i]
+            logdet += 2.0 * np.log(low[i, i])
+            quad += w[i] * w[i]
+            own += z[t, i] * z[t, i]
+        ll -= 0.5 * (logdet + quad - own)
+        for i in range(n):
+            for j in range(n):
+                q[i, j] = (1 - a - b) * qbar[i, j] + a * (z[t, i] * z[t, j]) + b * q[i, j]
+    return ll, q
+
+
 def _dcc_path(z: np.ndarray, a: float, b: float) -> tuple[float, np.ndarray]:
     """Log-vraisemblance (partie corrélation) et Q du lendemain."""
     T, _n = z.shape
     qbar = np.cov(z, rowvar=False)
+    if compiled.available():
+        return _dcc_loop(z, qbar, float(a), float(b))
     q = qbar.copy()
     ll = 0.0
     for t in range(T):
