@@ -244,3 +244,19 @@ def test_a_position_without_history_is_risked_through_its_proxy_and_says_so():
     assert risk["volatility"] == pytest.approx(2.0 * fchi_vol, rel=0.02)
     without = performance.ex_ante_risk(holdings, prices, proxies={})
     assert without["excluded"] == ["ALDAT.PA"] and without["volatility"] is None
+
+
+def test_a_history_just_long_enough_but_short_once_aligned_does_not_fail():
+    """29/12/2026: ALDAT.PA had 61 closes, one more than the minimum, but the other
+    holding's closes stopped a day earlier: 59 common returns, and /patrimoine answered 500."""
+    rng = np.random.default_rng(22)
+    fchi, other = _prices(rng.normal(0, 0.01, 290)), _prices(rng.normal(0, 0.01, 290))
+    young = _prices(rng.normal(0, 0.02, 290)).iloc[-61:]
+    holdings = {"total": 100.0, "rows": [{"symbol": s, "value": 50.0, "is_term_deposit": False} for s in ("ALDAT.PA", "OTHER")]}
+    prices = performance.dict_price_provider({"^FCHI": fchi, "OTHER": other.iloc[:-1], "ALDAT.PA": young})
+    risk = performance.ex_ante_risk(holdings, prices)
+    assert risk["volatility"] > 0 and risk["excluded"] == [] and risk["covered_weight"] == pytest.approx(1.0)
+    assert [(p["symbol"], p["scale_source"]) for p in risk["proxied"]] == [("ALDAT.PA", "estimated")]
+    without = performance.ex_ante_risk(holdings, prices, proxies={})
+    assert without["excluded"] == ["ALDAT.PA"] and without["proxied"] == []
+    assert without["volatility"] > 0 and without["covered_weight"] == pytest.approx(0.5)
