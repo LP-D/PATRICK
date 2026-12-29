@@ -297,7 +297,7 @@ sklearn-compat==0.1.7
     # via imbalanced-learn
 slicer==0.0.8
     # via shap
-soupsieve==2.9.2
+soupsieve==4.1.6
     # via beautifulsoup4
 sqlalchemy==2.0.52
     # via
