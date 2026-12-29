@@ -448,9 +448,12 @@ def ex_ante_risk(holdings: dict, prices: PriceProvider, lookback: int = 252, min
     history_proxies`, `tracking.covariance.backfill_with_proxy`) and listed
     in `proxied` with the scale and whether it is estimated or a prior;
     without a proxy it is excluded and listed in `excluded` -- never
-    silently dropped."""
+    silently dropped. The same goes for an asset whose own history is long
+    enough but leaves fewer than `min_obs` dates in common with the others
+    (another asset's closes stopping earlier): the page must not fail."""
     from patrick.config.equity_universe import history_proxies
     from patrick.tracking.covariance import (
+        aligned_returns,
         backfill_with_proxy,
         point_in_time_covariance,
     )
@@ -464,15 +467,30 @@ def ex_ante_risk(holdings: dict, prices: PriceProvider, lookback: int = 252, min
     series = {s: prices(s) for s in risky}
     usable = {s: v.dropna() for s, v in series.items() if v is not None and len(v.dropna()) > min_obs}
     proxied = []
-    for s in sorted(set(risky) - set(usable)):
-        if s not in proxies:
-            continue
+
+    def use_proxy(s: str) -> bool:
+        if s not in proxies or any(p["symbol"] == s for p in proxied):
+            return False
         proxy_symbol, prior = proxies[s]
         proxy_series = prices(proxy_symbol)
         if proxy_series is None or len(proxy_series.dropna()) <= min_obs:
-            continue
+            return False
         usable[s], info = backfill_with_proxy(series.get(s), proxy_series, prior_multiplier=prior)
         proxied.append({"symbol": s, "proxy": proxy_symbol, **info})
+        return True
+
+    def n_common(symbols) -> int:
+        kept = {s: usable[s] for s in symbols}
+        return len(aligned_returns(kept, min(v.index.max() for v in kept.values()), lookback))
+
+    for s in sorted(set(risky) - set(usable)):
+        use_proxy(s)
+    while len(usable) > 1 and n_common(usable) < min_obs:
+        # The asset costing the most common dates goes through its proxy, else is excluded.
+        limiting = max(sorted(usable), key=lambda s: n_common(set(usable) - {s}))
+        if not use_proxy(limiting):
+            del usable[limiting]
+            proxied = [p for p in proxied if p["symbol"] != limiting]
     excluded = sorted(set(risky) - set(usable))
     if not usable:
         return {"volatility": None if risky else 0.0, "covered_weight": 0.0 if risky else 1.0,

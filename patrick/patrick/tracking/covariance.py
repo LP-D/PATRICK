@@ -26,6 +26,16 @@ EWMA_LAMBDA = 0.94               # RiskMetrics (J.P. Morgan, 1996) pour des donn
 DCC_LOOKBACK = 750               # le GARCH puis le DCC ont besoin de plus d'un an d'historique (`tracking/dcc.py`, A2)
 
 
+def aligned_returns(prices: dict[str, pd.Series], as_of, window: int | None = 252) -> pd.DataFrame:
+    """Les `window` derniers rendements de chaque actif jusqu'a `as_of`, sur les dates COMMUNES a tous."""
+    as_of = pd.Timestamp(as_of)
+    returns: dict[str, pd.Series] = {}
+    for symbol, series in prices.items():
+        ret = safe_pct_change(series[series.index <= as_of]).dropna()
+        returns[symbol] = ret.iloc[-window:] if window else ret
+    return pd.DataFrame(returns).dropna(how="any")  # inner join implicite sur l'index
+
+
 def point_in_time_covariance(prices: dict[str, pd.Series], as_of,
                               lookback: int = 252, min_obs: int = 60,
                               estimator: str = "sample") -> pd.DataFrame:
@@ -52,14 +62,8 @@ def point_in_time_covariance(prices: dict[str, pd.Series], as_of,
     if estimator not in COVARIANCE_ESTIMATORS:
         raise ValueError(f"estimateur de covariance inconnu : {estimator!r} ({COVARIANCE_ESTIMATORS})")
     as_of = pd.Timestamp(as_of)
-    returns: dict[str, pd.Series] = {}
     window = max(lookback or 0, DCC_LOOKBACK) if estimator == "dcc" else lookback
-    for symbol, series in prices.items():
-        truncated = series[series.index <= as_of]
-        ret = safe_pct_change(truncated).dropna()
-        returns[symbol] = ret.iloc[-window:] if window else ret
-
-    aligned = pd.DataFrame(returns).dropna(how="any")  # inner join implicite sur l'index
+    aligned = aligned_returns(prices, as_of, window)
     if len(aligned) < min_obs:
         raise ValueError(
             f"Seulement {len(aligned)} date(s) commune(s) apres alignement "
