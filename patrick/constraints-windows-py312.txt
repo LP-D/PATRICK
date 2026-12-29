@@ -206,7 +206,7 @@ pandas==3.0.5
     #   yfinance
 pandas-datareader==0.11.1
     # via patrick (patrick/pyproject.toml)
-patsy==1.0.2
+patsy==1.0.3
     # via statsmodels
 peewee==4.3.0
     # via yfinance
