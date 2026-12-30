@@ -708,3 +708,30 @@ def test_a_champion_that_keeps_winning_lowers_the_value_of_a_relaunch(conn):
     duel("T0", "promoted_first", None)
     assert relaunch_stats.champion_record(conn)["streaks"][("T0", 1)] == 0
     assert launch_batches.expected_value(100, 0, None, 0.7) == pytest.approx(70.0)
+
+
+# --------------------------------------------------------------------------- les 28 cryptos dans la liste des cibles
+
+
+def test_every_crypto_of_the_card_is_in_one_group_with_its_own_threshold(client):
+    from patrick.webapp import forms
+
+    cryptos = [s for g in ("Crypto", "Crypto (majeures)") for s, _ in forms.TARGET_GROUPS[g]]
+    assert len(cryptos) >= 25
+    for url in ("/ml", "/dl", "/rl"):
+        html = client.get(url).text
+        group = html.split('<optgroup label="Crypto">', 1)[1].split("</optgroup>", 1)[0]      # le bitcoin y était seul
+        assert [s for s in cryptos if f'<option value="{s}"' not in group] == [], url
+        assert 'label="Crypto (majeures)"' not in html
+        if url != "/rl":
+            assert group.count('data-min-years="5"') == len(cryptos)                          # sinon app.js les grise à 10 ans
+
+
+def test_a_crypto_run_is_configured_with_its_class_threshold_in_every_family():
+    from starlette.datastructures import FormData
+
+    from patrick.webapp import forms_rl
+
+    for symbol, years in (("SOL-USD", 5), ("^GSPC", 10)):
+        cfg, _ = forms_rl.build_rl_config_dict(FormData(), target_symbol=symbol, name="t")
+        assert cfg["data_quality"]["min_history_years"] == years

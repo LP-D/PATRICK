@@ -740,12 +740,14 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
             "training_profiles": _profile_gallery(family),
             **FORM_OPTIONS,
             **family_options,
-            "target_groups": _target_groups_with_equity_badges(),
+            "target_groups": forms.picker_groups(_target_groups_with_equity_badges()),
             # Première date connue de chaque cible (données ingérées, sinon première cotation vérifiée) : la page grise
             # les cibles plus récentes que « Historique minimum (années) » sans appel réseau.
             "depth_first": data_health.depth_by_symbol_for_form(),
             "min_history_bounds": D.MIN_HISTORY_YEARS_BOUNDS,
             "min_history_default": D.DEFAULT_MIN_HISTORY_YEARS,
+            "min_history_by_class": D.MIN_HISTORY_YEARS_BY_CLASS,
+            "class_min_years": forms.class_min_years(),
             "stacking_bounds": D.STACKING_N_MODELS_BOUNDS,
             **_i18n_context(request),
         },

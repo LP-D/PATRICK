@@ -259,8 +259,8 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ lancement : cibles grisées
     "field_min_history_years": _s("Historique minimum (années)", "Minimum history (years)"),
     "min_history_hint": _s(
-        "Les cibles dont les données remontent moins loin sont grisées dans la liste. Défaut : {n} ans.",
-        "Targets whose data goes back less far are greyed out in the list. Default: {n} years."),
+        "Les cibles dont les données remontent moins loin sont grisées dans la liste. Défaut : {n} ans ({crypto} ans pour une crypto).",
+        "Targets whose data goes back less far are greyed out in the list. Default: {n} years ({crypto} years for a crypto)."),
     "target_short_history": _s("historique insuffisant : depuis {first}, {years} ans requis",
                                "insufficient history: since {first}, {years} years required"),
     "target_greyed_count": _s("{n} cible(s) grisée(s) : historique inférieur à {years} ans",
