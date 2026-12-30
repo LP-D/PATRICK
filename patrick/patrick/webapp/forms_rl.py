@@ -7,6 +7,7 @@ erreur nommée et retombe sur le défaut de CE champ seulement ; les bornes sont
 from __future__ import annotations
 
 from patrick.config import defaults as D
+from patrick.config.targets import min_history_years_for
 from patrick.data.session_calendar import untradable_kind
 from patrick.webapp import forms
 
@@ -152,7 +153,7 @@ def build_rl_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, 
                       "horizons": [1]},
         "universe": {"yf_tickers": yf_tickers, "fred_series": fred_series, "start_date": start, "yf_coverage": 0.85,
                      "fred_point_in_time": D.DEFAULT_FRED_POINT_IN_TIME},
-        "data_quality": {"enabled": True, "min_history_years": D.DEFAULT_MIN_HISTORY_YEARS,
+        "data_quality": {"enabled": True, "min_history_years": min_history_years_for(target_symbol),
                          "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS},
         "features": {"families": families or ["technical"]},
         "rl": rl,

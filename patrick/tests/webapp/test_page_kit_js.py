@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
-@pytest.mark.parametrize("script", ["watch", "page_kit", "tracking"])
+@pytest.mark.parametrize("script", ["watch", "page_kit", "tracking", "target_greying"])
 def test_under_node(script):
     done = subprocess.run(["node", str(ROOT / "tests" / "js" / f"{script}.test.js")], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
