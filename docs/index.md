@@ -38,6 +38,7 @@ Tous les documents du projet partent d'ici.
 
 - [Suivi de la vitesse](suivi-vitesse-2026-12-22.md) : ce qui est fait, mesuré, écarté, à faire.
 - [audit-appli-2026-12-25](audit-appli-2026-12-25.md) : Audit de l'application : manques, simplifications, granularité
+- [100 idées du 01/01/2027](../idees/patrick-100-idees-2027-01-01.md) : quatre lots en cours, une PR par lot.
 - [300 idées du 23/12](../idees/patrick-300-idees-2026-12-23.md) : la liste et ses lots. Reste dans `idees/` tant que des sessions la lisent.
 
 ## Cours
