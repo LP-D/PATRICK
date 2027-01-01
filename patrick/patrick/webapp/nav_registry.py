@@ -129,7 +129,7 @@ NAV_ENTRIES: tuple[NavEntry, ...] = (
     # (`/mouvements`, pas `/patrimoine/mouvements`) : l'etat actif est par
     # prefixe, une page enfant allumerait aussi `/patrimoine`.
     NavEntry("patrimoine", "Comptes", "/patrimoine", "patrimoine", 10, "nav_patrimoine",
-             child_routes=("/patrimoine/comptes/{account_id}",)),
+             child_routes=("/patrimoine/comptes/{account_id}", "/patrimoine/bilan")),
     NavEntry("mouvements", "Mouvements", "/mouvements", "patrimoine", 20, "nav_mouvements"),
     NavEntry("risque", "Risque", "/risque", "patrimoine", 30, "nav_risque"),
     # CONNAISSANCES -- apprendre : parcours du debutant a l'avance, cours detailles, dictionnaire du quant.

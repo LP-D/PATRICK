@@ -1,0 +1,47 @@
+{% extends "base_v2.html" %}
+{% from "_components.html" import metric, data_table, empty_state %}
+{% block title %}PATRICK — {{ t('yr_title') }}{% endblock %}
+{# RP23 : bilan d'une année par enveloppe, à imprimer (`wealth/year_report.py`). Comptes réels seulement. #}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ t('yr_title') }}{% if r %} {{ r.year }}{% endif %}</h1>
+    <p class="page-subtitle">{{ t('yr_partial', d=r.day) if r and r.partial else t('yr_subtitle') }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn-secondary" href="/patrimoine">{{ t('wealth_title') }}</a>
+    {% if r %}<button type="button" class="btn" onclick="window.print()">{{ t('yr_print') }}</button>{% endif %}
+  </div>
+</div>
+{% if not r %}{{ empty_state(t('yr_none')) }}{% else %}
+<nav class="page-tabs" aria-label="{{ t('yr_years') }}">{% for y in r.years %}<a href="/patrimoine/bilan?year={{ y }}"{% if y == r.year %} aria-current="page"{% endif %}>{{ y }}</a> {% endfor %}</nav>
+<div class="metric-grid">
+  {{ metric(t('yr_end'), r.total.end | eur, t('yr_end_rel', v=(r.total.start | eur))) }}
+  {{ metric(t('yr_net'), (r.total.deposits - r.total.withdrawals) | eur, t('yr_net_rel', d=(r.total.deposits | eur), w=(r.total.withdrawals | eur))) }}
+  {{ metric(t('yr_gain'), r.total.gain | eur, t('yr_gain_rel')) }}
+  {{ metric(t('yr_fees'), r.total.fees | eur, t('yr_fees_rel')) }}
+</div>
+<section class="card">
+  <h2>{{ t('yr_by_kind') }}</h2>
+  {% set rows = [] %}
+  {% for k in r.lines %}
+  {% set name %}<span title="{{ k.accounts | join(', ') }}">{{ t('acct_kind_' ~ k.kind) }}</span>{% endset %}
+  {% set gain %}<span class="{{ 'pos' if k.gain >= 0 else 'neg' }}">{{ k.gain | eur }}</span>{% endset %}
+  {% set _ = rows.append([name, k.start | eur, k.deposits | eur, k.withdrawals | eur, gain, k.end | eur]) %}
+  {% endfor %}
+  {% set _ = rows.append([t('yr_total'), r.total.start | eur, r.total.deposits | eur, r.total.withdrawals | eur, r.total.gain | eur, r.total.end | eur]) %}
+  {{ data_table([t('pat_f_kind'), t('yr_start'), t('yr_deposits'), t('yr_withdrawals'), t('yr_gain'), t('yr_end')], rows, num_cols=[1, 2, 3, 4, 5], footer=t('yr_gain_foot'), title=t('yr_by_kind')) }}
+</section>
+<section class="card">
+  <h2>{{ t('yr_detail') }}</h2>
+  {% set rows = [] %}
+  {% for k in r.lines %}
+  {% set tax = (k.tax.amount | eur) if k.tax.amount is not none else t('yr_tax_' ~ k.tax.why) %}
+  {% set _ = rows.append([t('acct_kind_' ~ k.kind), k.income | eur, k.realized | eur, k.fees | eur, tax]) %}
+  {% endfor %}
+  {% set _ = rows.append([t('yr_total'), r.total.income | eur, r.total.realized | eur, r.total.fees | eur, '']) %}
+  {{ data_table([t('pat_f_kind'), t('pat_gain_income'), t('pat_gain_realized'), t('yr_fees'), t('yr_tax')], rows, num_cols=[1, 2, 3, 4], title=t('yr_detail')) }}
+  <p class="hint" data-keep>{{ t('yr_tax_note', p=(r.rate | pct(1))) }}</p>
+</section>
+{% endif %}
+{% endblock %}

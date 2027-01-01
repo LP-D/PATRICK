@@ -3,6 +3,7 @@
    Données : /api/risque/sources, /api/risque/report, /api/risque/structure, /api/risque/backtest, /api/risque/rebalance. */
 (function () {
     "use strict";
+    if (typeof module === "object" && module.exports) { module.exports = { nearest: nearest, rough: rough, cascade: cascade }; return; }      // fonctions pures, testées par tests/js/risque.test.js
     var PK = window.PK, root = document.getElementById("rk-root");
     if (!PK || !root) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
@@ -276,8 +277,7 @@
         if (legs.length > 11) steps.push({ label: T("rk_wf_others", { n: legs.length - 11 }), v: sum(legs.slice(11)) });
         var rest = w.return_total - sum(legs);
         if (w.missing.length && Math.abs(rest) > 1e-9) steps.push({ label: T("rk_wf_rest"), v: rest, muted: true });
-        var at = 0, lo = 0, hi = 0;
-        steps.forEach(function (s) { s.from = at; at += s.v; lo = Math.min(lo, at); hi = Math.max(hi, at); });
+        var ends = cascade(steps), lo = ends.lo, hi = ends.hi;
         steps.push({ label: T("rk_wf_total"), from: 0, v: w.return_total, total: true });
         var span = (hi - lo) || 1, box = h("div", { class: "ra-block" }, [h("h3", { text: T("rk_wf_title") }),
             h("div", { class: "ra-controls" }, [PK.select(list.map(function (x) { return { value: x.key, label: T("rk_w_" + x.key) }; }), key, function (v) { box.replaceWith(waterfall(list, v)); }, T("rk_c_window"))]),
@@ -288,6 +288,12 @@
                     h("span", { class: "ra-hbar-val pk-mono", text: spct(s.v, 1) })]);
             })), PK.note(T(w.missing.length ? "rk_wf_note_rest" : "rk_wf_note"))]);
         return box;
+    }
+    // Départ de chaque barre (`from`) et étendue de la cascade, zéro compris.
+    function cascade(steps) {
+        var at = 0, lo = 0, hi = 0;
+        steps.forEach(function (s) { s.from = at; at += s.v; lo = Math.min(lo, at); hi = Math.max(hi, at); });
+        return { lo: lo, hi: hi };
     }
     function renderShocks(r) {
         box("rk-shocks").appendChild(table(T("rk_s_shocks"), [T("rk_c_shock"), T("rk_c_loss"), T("rk_c_amount")], r.shocks.map(function (s) { return [spct(s.shock, 0), { cell: spct(s.loss_total, 1), cls: "neg" }, eur(s.loss_total * r.total)]; }), { num: [0, 1, 2] }));

@@ -252,3 +252,11 @@ def test_online_breaks_follow_the_chosen_transform_and_bound_their_parameters(cl
     assert len(r["recent"]) == len(r["dates"]) == r["n_obs"] and r["recent"][0] is None
     assert client.get("/api/econometrics/online_breaks", params={"symbol": "^GSPC", "mean_run": 5}).status_code == 400
     assert 'id="eco-ob-out"' in client.get("/econometrie").text
+
+
+def test_the_forecast_combination_sits_beside_the_har(client, monkeypatch):
+    lv = _levels(1700)
+    monkeypatch.setattr(E, "loader", lambda symbol, source: lv)
+    monkeypatch.setattr(ER, "ohlc_loader", lambda symbol: _ohlc(lv))
+    res = _get(client, "vol_mix").json()["result"]
+    assert 0 < res["sigma"]["har"] < 0.1 and 0 < res["sigma"]["combined"] < 0.1 and 0 <= res["p"] <= 1

@@ -58,6 +58,35 @@ def combine_forecasts(proxy: pd.Series, forecasts: pd.DataFrame, *, min_history:
             "weights": pd.DataFrame.from_dict(rows, orient="index", columns=forecasts.columns)}
 
 
+def beside_har(ohlc: pd.DataFrame, *, night: bool, min_train: int = 1000, refit_every: int = 250) -> dict:
+    """RP24 : la combinaison de HAR, LHAR, GARCH et (`night`) nuit et séance, à côté du HAR seul : prévision de la prochaine séance et QLIKE hors
+    échantillon sur les mêmes dates. Mêmes réglages que la mesure du 26/12 (`scripts/quant5_mesures.py`). Affichage seulement.
+
+    Une séance fictive, copie de la dernière, est ajoutée au bout : chaque prévision n'utilise que les dates d'avant la sienne, donc rien d'elle."""
+    from patrick.econometrics import forecast_eval, har_extended, realized_measures
+    from patrick.validation.diebold_mariano import diebold_mariano
+
+    m = realized_measures.daily_measures(ohlc)
+    m = pd.concat([m, m.iloc[[-1]].set_axis([m.index[-1] + pd.offsets.BDay(1)])])
+    f = {v: har_extended.har_variant_forecasts(m, v, min_train, refit_every) for v in har_extended.VARIANTS}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        garch = forecast_eval.variance_forecasts(m["ret"], "garch", "normal", min_train=min_train, refit_every=refit_every)["var"]
+    f["garch"] = realized_measures.rescale_to_target(garch, m["ret"] ** 2, m["total"], refit_every)
+    if night:
+        try:
+            f["night"] = har_extended.night_har_forecasts(m, min_train, refit_every)
+        except ValueError:
+            pass                                 # pas d'écart d'ouverture exploitable : trois prévisions au lieu de quatre
+    got = combine_forecasts(m["total"], pd.DataFrame(f))
+    both = {"har": f["har"].reindex(got["combined"].index), "combined": got["combined"]}
+    loss = qlike_table(m["total"], both).iloc[:-1]                                     # sans la séance fictive
+    dm = diebold_mariano(loss["combined"].to_numpy(), loss["har"].to_numpy(), h=10)
+    means = {k: float(v) for k, v in loss.mean().items()}
+    return {"as_of": m.index[-2].strftime("%Y-%m-%d"), "n_obs": len(loss), "qlike": means, "gain": 1 - means["combined"] / means["har"], "p": float(dm["p_value"]),
+            "sigma": {k: float(np.sqrt(v.iloc[-1])) for k, v in both.items()}, "weights": {k: float(v) for k, v in got["weights"].iloc[-1].items()}}
+
+
 def class_losses(losses: dict[str, pd.DataFrame], classes: dict[str, str]) -> dict[str, pd.DataFrame]:
     """Perte moyenne par date et par classe. `losses[actif]` : une colonne par modèle. Une date entre dès qu'un actif de la classe y est coté."""
     out = {}

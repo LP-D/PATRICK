@@ -143,3 +143,11 @@ console.log("placements.test.js : euros d'aujourd'hui OK");
 assert.notEqual(P.toolOwner("ds", { generated_at: "2026-01-01" }), P.toolOwner("ds", { generated_at: "2026-01-02" }));      // relance : réglages neufs
 assert.equal(P.rentMax({ capital: 25000 }), 300);
 assert.equal(P.rentMax({ capital: 500000 }), 5000);                                                                             // suit le capital saisi
+
+// ---- enveloppes : une hausse non saisie n'est jamais remplacée par un chiffre ; un revenu vide vaut zéro
+{
+    const body = P.locationBody({ total: 5, years: 3, rooms: { pea: 1 }, assets: { a: { growth: 0, income: "", pea: true }, b: { growth: "", income: 2, pea: false } } });
+    assert.deepEqual(body, { total: 5, years: 3, rooms: { pea: 1 }, assets: { a: { growth: 0, income: 0, pea: true } } });
+    assert.equal(P.countRateLines("2023 2,6\r\n\r\n2024\t2.7 %\n2025 : -0,5\n2026"), 3);
+    console.log("placements.test.js : enveloppes OK");
+}

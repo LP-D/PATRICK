@@ -330,7 +330,13 @@
     function toolOwner(id, result) { return id + "|" + ((result && result.generated_at) || ""); }
     // Curseur de la rente : jusqu'à 1 % du capital par mois, arrondi à la centaine.
     function rentMax(values) { return Math.max(100, Math.ceil(values.capital / 10000) * 100); }
-    var api = { toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
+    // RP16 : les rendements viennent de la personne, jamais de l'historique. Une hausse non saisie n'est pas envoyée : le serveur la réclame.
+    function locationBody(v) {
+        var assets = {};
+        Object.keys(v.assets).forEach(function (k) { var a = v.assets[k]; if (a.growth !== "") assets[k] = { growth: a.growth, income: a.income === "" ? 0 : a.income, pea: a.pea }; });
+        return { total: v.total, years: v.years, rooms: v.rooms, assets: assets };
+    }
+    var api = { locationBody: locationBody, toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
                 maxVolOf: maxVolOf, scatterSvg: scatterSvg, esc: esc, returnsFromGrowth: returnsFromGrowth,
                 quantile: quantile, moments: moments, normPdf: normPdf, normInv: normInv, histogram: histogram, monthlyTable: monthlyTable,
                 rolling: rolling, distSvg: distSvg, qqSvg: qqSvg, barsSvg: barsSvg };
@@ -1011,12 +1017,6 @@
             return h("div", {}, [simpleTable([t("pl_col_fund"), t("pl_cs_value"), t("pl_cs_before"), t("pl_cs_target"), t("pl_cs_part"), t("pl_cs_after")], o.rows.map(function (x) {
                 return [labelOf(r, x.key), eur(x.value), pct(x.before, 1), pct(x.target, 1), eur(x.part), pct(x.after, 1)];
             })), keep(t("pl_cs_gap", { a: pct(o.gap_before, 1), b: pct(o.gap_after, 1) }))]);
-        }
-        // RP16 : les rendements viennent de la personne, jamais de l'historique.
-        function locationBody(v) {
-            var assets = {};
-            Object.keys(v.assets).forEach(function (k) { var a = v.assets[k]; if (a.growth !== "") assets[k] = { growth: a.growth, income: a.income === "" ? 0 : a.income, pea: a.pea }; });
-            return { total: v.total, years: v.years, rooms: v.rooms, assets: assets };
         }
         function locationInputs(chosen) {
             return function (s, ask, status) {

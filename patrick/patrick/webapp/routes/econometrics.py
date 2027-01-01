@@ -45,7 +45,7 @@ S = lazy_module("patrick.exploration.studies")
 log = logging.getLogger(__name__)
 
 STUDIES = ("series", "unitroot", "dependence", "mean", "arfima", "variance", "variance_grid", "garch_m", "har", "regimes", "forecast",
-           "online_breaks")
+           "online_breaks", "vol_mix")
 TRANSFORMED = ("series", "unitroot", "dependence", "mean", "arfima", "online_breaks")      # études sur la série transformée ; les autres sur les rendements
 PERIODS_PER_YEAR = {"daily": 252, "weekly": 52, "monthly": 12, "quarterly": 4}
 PROXIES = ("none", "r2", "parkinson", "garman_klass")
@@ -286,6 +286,11 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
     if study == "har":
         proxy = proxy_variance(prep, p.choice("proxy", "parkinson" if prep.ohlc is not None else "r2", PROXIES[1:]))
         return V.fit_har(proxy, log=p.bool("log"))
+    if study == "vol_mix":
+        from patrick.econometrics.vol_combination import beside_har
+        if prep.ohlc is None:
+            raise ValueError("Cette comparaison demande des cours ouverture, haut, bas et clôture : choisis un titre coté.")
+        return beside_har(prep.ohlc, night=not (prep.symbol.endswith("=X") or prep.symbol.endswith("-USD")))      # devises et crypto : pas de nuit
     if study == "regimes":
         if p.choice("method", "ms", ("ms", "hmm")) == "hmm":
             return RG.hmm_reading(ret, candidates=tuple(range(2, p.int("max_states", 3, 2, 4) + 1)))
@@ -305,6 +310,8 @@ def run_study(study: str, prep: Prepared, p: Params, start: str | None, end: str
 
 
 def _wants_ohlc(study: str, q) -> bool:
+    if study == "vol_mix":
+        return True
     which = q.get("proxy") or ("parkinson" if study == "har" else "")
     return which in RANGE_PROXIES
 

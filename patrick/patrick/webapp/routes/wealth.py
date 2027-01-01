@@ -28,13 +28,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from jinja2 import pass_context
 
 from patrick.config import defaults as D
 from patrick.config import universe_extension as UX
+from patrick.core.clock import utc_today
 from patrick.tracking import db as trackdb
 from patrick.wealth import (
     behaviour,
@@ -211,6 +213,17 @@ def register(app: FastAPI, templates, context) -> None:
             "last_trades": entry.last_trades(detail["movements"]), "duplicate_ids": entry.duplicate_ids(detail["movements"]),
             "symbol_groups": symbol_groups(_held_symbols([*detail["movements"], *({"symbol": a["new_symbol"]} for a in detail["actions"])])), **context(request)})
 
+    @app.get("/patrimoine/bilan")
+    def patrimoine_year_page(request: Request, year: int | None = None):
+        """Bilan d'une année civile des comptes réels, à imprimer. Cours déjà sur le disque."""
+        from patrick.wealth import year_report
+        conn = trackdb.connect()
+        try:
+            real = [(a, ledger.list_movements(conn, a["account_id"])) for a in ledger.list_accounts(conn) if a["mode"] == "real"]
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "patrimoine_bilan.html", {"r": year_report.report(real, _page_prices(False), year), **context(request)})
+
     @app.get("/fragments/wealth-habits")
     def wealth_habits_fragment(request: Request, account: str | None = None):
         """Habitudes d'investissement d'un compte, ou de tous les comptes réels ensemble (`wealth/behaviour.py`). Cours déjà sur le disque."""
@@ -223,6 +236,27 @@ def register(app: FastAPI, templates, context) -> None:
         finally:
             conn.close()
         return templates.TemplateResponse(request, "_wealth_habits.html", {"habits": behaviour.habits(parts, _page_prices(False)), **context(request)})
+
+    @app.get("/fragments/wealth-bonds")
+    def wealth_bonds_fragment(request: Request, account: str | None = None, bond: str | None = None,
+                              bond_price: Annotated[float | None, Query(ge=1, le=250)] = None):
+        """Obligations d'un compte, ou de tous les comptes réels, face à la courbe de la BCE (`wealth/bond_sheet.py`)."""
+        from patrick.wealth import bond_sheet, ecb_curve, performance
+        conn = trackdb.connect()
+        try:
+            chosen = [ledger.get_account(conn, account)] if account else [a for a in ledger.list_accounts(conn) if a["mode"] == "real"]
+            if chosen == [None]:
+                raise HTTPException(status_code=404, detail="Compte introuvable")
+            prices = _page_prices(False)
+            rows = [r for a in chosen for r in performance.holdings_table(ledger.list_movements(conn, a["account_id"]), prices, account=a)["rows"]]
+        finally:
+            conn.close()
+        known = ecb_curve.latest()
+        typed = {bond: bond_price / 100} if bond and bond_price else None
+        return templates.TemplateResponse(request, "_wealth_bonds.html", {
+            "curve_day": known[0] if known else None, "curve_page": ecb_curve.PAGE, "chosen": bond, "typed_price": bond_price,
+            "s": bond_sheet.sheet(rows, known[1], utc_today(), typed) if known else None,
+            "page": f"/patrimoine/comptes/{account}" if account else "/patrimoine", **context(request)})
 
     @app.get("/mouvements")
     def movements_page(request: Request):
