@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
+from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab import indicators, limits, rules
 
 FREQS = ("daily", "weekly", "monthly", "quarterly", "annual", "never")
@@ -157,50 +159,48 @@ def select(elig: np.ndarray, scores: np.ndarray | None, decide: np.ndarray, top:
 def apply_risk(sel: np.ndarray, close: np.ndarray, risk: dict) -> tuple[np.ndarray, np.ndarray]:
     """Étage 3 : sorties de risque quotidiennes. Retourne `(directions finales, raison de sortie)` ; la raison est notée à la séance où la
     direction finale repasse à 0."""
-    T, K = sel.shape
     stop, tp, trail, max_days = (risk.get("stop_loss"), risk.get("take_profit"), risk.get("trailing"), risk.get("max_days"))
     any_risk = any(x not in (None, 0, "") for x in (stop, tp, trail, max_days))
-    final = sel.copy()
-    reason = np.zeros((T, K), dtype=np.int8)
-    pos = np.zeros(K, dtype=np.int8)
-    entry = np.full(K, np.nan)
-    extreme = np.full(K, np.nan)
-    days = np.zeros(K)
-    blocked = np.zeros(K, dtype=bool)
-    for t in range(T):
-        want = sel[t]
-        px = close[t]
-        blocked &= want != 0                                  # le signal a lâché : la position peut revenir
-        target = np.where(blocked, 0, want).astype(np.int8)
-        if any_risk:
-            open_ = pos != 0
-            same = open_ & (target == pos)
-            ret = np.where(same, (px / entry - 1) * pos, 0.0)
-            extreme = np.where(same, np.where(pos > 0, np.fmax(extreme, px), np.fmin(extreme, px)), extreme)
-            days = np.where(same, days + 1, days)
-            hit = np.zeros(K, dtype=np.int8)
-            if stop:
-                hit = np.where(same & (hit == 0) & (ret <= -float(stop)), R_STOP, hit)
-            if tp:
-                hit = np.where(same & (hit == 0) & (ret >= float(tp)), R_TP, hit)
-            if trail:
-                dd = np.where(pos > 0, px / extreme - 1, extreme / px - 1)
-                hit = np.where(same & (hit == 0) & (dd <= -float(trail)), R_TRAIL, hit)
-            if max_days:
-                hit = np.where(same & (hit == 0) & (days >= int(max_days)), R_DAYS, hit)
-            cut = hit > 0
-            if cut.any():
-                target = np.where(cut, 0, target).astype(np.int8)
-                blocked |= cut
-                reason[t] = np.where(cut, hit, reason[t])
-        new = (target != 0) & (target != pos)
-        entry = np.where(new, px, np.where(target == 0, np.nan, entry))
-        extreme = np.where(new, px, np.where(target == 0, np.nan, extreme))
-        days = np.where(new | (target == 0), 0, days)
-        closed = (pos != 0) & (target != pos) & (reason[t] == 0)
-        reason[t] = np.where(closed, R_SIGNAL, reason[t])
-        pos = target
-        final[t] = target
+    return _risk_exits(sel, np.asarray(close, dtype=np.float64), any_risk, float(stop or 0), float(tp or 0), float(trail or 0), int(max_days or 0))
+
+
+@compiled.loop
+def _risk_exits(sel: np.ndarray, close: np.ndarray, any_risk: bool, stop: float, tp: float, trail: float, max_days: int) -> tuple[np.ndarray, np.ndarray]:
+    """Boucle de `apply_risk`, instrument par instrument ; 0 éteint une règle."""
+    T, K = sel.shape
+    final, reason = np.zeros((T, K), dtype=np.int8), np.zeros((T, K), dtype=np.int8)
+    for k in range(K):
+        pos, days, blocked = 0, 0, False
+        entry, extreme = np.nan, np.nan
+        for t in range(T):
+            want, px = int(sel[t, k]), close[t, k]
+            blocked = blocked and want != 0                   # le signal a lâché : la position peut revenir
+            target = 0 if blocked else want
+            hit = R_NONE
+            if any_risk and pos != 0 and target == pos:
+                ret = (px / entry - 1) * pos
+                if np.isnan(extreme) or (pos > 0 and px > extreme) or (pos < 0 and px < extreme):
+                    extreme = px
+                days += 1
+                fall = px / extreme - 1 if pos > 0 else extreme / px - 1
+                if stop and ret <= -stop:
+                    hit = R_STOP
+                elif tp and ret >= tp:
+                    hit = R_TP
+                elif trail and fall <= -trail:
+                    hit = R_TRAIL
+                elif max_days and days >= max_days:
+                    hit = R_DAYS
+                if hit != R_NONE:
+                    target, blocked = 0, True
+            if target == 0:
+                entry, extreme, days = np.nan, np.nan, 0
+            elif target != pos:
+                entry, extreme, days = px, px, 0
+            if hit == R_NONE and pos != 0 and target != pos:
+                hit = R_SIGNAL
+            reason[t, k], final[t, k] = hit, target
+            pos = target
     return final, reason
 
 
@@ -337,7 +337,7 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
         if overlay and np.abs(w).sum() > 0 and s >= ov_n:
             window = R[s - ov_n + 1:s + 1]
             cov = np.cov(window, rowvar=False) if K > 1 else np.array([[np.var(window, ddof=1)]])
-            est = float(np.sqrt(max(w @ np.atleast_2d(cov) @ w, 0.0) * 252))
+            est = float(np.sqrt(max(w @ np.atleast_2d(cov) @ w, 0.0) * TD))
             if est > 1e-9:
                 lev = float(sizing.get("leverage", 1.0) or 1.0)
                 w = w * min(ov_target / est, lev / max(np.abs(w).sum(), 1e-12))
@@ -351,9 +351,9 @@ def run(m: indicators.Market, strat: Strategy, costs: Costs, start: pd.Timestamp
     open_trade: dict[int, dict] = {}
     pnl_asset = np.zeros(K)
     costs_total = 0.0
-    daily_cash = costs.cash_rate / 252
-    daily_fin = (costs.cash_rate + costs.financing_spread) / 252
-    daily_borrow = costs.borrow / 252
+    daily_cash = costs.cash_rate / TD
+    daily_fin = (costs.cash_rate + costs.financing_spread) / TD
+    daily_borrow = costs.borrow / TD
     prev_equity = float(capital)
     notes: list[str] = []
     if lag == 0:

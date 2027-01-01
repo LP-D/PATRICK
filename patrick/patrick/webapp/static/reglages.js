@@ -60,10 +60,11 @@
             $("share-task").textContent = o.share.task.registered
                 ? tr("app_task_on", {next: o.share.task.next_run || "—"}) : tr("app_task_off");
         }
-        ["sync_on_start", "sync_on_close", "auto_update", "app_window", "notify_night"].forEach(function (key) {
+        ["sync_on_start", "sync_on_close", "auto_update", "app_window", "notify_night", "notify_phone"].forEach(function (key) {
             $("pref-" + key).checked = !!o.prefs[key];
         });
         $("pref-port").value = o.prefs.port;
+        showPhone(o.prefs);
         var v = o.version;
         $("update-version").textContent = v.git
             ? tr("app_update_version", {commit: v.commit || "?", date: v.date || "?", branch: v.branch || "?"}) : "";
@@ -221,11 +222,25 @@
     });
 
     // ------------------------------------------------------------------ préférences (cases à cocher)
-    ["sync_on_start", "sync_on_close", "auto_update", "app_window", "notify_night"].forEach(function (key) {
+    function showPhone(prefs) {
+        $("phone-box").classList.toggle("hidden", !prefs.phone_topic);
+        $("phone-topic").textContent = prefs.phone_topic || "";
+    }
+    ["sync_on_start", "sync_on_close", "auto_update", "app_window", "notify_night", "notify_phone"].forEach(function (key) {
         $("pref-" + key).addEventListener("change", function () {
             var body = {};
             body[key] = this.checked;
-            api("POST", "/api/app/prefs", body).then(function (res) { res.ok ? flash(tr("app_saved")) : failed(res); });
+            api("POST", "/api/app/prefs", body).then(function (res) {
+                if (!res.ok) { return failed(res); }
+                flash(tr("app_saved"));
+                showPhone(res.data);
+            });
+        });
+    });
+    $("phone-test").addEventListener("click", function () {
+        api("POST", "/api/app/notify-test", {}).then(function (res) {
+            var sent = res.ok && res.data.sent;
+            flash(tr(sent ? "app_phone_sent" : "app_phone_failed"), sent ? undefined : "error");
         });
     });
 

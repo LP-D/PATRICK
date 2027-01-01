@@ -19,6 +19,7 @@
    poids à la tâche principale (configurer et lancer) et à un widget de
    variations relié à rien. Ici la colonne de configuration mène, la colonne
    de droite suit — état de la station puis aide au choix de la cible. #}
+{% filter squeeze %}
 <div class="station-grid">
 
 <section class="dash-panel dash-settings" aria-labelledby="settings-title">
@@ -82,7 +83,7 @@
                         {% for sym, sym_label in items %}
                         {# le badge « données insuffisantes » est collé au libellé par app.py ; seul ce suffixe est repris, le nom vient du registre #}
                         {% set badge = (' [' ~ sym_label.split(' [', 1)[1]) if (sym_label.endswith(']') and ' [' in sym_label) else '' %}
-                        <option value="{{ sym }}" title="{{ sym }}" data-first="{{ depth_first.get(sym, '') }}" {% if view.target_symbol == sym %}selected{% endif %}>{{ sym | iname }}{{ badge }}</option>
+                        <option value="{{ sym }}" title="{{ sym }}" data-first="{{ depth_first.get(sym, '') }}" {% if view.target_symbol == sym %}selected{% endif %}{% if sym in class_min_years %} data-min-years="{{ class_min_years[sym] }}"{% endif %}>{{ sym | iname }}{{ badge }}</option>
                         {% endfor %}
                     </optgroup>
                     {% endfor %}
@@ -200,8 +201,8 @@
                 {{ t('field_data_quality_enabled') }}{{ info('data_quality_enabled') }}
             </label>
             <label>{{ t('field_min_history_years') }}
-                <input type="number" name="min_history_years" min="{{ min_history_bounds.min_allowed }}" max="{{ min_history_bounds.max_allowed }}" step="1" value="{{ view.min_history_years }}">
-                <p class="hint">{{ t('min_history_hint', n=min_history_default) }}</p>
+                <input type="number" name="min_history_years" min="{{ min_history_bounds.min_allowed }}" max="{{ min_history_bounds.max_allowed }}" step="1" value="{{ view.min_history_years }}" data-default-years="{{ min_history_default }}">
+                <p class="hint">{{ t('min_history_hint', n=min_history_default, crypto=min_history_by_class.crypto) }}</p>
             </label>
             <div class="subgrid">
                 <label>{{ t('field_max_frozen_run') }}
@@ -642,15 +643,12 @@
 {# File d'attente : la même carte sur /ml, /dl et /rl (une seule machine), juste sous « Avancement » sur les trois. #}
 {% include "_machine_card.html" %}
 
-{# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : s'ils ne sont pas en mémoire, la liste arrive
-   après la page. `app.js` la recharge à la fin de chaque run. #}
+{# Les chiffres par sens se lisent sur les prédictions en base (jusqu'à 4 s disque froid) : la liste arrive toujours après la page. `app.js` la recharge à la fin de chaque run. #}
 <section class="dash-panel dash-results" aria-labelledby="results-title">
     <h2 id="results-title" class="dash-panel-title">{{ t('section_results') }}</h2>
     <div class="dash-panel-body">
     <div id="recent-results" class="recent-results">
-        {% if not launches %}<p class="hint" data-keep>{{ t('no_run_yet') }}</p>
-        {% elif launches_ready %}{% include "_recent_results.html" %}
-        {% else %}{{ lazy_block('/fragments/recent-results', 10, t('sb_loading'), t('lazy_retry')) }}{% endif %}
+        {{ lazy_block('/fragments/recent-results', 10, t('sb_loading'), t('lazy_retry')) }}
     </div>
     <p class="recent-results-foot"><a href="/runs">{{ t('lg_full_history') }} →</a></p>
     </div>
@@ -716,4 +714,5 @@
 })();
 </script>
 
+{% endfilter %}
 {% endblock %}

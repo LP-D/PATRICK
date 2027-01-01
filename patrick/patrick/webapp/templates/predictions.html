@@ -47,6 +47,7 @@
     {{ status_badge('▼ ' ~ t('cb_c1'), 'error') }} {{ status_badge('▼▼ ' ~ t('cb_c0'), 'error') }}
     {{ q(t('pred_help_dir') ~ ' ' ~ legend_rules) }}
     {% endif %}
+    <span class="hint">{{ t('pb_pup_legend_alpha' if kind == 'alpha' else 'pb_pup_legend') }}</span>
 </p>
 
 {% if view == 'horizon' %}

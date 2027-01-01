@@ -61,7 +61,7 @@ def test_temporary_exceptions_still_exist():
             assert any(p.name == pattern for p in _ALL), pattern
 
 
-@pytest.mark.parametrize("script", ["feature_drift.js", "market_state.js", "wealth.js", "risque.js", "strategies.js"])
+@pytest.mark.parametrize("script", ["feature_drift.js", "market_state.js", "wealth.js", "risque.js", "strategies.js", "strategies_results.js"])
 def test_tables_built_by_scripts_follow_the_same_rule(script):
     source = (_TEMPLATES.parent / "static" / script).read_text(encoding="utf-8")
     assert "scope" in source and "aria-label" in source

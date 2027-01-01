@@ -23,7 +23,7 @@ from patrick.models.xgb_labels import AnyLabelXGBClassifier as XGBClassifier
 SELECTION_N_JOBS = 2
 
 # Bumped whenever the ranking rule changes: part of the selection cache key
-# (`pipeline/engine.py::_selector_config_hash`), so selections computed under
+# (`pipeline/fold_selection.py::_selector_config_hash`), so selections computed under
 # the previous, CPU-dependent rule are never served again.
 RANKING_VERSION = "stable-index-tiebreak-v1"
 

@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
+
 VERTICAL_LABELS = ("sign", "zero")
 
 
@@ -23,6 +25,29 @@ def daily_volatility(close: pd.Series, span: int = 20) -> pd.Series:
     """Écart-type pondéré exponentiellement des rendements journaliers, connu à la clôture de t0 (inclusive)."""
     ret = close.pct_change().replace([np.inf, -np.inf], np.nan)
     return ret.ewm(span=span, min_periods=max(5, span // 2)).std()
+
+
+_BARRIERS = {1: "upper", -1: "lower", 0: "vertical"}
+
+
+@compiled.loop
+def _first_touch(px: np.ndarray, sigma: np.ndarray, horizon: int, pt: float, sl: float, min_vol: float) -> tuple[np.ndarray, np.ndarray]:
+    """Séance de sortie de chaque entrée (0 = la première, -1 = pas d'étiquette) et barrière touchée (1 haute, -1 basse, 0 verticale)."""
+    exits, sides = np.full(len(px), -1), np.zeros(len(px), dtype=np.int64)
+    for i in range(len(px) - horizon):
+        s = sigma[i]
+        if not np.isfinite(s) or s < min_vol:
+            continue
+        exits[i] = horizon - 1
+        for k in range(horizon):
+            ret = px[i + 1 + k] / px[i] - 1.0
+            if pt > 0 and ret >= pt * s:                                      # au plus une barrière par séance : seule la clôture est connue
+                exits[i], sides[i] = k, 1
+                break
+            if sl > 0 and ret <= -sl * s:
+                exits[i], sides[i] = k, -1
+                break
+    return exits, sides
 
 
 def triple_barrier_labels(close: pd.Series, horizon: int, vol: pd.Series | None = None, pt: float = 1.0, sl: float = 1.0,
@@ -45,24 +70,13 @@ def triple_barrier_labels(close: pd.Series, horizon: int, vol: pd.Series | None 
     px = close.to_numpy(dtype=float)
     sigma = vol.to_numpy(dtype=float)
     idx = close.index
-    n = len(px)
-    rows = []
-    for i in range(n - horizon):
-        s = sigma[i]
-        if not np.isfinite(s) or s < min_vol:
-            continue
-        path = px[i + 1:i + horizon + 1] / px[i] - 1.0                     # rendement cumulé à chaque séance de la fenêtre
-        up = np.where(path >= pt * s)[0] if pt > 0 else np.array([], dtype=int)
-        dn = np.where(path <= -sl * s)[0] if sl > 0 else np.array([], dtype=int)
-        hit_up = int(up[0]) if len(up) else horizon
-        hit_dn = int(dn[0]) if len(dn) else horizon
-        if hit_up >= horizon and hit_dn >= horizon:
-            k, barrier = horizon - 1, "vertical"
-            label = int(np.sign(path[k])) if vertical_label == "sign" else 0
-        elif hit_up <= hit_dn:                                                # en cas de touche le même jour, la haute prime : jamais testé séparément faute de données intrajournalières
-            k, barrier, label = hit_up, "upper", 1
-        else:
-            k, barrier, label = hit_dn, "lower", -1
-        rows.append((idx[i], label, float(path[k]), idx[i + 1 + k], barrier, float(s), k + 1))
-    out = pd.DataFrame(rows, columns=["t0", "label", "ret", "t1", "barrier", "vol", "bars"]).set_index("t0")
+    exits, sides = _first_touch(px, sigma, horizon, float(pt), float(sl), float(min_vol))
+    entry = np.flatnonzero(exits >= 0)
+    if not len(entry):
+        return pd.DataFrame([], columns=["t0", "label", "ret", "t1", "barrier", "vol", "bars"]).set_index("t0")
+    exit_ = entry + 1 + exits[entry]
+    ret, side = px[exit_] / px[entry] - 1.0, sides[entry]
+    label = np.where(side == 0, np.sign(ret).astype(np.int64), side) if vertical_label == "sign" else side
+    out = pd.DataFrame({"label": label, "ret": ret, "t1": idx[exit_], "barrier": [_BARRIERS[s] for s in side.tolist()], "vol": sigma[entry],
+                        "bars": exits[entry] + 1}, index=idx[entry].rename("t0"))
     return out

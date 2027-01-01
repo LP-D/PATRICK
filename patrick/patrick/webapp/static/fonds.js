@@ -331,6 +331,20 @@
             if (!r || e.target.closest("[data-act]")) return;
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.getAttribute("data-strategy-id")); }
         });
+        /* Familles ouvertes : gardées pendant la visite, car le tableau est remplacé à chaque actualisation. */
+        var FAMILIES = "patrick-fund-families";
+        var opened = function () { try { return JSON.parse(sessionStorage.getItem(FAMILIES)) || []; } catch (e) { return []; } };
+        overview.addEventListener("toggle", function (e) {
+            var key = e.target.getAttribute && e.target.getAttribute("data-family");
+            if (!key) return;
+            var list = opened().filter(function (k) { return k !== key; });
+            if (e.target.open) list.push(key);
+            try { sessionStorage.setItem(FAMILIES, JSON.stringify(list)); } catch (err) { /* stockage refusé : rien à retenir */ }
+        }, true);
+        overview.addEventListener("patrick:content", function () {
+            var list = opened();
+            overview.querySelectorAll("[data-family]").forEach(function (d) { if (list.indexOf(d.getAttribute("data-family")) !== -1) d.open = true; });
+        });
         /* Le tableau vient d'arriver : la ligne ouverte est marquée ; une stratégie demandée par l'adresse mais absente ferme le panneau. */
         overview.addEventListener("patrick:content", function () {
             if (current && !rows().some(function (r) { return r.getAttribute("data-strategy-id") === current; })) close();
@@ -545,9 +559,7 @@
         });
         return out;
     }
-    function fill(template, values) {
-        return window.PatrickPlural(template, values).replace(/\{(\w+)\}/g, function (m, key) { return values[key] === undefined ? m : values[key]; });
-    }
+    function fill(text, values) { return window.PatrickKit.fill(text, values); }
     async function autoAct(btn, act) {
         var box = btn.closest(".fund-auto");
         var base = "/api/fund/strategies/" + encodeURIComponent(box.getAttribute("data-strategy-id")) + "/autopilot";

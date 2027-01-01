@@ -19,6 +19,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.lazy import lazy_module
 from patrick.econometrics.sample_size import MINIMUM, require
 
@@ -33,13 +34,16 @@ PRIOR_STRENGTH = 1.0            # poids de la moyenne a priori, en nombre d'obse
 PRIOR_SHAPE = 2.0
 
 
+@compiled.loop
 def _clip_on_past(y: np.ndarray, start: int) -> np.ndarray:
     """Borne chaque valeur à ±`CLIP` écarts-types robustes des `start` précédentes (médiane et écart absolu médian, passé seulement)."""
     out = y.copy()
     for t in range(start, len(y)):
-        past = y[max(0, t - 250):t]
-        mid = np.median(past)
-        spread = 1.4826 * np.median(np.abs(past - mid))
+        past = np.sort(y[max(0, t - 250):t])
+        m = len(past)
+        mid = (past[(m - 1) // 2] + past[m // 2]) / 2
+        gaps = np.sort(np.abs(past - mid))
+        spread = 1.4826 * ((gaps[(m - 1) // 2] + gaps[m // 2]) / 2)
         if spread > 0:
             out[t] = min(max(y[t], mid - CLIP * spread), mid + CLIP * spread)
     return out
@@ -48,33 +52,59 @@ def _clip_on_past(y: np.ndarray, start: int) -> np.ndarray:
 def run_length_filter(y: np.ndarray, mean_run: float, mu0: float, var0: float, max_run: int = MAX_RUN) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """À chaque date : P(durée <= RECENT), durée la plus probable, et durée la plus probable parmi les seules durées courtes (elle date la rupture
     au moment de l'annonce, quand l'ancien régime reste la durée la plus probable prise isolément). Récursion en O(n x max_run)."""
+    alpha = PRIOR_SHAPE + 0.5 * np.arange(len(y) + 1)          # la forme ne dépend que du nombre de valeurs vues : gammaln calculé une fois
+    log_norm = special.gammaln(alpha + 0.5) - special.gammaln(alpha)
+    return _run_length_loop(y, log_norm, -math.log(mean_run), math.log1p(-1.0 / mean_run), mu0, var0 * (PRIOR_SHAPE - 1.0), max_run, RECENT)
+
+
+@compiled.loop
+def _run_length_loop(y: np.ndarray, log_norm: np.ndarray, log_h: float, log_1mh: float, mu0: float, beta0: float,
+                     max_run: int, last: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = len(y)
-    log_h, log_1mh = -math.log(mean_run), math.log1p(-1.0 / mean_run)
-    log_p = np.array([0.0])
-    mu, kappa = np.array([mu0]), np.array([PRIOR_STRENGTH])
-    alpha, beta = np.array([PRIOR_SHAPE]), np.array([var0 * (PRIOR_SHAPE - 1.0)])
-    recent, mode, short = np.empty(n), np.empty(n, dtype=int), np.empty(n, dtype=int)
+    log_p, mu, beta, seen = np.zeros(max_run + 1), np.zeros(max_run + 1), np.zeros(max_run + 1), np.zeros(max_run + 1, dtype=np.int64)
+    mu[0], beta[0] = mu0, beta0                                # `seen` : valeurs vues par chaque durée (kappa et alpha en découlent)
+    size = 1
+    recent, mode, short = np.empty(n), np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
     for t in range(n):
-        scale2 = beta * (kappa + 1) / (alpha * kappa)
-        z2 = (y[t] - mu) ** 2 / scale2
-        pred = (special.gammaln(alpha + 0.5) - special.gammaln(alpha) - 0.5 * np.log(2 * np.pi * alpha * scale2)
-                - (alpha + 0.5) * np.log1p(z2 / (2 * alpha)))
-        joint = log_p + pred
-        grown = joint + log_1mh
-        changed = special.logsumexp(joint) + log_h
-        log_p = np.r_[changed, grown]
-        new_mu = (kappa * mu + y[t]) / (kappa + 1)
-        new_beta = beta + kappa * (y[t] - mu) ** 2 / (2 * (kappa + 1))
-        mu, kappa = np.r_[mu0, new_mu], np.r_[PRIOR_STRENGTH, kappa + 1]
-        alpha, beta = np.r_[PRIOR_SHAPE, alpha + 0.5], np.r_[var0 * (PRIOR_SHAPE - 1.0), new_beta]
-        if len(log_p) > max_run:                               # la masse de la durée la plus longue rejoint celle d'avant
-            log_p[-2] = np.logaddexp(log_p[-2], log_p[-1])
-            keep = np.r_[0:max_run - 1, max_run]
-            log_p, mu, kappa, alpha, beta = log_p[:max_run], mu[keep], kappa[keep], alpha[keep], beta[keep]
-        log_p = log_p - special.logsumexp(log_p)
-        recent[t] = float(np.exp(special.logsumexp(log_p[:RECENT + 1])))
-        mode[t] = int(np.argmax(log_p))
-        short[t] = 1 + int(np.argmax(log_p[1:RECENT + 1]))     # 0 voudrait dire « à partir de demain »
+        top = -np.inf
+        for i in range(size):
+            kappa, alpha = PRIOR_STRENGTH + seen[i], PRIOR_SHAPE + 0.5 * seen[i]
+            scale2 = beta[i] * (kappa + 1) / (alpha * kappa)
+            gap = y[t] - mu[i]
+            log_p[i] += (log_norm[seen[i]] - 0.5 * math.log(2 * math.pi * alpha * scale2)
+                         - (alpha + 0.5) * math.log1p(gap * gap / scale2 / (2 * alpha)))
+            top = max(top, log_p[i])
+            beta[i] += kappa * gap * gap / (2 * (kappa + 1))
+            mu[i] = (kappa * mu[i] + y[t]) / (kappa + 1)
+        total = 0.0
+        for i in range(size):
+            total += math.exp(log_p[i] - top)
+        for i in range(size, 0, -1):                           # toutes les durées s'allongent d'une date
+            log_p[i], mu[i], beta[i], seen[i] = log_p[i - 1] + log_1mh, mu[i - 1], beta[i - 1], seen[i - 1] + 1
+        log_p[0], mu[0], beta[0], seen[0] = top + math.log(total) + log_h, mu0, beta0, 0
+        size += 1
+        if size > max_run:                                     # la masse de la durée la plus longue rejoint celle d'avant
+            size = max_run
+            high, low = max(log_p[size - 1], log_p[size]), min(log_p[size - 1], log_p[size])
+            log_p[size - 1] = high + math.log1p(math.exp(low - high))
+            mu[size - 1], beta[size - 1], seen[size - 1] = mu[size], beta[size], seen[size]
+        top = -np.inf
+        for i in range(size):
+            top = max(top, log_p[i])
+        total = 0.0
+        for i in range(size):
+            total += math.exp(log_p[i] - top)
+        norm = top + math.log(total)
+        mass, best, best_short = 0.0, 0, 1
+        for i in range(size):
+            log_p[i] -= norm
+            if i <= last:
+                mass += math.exp(log_p[i])
+                if i > 1 and log_p[i] > log_p[best_short]:
+                    best_short = i
+            if log_p[i] > log_p[best]:
+                best = i
+        recent[t], mode[t], short[t] = mass, best, best_short  # 0 voudrait dire « à partir de demain »
     return recent, mode, short
 
 

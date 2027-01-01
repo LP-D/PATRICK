@@ -1,6 +1,6 @@
 # ADR 0060 — Mesurer un signal sans le biais des fenêtres courtes
 
-Date : 2026-12-25. Statut : acceptée. Remplace le test du point 4 de l'ADR 0013. Code : `validation/pooled_signal.py`,
+Date : 2027-01-01 (mesures du 2026-12-25). Statut : acceptée. Remplace le test du point 4 de l'ADR 0013. Code : `validation/pooled_signal.py`,
 `validation/cross_section.py`, `tracking/pooled_signal.py`, `tracking/ranking.py`, `tracking/live_board.py`, `analysis/sec_tests.py`,
 migration 0078. Tests : `tests/validation/test_pooled_signal.py`, `test_cross_section.py`, `tests/webapp/test_live_board.py`.
 
@@ -10,6 +10,7 @@ migration 0078. Tests : `tests/validation/test_pooled_signal.py`, `test_cross_se
   prédictif sans l'être. Marches aléatoires de 310 séances, écart à la moyenne : AUC de 0,51 (h = 1, moyenne 20) à 0,66 (h = 30, moyenne 250).
 - Le test par décalage circulaire ne reproduit pas ce lien : 10 à 37 % de fausses alertes au seuil de 5 %.
 - Le regroupement de plusieurs runs classait en plus chaque score sur toute la période, avenir compris.
+- `docs/research/auc-sans-signal-2026-12-27.md` trouve le même biais par une autre voie (vrai pipeline sur des mondes sans signal) et désigne ce test.
 
 ## Décision
 
@@ -40,4 +41,4 @@ migration 0078. Tests : `tests/validation/test_pooled_signal.py`, `test_cross_se
 ## Non modifié
 
 Duels, choix des champions, `fund/signal_score.py` et ordres des fonds. Le filtre « AUC de direction au-dessus de 0,5 » des fonds réels lit encore l'AUC
-ordinaire du holdout, donc flattée.
+ordinaire du holdout, donc flattée : c'est l'option B du rapport « AUC sans signal », à décider par Léon.

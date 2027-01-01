@@ -97,6 +97,9 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 | Focus clavier | `:focus-visible` | anneau `--focus` de **3 px**, décalé de 2 px (−3 px à l'intérieur des lignes et onglets), partout |
 | Info-bulles | `.info-icon`, `.help-q`, `.tip[data-tip]`, `.help-pop`, `.glossary-popover` | couches flottantes : rayon `--radius-lg`, ombre `--shadow-lg`. Un seul « ? » par titre de page : les définitions du glossaire suivent l'aide dans la même bulle (`PatrickGlossary.definitions`) |
 | Pastilles de filtre | `.kind-tabs > .kind-tab` (+ `.kind-count`), `.vocab-chip`, `.kb-chip` | segments gris dans une pilule, l'actif en `--surface-3` |
+| Filtres d'une liste | `.history-bar`, `.history-filter-panel`, `.filter-chips` | une ligne (recherche, ordre, « Filtres ») ; le reste dans un panneau fermé, une puce à retirer par filtre actif ([pages épurées](pages-epurees.md)) |
+| Avancement d'un lot | `.batch-done > progress.batch-bar` + « fait / total » | gris, jamais vert : un avancement n'est pas un verdict |
+| Barre de P(hausse) | `.pred-pup > .pred-bar` | pleine et en % si calibrée ; `.is-raw` hachurée et « score » sinon ; la couleur reste sur le verdict |
 | Segments | `.segmented` / `.preview-range-buttons > .range-btn`, `.ra-seg` | même dessin que les filtres ; `.link-seg` pour une suite de liens (horizons, fenêtres) |
 | Onglets | `.exp-tabs [role=tab]`, `.run-tabs a` | soulignés (trait de 2 px à l'encre du texte), même dessin |
 | Index de sections | `.section-index > a[href="#…"]` | barre collée opaque, liens texte ; la section en cours passe à l'encre |
@@ -131,6 +134,12 @@ Variantes `*-soft` (fonds teintés de badges et bannières). **Alias hérités**
 | `NavCategory` | `key`, `label` (repli FR), `label_key` (i18n) | Section de la sidebar. Tuple `CATEGORIES`, ordre fixe = ordre d'affichage. |
 | `NavEntry` | `slug` (unique), `label` (repli FR), `url`, `category`, `order`, `label_key` (i18n, optionnel), `child_routes` | Un lien de nav. `child_routes` = pages paramétrées rattachées à l'entrée mais non listées (ex. `/runs/{run_id}/detail`, `/targets/{ticker}`). |
 | `NON_PAGE_PREFIXES` / `NON_PAGE_ROUTES` | — | Routes GET qui ne sont pas des pages (`/api/*`, `/static`, `/set-lang/*`, statut/résultats/téléchargements de run). |
+
+**Onglets entre pages sœurs (ADR 0052) :** quand plusieurs pages parlent d'un même sujet, une seule a une entrée de menu ; les autres sont listées dans
+`PAGE_TABS` et rendues en onglets au-dessus du titre (`.run-tabs.page-tabs`). Ne pas ajouter une entrée de menu pour une page de même sujet.
+
+**Zoom des graphiques (ADR 0052) :** tout graphique se zoome, avec les mêmes gestes et boutons (`chart_kit.js`, `svg_zoom.js`). Interdit de couper le zoom ;
+un nouveau SVG `role="img"` rendu par le serveur s'ajoute à `CHARTS` dans `svg_zoom.js`.
 
 **Taxonomie — 6 catégories fixes, dans cet ordre :**
 

@@ -14,7 +14,9 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
    forme (tout charger, données dans la page). #}
 {% set page_content %}{% block content %}{% endblock %}{% endset %}
 {% set has_ticker = request.url.path == '/' or (ns.cat and ns.cat.key in ('classes_actifs', 'modeles')) %}
-{% set scripts = page_scripts(page_content, lang | default('fr'), i18n_js | default(none), ticker=has_ticker) if page_scripts is defined else none %}
+{# La barre d'actualisation est dans la coque, pas dans le contenu : son script est ajouté ici pour que ses dépendances soient vues. #}
+{% set bar_script = ('<script src="/static/refresh_bar.js" defer>' | safe) if refresh_views else '' %}
+{% set scripts = page_scripts(page_content ~ bar_script, lang | default('fr'), i18n_js | default(none), ticker=has_ticker) if page_scripts is defined else none %}
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -44,22 +46,30 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
         })();
     </script>
     <link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/static/fonts/jetbrainsmono-latin.woff2" as="font" type="font/woff2" crossorigin>
+    {# Police à chasse fixe : demandée d'avance seulement si la page l'emploie dès l'ouverture (PE8) ; ailleurs, au premier texte qui s'en sert. #}
+    {% if not scripts or scripts.mono is not defined or scripts.mono %}<link rel="preload" href="/static/fonts/jetbrainsmono-latin.woff2" as="font" type="font/woff2" crossorigin>{% endif %}
+
     <link rel="stylesheet" href="{{ asset('patrick.css') }}">
     <link rel="stylesheet" href="{{ asset('patrick-pages.css') }}">
     {% if scripts %}
     {# Lancés dans l'ordre du document, page affichée (`defer`) : textes, noms d'instruments et moteur de graphiques avant les scripts de la page. #}
     {% for s in scripts.head %}<script src="{{ s.url if s.url else asset(s.static) }}"{% if s.defer %} defer{% endif %}></script>
     {% endfor %}
+    {% if scripts.kit is not defined %}<script src="{{ asset('page_kit.js') }}"></script><script src="{{ asset('watch.js') }}"></script>{% endif %}
     {% if scripts.extra_texts %}<script id="i18n-data" type="application/json">{{ scripts.extra_texts | tojson }}</script>{% endif %}
     {% else %}
     <script src="{{ asset('plural.js') }}"></script>
+    <script src="{{ asset('page_kit.js') }}"></script>
+    <script src="{{ asset('watch.js') }}"></script>
     <script src="{{ asset('chart_kit.js') }}"></script>
     <script src="{{ asset('names.js') }}"></script>
     <script id="i18n-data" type="application/json">{{ i18n_js | default({}) | tojson }}</script>
     <script id="instrument-names" type="application/json">{{ instrument_names(lang | default('fr')) | tojson }}</script>
     <script>window.I18N = JSON.parse(document.getElementById("i18n-data").textContent || "{}");</script>
     {% endif %}
+    {# Préchargement au survol (ADR 0052) : la page visée est demandée dès que le pointeur s'arrête sur son lien de navigation. Seules les pages du
+       registre et les fiches d'actif (lecture seule) ; jamais /set-lang ni un téléchargement. Ignoré par un navigateur qui ne connaît pas. #}
+    <script type="speculationrules">{"prefetch": [{"where": {"selector_matches": ".sidebar-nav a, .sidebar-utility a, .workspace-tabs a, .mega-panel a, .page-tabs a, main a[href^='/targets/']"}, "eagerness": "moderate"}]}</script>
 </head>
 <body>
     <a class="visually-hidden" href="#main">{{ t('skip_to_content') if t else 'Aller au contenu' }}</a>
@@ -258,6 +268,13 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
                 <script src="{{ asset('refresh_bar.js') }}" defer></script>
                 {% endif %}
                 {% block session_context %}{% endblock %}
+                {% set tabs = page_tabs(request.url.path) if page_tabs is defined else [] %}
+                {% if tabs %}
+                <nav class="run-tabs page-tabs" aria-label="{{ t('nav_page_tabs') }}">
+                    {% for tab in tabs %}<a href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{% if tab.active %}<span class="tab-ink" aria-hidden="true"></span>{% endif %}{{ t(tab.label_key) }}</a>
+                    {% endfor %}
+                </nav>
+                {% endif %}
                 {{ page_content }}
             </main>
         </div>
@@ -361,12 +378,15 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
             {% block kbd_extra %}{% endblock %}
         </div>
     </div>
+    {# Vitesse ressentie, gardée dans ce navigateur, jamais envoyée (PE10). `is defined` : serveur démarré avant la mise à jour. #}
+    {% if app_build is defined %}<script src="{{ asset('vitals.js') }}" data-version="{{ app_build() }}" defer></script>{% endif %}
     <script src="{{ asset('confirm.js') }}" defer></script>
     <script src="{{ asset('shell.js') }}" defer></script>
     <script src="{{ asset('motion.js') }}" defer></script>
     <script src="{{ asset('run_notify.js') }}" defer></script>
     <script src="{{ asset('rows.js') }}" defer></script>
     <script src="{{ asset('table_tools.js') }}" defer></script>
+    <script src="{{ asset('svg_zoom.js') }}" defer></script>
     <script src="{{ asset('lazy.js') }}" defer></script>
     {% if has_ticker %}<script src="{{ asset('ticker.js') }}" defer></script>{% endif %}
     {# Aperçu de cible (lancement), panneaux d'actifs, SHAP : seulement si la page porte leur repère (`page_assets.MARKERS`). #}

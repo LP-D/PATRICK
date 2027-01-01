@@ -315,7 +315,7 @@
             var rows = [];
             v.levels.forEach(function (l) {
                 l.rows.forEach(function (r) {
-                    rows.push([pct(l.level, 0), T("rk_mod_" + r.model), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
+                    rows.push([pct(l.level, 0), T("rk_mod_row", { m: T("rk_mod_" + r.model), n: int(r.window) }), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
                         r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—"]);
                 });
             });
@@ -350,6 +350,34 @@
                 "[" + num(f.effect_lo * 100, 1) + " ; " + num(f.effect_hi * 100, 1) + "]", num(f.beta, 2), PK.pval(f.p), PK.inst(top.symbol) + " " + spct(top.effect, 1)];
         }), { num: [1, 2, 3, 4, 5] }));
         host.appendChild(PK.note(T("rk_fac_hint")));
+        renderScenarios(host, d);
+        renderReverse(host, d.reverse);
+    }
+    function move(kind, v) { return kind === "diff" ? T(Math.abs(v) < 2 ? "rk_fac_points" : "rk_fac_points_n", { n: PK.signed(v, Number.isInteger(v) ? 0 : 1) }) : spct(v, 0); }
+    // Plusieurs facteurs à la fois, et le VIX, qui recoupe le choc sur les actions au lieu de s'y ajouter.
+    function renderScenarios(host, d) {
+        var kinds = {}, rows = d.scenarios.map(function (s) { return { name: T("rk_sc_" + s.key), what: s }; });
+        d.factors.forEach(function (f) { kinds[f.key] = f.kind; });
+        if (d.vix) rows.push({ name: T("rk_sc_vix"), what: d.vix });
+        if (!rows.length) return;
+        host.appendChild(h("h3", { text: T("rk_sc_title") }));
+        host.appendChild(table(T("rk_sc_title"), [T("rk_c_scenario"), T("rk_c_moves"), T("rk_c_effect"), T("rk_c_effect_ci")], rows.map(function (r) {
+            var s = r.what, sure = s.effect_lo * s.effect_hi > 0;
+            var moves = s.moves ? Object.keys(s.moves).map(function (k) { return T("rk_sf_" + k) + " " + move(kinds[k], s.moves[k]); }).join(", ") : "VIX " + move("diff", s.shock);
+            return [r.name, moves, { cell: spct(s.effect, 1), cls: sure ? (s.effect < 0 ? "neg" : "pos") : "hint" }, "[" + num(s.effect_lo * 100, 1) + " ; " + num(s.effect_hi * 100, 1) + "]"];
+        }), { num: [2, 3] }));
+        host.appendChild(PK.note(T("rk_sc_hint")));
+    }
+    // Le raisonnement inverse : la perte est fixée, le tableau dit quel mouvement la produirait le plus vraisemblablement.
+    function renderReverse(host, r) {
+        if (!r) return;
+        host.appendChild(h("h3", { text: T("rk_rev_title", { l: pct(r.loss, 0) }) }));
+        host.appendChild(PK.info(T(r.impossible ? "rk_rev_impossible" : "rk_rev_head", { l: pct(r.loss, 0), d: num(r.distance, 1) })));
+        if (r.impossible) return;
+        host.appendChild(table(T("rk_rev_title", { l: pct(r.loss, 0) }), [T("rk_c_symbol"), T("rk_c_shock"), T("rk_c_effect")], r.rows.slice(0, 8).map(function (x) {
+            return [PK.inst(x.symbol), spct(x.move, 1), spct(x.contribution, 1)];
+        }), { num: [1, 2] }));
+        host.appendChild(PK.note(T("rk_rev_hint")));
     }
 
     // IM10 : séances nécessaires pour vendre chaque ligne sans dépasser 10 % du volume moyen.

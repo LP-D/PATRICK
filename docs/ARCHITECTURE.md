@@ -98,7 +98,7 @@ Sous `patrick/patrick/`. Les docstrings de module donnent le détail ; ce tablea
 | Paquet | Rôle |
 |---|---|
 | `config/` | `schema.py` (`RunConfig`, pydantic ; les bornes du formulaire sont dans `webapp/forms.py`), `defaults.py` (valeurs par défaut : première source de vérité), `universe_extension.py` (toutes les cibles, par groupe), `instrument_names.py`, `training_profiles.py` |
-| `data/` | sources Yahoo et FRED, `store.py` (magasin Parquet par date d'ingestion, jamais réécrit), `quality.py` (portes de qualité), `alignment.py` (garde contre les fuites d'alignement), `ingest.py`, `session_calendar.py` |
+| `data/` | sources Yahoo et FRED, `store.py` (magasin Parquet par date d'ingestion, jamais réécrit), `quality.py` (portes de qualité), `alignment.py` (garde contre les fuites d'alignement), `ingest.py`, `session_calendar.py`, `option_chains.py` (archive quotidienne), `sources/sec_source.py` (comptes à leur date de dépôt), `sources/vix_futures.py` |
 | `features/` | une fonction par famille de variables ; `target.py` construit la cible en 4 classes ; `pool_cache.py` garde les pools calculés. Les modules `*_fast.py` donnent le même résultat que la version de référence, au bit près |
 | `selection/` | SHAP (défaut), RFE, LASSO, MDA, knockoffs ; `registry.py` choisit par nom |
 | `models/` | `registry.py` (algorithmes), `deep.py` (réseaux), `stacking.py`, `value.py` (valeur exacte), `calibration.py`, `samplers.py` |
@@ -113,7 +113,7 @@ Sous `patrick/patrick/`. Les docstrings de module donnent le détail ; ce tablea
 
 | Paquet | Rôle |
 |---|---|
-| `tracking/` | `db.py` (schéma, écritures, migrations `migrations/*.sql`), `history.py` et `run_queries.py` (lectures), `champions.py`, `jobs.py` (file), `live_rows.py` (signaux réels), `trial_history.py` (historique figé), `export.py`, `report.py`, `live_edge.py`, `black_litterman.py` |
+| `tracking/` | `db.py` (schéma, écritures, migrations `migrations/*.sql`), `history.py` et `run_queries.py` (lectures), `champions.py`, `jobs.py` (file), `live_rows.py` (signaux réels), `trial_history.py` (historique figé), `export.py`, `report.py`, `live_edge.py`, `black_litterman.py`, `journal.py` et `decisions.py` (prédictions et décisions figées par empreintes) |
 | `live/` | `predict.py` (prédire sans ré-entraîner), `refresh.py` (passe du jour), `explain.py` (SHAP du dernier signal), `morning.py` |
 | `system/` | `worker.py` (exécute la file), veille, priorités, plafond de mémoire, état de la nuit |
 | `analysis/` | sections de l'analyse d'un run, registre des modèles, garde-fous, dérive, risque, données |
@@ -124,9 +124,9 @@ Sous `patrick/patrick/`. Les docstrings de module donnent le détail ; ce tablea
 |---|---|
 | `simulate/` | simulation d'un essai à partir de ses prédictions enregistrées |
 | `fund/` | stratégies et ordres fictifs : `engine.py` (rejeu), `service.py`, `prices.py`, `fees.py`, `rules.py`, `autopilot.py`, `combo.py`, `real_funds.py`, `share.py` |
-| `strategylab/` | laboratoire de stratégies : indicateurs, règles, backtest, épreuves de robustesse ([ADR 0027](adr/0027-laboratoires-generaux-strategies-placements.md)) |
+| `strategylab/` | laboratoire de stratégies : indicateurs, règles, backtest, épreuves de robustesse ([ADR 0027](adr/0027-laboratoires-generaux-strategies-placements.md)), `trials.py` (essais des études passées) |
 | `placements/` | placements de long terme : enveloppes, fiscalité, optimisation, projection |
-| `wealth/` | comptes, mouvements, import CSV, risque |
+| `wealth/` | comptes, mouvements, import CSV, risque, `behaviour.py` (habitudes d'investissement) |
 | `exploration/`, `econometrics/` | études entre actifs ; économétrie d'une série (calculs purs) |
 | `earnings/` | événements de résultats : lecture d'une newsletter, étude d'événement, cartes `studies/` ([ADR 0016](adr/0016-evenements-de-resultats.md)) |
 | `text/` | nouvelles : collecte, lexique, entités, nouveauté, agrégation. Rien n'entre dans l'entraînement |
@@ -143,6 +143,7 @@ Sous `patrick/patrick/`. Les docstrings de module donnent le détail ; ce tablea
 | `desktop/` | application de bureau : lanceur, mise à jour, assistant, raccourcis ([application](ops/application-bureau.md)) |
 | `webapp/` | interface (§6) |
 | `cli.py` | commande `patrick` ([COMMANDES.md](COMMANDES.md)) |
+| `client.py`, `mcp_server.py` | lecture de l'API locale en Python, et par un assistant ([MCP](ops/serveur-mcp.md)) : aucun outil ne lit le patrimoine |
 
 ## 4. Le pipeline walk-forward en détail
 
@@ -189,6 +190,8 @@ FastAPI + Jinja2, système de design **v5 « Tuiles »** ([design/MASTER.md](des
 - Les graphiques passent tous par `static/chart_kit.js` (`PatrickPlot`, canvas HiDPI, zoom / déplacement / échelle recalculée /
   infobulle / légende ; `charts.js` en est l'enveloppe pour Exploration et RL). Ils lisent leurs couleurs dans les jetons CSS au moment
   du tracé et se redessinent sur l'événement `patrick:themechange`. Détail et contrat : `docs/design/MASTER.md`, section Graphiques.
+- Suivi d'un calcul : `static/watch.js` (`PatrickWatch.start` : arrêt onglet caché, trois essais puis message) ; échappement et formats communs :
+  `static/page_kit.js` (`PatrickKit`). `page_assets.py` les sert d'eux-mêmes aux pages dont un script les utilise ([détail](design/suivi-et-vitesse-ressentie.md)).
 - Traductions : `webapp/i18n/` (clés FR/EN), `i18n/server.py` (messages du domaine traduits à l'affichage, filtre `tx`), `ui_t()` pour les
   macros, `LangMiddleware` pour la langue de la requête.
 - Fil de localisation : barre du haut seulement (`crumb_trail` pour les pages enfants) ; pas de fil d'Ariane dans le corps des pages.
@@ -242,6 +245,10 @@ FastAPI + Jinja2, système de design **v5 « Tuiles »** ([design/MASTER.md](des
   fréquence, jamais de recopie) servi par
   `webapp/routes/exploration.py` (`/api/exploration/<étude>`) ; graphiques SVG
   communs dans `static/charts.js`.
+  `overview.py` : courbes comparées (base 100, niveau, baisse, volatilité) et nuage de points. `on_demand.py` : études longues, lancées au clic
+  et gardées sur disque, p-value corrigée du nombre de tests que la sélection permet. L'état de la page (sélection, période,
+  onglet, réglages) est dans son adresse ; l'historique et les favoris sont dans le navigateur (`static/exploration_state.js`, sans DOM,
+  testé sous Node). Un réglage d'affichage (`.exp-view`) redessine le résultat reçu, sans nouvelle requête.
 - **Une seule machine, une seule file** : `/ml`, `/dl` et `/rl` incluent la même carte « en cours et file d'attente »
   (`templates/_machine_card.html` + `static/machine.js`, alimentée par `/api/run-state` ; `_job_view` y ajoute `kind` ml/dl/rl et
   `target`). `app.js` (ML, DL) et `rl.js` s'y abonnent (`PatrickMachine.subscribe` / `onAction`) pour suivre le détail du run actif.

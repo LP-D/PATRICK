@@ -149,10 +149,10 @@ def refresh(conn: sqlite3.Connection, feeds=None, fetch=None, now=None, linker: 
 
     if yahoo_symbols:
         if yahoo_fetch is None:
-            from patrick.webapp import market_data
+            from patrick.data import symbol_history
 
             def yahoo_fetch(symbol):
-                return market_data.latest_news(symbol, limit=20)
+                return symbol_history.latest_news(symbol, limit=20)
         yahoo_hints: dict[str, list[str]] = {}
         for symbol in yahoo_symbols:
             try:

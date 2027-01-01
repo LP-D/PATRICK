@@ -63,6 +63,9 @@ def report_cmd() -> None:
         conn.close()
     files = cache_eviction.evict_feature_cache(root=paths.feature_cache_dir(), dry_run=True)
     typer.echo(f"cache de variables : {files['files']} fichiers, {_gb(files['bytes'])} (plafond {_gb(files['cap'])})")
+    from patrick.features import pool_stats
+    for line in pool_stats.report_lines():
+        typer.echo(line)
     arch = archive.archive_root()
     size = sum(f.stat().st_size for f in arch.glob("*.parquet")) if arch.is_dir() else 0
     typer.echo(f"archive des prédictions : {_gb(size)} ({arch})")
@@ -482,7 +485,9 @@ def _compact_checks(db: str) -> tuple[list[tuple[bool, str]], int]:
         for folder, need in _compact_need(Path(db), (pages - free) * page):
             have = shutil.disk_usage(folder).free
             out.append((have >= need, f"espace libre sur {folder.anchor or folder} : {_gb(have)} pour {_gb(need)} nécessaires"))
-        why = _why_not_now(in_nightly=False) or ("PATRICK est ouvert" if runtime.server_processes() else None)
+        # La sauvegarde relit toute la base : ici seulement, la purge des cours et l'archivage n'en sont pas gênés.
+        why = (_why_not_now(in_nightly=False) or ("PATRICK est ouvert" if runtime.server_processes() else None)
+               or ("une sauvegarde de la base est en cours" if runtime.backup_running() else None))
         out.append((why is None, "aucun programme ne tient la base" if why is None else f"{why} : ferme PATRICK et attends la fin"))
         path, age = backup_verify.latest_backup(), backup.latest_backup_age()
         if path is None or age is None or age.days >= BACKUP_MAX_AGE_DAYS:

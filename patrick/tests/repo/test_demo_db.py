@@ -61,7 +61,7 @@ def test_every_navigation_page_opens_on_the_demo_database(demo, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", path)
     analysis_routes._forget("live_board")
     client = TestClient(app)
-    urls = sorted({e.url for e in (*nav_registry.NAV_ENTRIES, *nav_registry.UTILITY_ENTRIES)})
+    urls = nav_registry.page_urls()
 
     failed = {url: status for url in urls if (status := client.get(url).status_code) != 200}
 

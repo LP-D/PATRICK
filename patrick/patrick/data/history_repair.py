@@ -183,12 +183,14 @@ def restore_target(store, cache_key: str, pit: str, symbol: str, served: pd.Seri
 
 
 def missing_ohlc_sessions(ohlc: pd.DataFrame | None, closes: pd.Series, feature_names: list[str], column: str,
-                          extra_rows: int = 0) -> pd.DatetimeIndex:
+                          extra_rows: int = 0, lag: int = 0) -> pd.DatetimeIndex:
     """Les séances sans ouverture, plus haut, plus bas et clôture dans la fenêtre des volatilités OHLC (`technical.ohlc_vol_features`) que lit
     un modèle, à la dernière ligne de `closes` (la cible, jours reportés compris). Vide quand il n'en lit aucune.
 
     `engine` prolonge l'OHLC par report : sur une séance absente, la volatilité est un nombre plausible et faux, jamais une case vide.
-    `extra_rows` : lignes lues avant la dernière par un réseau à fenêtre."""
+    `extra_rows` : lignes lues avant la dernière par un réseau à fenêtre. `lag` : barres de retard de ces volatilités
+    (`session_calendar.ohlc_lag_bars`), dont les dernières séances ne sont donc pas lues."""
+    closes = closes.iloc[:len(closes) - lag]
     vol = re.compile(re.escape(column) + r"_(?:pk|gk|rs|yz)_(\d+)d")
     windows = [int(w) for name in feature_names for w in vol.findall(name)]
     if not windows:

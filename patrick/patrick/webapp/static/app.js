@@ -1,9 +1,7 @@
 (function () {
     const I18N = window.I18N || {};
     function tr(key, fallback) { return I18N[key] || fallback || key; }
-    function fmtStr(str, params) {
-        return window.PatrickPlural(str, params).replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? params[k] : m));
-    }
+    function fmtStr(text, values) { return window.PatrickKit.fill(text, values); }
 
     const PHASE_LABELS = {
         ingestion: tr("phase_ingestion", "Downloading data"),
@@ -610,11 +608,7 @@
         recentResults.addEventListener("animationend", () => recentResults.classList.remove("results-arriving"), { once: true });
     }
 
-    function escapeHtml(s) {
-        const div = document.createElement("div");
-        div.textContent = s;
-        return div.innerHTML;
-    }
+    function escapeHtml(s) { return window.PatrickKit.esc(s); }
 
     // --- file d'attente et run en cours : la carte `machine.js` (commune à ML, DL et RL) les affiche et les pilote ; ici on ne garde que
     // le suivi détaillé du run actif et le nombre de runs déjà en file (récapitulatif de lancement). ---
@@ -1187,31 +1181,31 @@
 
 /* Page « Lancer » : grise les cibles dont l'historique est plus court que « Historique minimum (années) ». La première
    date connue de chaque cible est posée par le serveur (`data-first`) : aucun appel réseau, et le grisé suit la valeur
-   saisie en direct. La validation qui fait foi reste côté serveur (`forms.build_config_dict`). */
+   saisie en direct. Au seuil par défaut, une classe peut avoir le sien (`data-min-years` : 5 ans pour une crypto), comme sur le
+   serveur (`config/targets.py::min_history_years_for`) ; un seuil choisi à la main vaut pour toutes. La validation qui fait foi reste côté serveur (`forms.build_config_dict`). */
 (function () {
     "use strict";
     var select = document.getElementById("target_symbols");
     var input = document.querySelector("input[name=min_history_years]");
     var note = document.getElementById("target-greyed-note");
     if (!select || !input) return;
-    function fmt(text, vars) {
-        return window.PatrickPlural(String(text), vars).replace(/\{(\w+)\}/g, function (_, k) { return vars[k] !== undefined ? vars[k] : "{" + k + "}"; });
-    }
+    function fmt(text, vars) { return window.PatrickKit.fill(text, vars); }
     function refresh() {
         var years = parseFloat(input.value);
         if (!isFinite(years) || years <= 0) return;
-        var threshold = Date.now() - years * 365.25 * 86400000;
+        var isDefault = years === parseFloat(input.dataset.defaultYears);
         var greyed = 0, deselected = false;
         Array.prototype.forEach.call(select.options, function (opt) {
             var first = opt.dataset.first;
             if (!first) return;
-            var tooShort = Date.parse(first) > threshold;
+            var needed = (isDefault && parseFloat(opt.dataset.minYears)) || years;
+            var tooShort = Date.parse(first) > Date.now() - needed * 365.25 * 86400000;
             opt.classList.toggle("target-short", tooShort);
             opt.disabled = tooShort;
             if (tooShort) {
                 greyed += 1;
                 opt.title = fmt((window.I18N || {}).target_short_history || "insufficient history: since {first}, {years} years required",
-                                { first: first, years: years });
+                                { first: first, years: needed });
                 if (opt.selected) { opt.selected = false; deselected = true; }
             } else {
                 opt.removeAttribute("title");

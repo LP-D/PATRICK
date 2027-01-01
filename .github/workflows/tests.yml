@@ -1,11 +1,36 @@
 name: tests
 
+# Un seul passage par envoi (EF1, docs/ops/integration-continue.md) : la PR pour une branche, le push pour `main`. Une branche sans PR n'a pas de CI ; une PR en
+# conflit avec sa cible non plus (GitHub ne peut pas construire la fusion à tester).
 on:
   push:
+    branches: [main]
   pull_request:
 
+# Un nouvel envoi sur une PR annule son passage dépassé (EF2). Sur `main`, chaque passage a son propre groupe (`run_id`) : jamais annulé, ni
+# remplacé dans une file d'attente, car `stable` avance commit par commit.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  perimetre:
+    # EF4 : une PR de documents seuls ne lance que les tests qui lisent les documents. Toujours « non » sur `main` (voir le script).
+    runs-on: ubuntu-latest
+    outputs:
+      documents: ${{ steps.perimetre.outputs.documents }}
+      tests: ${{ steps.perimetre.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2                 # la fusion testée et sa cible
+
+      - id: perimetre
+        run: python3 .github/scripts/perimetre.py
+
   fast-suite:
+    # Mêmes noms de tâches en CI courte : une protection de branche qui les exige reste satisfaite.
+    needs: perimetre
     runs-on: ubuntu-latest
     strategy:
       # Une version qui échoue n'annule plus les autres : le diagnostic voit les trois d'un coup.
@@ -53,10 +78,19 @@ jobs:
       # before a release-sensitive merge to cover the excluded tests.
       - name: Run fast test suite
         # `-n auto` : un processus par coeur (pytest-xdist) ; les tests ne partagent ni base, ni cache, ni dossier de données (patrick/tests/conftest.py).
+        if: needs.perimetre.outputs.documents != 'true'
         run: pytest patrick/tests/ -q -m "not slow and not validity" -n auto
 
-  slow-suite:
-    # The ~42 tests marked `slow` (CPCV/DM/PBO, real model training, full
+      - name: Run the tests that read the documents
+        if: needs.perimetre.outputs.documents == 'true'
+        env:
+          TESTS: ${{ needs.perimetre.outputs.tests }}
+        run: pytest $TESTS -q -m "not slow and not validity" -n auto
+
+  slow-slices:
+    # EF3 (docs/ops/integration-continue.md) : la suite lente en trois tranches parallèles, plus l'inventaire de la suite entière, tous dans le même environnement
+    # figé. Répartition et preuve : .github/scripts/slow_slices.py. Chaque tranche reste en série (golden master exact).
+    # The tests marked `slow` (CPCV/DM/PBO, real model training, full
     # pipeline runs, worker subprocess tests) are never run by `fast-suite`
     # above. Running them on every push/PR would slow down iteration (see
     # `fast-suite`'s own comment), so this job is gated to pushes on `main`
@@ -74,6 +108,12 @@ jobs:
     env:
       OPENBLAS_CORETYPE: Haswell
       NPY_ENABLE_CPU_FEATURES: X86_V3
+      SLOW_REPORT: ${{ github.workspace }}/${{ matrix.tranche }}.json
+      PYTHONPATH: ${{ github.workspace }}/.github/scripts
+    strategy:
+      fail-fast: false
+      matrix:
+        tranche: ["1", "2", "reste", "inventaire"]
     steps:
       - uses: actions/checkout@v7
 
@@ -91,15 +131,41 @@ jobs:
         run: python .github/scripts/numeric_env.py
 
       - name: Run slow test suite
-        run: pytest patrick/tests/ -q -m "slow"
+        run: pytest $(python .github/scripts/slow_slices.py args ${{ matrix.tranche }}) -q -m "slow" -p slow_slices --durations=15
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: suite-lente-${{ matrix.tranche }}
+          path: ${{ matrix.tranche }}.json
+          if-no-files-found: error
+          overwrite: true                # tâche relancée à la main
+          retention-days: 7
+
+  slow-suite:
+    # La suite lente entière, prouvée : les tranches réunies ont lancé exactement les tests de l'inventaire, chacun une fois, sans échec.
+    # Une tranche en échec, annulée ou absente : cette tâche est sautée ou rouge, et `promote` ne part pas.
+    needs: slow-slices
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: suite-lente-*
+          path: releves
+
+      - name: Every slow test ran exactly once
+        run: python3 .github/scripts/slow_slices.py check releves
 
   pr-pinned-golden:
     # Avant-goût de la suite lente sur chaque PR : la suite lente complète ne tourne qu'au push sur main, donc une PR
     # pouvait passer verte puis casser main (24/11, PR 94 : plancher pydantic au-dessus de la version figée, installation
     # épinglée impossible, `stable` bloquée). Ce job refait l'installation épinglée, puis le golden master et le test de
     # fumée du pipeline, dans le même environnement numérique que la suite lente (garder les deux en phase).
+    needs: perimetre
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.perimetre.outputs.documents != 'true'
     env:
       OPENBLAS_CORETYPE: Haswell
       NPY_ENABLE_CPU_FEATURES: X86_V3
@@ -124,6 +190,8 @@ jobs:
     # Vérification des types (B22) : cliquet sur les fichiers listés dans patrick/pyrightconfig.json (déjà sans erreur en mode
     # standard). Une erreur nouvelle rend la PR rouge ; la tâche ne fait pas partie des conditions de `promote` (une mise à jour
     # de bibliothèque qui change une inférence ne doit pas bloquer les PC installés).
+    needs: perimetre
+    if: needs.perimetre.outputs.documents != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -145,8 +213,9 @@ jobs:
     # AM17 (25/11) : captures des pages principales (1280 et 375 px) sur la base de démonstration, publiées comme artefact de la PR,
     # avec un rapport (erreurs de console, défilement horizontal) et un audit d'accessibilité axe-core (D46 des 200 idées).
     # Informatif : n'empêche jamais une fusion.
+    needs: perimetre
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.perimetre.outputs.documents != 'true'
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
@@ -175,8 +244,12 @@ jobs:
     # Les PC installés suivent la branche `stable` (patrick/desktop/update.py), jamais `main` : elle avance sur le
     # commit qui vient de passer TOUTES les vérifications (2 versions de Python pour la suite rapide + la suite lente).
     # Avance rapide uniquement : si `stable` est déjà plus loin (une exécution plus ancienne qui finit plus tard), on ne la recule pas.
-    needs: [fast-suite, slow-suite]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Les résultats sont exigés en toutes lettres : ni une suite sautée ni une suite annulée ne vaut une réussite.
+    needs: [perimetre, fast-suite, slow-suite]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.perimetre.outputs.documents == 'false'
+      && needs.fast-suite.result == 'success' && needs.slow-suite.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

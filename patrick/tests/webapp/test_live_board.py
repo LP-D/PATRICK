@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +33,32 @@ def _live(conn, trial_id: int, rows: list[tuple]) -> None:
 def test_wilson_interval_brackets_the_rate_and_handles_nothing():
     low, high = live_board.wilson(60, 100)
     assert 0.49 < low < 0.6 < high < 0.70 and live_board.wilson(0, 0) is None
+
+
+def test_assets_that_move_together_do_not_count_as_independent_judgements():
+    """QT2 : 50 actifs justes ou faux ensemble, quatre semaines sur huit. 2 000 lignes, mais 8 semaines : l'intervalle le dit."""
+    rows = [(week, int(week in (0, 1, 4, 5)), 1) for week in range(8) for _ in range(250)]
+    blocks = live_board.week_blocks(rows)
+    low, high = live_board.block_interval(blocks)
+    naive = live_board.wilson(1000, 2000)
+    assert naive[1] - naive[0] < 0.05 and high - low > 0.3 and low < 0.5 < high
+    week = live_board.week_interval(blocks[0], live_board.between_weeks(blocks))
+    assert week[0] < 0.5                                                     # une semaine entière juste ne prouve rien
+
+
+def test_independent_judgements_keep_about_the_wilson_interval():
+    import random
+    rng = random.Random(26)
+    blocks = live_board.week_blocks((w, int(rng.random() < 0.55), 1) for w in range(40) for _ in range(100))
+    hits = sum(b.hits for b in blocks.values())
+    naive, wide = live_board.wilson(hits, 4000), live_board.block_interval(blocks)
+    assert 0.9 < (wide[1] - wide[0]) / (naive[1] - naive[0]) < 1.6
+
+
+def test_too_few_weeks_fall_back_on_one_judgement_per_elapsed_horizon():
+    blocks = live_board.week_blocks((w, i % 2, 5) for w in range(2) for i in range(500))
+    low, high = live_board.block_interval(blocks)
+    assert high - low > 0.6 and live_board.block_interval({}) is None         # 10 séances à 5 jours : deux jugements indépendants
 
 
 def test_the_board_sets_every_score_next_to_the_always_up_strategy(conn, world):
@@ -118,6 +146,12 @@ def test_the_page_renders_empty_and_with_results_and_is_in_the_navigation(tmp_pa
     page = client.get("/reel")
     assert page.status_code == 200 and "Stratégie sans modèle" in page.text and "Semaine après semaine" in page.text
     assert "Actions US" in page.text and "2026-01-05" in page.text
+    # VI6 : la courbe et sa bande, servies en données dans un élément caché (aucun script dans une page à cadre) ; le moteur est chargé
+    chart = json.loads(html.unescape(page.text.split('id="home-live-data" hidden>')[1].split("<")[0]))
+    assert len(chart["weeks"]) == len(chart["low"]) == len(chart["high"]) > 1 and all(lo <= r <= hi for lo, r, hi in zip(chart["low"], chart["rate"], chart["high"], strict=True))
+    assert "home_board.js" in page.text and "chart_kit.js" in page.text and 'id="home-live-chart"' not in empty.text
+    frame = client.get("/reel", headers={"Sec-Fetch-Dest": "document"}).text
+    assert "corps=1" in frame and "home_board.js" in frame                 # le cadre charge le script avant que le corps n'arrive
     assert " – " in page.text                                        # l'intervalle ne se coupe pas sur deux lignes
     assert client.get("/reel", headers={"Accept-Language": "en"}).status_code == 200
 

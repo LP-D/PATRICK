@@ -25,8 +25,8 @@ from patrick.tracking import db as trackdb
 from patrick.validation import suspicion
 
 
-def test_current_rule_is_two():
-    assert CURRENT_SESSION_RULE == 2
+def test_current_rule_is_three():
+    assert CURRENT_SESSION_RULE == 3
 
 
 @pytest.mark.parametrize("feature", ["GC=F", "SI=F", "^GSPC", "AAPL", "DX-Y.NYB", "BTC-USD", "^FCHI", "^N225"])
@@ -71,6 +71,7 @@ def test_apply_session_lag_delays_gold_and_the_index_but_not_another_pair():
 
 def test_the_snapshot_cache_version_only_changes_for_a_fx_target_under_rule_two():
     assert session_rule_tag("EURUSD=X", "yfinance", 2) == ":fx-start-of-day"
+    assert session_rule_tag("EURUSD=X", "yfinance", 3) == ":fx-start-of-day"            # mêmes données brutes que la règle 2
     assert session_rule_tag("EURUSD=X", "yfinance", 1) == ""
     assert session_rule_tag("^GSPC", "yfinance", 2) == ""
     assert session_rule_tag("EURUSD=X", "fred", 2) == ""

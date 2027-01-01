@@ -208,6 +208,25 @@ CATALOGUE_GROUPS = UX.all_target_groups()
 # restent dans `CATALOGUE_GROUPS`.
 TARGET_GROUPS = {group: [item for item in items if item[0] not in withdrawn_symbols()]
                  for group, items in CATALOGUE_GROUPS.items() if group not in D.NON_TARGET_GROUPS}
+# Groupes réunis dans les listes de lancement : « Crypto » ne contenait que le bitcoin, les 27 autres étaient bien plus bas dans la liste.
+# Affichage seulement : les noms internes restent séparés (ils sont enregistrés dans les réglages des fonds).
+PICKER_MERGED_GROUPS = {"Crypto (majeures)": "Crypto"}
+
+
+def picker_groups(groups: dict[str, list]) -> dict[str, list]:
+    """`groups` tel qu'une liste de lancement le montre : les groupes de `PICKER_MERGED_GROUPS` rejoignent leur groupe d'accueil."""
+    out: dict[str, list] = {}
+    for group, items in groups.items():
+        out.setdefault(PICKER_MERGED_GROUPS.get(group, group), []).extend(items)
+    return out
+
+
+def class_min_years() -> dict[str, int]:
+    """`{cible: années}` pour les cibles dont la classe a son propre historique minimal par défaut (`min_history_years_for`)."""
+    return {sym: years for items in TARGET_GROUPS.values() for sym, _ in items
+            if (years := min_history_years_for(sym)) != D.DEFAULT_MIN_HISTORY_YEARS}
+
+
 # Phase 3 (feature/hyperparams-lookbacks): (field, French label) pairs
 # driving the "Lookbacks technical" section of `index.html` -- one
 # comma-separated `<input>` per `features/technical.py` function, same

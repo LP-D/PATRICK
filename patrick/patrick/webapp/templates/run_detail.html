@@ -6,7 +6,6 @@
 {% block session_context %}
 {% set r = detail.run %}
 <div class="session-context">
-    <span><b>{{ t('rd_ctx_target') }}</b> <a href="/targets/{{ r.target }}" title="{{ r.target }}">{{ r.target | iname }}</a>/{{ t('h_horizon_unit', h=r.horizon) }}</span>
     <span><b>snapshot</b> {{ r.snapshot_id or '—' }}</span>
     <span><b>config</b> {{ r.config_hash or '—' }}</span>
     <span><b>git</b> {{ r.git_sha or '—' }}</span>
@@ -15,13 +14,14 @@
 {% endblock %}
 
 {% from "_evidence_verdict.html" import verdict %}
-{% block crumb_trail %}{{ crumb(detail.run.target | iname, '/targets/' ~ (detail.run.target | urlencode)) }}{{ crumb(detail.run.run_id | truncate(12, true)) }}{% endblock %}
+{# VI8 : la cible et l'horizon sont dits une fois, dans le titre ; le fil d'Ariane, le bandeau et le sous-titre portent le reste. #}
+{% block crumb_trail %}{{ crumb(detail.run.run_id | truncate(12, true)) }}{% endblock %}
 {% block content %}
 {% set run = detail.run %}{% set tab = 'detail' %}{% set run_tabs_id = run.run_id %}{% include "_run_tabs.html" %}
 {% set state = 'ok' if run.status == 'done' else ('pending' if run.status in ('running', 'queued') else ('error' if run.status in ('failed', 'error') else 'neutral')) %}
-<h1 class="page-title">{{ detail.config.name or run.run_id }}</h1>
+<h1 class="page-title"><a href="/targets/{{ run.target | urlencode }}" title="{{ run.target }}">{{ run.target | iname }}</a> · {{ run.horizon | hlabel }}</h1>
 <p class="page-subtitle">
-    <a href="/targets/{{ run.target }}" title="{{ run.target }}">{{ run.target | iname }}</a> · {{ t('rd_horizon') }} {{ t('h_horizon_unit', h=run.horizon) }} ·
+    <span class="run-name" title="{{ run.run_id }}">{{ detail.config.name or run.run_id }}</span> ·
     {{ status_badge('CPCV' if detail.is_cpcv else 'walk-forward', 'neutral') }}
     {{ status_badge(run.status | run_status, state) }} ·
     {{ t('rd_started_on') }} {{ run.started_at or '—' }}{% if run.finished_at %}, {{ t('rd_finished_on') }} {{ run.finished_at }}{% endif %}
@@ -62,9 +62,6 @@
                      'holdout': t('rd_sizes_holdout', n=sz.holdout.n, neff=sz.holdout.n_eff) if sz.holdout else ''} %}
 {{ headline_metrics(detail.headline, m_labels, size_notes, panel_keys_for(detail.kind)) }}
 {% set cbh = detail.class_balance or {} %}
-{{ glossary_terms((['walk_forward'] if not detail.is_cpcv else []) + ['target_alpha' if '__alpha_' in (detail.run.target or '') else 'target_directional',
-                    'acc_dir', 'balanced_accuracy', 'persistence_baseline', 'p_value_dm', 'p_value_adjusted', 'bh_fdr', 'alpha_level',
-                    'spearman_holdout', 'deflated_sharpe', 'pbo'], t) }}
 {% if detail.kind != 'value' and (cbh.test or cbh.holdout) %}<p class="hint base-rate">{{ t('rd_base_rate', test=('%.0f %%' | format(cbh.test.true_up * 100)) if cbh.test else '—', holdout=('%.0f %%' | format(cbh.holdout.true_up * 100)) if cbh.holdout else '—') }}</p>{% endif %}
 
 {# Ce ne sont pas des onglets : les trois cibles sont des sections de CETTE
@@ -327,7 +324,7 @@
 {% if kpi and kpi.n_candidates %}
 <section id="kpi" class="card">
 <h2>{{ t('rd_kpi_h') }}</h2>
-<p>{{ t('rd_kpi_target') }} <strong title="{{ kpi.target }}">{{ kpi.target | iname }}</strong> · {{ t('rd_kpi_horizons') }} {{ kpi.horizons | join(', ') }} · {{ t('rd_kpi_cands', n=kpi.n_candidates) }}
+<p>{% if kpi.horizons | length > 1 %}{{ t('rd_kpi_horizons') }} {{ kpi.horizons | join(', ') }} · {% endif %}{{ t('rd_kpi_cands', n=kpi.n_candidates) }}
 {{ t.tx(kpi.window.note) }} {{ t('rd_kpi_def') }}</p>
 
 {% set pk = panel_keys_for(kpi.kind) %}
@@ -575,4 +572,9 @@
 <pre class="config-dump">{{ detail.config | tojson(indent=1) }}</pre>
 <p class="hint">{{ t('rd_repro') }}</p>
 </section>
+
+{# VI8 : les termes de la page, à la fin -- avant, cette liste séparait les mesures de tête de leur lecture. #}
+{{ glossary_terms((['walk_forward'] if not detail.is_cpcv else []) + ['target_alpha' if '__alpha_' in (detail.run.target or '') else 'target_directional',
+                    'acc_dir', 'balanced_accuracy', 'persistence_baseline', 'p_value_dm', 'p_value_adjusted', 'bh_fdr', 'alpha_level',
+                    'spearman_holdout', 'deflated_sharpe', 'pbo'], t) }}
 {% endblock %}

@@ -295,7 +295,7 @@ def install(profiler: Profiler):
     import sklearn.preprocessing as skpre
 
     from patrick.features import pool_cache
-    from patrick.pipeline import champion_duel, parallel
+    from patrick.pipeline import champion_duel, fold_selection, parallel
     from patrick.pipeline import engine as E
     from patrick.tracking import db as trackdb
     from patrick.tracking import holdout_diagnostic as trackholdout
@@ -347,7 +347,7 @@ def install(profiler: Profiler):
                                       p.note_key("fold_context.prepare", (a[1], a[2], a[3]))))
         comp(E, "_select", "select (cache lookup + compute)",
              on_call=lambda p, a, k: p.count("select.calls"))
-        comp(E, "select_features", "select_features.compute",
+        comp(fold_selection, "select_features", "select_features.compute",
              on_call=lambda p, a, k: p.count("select_features.computed"))
         comp(E, "_fit_eval_full", "fit_eval_full",
              on_call=lambda p, a, k: p.count("fit_eval_full.calls"))
@@ -362,7 +362,7 @@ def install(profiler: Profiler):
         comp(E, "compute_baselines", "compute_baselines")
         comp(E, "build_indicator_matrix", "uniqueness.indicator_matrix")
         comp(E, "average_uniqueness", "uniqueness.average")
-        comp(E, "_xy_data_hash", "select.xy_data_hash")
+        comp(fold_selection, "_xy_data_hash", "select.xy_data_hash")
         comp(E, "build_parametric_pool", "parametric_pool.build",
              on_call=lambda p, a, k: p.count("parametric_pool.builds"),
              on_return=lambda p, out, a, k: p.add_value("parametric_pool.columns_built", out.shape[1]))

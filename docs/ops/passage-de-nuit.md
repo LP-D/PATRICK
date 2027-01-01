@@ -9,6 +9,8 @@ Tâche Windows `Patrick-Nightly` (`patrick/scripts/schtasks_nightly.ps1`), qui l
 3. actualités (`patrick news refresh`), **avant** les prédictions : elles durent des heures (le passage
    du 26 au 27/10 avait été coupé à 6 h, en pleines prédictions, et l'étape « actualités » placée après n'avait donc jamais tourné ;
    la limite de durée de la tâche est supprimée depuis le 27/10) ;
+   Suivent l'instantané des résultats d'entreprises, puis `patrick data options-snapshot` : la chaîne d'options du jour de 15 titres très
+   échangés (une à deux minutes, environ 1,5 Mo par nuit). Aucune source gratuite n'en donne le passé : une nuit manquée est perdue ;
 4. `scripts/daily_predict.py --funds-only` : seulement les prédictions dont un fonds a besoin (modèles retenus par un pilote
    automatique ou suivis par une règle manuelle ; environ 3 h), puis le **cycle du pilote automatique des fonds** (sélection, règles,
    ordres). Les ~2 000 prédictions de tous les modèles durent une douzaine d'heures : sans ce découpage, la nuit était interrompue

@@ -21,6 +21,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.lazy import lazy_module
 from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
@@ -71,24 +72,31 @@ def _split(theta: np.ndarray, asym: bool, dist: str, with_lambda: bool) -> tuple
     return mu, lam, omega, alpha, gamma, beta, nu
 
 
-def filter_garch_m(theta, r: np.ndarray, risk: str, asym: bool, dist: str, bc: float, with_lambda: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Récurrence : renvoie (log-vraisemblances par observation, sigma_t^2, eps_t). sigma_t^2 ne dépend que du passé (variance filtrée)."""
-    mu, lam, omega, alpha, gamma, beta, nu = _split(np.asarray(theta, dtype=float), asym, dist, with_lambda)
-    n = len(r)
-    s2 = np.empty(n)
-    eps = np.empty(n)
-    rr = r.tolist()
+@compiled.loop
+def _garch_m_path(r: np.ndarray, mu: float, lam: float, omega: float, alpha: float, gamma: float, beta: float, bc: float,
+                  risk: int) -> tuple[np.ndarray, np.ndarray, bool]:
+    """`risk` : 0 écart-type, 1 variance, 2 log de la variance. Le drapeau est faux si une variance n'est pas positive."""
+    s2, eps = np.empty(len(r)), np.empty(len(r))
     h = omega + (alpha + 0.5 * gamma + beta) * bc
     prev = 0.0
-    sqrt, log = math.sqrt, math.log
-    for t in range(n):
+    for t in range(len(r)):
         if t:
             h = omega + (alpha + (gamma if prev < 0.0 else 0.0)) * prev * prev + beta * h
         if not h > 0.0:
-            raise FloatingPointError("variance conditionnelle non positive")
-        g = sqrt(h) if risk == "vol" else (h if risk == "var" else log(h))
-        prev = rr[t] - mu - lam * g
+            return s2, eps, False
+        g = math.sqrt(h) if risk == 0 else (h if risk == 1 else math.log(h))
+        prev = r[t] - mu - lam * g
         s2[t], eps[t] = h, prev
+    return s2, eps, True
+
+
+def filter_garch_m(theta, r: np.ndarray, risk: str, asym: bool, dist: str, bc: float, with_lambda: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Récurrence : renvoie (log-vraisemblances par observation, sigma_t^2, eps_t). sigma_t^2 ne dépend que du passé (variance filtrée)."""
+    mu, lam, omega, alpha, gamma, beta, nu = _split(np.asarray(theta, dtype=float), asym, dist, with_lambda)
+    s2, eps, ok = _garch_m_path(np.asarray(r, dtype=np.float64), float(mu), float(lam), float(omega), float(alpha), float(gamma), float(beta),
+                                float(bc), {"vol": 0, "var": 1}.get(risk, 2))
+    if not ok:
+        raise FloatingPointError("variance conditionnelle non positive")
     if dist == "normal":
         ll = -0.5 * (np.log(2.0 * np.pi) + np.log(s2) + eps ** 2 / s2)
     else:

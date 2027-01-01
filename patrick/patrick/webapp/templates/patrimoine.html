@@ -1,5 +1,5 @@
 {% extends "base_v2.html" %}
-{% from "_components.html" import metric, data_table, empty_state, status_badge, help_icon %}
+{% from "_components.html" import metric, data_table, empty_state, lazy_block, status_badge, help_icon %}
 {% from "_wealth_trade.html" import trade_buttons, trade_dialog %}
 {% block title %}PATRICK — {{ t('wealth_title') }}{% endblock %}
 
@@ -127,7 +127,7 @@
 </section>
 
 {% set insights = data.insights %}
-{% if data.accounts %}{% include "_wealth_insights.html" %}{% endif %}
+{% if data.accounts %}{% include "_wealth_insights.html" %}{{ lazy_block('/fragments/wealth-habits', 3) }}{% endif %}
 </div>
 
 <dialog id="new-account-dialog" class="modal">

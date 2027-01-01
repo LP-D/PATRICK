@@ -12,6 +12,9 @@ Effets (le correctif de fond est `data/alignment.py` ; ceci est le filet) :
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 from patrick.core.numeric import finite_or_none
 
 SUSPECT_F1_DIR = 0.80
@@ -26,6 +29,11 @@ def f1_suspect(f1_dir) -> bool:
 
 
 ALIGNMENT_LABEL = "alignement des devises"
+# Modèle de change de la règle des séances 2 qui lit une volatilité haut/bas de sa cible (ADR 0007, complément du 27/12/2026) : le plus haut et le
+# plus bas de la barre d couvrent le mouvement à prévoir. Se lit sur les variables du modèle exporté, pas sur la configuration du run.
+FX_RANGE_REASON = (f"{ALIGNMENT_LABEL} : le modèle lit le plus haut et le plus bas du jour à prévoir (règle 2), "
+                   "l'ampleur du mouvement était connue d'avance ; score non crédible")
+_RANGE_VOLATILITY = re.compile(r"_(?:pk|gk|rs|yz)_\d+d")
 NON_TARGET_SOURCES = ("fred",)          # `config/defaults.py::NON_TARGET_SOURCES` (copie : ce module reste sans dépendance)
 MACRO_TARGET_REASON = ("cible macro (FRED) retirée : des séries dérivées du même taux recouvraient le label (fuite d'alignement), "
                        "score non crédible")
@@ -68,13 +76,16 @@ def fred_day_reason(symbol: str | None, config: dict | None) -> str | None:
     return FRED_DAY_REASON if any(fred_periodicity(code) == "daily" for code in series.values() if isinstance(code, str)) else None
 
 
-def alignment_reason(target: str | None, config: dict | None) -> str | None:
+def alignment_reason(target: str | None, config: dict | None, features: Iterable[str] | None = None) -> str | None:
     """Motif si ce run est une cible de change `=X` entraînée avant la règle d'alignement 2 (ADR 0007) : ses variables du jour
     (or, S&P 500...) recouvraient le label, donc son exactitude est un « nowcast » non négociable, quel que soit son score.
     Même sort pour un run dont la cible est une série macro (FRED) : retirées des cibles le 2026-10-31 (AUC 0,95 à 1,00 sur des taux et le
     S&P 500, fuite par des séries dérivées du même taux) ; et pour une cible d'Asie-Pacifique d'avant l'alignement version 2 qui voyait les
     séries FRED du jour (`fred_day_reason`). Le run reste lisible (rien n'est supprimé) mais n'est ni champion crédible ni candidat du
-    fonds, et sort des moyennes."""
+    fonds, et sort des moyennes.
+
+    `features` : les variables du modèle exporté (`run_queries.fx_model_features`). Sous la règle 2, un modèle qui lit une volatilité haut/bas de
+    la paire porte `FX_RANGE_REASON` ; sans elles (modèle élagué ou absent de ce PC), rien n'est affirmé."""
     from patrick.config.target_label import split_run_label
     from patrick.data.session_calendar import is_yahoo_fx_pair
 
@@ -88,7 +99,8 @@ def alignment_reason(target: str | None, config: dict | None) -> str | None:
         return fred_day_reason(symbol, config)
     rule = objective.get("session_rule", 1) if isinstance(objective, dict) else 1
     if isinstance(rule, int) and rule >= 2:
-        return None
+        # Seule la cible a ces volatilités (`technical.ohlc_vol_features`), y compris dans une interaction.
+        return FX_RANGE_REASON if rule == 2 and any(_RANGE_VOLATILITY.search(f) for f in features or ()) else None
     return f"{ALIGNMENT_LABEL} : barres de change du début de journée (règle 1)"
 
 

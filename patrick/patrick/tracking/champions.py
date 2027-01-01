@@ -21,6 +21,7 @@ import os
 import sqlite3
 import time
 
+from patrick.core import model_files
 from patrick.tracking.db import SHADOW_ERROR
 
 logger = logging.getLogger(__name__)
@@ -102,8 +103,8 @@ def model_meta(artifact_path: str | None) -> dict:
     (`tracking.export.export_best_model`), {} if absent."""
     if not artifact_path:
         return {}
-    meta_path = artifact_path[: -len(".joblib")] + "_meta.json"
-    if not os.path.exists(meta_path):
+    meta_path = model_files.find_file(artifact_path[: -len(".joblib")] + "_meta.json")
+    if meta_path is None:
         return {}
     with open(meta_path, encoding="utf-8") as f:
         return json.load(f)
@@ -388,6 +389,7 @@ RULE_LEGACY_SHADOW = ("champion trained before an alignment fix (validation/susp
 
 def alignment_reason_of(conn: sqlite3.Connection, run_id: str) -> str | None:
     """`suspicion.alignment_reason` du run `run_id` (cible et configuration enregistrées), None s'il n'en a pas ou s'il est introuvable."""
+    from patrick.tracking.run_queries import fx_model_features
     from patrick.validation import suspicion
 
     row = conn.execute("SELECT target, config_json FROM run WHERE run_id = ?", (run_id,)).fetchone()
@@ -397,7 +399,7 @@ def alignment_reason_of(conn: sqlite3.Connection, run_id: str) -> str | None:
         cfg = json.loads(row[1]) if row[1] else {}
     except (TypeError, ValueError):
         return None
-    return suspicion.alignment_reason(row[0], cfg if isinstance(cfg, dict) else {})
+    return suspicion.alignment_reason(row[0], cfg if isinstance(cfg, dict) else {}, fx_model_features(conn, [run_id]).get(run_id))
 
 
 def replace_legacy_champions(conn: sqlite3.Connection) -> list[dict]:
@@ -451,9 +453,11 @@ def plan_initialization(conn: sqlite3.Connection) -> list[dict]:
     latest (what the app already uses) -- and the others to supersede.
     Existing runs are not dueled retroactively: replaying every old
     configuration on a common holdout would cost hours of training."""
+    from patrick.tracking.champion_retire import macro_run
+
     pairs = conn.execute(
         "SELECT DISTINCT r.target, r.horizon FROM run r JOIN trial t ON t.run_id = r.run_id "
-        "WHERE r.status = 'done' AND t.is_best = 1 AND t.artifact_path IS NOT NULL "
+        f"WHERE r.status = 'done' AND t.is_best = 1 AND t.artifact_path IS NOT NULL AND NOT COALESCE({macro_run('r')}, 0) "
         "ORDER BY r.target, r.horizon").fetchall()
     plan = []
     for target, horizon in pairs:

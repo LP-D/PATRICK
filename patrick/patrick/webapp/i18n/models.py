@@ -6,11 +6,15 @@ libellés, valeurs et boutons restent visibles à l'écran."""
 from __future__ import annotations
 
 from patrick.webapp.glossary.models import LABEL_STRINGS
+from patrick.webapp.i18n.browser import VITALS_JS_KEYS
+from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.dl import DL_STRINGS
 from patrick.webapp.i18n.econometrics import ECONOMETRICS_STRINGS
 from patrick.webapp.i18n.exploration import EXPLORATION_STRINGS
+from patrick.webapp.i18n.fundamentals import FUNDAMENTALS_STRINGS
 from patrick.webapp.i18n.knowledge import KNOWLEDGE_STRINGS
 from patrick.webapp.i18n.rl import RL_STRINGS
+from patrick.webapp.i18n.volatility import VOLATILITY_STRINGS
 
 
 def _s(fr: str, en: str) -> dict[str, str]:
@@ -40,20 +44,20 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ Exploration : cadre
     "exp_title": _s("Exploration", "Exploration"),
     "exp_subtitle": _s(
-        "Études statistiques entre actifs : corrélations, distribution, mémoire, liens de causalité, structure, saisonnalité. "
+        "Études statistiques entre actifs : courbes comparées, corrélations, distribution, mémoire, liens de causalité, structure, saisonnalité. "
         "Les séries sont alignées sur leurs dates communes AVANT de calculer les rendements. Quand plusieurs tests sont lancés d'un "
         "coup, seule la p-value corrigée (Benjamini-Hochberg) permet de conclure. Ce qui existe déjà ailleurs n'est pas refait : "
         "statistiques par actif sur les pages de classes d'actifs, covariance et HRP sur Portefeuille, régime de marché, qualité des "
         "données.",
-        "Statistical studies between assets: correlations, distribution, memory, causal links, structure, seasonality. Series are "
+        "Statistical studies between assets: compared curves, correlations, distribution, memory, causal links, structure, seasonality. Series are "
         "aligned on their common dates BEFORE returns are computed. When several tests run at once, only the corrected p-value "
         "(Benjamini-Hochberg) allows a conclusion. What exists elsewhere is not redone: per-asset statistics on the asset-class pages, "
         "covariance and HRP on Portfolio, market regime, data quality."),
     "exp_sel_title": _s("Actifs", "Assets"),
     "exp_sel_hint": _s(
-        "Choisis 2 à 40 actifs (Ctrl/Cmd + clic pour en ajouter). Si une série macro est publiée chaque semaine, mois ou trimestre, "
+        "Coche jusqu'à 40 actifs, ou cherche un nom et appuie sur Entrée pour l'ajouter. Si une série macro est publiée chaque semaine, mois ou trimestre, "
         "tout le panneau passe automatiquement à cette fréquence (jamais de valeurs recopiées, ce qui fabriquerait des corrélations).",
-        "Pick 2 to 40 assets (Ctrl/Cmd + click to add). If a macro series is published weekly, monthly or quarterly, the whole panel "
+        "Tick up to 40 assets, or search a name and press Enter to add it. If a macro series is published weekly, monthly or quarterly, the whole panel "
         "switches to that frequency automatically (values are never forward-filled, which would fabricate correlations)."),
     "exp_filter": _s("Filtrer la liste", "Filter the list"),
     "exp_selected": _s("{n} sélectionné(s)", "{n} selected"),
@@ -434,10 +438,14 @@ def _browser_keys(*prefixes: str) -> tuple[str, ...]:
 
 
 PAGE_JS_KEYS: dict[str, tuple[str, ...]] = {
+    "/fondamentaux": tuple(k for k in FUNDAMENTALS_STRINGS if k.startswith("fdm_")),
+    "/volatilite": tuple(k for k in VOLATILITY_STRINGS if k.startswith("vlt_")),
+    "/decisions": tuple(k for k in DECISIONS_STRINGS if k.startswith("dec_")),
     "/exploration": _browser_keys("exp_"),
     "/econometrie": (*_browser_keys("eco_"), "exp_chart_aria", "exp_sig", "exp_vr_joint", "exp_vr_v_random_walk", "exp_vr_v_momentum", "exp_vr_v_mean_reversion"),
     "/ml": _browser_keys("batch_js_"),
     "/dl": _browser_keys("batch_js_"),
     "/rl": (*_browser_keys("rlp_"), *_browser_keys("batch_js_")),
+    "/diagnostics": VITALS_JS_KEYS,
     "/compare-runs": ("exp_chart_aria", "rlp_c_equity"),
 }

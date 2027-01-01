@@ -66,7 +66,7 @@ LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing
          "sync_received", "sync_champion_pending")
 # Données personnelles : jamais dans la recherche partagée (fonds et patrimoine ont leur propre fichier par PC).
 PERSONAL_PREFIXES = ("wealth_", "fund_")
-PERSONAL_EXACT = ("simulation",)
+PERSONAL_EXACT = ("simulation", "user_decision")
 # Union par clé primaire naturelle, sans lien avec un run.
 _BY_KEY = ("snapshot", "excluded_symbol", "drift_feature_reference", "shap_selection_cache", "vol_model_cache")
 
@@ -327,6 +327,10 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
 
     Les fichiers de modèle sont copiés APRÈS cette transaction : un champion qui remplacerait celui d'ici est donc d'abord mis de côté
     (`sync_champion_pending`), et l'appelant le couronne une fois les modèles copiés (`apply_pending_champions`), si le sien est arrivé."""
+    from patrick.tracking.champion_retire import macro_run
+
+    # Une cible macro retirée (`tracking/champion_retire.py`) ne reprend pas son titre depuis l'autre PC.
+    no_macro = f"AND NOT EXISTS (SELECT 1 FROM src.run r WHERE r.run_id = s.run_id AND {macro_run('r')})"
     cols = _shared_columns(conn, "champion")
     exprs = [f"s.trial_id + {off}" if c == "trial_id" else f's."{c}"' for c in cols]
     conn.execute(
@@ -334,12 +338,12 @@ def _merge_champions(conn: sqlite3.Connection, off: int) -> int:
         "SELECT s.target, s.horizon, s.run_id, s.promoted_at, s.reason, s.holdout_f1_dir FROM src.champion s "
         "JOIN src.trial t ON t.trial_id = s.trial_id AND t.artifact_path IS NOT NULL "
         "JOIN main.champion m ON m.target = s.target AND m.horizon = s.horizon AND m.promoted_at < s.promoted_at "
-        "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs)")
+        f"WHERE s.run_id IN (SELECT run_id FROM temp._new_runs) {no_macro}")
     before = conn.total_changes
     conn.execute(
         f'INSERT OR REPLACE INTO main.champion ({", ".join(chr(34) + c + chr(34) for c in cols)}) '
         f'SELECT {", ".join(exprs)} FROM src.champion AS s '
-        "WHERE s.run_id IN (SELECT run_id FROM temp._new_runs) AND NOT EXISTS ("
+        f"WHERE s.run_id IN (SELECT run_id FROM temp._new_runs) {no_macro} AND NOT EXISTS ("
         "SELECT 1 FROM main.champion m WHERE m.target = s.target AND m.horizon = s.horizon "
         "AND m.promoted_at >= s.promoted_at) AND NOT EXISTS ("
         "SELECT 1 FROM main.sync_champion_pending p WHERE p.target = s.target AND p.horizon = s.horizon AND p.run_id = s.run_id)")
@@ -499,9 +503,11 @@ def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
     """Le champion le plus récent gagne, avec sa date d'origine (une date neuve le ferait repartir vers le PC qui l'a annoncé). Son essai se
     retrouve par `is_best` : les numéros d'essai sont propres à chaque base. Celui dont le run n'est pas ici attend, de même que celui qui
     remplacerait le champion d'ici sans avoir son modèle sur ce PC (`_can_take_the_title`). Celui dont le run est
-    écarté ici (`discarded_here`) est oublié : ce run ne reviendra pas, et ne reprend pas un titre perdu ici. Rend les champions d'ici
+    écarté ici (`discarded_here`) est oublié : ce run ne reviendra pas, et ne reprend pas un titre perdu ici ; de même celui d'une cible
+    macro, qui n'a plus de titre (`tracking/champion_retire.py`). Rend les champions d'ici
     remplacés et le nombre de champions appliqués."""
     from patrick.tracking import champions
+    from patrick.tracking.champion_retire import macro_run
     from patrick.tracking.db import SHADOW_ERROR
 
     keys = ("target", "horizon", "run_id", "promoted_at", "reason", "holdout_f1_dir")
@@ -512,7 +518,8 @@ def _apply_pending(conn: sqlite3.Connection) -> tuple[list[dict], int]:
         cell = (target, horizon)
         here = conn.execute("SELECT run_id, trial_id, promoted_at, reason, holdout_f1_dir FROM main.champion "
                             "WHERE target = ? AND horizon = ?", cell).fetchone()
-        if run_id not in discarded and (here is None or here[2] < promoted_at):
+        macro = conn.execute(f"SELECT 1 FROM main.run r WHERE r.run_id = ? AND {macro_run('r')}", (run_id,)).fetchone()
+        if run_id not in discarded and not macro and (here is None or here[2] < promoted_at):
             trial = conn.execute("SELECT trial_id, artifact_path FROM main.trial WHERE run_id = ? AND is_best = 1 "
                                  "ORDER BY trial_id DESC LIMIT 1", (run_id,)).fetchone()
             if trial is None or (here is not None and here[0] != run_id and not _can_take_the_title(trial[1])):

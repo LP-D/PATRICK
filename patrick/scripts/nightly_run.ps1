@@ -10,6 +10,7 @@ Etapes, dans l'ordre :
   3. actualites   : `patrick news refresh` (une minute ou deux) ; AVANT les predictions, qui durent des heures (la tache etait coupee a 6 h,
                     sans limite depuis le 27/10) : placee apres, cette etape n'avait jamais tourne (journal du 26-27/10).
   3 bis. resultats : `patrick earnings snapshot` (instantane du jour du consensus des titres dont l'annonce approche) ; court.
+  3 ter. options  : `patrick data options-snapshot` (chaines d'options du jour) ; une a deux minutes.
   4. predictions utiles aux fonds : `daily_predict.py --funds-only` = les modeles dont un fonds a besoin (retenus par un pilote automatique
                     ou suivis par une regle) puis le cycle du pilote automatique (positions, ordres). Environ 3 h.
   5. sauvegarde   : `scripts/backup_db.py` (copie de la base).
@@ -139,6 +140,8 @@ Step "actualites"   @("-m", "patrick.cli", "news", "refresh")
 # Instantane du jour du consensus, des vendeurs a decouvert et des options des titres dont l'annonce approche : le seul moyen d'avoir un historique
 # date avec des sources gratuites (page /resultats). Court ; sans titre suivi, il ne fait rien.
 Step "resultats instantanes" @("-m", "patrick.cli", "earnings", "snapshot")
+# Chaines d'options du jour (page /volatilite) : aucune source gratuite n'en donne le passe, une nuit manquee est perdue. Une a deux minutes.
+Step "options du jour" @("-m", "patrick.cli", "data", "options-snapshot")
 # Les predictions de tous les modeles durent plus d'une journee (plus de 4 900 au 18/12) : d'abord celles dont les fonds ont besoin et leur cycle,
 # puis sauvegarde et synchro, et seulement apres le reste (une nuit interrompue ne laisse plus les fonds sans cycle).
 $Predict = Join-Path $RepoDir "scripts\daily_predict.py"

@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.econometrics.sample_size import MINIMUM, require
 from patrick.exploration.studies import clean
 
@@ -31,6 +32,21 @@ def _frame(df: pd.DataFrame, minimum_vars: int = 2) -> pd.DataFrame:
     return d
 
 
+@compiled.loop
+def _var_path(coefs: np.ndarray, intercept: np.ndarray, shocks: np.ndarray) -> np.ndarray:
+    """Trajectoire d'un VAR partie de zéro ; les `len(coefs)` premières lignes sont ce départ."""
+    order, k = coefs.shape[0], coefs.shape[1]
+    y = np.zeros((len(shocks) + order, k))
+    for t in range(order, len(y)):
+        for i in range(k):
+            pull = 0.0
+            for lag in range(order):
+                for j in range(k):
+                    pull += coefs[lag, i, j] * y[t - 1 - lag, j]
+            y[t, i] = intercept[i] + shocks[t - order, i] + pull
+    return y
+
+
 def _irf_bands(res, data: np.ndarray, order: int, periods: int, repl: int, signif: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
     """Bandes de Monte-Carlo des réponses impulsionnelles orthogonalisées : on simule `repl` séries du VAR estimé (chocs gaussiens de covariance sigma_u, graine
     fixée), on réestime le VAR sur chacune, on prend les quantiles des réponses. (`statsmodels.irf_resim` repasse la MÊME graine à chaque réplication : avec une graine
@@ -44,9 +60,7 @@ def _irf_bands(res, data: np.ndarray, order: int, periods: int, repl: int, signi
     draws = []
     for _ in range(repl):
         shocks = rng.standard_normal((n + burn, k)) @ chol.T
-        y = np.zeros((n + burn + order, k))
-        for t in range(order, n + burn + order):
-            y[t] = intercept + shocks[t - order] + sum(coefs[lag] @ y[t - 1 - lag] for lag in range(order))
+        y = _var_path(coefs, intercept, shocks)
         try:
             draws.append(np.asarray(VAR(y[-n:]).fit(order).irf(periods).orth_irfs))
         except (np.linalg.LinAlgError, ValueError):

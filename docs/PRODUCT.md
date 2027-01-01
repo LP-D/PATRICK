@@ -23,11 +23,11 @@ Le menu vient de `webapp/nav_registry.py`.
 |---|---|
 | Pilotage | Synthèse `/`, Côte à côte `/split` |
 | Pilotage, suivi des modèles | Historique `/runs`, Registre de modèles `/modeles`, Garde-fous `/garde-fous`, Santé statistique `/sante-statistique` |
-| Pilotage, signaux | Prédictions `/predictions`, Dérive `/derive`, Journal `/journal`, Résultat réel `/reel` |
+| Pilotage, signaux | Prédictions `/predictions`, Dérive `/derive`, Journal `/journal` et Mes décisions `/decisions`, Résultat réel `/reel` |
 | Pilotage, recherche | Séries et modèles `/analysis`, Variables `/variables`, Exploration `/exploration`, Économétrie `/econometrie`, News `/news`, Carnet `/carnet`, Résultats d'entreprises `/resultats` |
 | Pilotage, données | Données `/donnees` (et `/data-quality`), Audit de fuite `/audit-fuite` |
 | Modèles | Machine learning `/ml`, Deep learning `/dl`, Reinforcement learning `/rl`, Hypothèses `/hypotheses` |
-| Classes d'actifs | Univers `/universe`, fiche d'un actif `/targets/{ticker}`, Portefeuille `/portfolio`, et une page par marché : `/equity`, `/indices`, `/crypto`, `/fx`, `/rates`, `/commodities`, `/etfs`, `/macro` |
+| Classes d'actifs | Univers `/universe`, fiche d'un actif `/targets/{ticker}`, Portefeuille `/portfolio`, et une page par marché : `/equity`, `/fondamentaux`, `/indices`, `/crypto`, `/fx`, `/rates`, `/commodities`, `/etfs`, `/volatilite`, `/macro` |
 | Simulation | Ticket d'ordres `/simulate`, Fonds `/fonds`, Placements `/placements`, Stratégies `/strategies` |
 | Patrimoine | Comptes `/patrimoine`, Mouvements `/mouvements`, Risque `/risque` |
 | Connaissances | Parcours `/connaissances`, Cours `/connaissances/cours`, Dictionnaire `/connaissances/dictionnaire` |

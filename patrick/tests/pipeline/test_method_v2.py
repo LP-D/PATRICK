@@ -13,7 +13,7 @@ from patrick.config import defaults as D
 from patrick.config.schema import RunConfig
 from patrick.features import target as T
 from patrick.features.alpha_target import run_target
-from patrick.pipeline import engine
+from patrick.pipeline import engine, fold_selection
 from patrick.selection import shap_select
 from patrick.tracking import db as trackdb
 from patrick.tracking import stats as trackstats
@@ -239,7 +239,7 @@ def test_the_config_hash_of_a_method_one_run_does_not_see_the_field():
 
 
 def test_the_selector_cache_key_changes_only_for_method_two():
-    assert engine._selector_config_hash(_config(1), 10, 1) != engine._selector_config_hash(_config(2), 10, 1)
+    assert fold_selection._selector_config_hash(_config(1), 10, 1) != fold_selection._selector_config_hash(_config(2), 10, 1)
 
 
 def test_a_new_run_gets_method_two_and_a_resume_keeps_its_own(monkeypatch):

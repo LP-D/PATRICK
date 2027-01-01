@@ -14,10 +14,9 @@ import math
 import numpy as np
 import pandas as pd
 
+from patrick.core.perf import TRADING_DAYS as TD
 from patrick.strategylab import limits
 from patrick.strategylab.indicators import Market
-
-TD = 252
 
 
 # ------------------------------------------------------------------------------------------------------- MFE et MAE (IM12)

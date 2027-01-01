@@ -18,6 +18,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from patrick.core import compiled
 from patrick.core.lazy import lazy_module
 from patrick.placements.stats import FREQ
 
@@ -104,6 +105,15 @@ def method_boot_stationary(p, months, n=N_SIMS, seed=11, target_cagr=None):
     return _annualised(out, months)
 
 
+@compiled.loop
+def _garch_variance(eps: np.ndarray, first: float, omega: float, alpha: float, beta: float) -> np.ndarray:
+    h = np.empty(len(eps))
+    h[0] = first
+    for t in range(1, len(eps)):
+        h[t] = omega + alpha * (eps[t - 1] * eps[t - 1]) + beta * h[t - 1]
+    return h
+
+
 def garch_fit(x: np.ndarray) -> tuple:
     """GARCH(1,1) à moyenne constante par maximum de vraisemblance gaussienne : `(mu, omega, alpha, beta, résidus standardisés, variance finale)`."""
     mu, var = float(np.mean(x)), float(np.var(x, ddof=1))
@@ -112,18 +122,14 @@ def garch_fit(x: np.ndarray) -> tuple:
         omega, alpha, beta = np.exp(theta[0]), 1 / (1 + np.exp(-theta[1])), 1 / (1 + np.exp(-theta[2]))
         if alpha + beta >= 0.999:
             return 1e9 + (alpha + beta) * 1e6
-        h = np.full(len(x), var)
         eps = x - mu
-        for t in range(1, len(x)):
-            h[t] = omega + alpha * eps[t - 1] ** 2 + beta * h[t - 1]
+        h = _garch_variance(eps, var, omega, alpha, beta)
         return float(np.sum(np.log(h) + eps ** 2 / h))
 
     fit = _scipy_optimize.minimize(objective, np.log([max(var * .05, 1e-8), 0.1, 0.8]), method="Nelder-Mead")
     omega, alpha, beta = np.exp(fit.x[0]), 1 / (1 + np.exp(-fit.x[1])), 1 / (1 + np.exp(-fit.x[2]))
     eps = x - mu
-    h = np.full(len(x), var)
-    for t in range(1, len(x)):
-        h[t] = omega + alpha * eps[t - 1] ** 2 + beta * h[t - 1]
+    h = _garch_variance(eps, var, omega, alpha, beta)
     return mu, omega, alpha, beta, eps / np.sqrt(h), h[-1]
 
 

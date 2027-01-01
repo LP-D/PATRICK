@@ -57,6 +57,11 @@
   <label class="set-check"><input type="checkbox" id="pref-sync_on_start"> {{ t('app_share_sync_start') }}</label>
   <label class="set-check"><input type="checkbox" id="pref-sync_on_close"> {{ t('app_share_sync_close') }}</label>
   <label class="set-check"><input type="checkbox" id="pref-notify_night"> {{ t('app_notify_night') }}</label>
+  <label class="set-check"><input type="checkbox" id="pref-notify_phone"> {{ t('app_notify_phone') }}</label>
+  <div id="phone-box" class="hidden">
+    <p class="hint" data-keep>{{ t('app_phone_how') }} <span class="pk-mono" id="phone-topic"></span></p>
+    <button type="button" id="phone-test" class="btn-secondary">{{ t('app_phone_test') }}</button>
+  </div>
   <div id="last-launch" class="hint"></div>
 </section>
 

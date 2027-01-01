@@ -19,9 +19,12 @@ from patrick.webapp.i18n.analysis import (
     NOTIFY_JS_KEYS,
 )
 from patrick.webapp.i18n.asset import ASSET_STRINGS
+from patrick.webapp.i18n.browser import BROWSER_JS_KEYS, BROWSER_STRINGS, VITALS_STRINGS
 from patrick.webapp.i18n.charts import CHART_JS_KEYS, CHART_STRINGS
+from patrick.webapp.i18n.decisions import DECISIONS_STRINGS
 from patrick.webapp.i18n.earnings import EARN_JS_KEYS, EARN_STRINGS
 from patrick.webapp.i18n.fund import FUND_JS_KEYS, FUND_STRINGS
+from patrick.webapp.i18n.fundamentals import FUNDAMENTALS_STRINGS
 from patrick.webapp.i18n.health import HEALTH_STRINGS
 from patrick.webapp.i18n.legacy import LEGACY_STRINGS
 from patrick.webapp.i18n.live import LIVE_STRINGS
@@ -34,6 +37,7 @@ from patrick.webapp.i18n.strategies import STRATEGIES_STRINGS
 from patrick.webapp.i18n.text import TEXT_JS_KEYS, TEXT_STRINGS
 from patrick.webapp.i18n.todo import TODO_JS_KEYS, TODO_STRINGS
 from patrick.webapp.i18n.ui import UI_JS_KEYS, UI_STRINGS
+from patrick.webapp.i18n.volatility import VOLATILITY_STRINGS
 from patrick.webapp.i18n.wealth_trade import WEALTH_TRADE_STRINGS
 from patrick.webapp.i18n.workbench import WORKBENCH_JS_KEYS, WORKBENCH_STRINGS
 
@@ -870,6 +874,12 @@ STRINGS.update(PLACEMENTS_STRINGS)
 STRINGS.update(WEALTH_TRADE_STRINGS)
 # Page Stratégies (webapp/i18n/strategies.py).
 STRINGS.update(STRATEGIES_STRINGS)
+# Suivi des calculs dans le navigateur (docs/design/suivi-et-vitesse-ressentie.md)
+STRINGS.update(DECISIONS_STRINGS)
+STRINGS.update(VOLATILITY_STRINGS)
+STRINGS.update(FUNDAMENTALS_STRINGS)
+STRINGS.update(BROWSER_STRINGS)
+STRINGS.update(VITALS_STRINGS)
 
 
 # Langue de la requête en cours, posée par `LangMiddleware` : les macros importées sans contexte (`_components.html`) ne voient pas `t()`,
@@ -925,7 +935,7 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
     """Sous-ensemble des chaînes nécessaires côté JS (app.js/market.js),
     aplati sur la langue courante — évite d'embarquer les deux langues."""
     keys = [
-        "cmdk_empty", "pm_AUC_dir", "pm_Brier_up", "pm_MCC_4cls", "pm_Acc_dir_p", *NOTIFY_JS_KEYS, *CHART_JS_KEYS, *UI_JS_KEYS, *FUND_JS_KEYS, *SETTINGS_JS_KEYS, *PAGES_JS_KEYS, *MODELS_JS_KEYS, *WORKBENCH_JS_KEYS, "wealth_import_preview", "wealth_import_done", "wealth_transfer_moved", "wealth_transfer_copied",
+        "cmdk_empty", "pm_AUC_dir", "pm_Brier_up", "pm_MCC_4cls", "pm_Acc_dir_p", *NOTIFY_JS_KEYS, *BROWSER_JS_KEYS, *CHART_JS_KEYS, *UI_JS_KEYS, *FUND_JS_KEYS, *SETTINGS_JS_KEYS, *PAGES_JS_KEYS, *MODELS_JS_KEYS, *WORKBENCH_JS_KEYS, "wealth_import_preview", "wealth_import_done", "wealth_transfer_moved", "wealth_transfer_copied",
         "phase_ingestion", "phase_features", "phase_scan", "phase_tuning", "phase_export", "phase_done", "phase_other",
         "status_connection_lost", "status_running", "status_progress_units", "status_running_progress",
         "status_running_eta", "status_eta_range", "eta_confidence_low", "eta_confidence_moderate", "status_progress_stalled",
@@ -966,7 +976,7 @@ def js_strings(lang: str, path: str = "") -> dict[str, str]:
     ]
     keys = [*keys, *PAGE_JS_KEYS.get(path, ()), *(TEXT_JS_KEYS if path == "/news" else ()), *(EARN_JS_KEYS if path.startswith("/resultats") else ()),
             *(TODO_JS_KEYS if path.startswith("/a-faire/") else ())]
-    if path.startswith(("/analyses", "/garde-fous", "/variables", "/derive", "/modeles", "/journal", "/carnet", "/diagnostics", "/risque", "/donnees")) or (path.startswith("/runs/") and path.endswith("/analyse")):
+    if path.startswith(("/analyses", "/garde-fous", "/variables", "/derive", "/modeles", "/journal", "/decisions", "/volatilite", "/fondamentaux", "/carnet", "/diagnostics", "/risque", "/donnees")) or (path.startswith("/runs/") and path.endswith("/analyse")):
         keys = [*keys, *ANALYSIS_JS_KEYS]
     t = translator(lang)
     return {k: t(k) for k in keys}

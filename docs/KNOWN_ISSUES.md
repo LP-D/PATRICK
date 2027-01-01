@@ -28,6 +28,8 @@ sont listés dans la PR 222. Le même ménage a retiré le moteur de stratégie,
 
 - `wealth/signal_replay.py` : rejeu des signaux sur un patrimoine.
 - `text/topics.py` : thèmes des nouvelles, pas encore affichés.
+- Relevé du 26/12/2026, gardées en attendant une décision de Léon, appelées par des tests seulement : `of_entry` (séries demandées), `market_is_open`,
+  `is_extrapolation`, `grouped_features_for_symbol`, `fit_embedder`, `list_legacy_ticker_runs`, `get_dm_logloss`, `validate_patches`.
 - `tracking/db.py` : `exclude_symbol`, `list_drift_psi_history` et `list_phase9_snapshots`, liées à des tables qui existent.
 - `webapp/routes/phase9.py` : lire et écrire le journal de décisions et les instantanés par l'API (`/api/phase9/…`), sans page. Le journal, lui, sert :
   une promotion de modèle depuis `/modeles` s'y inscrit.
@@ -90,7 +92,8 @@ sont listés dans la PR 222. Le même ménage a retiré le moteur de stratégie,
 - **Black-Litterman** : conversion P(hausse) -> rendement attendu par les tailles moyennes de hausse et de baisse à l'horizon mesurées
   sur 5 ans d'historique de l'actif (C45, 2026-12-07 ; repli gaussien à tailles égales sans historique) ; prior = rendements implicites
   du portefeuille HRP faute de capitalisations, donc pas un équilibre de marché (C46 : l'interface dit « vues contre la référence
-  HRP ») ; aucune comparaison hors échantillon avec la pondération de référence.
+  HRP »). Comparaison hors échantillon du 26/12/2026, frais compris : ne bat pas la pondération de référence
+  ([mesures](research/mesures-lot-a-2026-12-26.md), QT4).
 
 ---
 
@@ -416,3 +419,10 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
   dans les fonds.
 - **PBO walk-forward toujours « non fiable » à 5 plis** (4 blocs). Le PBO à lire est celui du CPCV.
 - **Appli locale seulement** : pas d'accès depuis le téléphone par le réseau local, faute d'authentification.
+- **Fondamentaux de la SEC (27/12/2026)** : sociétés déposant aux normes américaines seulement ; une société qui change de numéro après une
+  réorganisation (Exxon en 2026) perd son passé. Après une scission, la croissance sur douze mois mélange deux périmètres. L'univers rejoué est
+  celui d'aujourd'hui (biais du survivant). Rien n'entre dans les variables des modèles.
+- **Opérations des dirigeants (formulaire 4) absentes** : `www.sec.gov` refuse les programmes sans adresse de contact déclarée. En déclarer une
+  est une décision de Léon.
+- **Archive d'options (27/12/2026)** : sans passé avant la première nuit, 15 titres, fourchettes de clôture de Yahoo. Une nuit manquée est perdue.
+- **Essais du laboratoire de stratégies** comptés par PC : le registre n'est pas synchronisé.

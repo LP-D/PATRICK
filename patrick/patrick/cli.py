@@ -16,6 +16,7 @@ from patrick.config.schema import RunConfig
 from patrick.core import noise, paths
 from patrick.data.ingest import ingest
 from patrick.data.store import DataStore
+from patrick.fund import spread_cli
 from patrick.live import predict as predict_module
 from patrick.pipeline.engine import run_pipeline
 from patrick.storage.cli import storage_app
@@ -35,6 +36,7 @@ champions_app = typer.Typer(help="Modèles en titre (champion/challenger) : un s
 app.add_typer(champions_app, name="champions")
 fund_app = typer.Typer(help="Fonds : règles du mode systématique (ordres générés par un modèle à seuils).")
 app.add_typer(fund_app, name="fund")
+spread_cli.register(fund_app)
 sync_app = typer.Typer(help="Partage de la base, des modèles et des données entre PC (GitHub ou dossier).")
 app.add_typer(sync_app, name="sync")
 retrain_app = typer.Typer(help="Ré-entraînement automatique des runs conseillés, dans un budget hebdomadaire (FO9).")
@@ -518,6 +520,19 @@ def worker_cmd(
     worker_module.run_worker_loop(poll_interval=poll_interval, idle_timeout=idle_timeout)
 
 
+@app.command(name="mcp")
+def mcp_cmd() -> None:
+    """Serveur MCP en lecture seule pour un assistant (Claude Desktop, Claude Code) : interroge l'application ouverte, jamais le patrimoine."""
+    try:
+        from patrick import mcp_server
+        mcp_server.main()
+    except ModuleNotFoundError as exc:
+        if not (exc.name or "").startswith("mcp"):
+            raise
+        typer.echo('Composant absent : pip install -e ".[mcp]"', err=True)
+        raise typer.Exit(code=1) from None
+
+
 @app.command(name="serve")
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Adresse d'écoute"),
@@ -886,6 +901,8 @@ def notify_night_cmd(dry_run: bool = typer.Option(False, "--dry-run", help="Affi
     typer.echo("[NOTIFY] " + " ".join(lines))
     if not dry_run and prefs.get_bool(prefs.KEY_NOTIFY_NIGHT):
         notify.toast("PATRICK : nuit à regarder", " ".join(lines))
+    if not dry_run:
+        notify.phone("Nuit à regarder", f"Points à voir : {len(lines)}. Le détail est dans l'application.")
 
 
 @app.command(name="explain-night")
@@ -1334,6 +1351,52 @@ def champions_repair_sync_cmd(
                    f"élagué(s), {len(summary['failed'])} échec(s). Champions d'avant : {undo}")
         if summary["failed"]:
             raise typer.Exit(code=1)
+    finally:
+        conn.close()
+
+
+@champions_app.command(name="retire-macro")
+def champions_retire_macro_cmd(
+    expect: int = typer.Option(None, "--expect", help="Appliquer, si le nombre de titres est bien celui-ci (défaut : simulation)"),
+    undo: str = typer.Option(None, "--undo", help="Rendre les titres depuis le fichier écrit par le retrait"),
+) -> None:
+    """Retire leur titre aux champions à cible macro (FRED), sans supprimer ni run, ni modèle, ni prédiction. Voir
+    `tracking/champion_retire.py`. La simulation ouvre la base en lecture seule. L'écriture est refusée tant qu'un worker tourne ou qu'un
+    échange avec l'autre PC est en cours."""
+    import sqlite3
+    from pathlib import Path
+
+    from patrick.sync import core as sync_core
+    from patrick.tracking import champion_retire
+    from patrick.tracking import jobs as jobs_db
+
+    db_path = paths.db_path()
+    if expect is None and undo is None:
+        conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        try:
+            rows = champion_retire.plan(conn)
+        finally:
+            conn.close()
+        for row in rows:
+            typer.echo(f"{row['target']:<14} h={row['horizon']:<4} {row['run_id']} (essai {row['trial_id']})")
+        typer.echo(f"Simulation : {len(rows)} titre(s) à retirer. Rien n'a été modifié -- relance avec --expect {len(rows)} pour appliquer.")
+        return
+    conn = trackdb.connect()
+    try:
+        running = conn.execute("SELECT COUNT(*) FROM job WHERE status = 'running'").fetchone()[0]
+        if running or jobs_db.worker_is_alive(conn):
+            typer.echo("Un run est en cours : refusé, relance la commande quand plus aucun run ne tourne.")
+            raise typer.Exit(code=1)
+        try:
+            with sync_core.exchange_lock():
+                if undo is not None:
+                    typer.echo(f"Fait : {champion_retire.restore(conn, undo)} titre(s) rendu(s).")
+                    return
+                done = champion_retire.apply(conn, db_path, expect)
+        except (sync_core.SyncError, ValueError) as exc:
+            typer.echo(f"Refusé, rien n'a été modifié : {exc}.")
+            raise typer.Exit(code=1) from exc
+        typer.echo(f"Fait : {done['retired']} titre(s) retiré(s), {done['left']} champion(s) restant(s). Retour arrière : {done['undo']}")
     finally:
         conn.close()
 
@@ -1873,6 +1936,17 @@ def data_status_cmd() -> None:
         typer.echo(f"Copie en cours ou interrompue vers {progress.get('target')} : dossier {progress.get('component') or '...'}, "
                    f"{progress.get('files_done')} fichier(s), {progress.get('bytes_done', 0) / 1e9:.1f} Go sur "
                    f"{progress.get('total_bytes', 0) / 1e9:.1f} Go. Relance `patrick data move` pour la reprendre.")
+
+
+@data_app.command(name="options-snapshot")
+def data_options_snapshot_cmd(symbols: str = typer.Option("", "--symbols", help="Symboles séparés par des virgules ; défaut : 15 titres très échangés")) -> None:
+    """Archive la chaîne d'options du jour (Yahoo) : aucun fournisseur gratuit n'en donne le passé. Une séance déjà archivée n'est pas refaite."""
+    from patrick.data import option_chains
+
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] or option_chains.DEFAULT_SYMBOLS
+    done = option_chains.snapshot(names)
+    typer.echo(f"Options : {len(done['saved'])} titre(s) archivé(s), {len(done['kept'])} déjà fait(s), {len(done['missing'])} sans chaîne"
+               f"{' : ' + ', '.join(done['missing']) if done['missing'] else ''}. Dossier : {option_chains.folder()}")
 
 
 @data_app.command(name="init")
@@ -2608,35 +2682,26 @@ def morning_cmd(to: str = typer.Option(None, "--to", help="Dossier synchronisé 
 @app.command(name="demo")
 def demo_cmd(
     folder: str = typer.Option(None, "--folder", help="Dossier de la base de démonstration (défaut : un dossier temporaire)"),
-    port: int = typer.Option(8765, "--port", help="Port de l'interface"),
+    port: int = typer.Option(None, "--port", help="Port de l'interface (défaut : 8765, sinon un port libre)"),
 ) -> None:
     """Interface sur une base SYNTHÉTIQUE en une commande (FO29), sans toucher aux vraies données : pour montrer PATRICK."""
-    import datetime as _dt
-    import importlib.util
-    import sys as _sys
     import tempfile
     from pathlib import Path
 
-    root = Path(folder) if folder else Path(tempfile.mkdtemp(prefix="patrick-demo-"))
-    root.mkdir(parents=True, exist_ok=True)
-    db = root / "patrick.db"
-    if not db.exists():
-        spec = importlib.util.spec_from_file_location("make_demo_db", Path(__file__).resolve().parents[1] / "scripts" / "make_demo_db.py")
-        module = importlib.util.module_from_spec(spec)
-        _sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        module.build(str(db), _dt.date.today())  # noqa: DTZ011 -- date locale, comme la base de démonstration
-    for name, value in {"PATRICK_DB_PATH": str(db), "PATRICK_LIVE_REFRESH": "0", "PATRICK_NO_AUTO_WORKER": "1",
-                        "PATRICK_DATA_ROOT": str(root / "data"), "PATRICK_CACHE_ROOT": str(root / "cache"),
-                        "PATRICK_FEATURE_CACHE_ROOT": str(root / "feature_cache"), "PATRICK_SETTINGS_PATH": str(root / "settings.json"),
-                        "PATRICK_INSTRUMENT_LOOKUP": "0", "PATRICK_ADVICE_PREWARM": "0"}.items():
-        os.environ[name] = value
-    (root / "data").mkdir(exist_ok=True)
-    typer.echo(f"Base de démonstration (chiffres tirés au hasard) : {db}")
-    typer.echo(f"Interface : http://127.0.0.1:{port}/  (Ctrl+C pour arrêter)")
-    import uvicorn
-    uvicorn.run("patrick.webapp.app:app", host="127.0.0.1", port=port)
+    from patrick.system import demo
 
+    root = Path(folder) if folder else Path(tempfile.mkdtemp(prefix="patrick-demo-"))
+    try:
+        chosen = demo.free_port(port)
+        db = demo.prepare(root)
+    except demo.DemoRefused as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    os.environ.update(demo.environment(root))
+    typer.echo(f"Base de démonstration (chiffres tirés au hasard) : {db}")
+    typer.echo(f"Interface : http://127.0.0.1:{chosen}/  (Ctrl+C pour arrêter)")
+    import uvicorn
+    uvicorn.run("patrick.webapp.app:app", host="127.0.0.1", port=chosen)
 
 
 if __name__ == "__main__":
