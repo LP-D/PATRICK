@@ -65,10 +65,10 @@ def futures_view(panel: pd.DataFrame, vix: pd.Series) -> dict | None:
         return None
     days = pd.DatetimeIndex(sorted(panel["date"].unique()))
     now = _curve_on(panel, days[-1])
-    if len(now) < 2:
-        return None
     usable = [p for p in now if p["days"] >= MIN_DAYS_TO_EXPIRY]
     const = constant_maturity(panel)
+    if len(usable) < 2 or const.empty:
+        return None
     spot = vix.dropna()
     spot = spot[spot.index <= days[-1]]
     front, second = usable[0], usable[1]
@@ -79,7 +79,7 @@ def futures_view(panel: pd.DataFrame, vix: pd.Series) -> dict | None:
             "state": "contango" if second["settle"] > front["settle"] else "backwardation",
             "contango_share": float((const["slope"] > 0).mean()), "slope_rank": float((const["slope"] <= const["slope"].iloc[-1]).mean()),
             "first_day": const.index[0].date().isoformat(), "n_days": len(const),
-            "long_total": float((1 + ret).prod() - 1), "long_best_month": float(ret.rolling(MONTH).sum().max()) if len(ret) >= MONTH else None,
+            "long_total": float((1 + ret).prod() - 1), "long_best_month": float(np.expm1(np.log1p(ret).rolling(MONTH).sum().max())) if len(ret) >= MONTH else None,
             "slope": {"dates": [d.date().isoformat() for d in const.index], "values": [round(float(v), 5) for v in const["slope"]]}}
 
 

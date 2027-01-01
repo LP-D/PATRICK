@@ -78,6 +78,23 @@ def test_holding_a_constant_maturity_loses_the_roll_when_the_vix_does_not_move()
     assert const["ret"].isna().sum() == 1 and const["level"].to_numpy() == pytest.approx(np.full(len(const), 16.8), rel=0.01)
 
 
+def test_two_contracts_are_not_enough_when_one_is_about_to_expire():
+    """DN11 : le contrôle comptait tous les contrats, puis le code lisait le deuxième à plus de 5 jours, absent ici."""
+    days = pd.bdate_range("2026-03-02", "2026-03-16")
+    panel = _panel(days, lambda i, left: 16.0 + left / 30)
+    panel = panel[panel["expiry"].isin(pd.to_datetime(["2026-03-18", "2026-04-15"]))]
+    vix = pd.Series(16.0, index=days)
+    assert volatility.futures_view(panel, vix) is None                                     # 2 jours et 30 jours avant l'échéance
+    assert volatility.futures_view(panel[panel["date"] <= "2026-03-10"], vix)["state"] == "contango"
+
+
+def test_the_best_month_is_compounded_like_the_total():
+    """DN12 : sur une seule fenêtre de 21 séances, le meilleur mois et le total sont le même nombre."""
+    days = pd.bdate_range("2026-01-05", periods=volatility.MONTH + 1)
+    seen = volatility.futures_view(_panel(days, lambda i, left: 16.0 * 1.03 ** i), pd.Series(16.0, index=days))
+    assert seen["long_best_month"] == pytest.approx(seen["long_total"]) and seen["long_total"] == pytest.approx(1.03 ** 21 - 1, rel=0.02)
+
+
 def test_implied_is_compared_with_what_happened_next():
     days = pd.bdate_range("2020-01-01", periods=600)
     rng = np.random.default_rng(0)
