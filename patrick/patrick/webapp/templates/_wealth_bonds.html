@@ -8,7 +8,7 @@
   {% set rows = [] %}
   {% for b in s.rows %}
   {% set name %}<span title="{{ b.symbol }}">{{ b.symbol | iname }}</span>{% if b.source == 'typed' %} <span class="tag">{{ t('bd_typed') }}</span>{% endif %}{% endset %}
-  {% set _ = rows.append([name, b.maturity, b.price | pct(2), b.ytm | pct(2), b.curve_ytm | pct(2), b.gap | pct(2, true)]) %}
+  {% set _ = rows.append([name, b.maturity, b.price | pct(2), b.ytm | pct(2), b.curve_ytm | pct(2), t('bd_gap_v', v=(b.gap | pct(2, true) | replace('%', '') | trim))]) %}
   {% endfor %}
   {{ data_table([t('mv_col_asset'), t('bd_maturity'), t('pat_c_price'), t('bd_ytm'), t('bd_on_curve'), t('bd_gap')], rows, t('bd_none'), num_cols=[2, 3, 4, 5], footer=t('bd_gap_foot'), title=t('bd_h')) }}
   {% if s.skipped %}<p class="hint" data-keep>{{ t('bd_skipped', s=s.skipped | map('iname') | join(', ')) }}</p>{% endif %}
@@ -45,7 +45,7 @@
   {% set row = [b.symbol | iname] %}{% for d in b.default %}{% set _ = row.append((d.to_maturity | pct(1)) ~ ' (' ~ (d.one_year | pct(2)) ~ ')') %}{% endfor %}
   {% set _ = rows.append(row) %}
   {% endfor %}
-  {{ data_table(ns.heads, rows, t('bd_def_none'), num_cols=[1, 2, 3, 4, 5], footer=t('bd_def_foot'), title=t('bd_def_h')) }}
-  <p class="hint" data-keep>{{ t('bd_def_warn') }}</p>
+  {{ data_table(ns.heads, rows, t('bd_def_none'), num_cols=[1, 2, 3, 4, 5], footer=(t('bd_def_foot') if rows else none), title=t('bd_def_h')) }}
+  {% if rows %}<p class="hint" data-keep>{{ t('bd_def_warn') }}</p>{% endif %}
   {% endif %}{% endif %}
 </section>

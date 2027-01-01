@@ -109,7 +109,7 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
     "bd_source": _s("Source", "Source"), "bd_typed": _s("prix saisi", "typed price"),
     "bd_stale": _s("{s} : pas de cotation, prix calculé au rendement de votre dernier achat ou de votre dernière vente. L'écart à la courbe du jour mêle alors deux dates. Saisissez le prix affiché par votre courtier pour un calcul juste.",
                    "{s}: no quote, price computed at the yield of your last purchase or sale. The gap to today's curve then mixes two dates. Type the price shown by your broker for a correct computation."),
-    "bd_maturity": _s("Échéance", "Maturity"), "bd_ytm": _s("Rendement", "Yield"), "bd_on_curve": _s("Mêmes coupons sur la courbe", "Same coupons on the curve"), "bd_gap": _s("Écart", "Gap"),
+    "bd_maturity": _s("Échéance", "Maturity"), "bd_ytm": _s("Rendement", "Yield"), "bd_on_curve": _s("Mêmes coupons sur la courbe", "Same coupons on the curve"), "bd_gap": _s("Écart", "Gap"), "bd_gap_v": _s("{v} pt", "{v} pt"),
     "bd_gap_foot": _s("L'écart réunit risque de crédit, pays, liquidité et imprécision du prix.", "The gap combines credit risk, country, liquidity and price inaccuracy."),
     "bd_none": _s("Aucune obligation au coupon connu.", "No bond with a known coupon."), "bd_skipped": _s("Hors calcul (coupon inconnu, échéance passée ou prix inexploitable) : {s}.", "Left out (unknown coupon, past maturity or unusable price): {s}."),
     "bd_price": _s("Prix hors coupon couru (% du nominal)", "Clean price (% of nominal)"), "bd_recompute": _s("Recalculer", "Recompute"),

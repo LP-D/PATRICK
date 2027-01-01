@@ -91,7 +91,7 @@ def fetch_latest(symbol: str, max_age_days: float = PRICE_MAX_AGE_DAYS, adjusted
     cached = cache.load_dataframe(key, max_age_days=max_age_days)
     if cached is not None and len(cached):
         return cached.iloc[:, 0]
-    series = _download(symbol, adjusted)
+    series = _download(symbol, adjusted=True) if adjusted else _download(symbol)
     if series is not None:
         cache.save_dataframe(key, series.rename(clean_symbol(symbol)).to_frame())
     return series
@@ -132,7 +132,7 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
     store = store or DataStore()
     currency = (currency or "EUR").upper()
     memo: dict[str, pd.Series | None] = {}
-    state: dict = {"stale": False, "failed": False, "oldest": None, "unadjusted": []}
+    state: dict = {"stale": False, "failed": False, "oldest": None, **({"unadjusted": []} if total_return else {})}
 
     def raw(symbol: str) -> pd.Series | None:
         network = allow_network and not symbols.ISIN_RE.fullmatch(symbol.upper())
