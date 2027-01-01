@@ -50,7 +50,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from patrick.core import paths
+from patrick.core import atomic, paths
 from patrick.core import settings as settings_mod
 from patrick.fund import share as fund_share
 from patrick.sync import merge as sync_merge
@@ -994,11 +994,7 @@ def load_state() -> dict:
 
 def save_state(**fields) -> dict:
     data = {**load_state(), **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-    path = state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(state_path(), data, indent=1, sort_keys=True)
     return data
 
 
@@ -1066,11 +1062,7 @@ def record_pass(only: str | None, *, actions: list[str], skipped: list[str], ref
     since = before.get("since") if before.get("code") == code and code != "ok" and before.get("since") else at
     passes[kind] = {"at": at, "kind": kind, "code": code, "since": since, "folder": folder, "actions": list(actions), "skipped": lines,
                     "refused": refused, "next_full_push": next_full}
-    path = last_pass_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")             # deux passages en même temps (tâche horaire et lancement)
-    tmp.write_text(json.dumps(passes, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(last_pass_path(), passes, indent=1, ensure_ascii=False)              # deux passages en même temps (tâche horaire et lancement)
     return passes[kind]
 
 
@@ -1572,7 +1564,23 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
     if os.path.exists(db_path):
         _funds_stage(folder, db_path, backup_dir, out)          # indépendant de la recherche et des entraînements
         _wealth_stage(folder, db_path, backup_dir, out)         # idem
+        _trials_stage(folder, out)
     return out
+
+
+def _trials_stage(folder: str, out: dict) -> None:
+    """Réunit le registre des réglages de stratégies essayés (`sync/trials_share.py`). Ne lève jamais, comme les deux autres."""
+    from patrick.sync import trials_share
+
+    try:
+        done = trials_share.exchange(folder, pc_name())
+    except OSError as exc:
+        out["skipped"].append(f"essais de stratégies : {exc}")
+        return
+    if done["added"]:
+        out["actions"].append(f"essais de stratégies : {done['added']} réglage(s) ajouté(s) depuis l'autre PC")
+    if done["published"]:
+        out["actions"].append("essais de stratégies publiés")
 
 
 # --------------------------------------------------------------------------
@@ -1919,8 +1927,4 @@ def forget_exchange() -> None:
     state = load_state()
     for key in ("remote_sha", "local_fp", "at", "pushed_at"):
         state.pop(key, None)
-    path = state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(state_path(), state, indent=1, sort_keys=True)

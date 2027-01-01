@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from patrick.core import atomic
 from patrick.core import settings as settings_mod
 from patrick.sync import core
 from patrick.sync import merge as sync_merge
@@ -282,11 +283,7 @@ def _load_cache(folder: str) -> dict:
 
 
 def _save_cache(cache: dict) -> None:
-    path = _cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(cache), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(_cache_path(), cache)
 
 
 def _full_share(folder: str, known: dict) -> dict:

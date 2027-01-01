@@ -162,6 +162,30 @@ def verify_backup_cmd(full: bool = typer.Option(False, "--full", help="Ajoute PR
         raise typer.Exit(code=1)
 
 
+@storage_app.command(name="irreplaceable")
+def irreplaceable_cmd(copy: bool = typer.Option(False, "--copy", help="Recopier ce qui manque (la sauvegarde de nuit le fait déjà)")) -> None:
+    """Ce qui ne se rachète pas (archive d'options, essais de stratégies, écarts achat-vente, décisions, journal des prédictions) a-t-il une copie ?
+    Lecture seule sans --copy."""
+    from patrick.storage import irreplaceable
+    from patrick.tracking import backup_verify
+
+    names = {"options": "archive d'options", "trials": "essais de stratégies", "spreads": "écarts achat-vente"}
+    for name, s in (irreplaceable.protect() if copy else irreplaceable.audit()).items():
+        typer.echo(f"  {names[name]} : " + (f"{s['files']} fichier(s), {s['ok']} copié(s), {s['missing'] + s['behind']} à copier" if s["files"] else "rien sur ce PC")
+                   + (f", {s['shorter']} plus court(s) que leur copie, gardée" if s["shorter"] else ""))
+    backup = backup_verify.latest_backup()
+    if backup is None or not Path(paths.db_path()).is_file():
+        typer.echo("  base : aucune sauvegarde complète.")
+        return
+    live = sqlite3.connect(Path(paths.db_path()).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    try:
+        for row in irreplaceable.in_backup(backup, live):
+            here, kept = ("absente" if row[k] is None else f"{row[k]} ligne(s)" for k in ("live", "backup"))
+            typer.echo(f"  base, {row['table']} : {here} ici, {kept} dans {backup.name}")
+    finally:
+        live.close()
+
+
 @storage_app.command(name="compress-caches")
 def compress_caches_cmd(limit: int = typer.Option(0, "--limit", help="Nombre maximal d'entrées à compresser (0 : toutes)")) -> None:
     """Compresse (zlib, sans perte) les entrées en clair de `vol_model_cache` (~26 Go sur 31 : environ 2,3 fois plus petit)."""

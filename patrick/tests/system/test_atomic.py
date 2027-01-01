@@ -11,7 +11,7 @@ from patrick.core import atomic
 
 def test_a_failed_write_leaves_the_old_file_and_no_leftover(tmp_path):
     path = tmp_path / "sous" / "état.json"
-    atomic.write_json(path, {"clé": "é"})
+    atomic.write_json(path, {"clé": "é"}, ensure_ascii=False)
     assert path.read_bytes() == '{"clé": "é"}'.encode()
 
     def cut(tmp):

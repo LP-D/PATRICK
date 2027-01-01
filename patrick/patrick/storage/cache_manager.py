@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import threading
-import time
 from collections.abc import Iterable
 from datetime import timedelta
 from pathlib import Path
@@ -12,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import pyarrow as pa
 
-from patrick.core import paths
+from patrick.core import atomic, paths
 from patrick.core.clock import parse_utc, utc_now
 
 
@@ -21,7 +20,7 @@ def _cache_root() -> Path:
 
 
 # Un verrou par fichier, partagé par tous les `LocalCache` du processus. Sous Windows un fichier ouvert en lecture ne se remplace pas :
-# deux lecteurs qui se relaient gardaient le fichier ouvert plus longtemps que les reprises de `_replace` (2,25 s), et l'écriture levait
+# deux lecteurs qui se relaient gardaient le fichier ouvert plus longtemps que les reprises de `atomic.replace` (2,25 s), et l'écriture levait
 # `PermissionError` (test `..._never_expose_a_torn_file` intermittent depuis octobre). Lecture et remplacement s'excluent maintenant.
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
@@ -46,30 +45,14 @@ class LocalCache:
     def _meta_path(self, key: str) -> Path:
         return self.root / f"{key}.meta.json"
 
-    @staticmethod
-    def _replace(tmp: Path, path: Path) -> None:
-        """`os.replace` avec reprises : sous Windows le fichier cible, ouvert en lecture un instant par un autre fil, refuse le remplacement."""
-        for attempt in range(10):
-            try:
-                with _path_lock(path):               # aucun fil de CE processus ne lit le fichier pendant son remplacement
-                    os.replace(tmp, path)
-                return
-            except PermissionError:                  # un AUTRE processus (worker, serveur) le lit : on réessaie
-                if attempt == 9:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
-
     def _write_meta(self, key: str, payload: dict) -> None:
         # Atomique, comme le fichier de données : un lecteur ne voit jamais un fichier de métadonnées à moitié écrit, et deux écritures simultanées
         # de la même clé ne se disputent plus l'ouverture (PermissionError mesuré sous charge le 30/10 : trois écrivains et deux lecteurs).
-        path = self._meta_path(key)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-        try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2, sort_keys=True)
-            self._replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
+        self._write_json(self._meta_path(key), payload)
+
+    @staticmethod
+    def _write_json(path: Path, payload: dict) -> None:
+        atomic.write_text(path, json.dumps(payload, indent=2, sort_keys=True), _path_lock(path))
 
     def _read_meta(self, key: str) -> dict:
         path = self._meta_path(key)
@@ -94,15 +77,9 @@ class LocalCache:
     def save_dataframe(self, key: str, df: pd.DataFrame, *, max_age_days: int = 7,
                        extra_meta: dict | None = None) -> pd.DataFrame:
         path = self._file(key)
-        # Écriture atomique : fichier temporaire propre à ce fil puis remplacement. Deux écritures simultanées de la même clé (deux
-        # requêtes web, un run et une page) ne produisent plus un fichier tronqué que le lecteur suivant ne saurait pas lire.
-        tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-        try:
-            df.to_parquet(tmp)
-            self._replace(tmp, path)
-        finally:
-            if tmp.exists():
-                tmp.unlink(missing_ok=True)
+        # Deux écritures simultanées de la même clé (deux requêtes web, un run et une page) ne produisent plus un fichier tronqué que le lecteur
+        # suivant ne saurait pas lire.
+        atomic.write(path, df.to_parquet, _path_lock(path))
         self._write_meta(key, {"updated_at": utc_now().isoformat(), "rows": len(df),
                                "cols": int(df.shape[1]), **(extra_meta or {})})
         return df
@@ -121,9 +98,7 @@ class LocalCache:
             return None                          # fichier tronqué ou corrompu : traité comme absent (il sera retéléchargé et réécrit)
 
     def save_json(self, key: str, payload: dict) -> None:
-        path = self._file(key, suffix=".json")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2, sort_keys=True)
+        self._write_json(self._file(key, suffix=".json"), payload)
         self._write_meta(key, {"updated_at": utc_now().isoformat()})
 
     def load_json(self, key: str, *, max_age_days: int = 7) -> dict | None:

@@ -64,8 +64,9 @@ def test_database_is_read_without_being_migrated(tmp_path, monkeypatch):
     latest = trackdb._latest_migration_version()
     conn.execute("DELETE FROM schema_version WHERE version = ?", (latest,))
     conn.commit()
-    assert any(f"Schéma {latest - 1}" in i["label"] and i["status"] == "info" for i in doctor.database_items())
-    assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == latest - 1
+    before = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]          # pas toujours `latest - 1` : un numéro peut être réservé ailleurs
+    assert any(f"Schéma {before}" in i["label"] and i["status"] == "info" for i in doctor.database_items())
+    assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == before
     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (latest + 1,))
     conn.commit()
     conn.close()

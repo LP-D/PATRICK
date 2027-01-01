@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from patrick.core import atomic
 from patrick.sync import core
 from patrick.tracking import live_rows, usage
 
@@ -40,10 +40,7 @@ def _read(path: Path) -> dict:
 
 
 def _write(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(path, data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _fingerprints(files: dict[str, Path]) -> dict[str, str]:

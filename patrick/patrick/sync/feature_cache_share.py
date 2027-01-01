@@ -27,7 +27,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from patrick.core import paths, settings
+from patrick.core import atomic, paths, settings
 
 logger = logging.getLogger(__name__)
 
@@ -111,11 +111,7 @@ def _load_state() -> dict:
 
 def _save_state(state: dict) -> None:
     try:
-        path = _state_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic.write_json(_state_path(), state)
     except OSError:
         pass                                  # le suivi de taille est une aide : jamais bloquant
 

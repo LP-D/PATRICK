@@ -53,7 +53,7 @@ import numpy as np
 
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
-from patrick.core import model_files, paths, settings
+from patrick.core import atomic, model_files, paths, settings
 from patrick.core.clock import parse_utc, utc_now, utc_today
 from patrick.data.freshness import ShortHistoryError, StaleTargetError
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
@@ -254,9 +254,7 @@ def _note_attempt(candidate: PredictCandidate, db_path: str | None) -> None:
     try:
         with file_lock(f"{path}.lock", timeout_s=5.0, poll_s=0.05):
             kept = {run_id: day for run_id, day in _load_attempts(db_path).items() if day >= oldest}
-            tmp = path.with_name(f"{path.name}.tmp")
-            tmp.write_text(json.dumps({**kept, candidate.run_id: session}), encoding="utf-8")
-            os.replace(tmp, path)
+            atomic.write_json(path, {**kept, candidate.run_id: session})
     except (OSError, LockTimeout) as exc:
         logger.warning("essai de %s non noté : %s", candidate.run_id, exc)
 
@@ -955,11 +953,8 @@ def _write_pass_state(state: dict) -> None:
     """Écriture atomique (fichier temporaire puis remplacement) ; une panne est journalisée, jamais levée : le marqueur ne doit pas arrêter
     une prédiction (sans lui, la passe suivante se fait, comme avant)."""
     path = pass_state_path()
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic.write_json(path, state, indent=1)
     except OSError:
         logger.warning("marqueur de passe live non écrit : %s", path, exc_info=True)
 
