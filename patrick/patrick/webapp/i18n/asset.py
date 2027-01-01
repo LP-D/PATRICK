@@ -124,6 +124,8 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
                              "Holdout panel of the champion: direction AUC, Brier, MCC, right direction (ADR 0023)."),
     "as_no_signal": _s("Aucun signal : cet actif n'a pas encore de modèle entraîné.", "No signal: this asset has no trained model yet."),
     "as_no_signal_hint": _s("Un run rapide suffit à obtenir un premier signal par horizon.", "A quick run is enough to get a first signal per horizon."),
+    "as_consensus": _s("Avis moyen : {p} de probabilité de hausse", "Mean view: {p} probability of a rise"),
+    "as_consensus_hint": _s("moyenne de tous les horizons · {up} sur {n} à la hausse", "mean of all horizons · {up} of {n} up"),
     "as_signals_foot": _s("Un signal par horizon, issu du champion si l'horizon en a un. Survole une case pour le détail (confiance, test DM, fiabilité en direct, dérive).",
                           "One signal per horizon, from the champion when the horizon has one. Hover a cell for the detail (confidence, DM test, live reliability, drift)."),
     # --- contexte de marché d'une action

@@ -123,7 +123,7 @@ def test_volatility_shift_and_e_value_on_a_seeded_run(seeded):
     vol = out["volatility"]
     assert vol["available"] and [s["sample"] for s in vol["samples"]] == ["holdout", "test"]
     assert all(len(s["levels"]) == 3 for s in vol["samples"])
-    assert out["shift"]["available"] and out["shift"]["p_value"] < 0.05          # compétence de 0,6 : le décalage la détruit
+    assert out["chance"]["available"] and out["chance"]["p_value"] < 0.05          # compétence de 0,6
     assert out["e_value"] == {"available": False, "reason": "no_judged"}
     conn.execute("UPDATE prediction SET y_true = 1 WHERE split = 'live'")
     registry.clear_cache()
@@ -134,11 +134,11 @@ def test_volatility_shift_and_e_value_on_a_seeded_run(seeded):
     assert build(conn, info["run_id"])["e_value"]["available"] is False
 
 
-def test_the_shift_placebo_is_not_shown_with_too_few_blocks(tmp_path, monkeypatch):
+def test_the_chance_test_is_not_shown_with_too_few_blocks(tmp_path, monkeypatch):
     registry.clear_cache()
-    conn, info = seed_run(tmp_path, monkeypatch, horizon=10)
-    out = build(conn, info["run_id"])["shift"]
-    assert out["available"] is False and out["reason"] == "blocks" and out["blocks"] < 30
+    conn, info = seed_run(tmp_path, monkeypatch, horizon=60)
+    out = build(conn, info["run_id"])["chance"]
+    assert out["available"] is False and out["reason"] == "blocks" and out["blocks"] < 8
     registry.clear_cache()
     conn.close()
 

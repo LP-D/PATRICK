@@ -999,6 +999,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "hb_up": _s("hausse", "up"),
     "hb_down": _s("baisse", "down"),
     "hb_tile_title": _s("probabilité de hausse {p}, {n} horizons", "probability of a rise {p}, {n} horizons"),
+    "hb_map_hint_none": _s("{shown} actifs sur {total}. Surface : horizons suivis. Pourcentage : probabilité de hausse. Aucun signal ne dépasse le hasard de façon démontrée : aucun n'est coloré.", "{shown} assets out of {total}. Area: tracked horizons. Percentage: probability of a rise. No signal is shown to beat chance, so none is coloured."),
     "hb_unproven": _s("signal non démontré", "signal not established"),
     "home_kpi_models": _s("Modèles terminés", "Finished models"),
     "home_kpi_models_rel": _s("{d} directionnels · {a} alpha (scores suspects exclus)", "{d} directional · {a} alpha (suspect scores excluded)"),

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from test_fund_selection import World
 
 from patrick.tracking import db as trackdb
-from patrick.tracking import live_board
+from patrick.tracking import live_board, ranking
 from patrick.webapp.app import app
 from patrick.webapp.routes import analysis as analysis_routes
 
@@ -139,3 +139,57 @@ def test_each_champion_gets_its_live_versus_holdout_gap_worst_first(conn, world)
     assert [g["target"] for g in gaps] == ["AAPL", "MSFT"]
     assert gaps[0]["live_rate"] == 0.25 and gaps[0]["holdout_rate"] == 0.8 and gaps[0]["gap"] == pytest.approx(-0.55)
     assert gaps[0]["significant"] is True and gaps[1]["gap"] == pytest.approx(0.0) and gaps[1]["significant"] is False
+
+
+def test_the_ranking_compares_assets_on_the_same_day(conn, world):
+    """Six actifs, trois montent. Le modèle à 1 jour les classe à l'envers, celui à 5 jours parfaitement et de façon plus tranchée : la moyenne des
+    horizons remet l'ordre à l'endroit. Un signal à 5 jours pas encore jugé sert quand même à la moyenne."""
+    champions, signals = {}, []
+    for i, target in enumerate(("A", "B", "C", "D", "E", "F")):
+        up = i >= 3
+        champions[2 * i], champions[2 * i + 1] = {"target": target, "horizon": 1}, {"target": target, "horizon": 5}
+        for day in DAYS:
+            signals.append((2 * i, day, float(up), 0.45 if up else 0.55))
+            signals.append((2 * i + 1, f"{day} 00:00:00", None, 0.9 if up else 0.1))
+    monkey = ranking._past_rates
+    try:
+        ranking._past_rates = lambda _conn, first: dict.fromkeys(first, 0.5)
+        (row,) = ranking.table(conn, signals, champions, min_assets=6, min_side=2)
+    finally:
+        ranking._past_rates = monkey
+    assert row["horizon"] == 1 and row["n_days"] == len(DAYS) and row["n_assets"] == 6
+    assert row["auc"] == {"model": 0.0, "average": 1.0, "past": 0.5} and row["gain"]["average"]["diff"] == 1.0
+    assert ranking.table(conn, signals, champions) == []                       # moins de 100 actifs par jour : rien d'affiché
+
+
+def test_the_past_rise_rate_only_reads_labels_already_due(conn, world):
+    tid = world.cell("AAPL", 1, live=None)
+    days = [(dt.date(2024, 1, 1) + dt.timedelta(days=i)).isoformat() for i in range(400)]
+    conn.executemany("INSERT INTO prediction (trial_id, ts, split, y_true, y_pred, y_proba) VALUES (?, ?, 'test', ?, 3, 0.6)",
+                     [(tid, day, 3.0 if i < 300 else 0.0) for i, day in enumerate(days)])
+    conn.commit()
+    assert ranking._past_rates(conn, {tid: days[300]}) == {tid: 1.0}
+    assert ranking._past_rates(conn, {tid: "2025-06-01"}) == {tid: 0.75}
+    assert ranking._past_rates(conn, {tid: days[100]}) == {}                    # trop peu de passé
+
+
+def test_the_page_shows_the_ranking_and_the_asset_page_the_mean_view(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "patrick.db"))
+    row = {"horizon": 5, "n_days": 60, "n_assets": 510.0, "auc": {"past": 0.52, "model": 0.51, "average": 0.517},
+           "gain": {"average": {"diff": 0.007, "interval": (0.001, 0.013)}, "past": {"diff": 0.01, "interval": None}}}
+    monkeypatch.setattr(ranking, "table", lambda *a, **k: [row])
+    conn = trackdb.connect(str(tmp_path / "patrick.db"))
+    world = World(conn, monkeypatch)
+    today = dt.datetime.now(dt.UTC).date().isoformat()
+    for horizon, p_up in ((1, 0.8), (5, 0.6)):
+        tid = world.cell("AAPL", horizon, live=None)
+        _live(conn, tid, [(day, 3, 1.0, 0.6) for day in DAYS] + [(today, 3, None, p_up)])
+    assert live_board.consensus_of(conn, "AAPL")["score"] == pytest.approx(0.7) and live_board.consensus_of(conn, "MSFT") is None
+    conn.close()
+    analysis_routes._forget("live_board")
+    client = TestClient(app)
+    html = client.get("/reel").text
+    assert "Classement entre actifs" in html and "0,517" in html and "+0,007 (+0,001 / +0,013)" in html
+    fragment = client.get("/fragments/asset-signals/AAPL").text
+    assert "Avis moyen : 70" in fragment and "2 sur 2 à la hausse" in fragment
+    analysis_routes._forget("live_board")
