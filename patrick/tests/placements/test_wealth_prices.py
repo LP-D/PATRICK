@@ -70,3 +70,17 @@ def test_lake_is_the_offline_fallback(isolated, monkeypatch):
     assert get("ALDAT.PA").iloc[-1] == 11.0
     assert prices.make_provider(store=_Store({}), allow_network=False)("ALDAT.PA") is None
     assert get("DAT:2026-01-01:0.03") is None
+
+
+def test_total_return_reads_adjusted_closes_from_their_own_cache(isolated, monkeypatch):
+    """RP9 : cours ajustés pour les rendements seulement, jamais mêlés aux cours de valorisation ; sans eux, les cours simples, et c'est dit."""
+    calls = []
+
+    def download(symbol, start, auto_adjust, progress):
+        calls.append((symbol, auto_adjust))
+        return pd.DataFrame({"Close": FRESH * 0.5 if auto_adjust and symbol == "PAY.PA" else pd.Series(dtype=float) if auto_adjust else FRESH})
+    monkeypatch.setattr(prices.yf, "download", download)
+    get = prices.make_provider(store=_Store({}), total_return=True)
+    assert get("PAY.PA").iloc[-1] == 13.5 and get("NODIV.PA").iloc[-1] == 27.0 and get("^FCHI").iloc[-1] == 27.0
+    assert get.state["unadjusted"] == ["NODIV.PA"] and ("^FCHI", True) not in calls
+    assert prices.make_provider(store=_Store({}))("PAY.PA").iloc[-1] == 27.0

@@ -1,6 +1,8 @@
 """IM11 : deux portefeuilles (comptes ou fonds) mesurés sur les mêmes jours. Page `/risque`, lecture seule."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -9,19 +11,31 @@ from patrick.analysis import risk_measures as rm
 from patrick.analysis import stats_core as sc
 
 
+def exposure(position: dict) -> float:
+    """Ce que la ligne gagne ou perd pour 100 % de mouvement du sous-jacent, en valeur absolue (RP11).
+
+    Un contrat à terme et un CFD suivent leur sous-jacent un pour un (delta de 1) : l'exposition est le notionnel, multiplicateur du contrat compris.
+    La valeur portée n'en dit rien : 0 pour un contrat à terme, réglé chaque jour, et le seul gain latent pour un CFD. Le registre des fonds ne
+    connaît ni option ni turbo : aucun delta partiel à estimer."""
+    from patrick.fund.instruments import FUTURES_CATALOG
+
+    value = abs(float(position.get("value_base") or 0.0))
+    if position.get("kind") not in ("cfd", "future") and value >= 1e-9:
+        return value
+    contract = re.match(r"([A-Z0-9]+?)(?:[FGHJKMNQUVXZ]\d{2}\.[A-Z]+|=F)$", position["symbol"]) if position.get("kind") == "future" else None
+    spec = FUTURES_CATALOG.get(contract.group(1)) if contract else None
+    return abs(float(position.get("quantity") or 0.0)) * (spec.multiplier if spec else 1.0) * float(position.get("last_price") or 0.0) * float(position.get("fx_now") or 1.0)
+
+
 def fund_weights(snapshot: dict) -> dict[str, float]:
-    """Exposition signée de chaque ligne ouverte d'un fonds, rapportée à sa valeur nette (négative : position vendeuse).
-    Pour un contrat à terme ou un CFD la valeur portée est la marge : l'exposition est alors le notionnel."""
+    """Exposition signée de chaque ligne ouverte d'un fonds, rapportée à sa valeur nette (négative : position vendeuse)."""
     nav = float((snapshot.get("kpis") or {}).get("nav") or 0.0)
     out: dict[str, float] = {}
     for p in snapshot.get("positions") or []:
         if nav <= 0 or p.get("status") != "open" or not p.get("symbol"):
             continue
-        exposure = abs(float(p.get("value_base") or 0.0))
-        if exposure < 1e-9:
-            exposure = abs(float(p.get("quantity") or 0.0)) * float(p.get("last_price") or 0.0) * float(p.get("fx_now") or 1.0)
         sign = -1.0 if p.get("side") in ("short", "sell") else 1.0
-        out[p["symbol"]] = out.get(p["symbol"], 0.0) + sign * exposure / nav
+        out[p["symbol"]] = out.get(p["symbol"], 0.0) + sign * exposure(p) / nav
     return {s: w for s, w in out.items() if abs(w) > 1e-12}
 
 

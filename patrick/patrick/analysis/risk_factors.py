@@ -15,6 +15,7 @@ SCENARIOS = (("crash", {"equities": -0.30, "rates": -1.0, "dollar": 0.08, "oil":
 VIX, VIX_SHOCK = "^VIX", 20.0
 SYMBOLS = (*(symbol for _, symbol, _, _ in FACTORS), VIX)
 REVERSE_LOSS, WEEKS_PER_MONTH = 0.10, 4
+REVERSE_DOF = 4                     # loi de Student : la loi normale rend ces pertes bien trop rares (docs/research/quant-6-risque-2026-12-26.md)
 MAX_WEEKS, MIN_WEEKS = 260, 104
 HAC_LAGS = 4
 
@@ -59,7 +60,7 @@ def factor_shocks(series: dict[str, pd.Series], weights: dict[str, float], facto
                      "lines": sorted(({"symbol": s, "effect": float(shock * lines[i, j] * w[j])} for j, s in enumerate(Y.columns)), key=lambda e: e["effect"])})
     return {**out, "available": True, "r2": float(fit.rsquared), "start": str(both.index[0].date()), "end": str(both.index[-1].date()),
             "covered": float(w.sum()), "factors": rows, "scenarios": _scenarios(fit, list(X.columns)), "vix": _vix(Y @ w, factor_prices.get(VIX)),
-            "reverse": reverse_stress(WEEKS_PER_MONTH * Y.cov(), dict(zip(Y.columns, w, strict=True)), REVERSE_LOSS) if float((Y @ w).std()) > 0 else None}
+            "reverse": reverse_stress(WEEKS_PER_MONTH * Y.cov(), dict(zip(Y.columns, w, strict=True)), REVERSE_LOSS, REVERSE_DOF) if float((Y @ w).std()) > 0 else None}
 
 
 def _scenarios(fit, known: list[str]) -> list[dict]:

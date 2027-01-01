@@ -17,6 +17,8 @@ Closes are NOT dividend-adjusted (`auto_adjust=False`, split-adjusted
 only): the ledger records dividends as income movements, so an adjusted
 series would count every dividend twice (once in the price appreciation,
 once as cash) and overstate the performance by the dividend yield.
+`total_return=True` asks for the adjusted closes instead: only to measure
+RETURNS, dividends included (/risque, RP9), never to value a position.
 
 Currency: a quote in another currency than the account's is converted at
 Yahoo's daily rate (`EURUSD=X`: USD per EUR, so close / rate), else a USD
@@ -71,9 +73,9 @@ def quote_currency(symbol: str) -> str | None:
     return "USD"
 
 
-def _download(symbol: str) -> pd.Series | None:
+def _download(symbol: str, adjusted: bool = False) -> pd.Series | None:
     try:
-        close = yf.download(symbol, start=HISTORY_START, auto_adjust=False, progress=False)["Close"]
+        close = yf.download(symbol, start=HISTORY_START, auto_adjust=adjusted, progress=False)["Close"]
     except Exception as exc:  # noqa: BLE001 -- provider boundary: a failing symbol never breaks a page
         print(f"  [WARN] yfinance {symbol}: {str(exc)[:100]}")
         return None
@@ -83,13 +85,13 @@ def _download(symbol: str) -> pd.Series | None:
     return close if len(close) else None
 
 
-def fetch_latest(symbol: str, max_age_days: float = PRICE_MAX_AGE_DAYS) -> pd.Series | None:
-    key = f"wealth_close_{clean_symbol(symbol)}_{HISTORY_START}"
+def fetch_latest(symbol: str, max_age_days: float = PRICE_MAX_AGE_DAYS, adjusted: bool = False) -> pd.Series | None:
+    key = f"wealth_close_{'adj_' if adjusted else ''}{clean_symbol(symbol)}_{HISTORY_START}"
     cache = LocalCache()
     cached = cache.load_dataframe(key, max_age_days=max_age_days)
     if cached is not None and len(cached):
         return cached.iloc[:, 0]
-    series = _download(symbol)
+    series = _download(symbol, adjusted)
     if series is not None:
         cache.save_dataframe(key, series.rename(clean_symbol(symbol)).to_frame())
     return series
@@ -117,16 +119,20 @@ def _cached_any_age(symbol: str) -> tuple[pd.Series | None, bool]:
     return None, False
 
 
-def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR", last_known: bool = False):
+def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR", last_known: bool = False,
+                  total_return: bool = False):
     """`last_known`: the closes already on disk, whatever their age, never
     the network (RA30: the page shows its totals at once). The provider's
     `state` then says whether something is worth refreshing (`stale`) and
     the date of the oldest last close. Every provider carries
-    `last_known()`, its own variant of that kind."""
+    `last_known()`, its own variant of that kind.
+
+    `total_return`: dividend-adjusted closes. `state["unadjusted"]` lists the
+    symbols for which Yahoo gave none and the plain closes were used."""
     store = store or DataStore()
     currency = (currency or "EUR").upper()
     memo: dict[str, pd.Series | None] = {}
-    state: dict = {"stale": False, "failed": False, "oldest": None}
+    state: dict = {"stale": False, "failed": False, "oldest": None, "unadjusted": []}
 
     def raw(symbol: str) -> pd.Series | None:
         network = allow_network and not symbols.ISIN_RE.fullmatch(symbol.upper())
@@ -134,7 +140,12 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
             series, recent = _cached_any_age(symbol)
             state["stale"] = state["stale"] or not recent
         else:
-            series = fetch_latest(symbol) if network else None
+            pays = total_return and "=" not in symbol and not symbol.startswith("^")      # a rate, an index, a future pays no dividend
+            series = fetch_latest(symbol, adjusted=True) if network and pays else None
+            if pays and series is None:
+                state["unadjusted"].append(symbol)
+            if series is None and network:
+                series = fetch_latest(symbol)
         if series is None:
             series = _from_lake(store, symbol)
             if network and not last_known:                    # offline: the last download beats an older lake snapshot

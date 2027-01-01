@@ -68,7 +68,12 @@ def test_the_models_are_judged_on_the_same_days_and_volatility_models_win_when_i
     hist, ewma, garch = out["levels"][0]["rows"]
     assert garch["gain"] > 0.02 and garch["dm_p"] < 0.05 and garch["loss"] < hist["loss"]
     for row in (ewma, garch):
+        assert row["fz"]["gap"] < 0 and row["fz"]["p"] < 0.05                                       # RP3 : VaR et ES jugées ensemble
         assert row["p_kupiec"] > 0.01 and row["es_test"]["pvalue"] > 0.01 and row["es_next"] >= row["var_next"] > 0
+    assert hist["fz"] is None and garch["p_dq"] > 0.05 and hist["p_dq"] < garch["p_dq"]              # les dépassements du vrai modèle ne se prévoient pas
+    span = out["levels"][0]["range"]                                                                 # RP4
+    kept = [x["var_next"] for x in (hist, ewma, garch)]
+    assert span["available"] and span["kept"] == 3 and (span["low"], span["high"]) == (min(kept), max(kept))
 
 
 def test_the_garch_reads_1000_days_only_when_250_are_left_to_judge():

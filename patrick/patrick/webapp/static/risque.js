@@ -1,6 +1,6 @@
 /* Page /risque : VaR et ES, test hors échantillon et jours de dépassement, valeur et baisses, contributions au risque, corrélations, scénarios de crise, chocs uniformes,
    simulation marche avant par règle d'allocation, attribution par ligne, écarts à une cible. Lecture seule.
-   Données : /api/risque/sources, /api/risque/report, /api/risque/backtest, /api/risque/rebalance. */
+   Données : /api/risque/sources, /api/risque/report, /api/risque/structure, /api/risque/backtest, /api/risque/rebalance. */
 (function () {
     "use strict";
     var PK = window.PK, root = document.getElementById("rk-root");
@@ -8,7 +8,7 @@
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
     var COLORS = ["var(--ra-c1)", "var(--ra-c2)", "var(--ra-c3)", "var(--ra-c4)", "var(--ra-c5)", "var(--ra-c6)", "var(--ra-c7)", "var(--ra-c8)"];
     var METHODS = ["equal", "inv_vol", "hrp", "current"];
-    var st = { source: "real", lookback: 504, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], funds: [], cmp: { a: "real", b: "fictive" }, report: null, bt_data: null };
+    var st = { source: "real", lookback: 504, dividends: 0, bt: { lookback: 252, rebalance: 21, cost: 10 }, gap: { method: "hrp", tol: 0.05, cost: 10 }, rule: "hrp", sources: [], funds: [], cmp: { a: "real", b: "fictive" }, report: null, bt_data: null };
     var seq = { report: 0, bt: 0, gap: 0 };
 
     function eur(v) { return isNum(v) ? int(v) + " €" : "—"; }
@@ -51,7 +51,8 @@
     function controls() {
         var c = box("rk-controls");
         c.appendChild(PK.select(accountOptions(), st.source, function (v) { st.source = v; reload(); }, T("rk_f_source")));
-        c.appendChild(PK.select([252, 504, 756, 1008, 0].map(function (n) { return { value: n, label: n ? T("rk_lb_n", { n: n }) : T("rk_lb_all") }; }), st.lookback, function (v) { st.lookback = +v; loadReport(); }, T("rk_f_lookback")));
+        c.appendChild(PK.select([252, 504, 756, 1008, 0].map(function (n) { return { value: n, label: n ? T("rk_lb_n", { n: n }) : T("rk_lb_all") }; }), st.lookback, function (v) { st.lookback = +v; loadReport(); loadStructure(); }, T("rk_f_lookback")));
+        c.appendChild(PK.select([0, 1].map(function (k) { return { value: k, label: T("rk_div_" + k) }; }), st.dividends, function (v) { st.dividends = +v; reload(); }, T("rk_f_div")));
     }
     function numInput(label, value, min, max, step, onChange) {
         var inp = h("input", { type: "number", class: "ra-num", value: value, min: min, max: max, step: step, style: { width: "90px" } });
@@ -102,6 +103,7 @@
         if (ex) status.appendChild(ex);
         var shorter = commonNote(r.common);
         if (shorter) status.appendChild(shorter);
+        if (r.dividends) status.appendChild(PK.info(T("rk_div_on") + (r.unadjusted.length ? " " + T("rk_div_plain", { l: r.unadjusted.map(PK.inst).join(", ") }) : "")));
         if (!r.available) {
             status.appendChild(PK.empty(r.risky_share > 0 ? T("rk_unavailable") : T("rk_empty")));
             done();
@@ -216,12 +218,27 @@
     function renderCorr(r) {
         var c = r.correlation, host = box("rk-corr");
         host.appendChild(corrHeat(T("rk_s_corr"), c));
+        renderPairs(c, host);
         renderRegimes(r.regimes, host);
+    }
+    function span(ci, i, j) { return "[" + num(ci.lo[i][j], 2) + " ; " + num(ci.hi[i][j], 2) + "]"; }
+    // RP12 : les paires les plus liées, chacune avec son intervalle (la carte le donne aussi au survol).
+    function renderPairs(c, host) {
+        var pairs = [];
+        if (!c.ci) return;
+        c.symbols.forEach(function (a, i) { for (var j = i + 1; j < c.symbols.length; j++) pairs.push({ i: i, j: j, v: c.values[i][j] }); });
+        if (!pairs.length) return;
+        pairs.sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); });
+        host.appendChild(h("h3", { text: T("rk_pairs_title") }));
+        host.appendChild(table(T("rk_pairs_title"), [T("rk_c_pair"), T("rk_c_corr"), T("rk_c_effect_ci")], pairs.slice(0, 6).map(function (p) {
+            return [PK.inst(c.symbols[p.i]) + " / " + PK.inst(c.symbols[p.j]), num(p.v, 2), span(c.ci, p.i, p.j)];
+        }), { num: [1, 2] }));
+        host.appendChild(PK.note(T("rk_pairs_hint")));
     }
     function corrHeat(title, c) {
         return heat(title, c.symbols.map(PK.instName), c.symbols.map(PK.instName), function (i, j) {
             var v = c.values[i][j];
-            return { text: num(v, 2), intensity: Math.abs(v), base: v < 0 ? "var(--ra-c2)" : "var(--ra-c1)", title: PK.inst(c.symbols[i]) + " / " + PK.inst(c.symbols[j]) };
+            return { text: num(v, 2), intensity: Math.abs(v), base: v < 0 ? "var(--ra-c2)" : "var(--ra-c1)", title: PK.inst(c.symbols[i]) + " / " + PK.inst(c.symbols[j]) + (c.ci && i !== j ? " " + span(c.ci, i, j) : "") };
         });
     }
     // AF8 : les mêmes corrélations les jours calmes et les jours agités, côte à côte.
@@ -278,7 +295,7 @@
     var REPORT = ["rk-var", "rk-equity", "rk-contrib", "rk-corr", "rk-stress", "rk-shocks"];
     // RA6 : l'ancien résultat s'affiche tout de suite avec son heure, le nouveau le remplace dès qu'il est prêt.
     function loadReport() {
-        var n = ++seq.report, q = PK.qs({ source: st.source, lookback: st.lookback }), shown = false;
+        var n = ++seq.report, q = PK.qs({ source: st.source, lookback: st.lookback, dividends: st.dividends }), shown = false;
         ["rk-status", "rk-summary", "rk-kpis"].forEach(box);
         REPORT.forEach(loading);
         var last = PK.fetchJSON("/api/risque/report/last?" + q).then(function (d) {
@@ -316,15 +333,65 @@
             v.levels.forEach(function (l) {
                 l.rows.forEach(function (r) {
                     rows.push([pct(l.level, 0), T("rk_mod_row", { m: T("rk_mod_" + r.model), n: int(r.window) }), pct(r.var_next, 2), pct(r.es_next, 2), int(r.breaches) + " / " + num(l.expected, 0), PK.pval(r.p_kupiec), PK.pval(r.p_joint),
-                        r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—"]);
+                        r.gain === null ? T("rk_mod_ref") : spct(r.gain, 1), PK.pval(r.dm_p), r.es_test ? PK.pval(r.es_test.pvalue) : "—",
+                        PK.pval(r.p_dq), r.model === "hist" ? T("rk_mod_ref") : r.fz ? T("rk_mod_fz", { g: spct(r.fz.gap, 1), p: PK.pval(r.fz.p) }) : "—"]);
                 });
             });
-            host.appendChild(table(T("rk_mod_title"), [T("rk_c_level"), T("rk_c_model"), T("rk_c_var_next"), T("rk_c_es_next"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_joint"), T("rk_c_gain"), T("rk_c_dm"), T("rk_c_es_p")], rows, { num: [2, 3, 4, 5, 6, 7, 8, 9] }));
+            host.appendChild(table(T("rk_mod_title"), [T("rk_c_level"), T("rk_c_model"), T("rk_c_var_next"), T("rk_c_es_next"), T("rk_c_breaches"), T("rk_c_kp"), T("rk_c_joint"), T("rk_c_gain"), T("rk_c_dm"), T("rk_c_es_p"), T("rk_c_dq"), T("rk_c_fz")], rows, { num: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }));
+            v.levels.forEach(function (l) { host.appendChild(modelRange(l)); });
+            host.appendChild(PK.info(T("rk_range_hint")));
             host.appendChild(PK.note(T("rk_mod_hint")));
             host.appendChild(PK.note(T("rk_mod_es_hint")));
+            host.appendChild(PK.note(T("rk_mod_fz_hint")));
         }
         renderCov(d.cov);
     }
+    // RP4 : l'écart entre les calculs qu'aucun test ne rejette ; il mesure ce que l'historique ne tranche pas.
+    function modelRange(l) {
+        var g = l.range, v = { l: pct(l.level, 0), n: int(l.rows.length), k: int(g.kept) };
+        if (!g.available) return PK.info(T("rk_range_" + g.reason, v));
+        if (g.kept === 1) return PK.info(T("rk_range_one", { l: v.l, n: v.n, a: pct(g.low, 2) }));
+        return PK.info(T("rk_range", { l: v.l, n: v.n, k: v.k, a: pct(g.low, 2), b: pct(g.high, 2), m: pct(g.median, 2), s: pct(g.spread, 0) }));
+    }
+
+    // RP5, RP6, RP8 : ce que les lignes ont en commun, la part des devises et la durée d'un repli. Après le rapport.
+    function renderStructure(d) {
+        if (!d.available) return;
+        renderRecovery(d.recovery); renderGroups(d.groups); renderCurrency(d.currency);
+    }
+    function renderRecovery(r) {
+        var host = document.getElementById("rk-recovery");
+        host.appendChild(h("h3", { text: T("rk_rec_title") }));
+        if (!r.available) { host.appendChild(PK.info(T("rk_rec_" + r.reason, { n: int(r.n), m: int(r.needed), d: pct(r.depth, 1), f: pct(r.min_depth, 0) }))); return; }
+        host.appendChild(PK.info(T("rk_rec_head", { d: pct(r.depth, 1), p: r.peak, e: r.end })));
+        host.appendChild(table(T("rk_rec_title"), [T("rk_c_after"), T("rk_c_still"), T("rk_c_margin")], r.rows.map(function (x) {
+            return [T("rk_rec_" + x.days), pct(x.probability, 0), T("rk_rec_span", { a: pct(x.lo, 0), b: pct(x.hi, 0) })];
+        }), { num: [1, 2] }));
+        host.appendChild(PK.info(T("rk_rec_hint")));
+    }
+    function renderGroups(g) {
+        var host = document.getElementById("rk-groups");
+        if (!g.available) return;
+        host.appendChild(h("h3", { text: T("rk_grp_title") }));
+        var merged = g.groups.filter(function (x) { return x.symbols.length > 1; });
+        host.appendChild(PK.info(merged.length ? T("rk_grp_head", { n: int(g.n_lines), k: int(g.n_groups), e: num(g.effective, 1), t: num(g.threshold, 1) }) : T("rk_grp_none", { n: int(g.n_lines), t: num(g.threshold, 1) })));
+        if (merged.length) host.appendChild(table(T("rk_grp_title"), [T("rk_c_bet"), T("rk_cmp_lines"), T("rk_c_weight"), T("rk_c_share")], g.groups.map(function (x) {
+            return [x.symbols.map(PK.inst).join(", "), int(x.symbols.length), pct(x.weight, 1), pct(x.risk_share, 0)];
+        }), { num: [1, 2, 3] }));
+        host.appendChild(PK.info(T("rk_grp_hint")));
+    }
+    function renderCurrency(c) {
+        var host = document.getElementById("rk-currency");
+        host.appendChild(h("h3", { text: T("rk_cur_title") }));
+        if (c.unknown.length) host.appendChild(PK.info(T("rk_cur_unknown", { l: c.unknown.map(function (u) { return PK.inst(u.symbol) + " (" + pct(u.weight, 1) + ")"; }).join(", ") }), "warn"));
+        if (!c.foreign) { if (!c.unknown.length) host.appendChild(PK.info(T("rk_cur_none"))); return; }
+        if (!c.available) { host.appendChild(PK.info(T(c.reason === "no_rate" ? "rk_cur_no_rate" : "rk_cur_short"))); return; }
+        host.appendChild(PK.info(T("rk_cur_head", { s: pct(c.share, 0), v: pct(c.vol, 1), h: pct(c.vol_hedged, 1), a: c.start, b: c.end })));
+        host.appendChild(table(T("rk_cur_title"), [T("rk_c_currency"), T("rk_c_weight"), T("rk_c_share")], c.rows.map(function (r) { return [r.currency, pct(r.exposure, 1), pct(r.share, 1)]; }), { num: [1, 2] }));
+        host.appendChild(PK.info(T("rk_cur_hint")));
+    }
+    function loadStructure() { return loadBlock("structure", "/api/risque/structure", { source: st.source, lookback: st.lookback, dividends: st.dividends }, ["rk-groups", "rk-currency", "rk-recovery"], renderStructure); }
+
     function renderCov(c) {
         var host = document.getElementById("rk-cov");
         if (c.n_assets < 2) return;
@@ -368,12 +435,14 @@
         }), { num: [2, 3] }));
         host.appendChild(PK.note(T("rk_sc_hint")));
     }
+    function rough(x) { var k = Math.pow(10, Math.floor(Math.log10(x))); return Math.round(x / k) * k; }          // un seul chiffre significatif
     // Le raisonnement inverse : la perte est fixée, le tableau dit quel mouvement la produirait le plus vraisemblablement.
     function renderReverse(host, r) {
         if (!r) return;
         host.appendChild(h("h3", { text: T("rk_rev_title", { l: pct(r.loss, 0) }) }));
         host.appendChild(PK.info(T(r.impossible ? "rk_rev_impossible" : "rk_rev_head", { l: pct(r.loss, 0), d: num(r.distance, 1) })));
         if (r.impossible) return;
+        if (r.probability > 0) host.appendChild(PK.info(T("rk_rev_odds", { n: int(rough(1 / r.probability)) })));
         host.appendChild(table(T("rk_rev_title", { l: pct(r.loss, 0) }), [T("rk_c_symbol"), T("rk_c_shock"), T("rk_c_effect")], r.rows.slice(0, 8).map(function (x) {
             return [PK.inst(x.symbol), spct(x.move, 1), spct(x.contribution, 1)];
         }), { num: [1, 2] }));
@@ -502,11 +571,12 @@
     }
 
     // RA5 : le rapport d'abord. Le reste ne part qu'une fois le rapport affiché (ou en échec), pour ne pas lui disputer le serveur.
-    var LATE = ["rk-models", "rk-factors", "rk-liq", "rk-bt", "rk-gaps"];
+    var LATE = ["rk-models", "rk-groups", "rk-factors", "rk-liq", "rk-bt", "rk-gaps"];
     function loadLate() {
-        if (st.report && st.report.available === false) ["rk-models", "rk-cov", "rk-factors", "rk-liq"].forEach(box);      // rien à analyser : dit une seule fois, en haut
+        if (st.report && st.report.available === false) ["rk-models", "rk-cov", "rk-groups", "rk-currency", "rk-recovery", "rk-factors", "rk-liq"].forEach(box);      // rien à analyser : dit une seule fois, en haut
         else {
-            loadBlock("models", "/api/risque/models", { source: st.source }, ["rk-models", "rk-cov"], renderModels);
+            loadBlock("models", "/api/risque/models", { source: st.source, dividends: st.dividends }, ["rk-models", "rk-cov"], renderModels);
+            loadStructure();
             loadBlock("factors", "/api/risque/factors", { source: st.source }, ["rk-factors"], renderFactors);
             loadBlock("liq", "/api/risque/liquidity", { source: st.source }, ["rk-liq"], renderLiquidity);
         }
