@@ -29,4 +29,4 @@ Les options éteintes n'apparaissent ni dans les réglages enregistrés, ni dans
 - Aucun fonds existant ne change : aucun n'utilise ces options ni la parité de risque.
 - `patrick simulate-portfolio --allocation erc` utilise le même solveur : ses poids changent quand des cibles sont corrélées négativement.
 - La mesure conseille de laisser QT7 et QT9 éteintes. QT8 à un aller-retour peut s'essayer sur un fonds de test.
-- Les options se règlent par l'API (`PUT /api/fund/strategies/<id>/autopilot`), pas encore par le formulaire de la page ni par la commande.
+- Les options se règlent par l'API (`PUT /api/fund/strategies/<id>/autopilot`) et, depuis le 01/01/2027, dans le formulaire du pilote sur `/fonds`.

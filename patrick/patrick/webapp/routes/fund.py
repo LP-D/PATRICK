@@ -215,10 +215,11 @@ def _insight(conn, strategy_id: str, snap: dict, today) -> dict:
 def _query_settings(params) -> dict:
     """Réglages passés dans l'adresse de l'aperçu (`?tier=large&gross=0.5&max_models=10&allow_short=0`)."""
     raw: dict = {}
-    for key in ("gross", "min_confidence", "alpha_dm", "alpha_bh", "auc_floor", "min_position"):
+    for key in ("gross", "min_confidence", "alpha_dm", "alpha_bh", "auc_floor", "min_position", "max_class_share", "max_drawdown", "stress_exposure",
+                "no_trade_multiple"):
         if key in params:
-            if key == "min_position" and params[key].strip() == "":
-                raw[key] = None                                  # vide : aucune taille minimale
+            if key in ("min_position", "max_drawdown") and params[key].strip() == "":
+                raw[key] = None                                  # vide : aucune taille minimale, aucun arrêt
                 continue
             try:
                 raw[key] = float(params[key])
@@ -233,8 +234,9 @@ def _query_settings(params) -> dict:
                 raw[key] = int(params[key])
             except ValueError as exc:
                 raise store.FundError(f"{key} invalide : entier attendu ({params[key]!r})") from exc
-    if "tier" in params:
-        raw["tier"] = params["tier"]
+    for key in ("tier", "vol_model", "weighting"):
+        if key in params:
+            raw[key] = params[key]
     if "allow_short" in params:
         raw["allow_short"] = params["allow_short"].strip().lower() in ("1", "true", "on", "oui")
     return raw

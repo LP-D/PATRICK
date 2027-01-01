@@ -380,13 +380,29 @@
       </label>
       <label>{{ t('fund_auto_weighting') }}
         <select name="weighting" data-auto-field>
-          {% for m in ('inverse_vol', 'risk_parity') %}<option value="{{ m }}"{% if (autopilot.settings.weighting or 'inverse_vol') == m %} selected{% endif %}>{{ t('fund_auto_w_' ~ m) }}</option>{% endfor %}
+          {% for m in ('inverse_vol', 'risk_parity', 'risk_parity_signed') %}<option value="{{ m }}"{% if (autopilot.settings.weighting or 'inverse_vol') == m %} selected{% endif %}>{{ t('fund_auto_w_' ~ m) }}</option>{% endfor %}
         </select>
       </label>
       {% if s.wrapper != 'PEA' %}
       <label class="check"><input type="checkbox" name="allow_short" data-auto-field{% if autopilot.settings.allow_short %} checked{% endif %}> {{ t('fund_auto_short') }}</label>
       {% endif %}
     </div>
+    {# VF17 : options de l'ADR 0054, vides = éteintes. Un champ non touché n'est pas envoyé (`fonds.js`, autoSettings). #}
+    {% set stress = autopilot.settings.stress_exposure | default(1.0) %}{% set no_trade = autopilot.settings.no_trade_multiple | default(0.0) %}
+    <details class="fund-auto-options"{% if stress < 1 or no_trade > 0 %} open{% endif %}>
+      <summary>{{ t('fund_auto_options') }}</summary>
+      <p class="hint">{{ t('fund_auto_options_hint') }}</p>
+      <div class="subgrid">
+        <label>{{ t('fund_auto_stress') }}
+          <input type="number" name="stress_exposure" min="1" max="100" step="any" value="{{ (stress * 100) | round(4) if stress < 1 else '' }}" placeholder="{{ t('fund_auto_option_off') }}" data-auto-field>
+        </label>
+        {% if not autopilot.settings.combo %}
+        <label>{{ t('fund_auto_no_trade') }}
+          <input type="number" name="no_trade_multiple" min="0" max="10" step="any" value="{{ no_trade if no_trade > 0 else '' }}" placeholder="{{ t('fund_auto_option_off') }}" data-auto-field>
+        </label>
+        {% endif %}
+      </div>
+    </details>
     <div class="fund-actions">
       <button type="button" class="btn-ghost" data-act="auto-preview">{{ t('fund_auto_preview') }}</button>
       <button type="button" class="btn" data-act="auto-save" data-done="{{ t('fund_auto_saved') }}">{{ t('fund_auto_update') if autopilot.enabled else t('fund_auto_enable') }}</button>
