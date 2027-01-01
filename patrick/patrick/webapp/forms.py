@@ -492,17 +492,8 @@ def _parse_technical_lookbacks(form, errors: list[str]) -> dict:
     return out
 
 
-def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, list[str]]:
-    """`form` is a `starlette.datastructures.FormData`. `target_symbol`/
-    `name` are passed explicitly by the caller (`app.py`, once per target
-    of a submission) rather than read from `form`: a launch can submit
-    several targets at once (`<select multiple>`), and the name is always
-    derived from the target + a sequence number (`run_manager.next_run_name`),
-    never typed by hand. Returns (config_dict, errors) -- `config_dict`
-    stays usable even with errors (to repopulate the form), but must not be
-    passed to `RunConfig.model_validate` if `errors` is non-empty."""
-    errors: list[str] = []
-
+def _parse_choices(form, errors: list[str]) -> dict[str, list]:
+    """Listes à choix multiples du formulaire, chacune non vide."""
     def _require_non_empty(lst: list, label: str) -> list:
         if not lst:
             errors.append(f"« {label} » ne peut pas être vide.")
@@ -524,7 +515,11 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         _int_list(form.get("n_features_grid", "")), "Grille N (sélection)")
     sampler_candidates = _require_non_empty(form.getlist("sampler_candidates"), "Samplers")
     algos = _require_non_empty(form.getlist("algos"), "Algorithmes")
+    return {"horizons": horizons, "regimes": regimes, "families": families, "vol_models": vol_models,
+            "n_features_grid": n_features_grid, "sampler_candidates": sampler_candidates, "algos": algos}
 
+
+def _parse_target_source(target_symbol: str, errors: list[str]) -> str:
     if target_symbol not in TARGET_SOURCE_BY_SYMBOL:
         errors.append("« Que prédire » : choix invalide.")
     target_source = TARGET_SOURCE_BY_SYMBOL.get(target_symbol, "yfinance")
@@ -532,9 +527,10 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         errors.append("« Que prédire » : " + D.NON_TARGET_MESSAGE)
     elif withdrawn_message(target_symbol):
         errors.append("« Que prédire » : " + withdrawn_message(target_symbol))
-    yf_tickers, fred_series = universe_excluding(target_symbol)
-    imported = _parse_user_series(form, errors)
+    return target_source
 
+
+def _parse_target_kind(form, target_symbol: str, target_source: str, errors: list[str]) -> tuple[str, str | None]:
     # Cible alpha : rendement excédentaire face à un benchmark (champ vide = déterminé automatiquement).
     target_kind = (form.get("target_kind") or "raw").strip()
     typed_benchmark = (form.get("benchmark") or "").strip() or None
@@ -549,7 +545,10 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
                 resolve_benchmark(target_symbol, typed_benchmark, target_source)
             except BenchmarkError as exc:
                 errors.append(f"« Benchmark » : {exc}")
+    return target_kind, typed_benchmark
 
+
+def _parse_task(form, errors: list[str]) -> tuple[str, str]:
     # Objectif du modèle (2026-11-24) : la direction (classes, défaut) ou la valeur exacte du rendement à l'horizon (régression,
     # `models/value.py`), qui a ses propres champions. Valeur exacte : critère IC ou R² hors échantillon, walk-forward, sans empilement.
     task = (form.get("task") or "direction").strip()
@@ -565,7 +564,10 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             errors.append("« Objectif du modèle » : l'empilement n'existe pas pour la valeur exacte (décochez « Stacking »).")
         if (form.get("validation_scheme") or form.get("scheme") or "walkforward") == "cpcv":
             errors.append("« Objectif du modèle » : la valeur exacte se valide en walk-forward (pas en CPCV).")
+    return task, value_criterion
 
+
+def _parse_reduction(form, errors: list[str]) -> float | None:
     # Per-fold correlation-clustering reduction (selection/universe_reduction.py):
     # empty = disabled (the default, never a silent filter); aggressive values
     # are accepted -- the pipeline warns, the form does not refuse.
@@ -580,15 +582,22 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             if not 0.0 < reduction_corr_threshold <= 1.0:
                 errors.append("« Seuil de réduction |corr| » doit être dans ]0, 1] (vide = désactivé).")
                 reduction_corr_threshold = None
+    return reduction_corr_threshold
 
+
+def _parse_out_dir(form, name: str, errors: list[str]) -> str:
     _raw_output_dir = (form.get("output_dir") or "").strip()
     if _raw_output_dir and not validate_output_dir(_raw_output_dir, errors):
         out_dir = f"runs/{name}"
     else:
         out_dir = _raw_output_dir or f"runs/{name}"
+    return out_dir
 
+
+def _parse_numbers(form, errors: list[str]) -> dict[str, int | float | None]:
+    """Tous les champs numériques du formulaire, par nom ; une valeur invalide ajoute une erreur et rend le défaut."""
     default_lo, default_hi = D.DEFAULT_REGIME_THRESHOLD_VALUES
-    _float_values = _parse_numeric_fields(form, [
+    n = _parse_numeric_fields(form, [
         ("flat_thr", "Seuil plat (flat_thr)", D.DEFAULT_FLAT_THR, float),
         ("yf_coverage", "Couverture yfinance minimale", 0.85, float),
         ("min_train_frac", "Fraction minimale d'entraînement", D.DEFAULT_MIN_TRAIN_FRAC, float),
@@ -598,19 +607,12 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         ("regime_threshold_lo", "Seuil de régime (bas)", default_lo, float),
         ("regime_threshold_hi", "Seuil de régime (haut)", default_hi, float),
     ], errors, "valeur numérique décimale invalide.")
-    flat_thr = _float_values["flat_thr"]
-    yf_coverage = _float_values["yf_coverage"]
-    min_train_frac = _float_values["min_train_frac"]
-    max_robust_z = _float_values["max_robust_z"]
-    max_universe_exclusion_frac = _float_values["max_universe_exclusion_frac"]
-    regime_threshold_lo = _float_values["regime_threshold_lo"]
-    regime_threshold_hi = _float_values["regime_threshold_hi"]
 
-    if not (0.0 <= regime_threshold_lo < regime_threshold_hi <= 1.0):
+    if not (0.0 <= n["regime_threshold_lo"] < n["regime_threshold_hi"] <= 1.0):
         errors.append("Régime : les seuils doivent vérifier 0 <= bas < haut <= 1.")
-        regime_threshold_lo, regime_threshold_hi = D.DEFAULT_REGIME_THRESHOLD_VALUES
+        n["regime_threshold_lo"], n["regime_threshold_hi"] = D.DEFAULT_REGIME_THRESHOLD_VALUES
 
-    _int_values = _parse_numeric_fields(form, [
+    n |= _parse_numeric_fields(form, [
         ("n_groups", "Nombre de groupes CPCV (n_groups)", D.DEFAULT_CPCV_N_GROUPS, int),
         ("k_test_groups", "Groupes de test CPCV (k_test_groups)", D.DEFAULT_CPCV_K_TEST_GROUPS, int),
         ("n_wf_folds", "Folds walk-forward (n_wf_folds)", D.DEFAULT_N_WF_FOLDS, int),
@@ -632,54 +634,39 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         ("max_gap_bdays", "Écart maximal (jours ouvrés)", D.DEFAULT_QUALITY_MAX_GAP_BDAYS, int),
         ("min_history_years", "Historique minimum (années)", D.DEFAULT_MIN_HISTORY_YEARS, int),
     ], errors, "valeur entière invalide.")
-    n_groups = _int_values["n_groups"]
-    k_test_groups = _int_values["k_test_groups"]
-    n_wf_folds = _int_values["n_wf_folds"]
-    holdout_months = _int_values["holdout_months"]
-    min_train_rows = _int_values["min_train_rows"]
-    min_test_rows = _int_values["min_test_rows"]
-    interact_top_base = _int_values["interact_top_base"]
-    interact_top_pairs = _int_values["interact_top_pairs"]
-    interact_final_n = _int_values["interact_final_n"]
-    pool_prefilter = _int_values["pool_prefilter"]
-    shap_sample = _int_values["shap_sample"]
-    screening_finalists = _int_values["screening_finalists_per_group"]
-    top_k = _int_values["top_k"]
-    n_trials = _int_values["n_trials"]
-    cv_splits = _int_values["cv_splits"]
-    stacking_n_models = _int_values["stacking_n_models"]
-    seed = _int_values["seed"]
-    max_frozen_run = _int_values["max_frozen_run"]
-    max_gap_bdays = _int_values["max_gap_bdays"]
-    min_history_years = _int_values["min_history_years"]
 
     embargo_bars_raw = (form.get("embargo_bars") or "").strip()
     try:
-        embargo_bars = int(embargo_bars_raw) if embargo_bars_raw else None
+        n["embargo_bars"] = int(embargo_bars_raw) if embargo_bars_raw else None
     except ValueError:
         errors.append("« Embargo (barres) » : valeur entière invalide.")
-        embargo_bars = D.DEFAULT_EMBARGO_BARS
+        n["embargo_bars"] = D.DEFAULT_EMBARGO_BARS
+    return n
 
+
+def _check_min_history(n: dict, target_symbol: str, errors: list[str]) -> None:
     # CHANTIER (feature/equity-asset-class, suite): bounds on the SUBMITTED
     # value only (never on the default), same reset-to-default-on-error
     # convention as regime_threshold/optuna_bounds/technical_lookbacks above.
-    if not (D.MIN_HISTORY_YEARS_BOUNDS["min_allowed"] <= min_history_years
+    if not (D.MIN_HISTORY_YEARS_BOUNDS["min_allowed"] <= n["min_history_years"]
             <= D.MIN_HISTORY_YEARS_BOUNDS["max_allowed"]):
         errors.append(
             "« Historique minimum (années) » doit être compris entre "
             f"{D.MIN_HISTORY_YEARS_BOUNDS['min_allowed']} et {D.MIN_HISTORY_YEARS_BOUNDS['max_allowed']}.")
-        min_history_years = D.DEFAULT_MIN_HISTORY_YEARS
+        n["min_history_years"] = D.DEFAULT_MIN_HISTORY_YEARS
     elif target_symbol in TARGET_SOURCE_BY_SYMBOL:
         # Défaut propre à la classe de la cible (5 ans pour une crypto), seulement quand le seuil soumis est le défaut global.
-        min_history_years = min_history_years_for(target_symbol, min_history_years)
+        n["min_history_years"] = min_history_years_for(target_symbol, n["min_history_years"])
         # Checked at SUBMISSION time (before ingestion), only when the
         # target's history is already known locally (`data/store.py`) --
         # same "unknown = not blocked" principle as the horizon-feasibility
         # check below (`validation/history_length.py`).
-        hist_result = history_length.check_min_history(target_symbol, min_history_years)
+        hist_result = history_length.check_min_history(target_symbol, n["min_history_years"])
         if not hist_result.feasible:
             errors.append(f"« Historique minimum » : {hist_result.reason}")
 
+
+def _check_horizons(n: dict, target_symbol: str, horizons: list[int], errors: list[str]) -> None:
     # Phase 1 (feature/expanded-horizons): a walk-forward run over an
     # infeasible (target, horizon) combination either crashes or produces
     # statistically empty folds (embargo empties every test fold -- see the
@@ -706,10 +693,13 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
     if target_symbol in TARGET_SOURCE_BY_SYMBOL:
         for h in dict.fromkeys(horizons):
             result = feasibility.check_feasibility(
-                target_symbol, h, n_wf_folds=n_wf_folds, min_train_frac=min_train_frac)
+                target_symbol, h, n_wf_folds=n["n_wf_folds"], min_train_frac=n["min_train_frac"])
             if not result.feasible:
                 errors.append(f"« Horizons » : {result.reason}")
 
+
+def _check_tuning_and_models(form, n: dict, errors: list[str]) -> str:
+    """Bornes de l'affinage, du stacking et du holdout ; corrige `n` et rend la méthode de calibration."""
     # Phase 1 (feature/hyperparams-ui): n_trials/top_k/cv_splits were already
     # exposed on the form (section_tuning) but never checked beyond "is this
     # parseable as an int" -- a non-positive n_trials/top_k or a cv_splits<2
@@ -717,24 +707,24 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
     # module docstring) and then Optuna/`TimeSeriesSplit` unchanged, failing
     # far from the form with an unrelated error. `TimeSeriesSplit` itself
     # requires n_splits >= 2.
-    if n_trials <= 0:
+    if n["n_trials"] <= 0:
         errors.append("« Essais Optuna » doit être un entier strictement positif.")
-    if top_k <= 0:
+    if n["top_k"] <= 0:
         errors.append("« Top-K configs affinées » doit être un entier strictement positif.")
-    if not 1 <= screening_finalists <= 100:
+    if not 1 <= n["screening_finalists_per_group"] <= 100:
         errors.append("« Finalistes par horizon et régime » doit être compris entre 1 et 100.")
-        screening_finalists = 1
-    if cv_splits < 2:
+        n["screening_finalists_per_group"] = 1
+    if n["cv_splits"] < 2:
         errors.append("« Folds CV » doit être un entier >= 2.")
     calibration_method = form.get("calibration_method") or D.DEFAULT_FORM_CALIBRATION_METHOD
     if calibration_method not in D.CALIBRATION_METHODS:
         errors.append("« Méthode de calibration » : choix invalide.")
         calibration_method = D.DEFAULT_FORM_CALIBRATION_METHOD
     stacking_lo, stacking_hi = D.STACKING_N_MODELS_BOUNDS
-    if not stacking_lo <= stacking_n_models <= stacking_hi:
+    if not stacking_lo <= n["stacking_n_models"] <= stacking_hi:
         if _checked(form, "stacking"):
             errors.append(f"« Modèles de base du stacking » doit être compris entre {stacking_lo} et {stacking_hi}.")
-        stacking_n_models = D.DEFAULT_STACKING_N_MODELS
+        n["stacking_n_models"] = D.DEFAULT_STACKING_N_MODELS
 
     # flexibility-gaps Gap 7: config/schema.py::ValidationConfig.holdout_months
     # already enforces `ge=12, le=24` (pydantic) -- checked here too, same
@@ -742,14 +732,59 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
     # so a bad value reported on THIS form rather than surfacing later as a
     # raw pydantic ValidationError once build_config_dict()'s result reaches
     # RunConfig.model_validate().
-    if not (12 <= holdout_months <= 24):
+    if not (12 <= n["holdout_months"] <= 24):
         errors.append("« Holdout terminal (mois) » doit être compris entre 12 et 24.")
     # Refusé ICI, à la soumission : le pipeline ne le disait qu'après l'ingestion (`pipeline/engine.run_pipeline`), et le job
     # partait en erreur après plusieurs minutes (44 jobs le 2026-10-24).
     if form.get("scheme", "walkforward") == "cpcv" and _checked(form, "staged_screening"):
         errors.append("« Présélection progressive » : elle ne tourne qu'en walk-forward. Décoche-la ou choisis le walk-forward.")
+    return calibration_method
 
-    dl_selected = [a for a in algos if a in D.ALL_DL_ALGOS]
+
+def _parse_preregistration(form, errors: list[str]) -> dict | None:
+    """I44 : seulement si une hypothèse est écrite."""
+    hypothesis = str(form.get("prereg_hypothesis") or "").strip()
+    if not hypothesis:
+        return None
+    try:
+        threshold = float(str(form.get("prereg_threshold") or "0.52").replace(",", "."))
+    except ValueError:
+        errors.append("Seuil de l'hypothèse : nombre attendu.")
+        threshold = 0.52
+    metric = form.get("prereg_metric")
+    return {
+        "hypothesis": hypothesis[:2000],
+        "metric": metric if metric in ("AUC_dir", "Brier_up", "F1_dir") else "AUC_dir",
+        "comparator": "<=" if form.get("prereg_comparator") == "<=" else ">=",
+        "threshold": threshold,
+        "registered_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+    }
+
+
+def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, list[str]]:
+    """`form` is a `starlette.datastructures.FormData`. `target_symbol`/
+    `name` are passed explicitly by the caller (`app.py`, once per target
+    of a submission) rather than read from `form`: a launch can submit
+    several targets at once (`<select multiple>`), and the name is always
+    derived from the target + a sequence number (`run_manager.next_run_name`),
+    never typed by hand. Returns (config_dict, errors) -- `config_dict`
+    stays usable even with errors (to repopulate the form), but must not be
+    passed to `RunConfig.model_validate` if `errors` is non-empty."""
+    errors: list[str] = []
+    # L'ordre des appels est celui des messages d'erreur affichés.
+    chosen = _parse_choices(form, errors)
+    target_source = _parse_target_source(target_symbol, errors)
+    yf_tickers, fred_series = universe_excluding(target_symbol)
+    imported = _parse_user_series(form, errors)
+    target_kind, typed_benchmark = _parse_target_kind(form, target_symbol, target_source, errors)
+    task, value_criterion = _parse_task(form, errors)
+    reduction_corr_threshold = _parse_reduction(form, errors)
+    out_dir = _parse_out_dir(form, name, errors)
+    n = _parse_numbers(form, errors)
+    _check_min_history(n, target_symbol, errors)
+    _check_horizons(n, target_symbol, chosen["horizons"], errors)
+    calibration_method = _check_tuning_and_models(form, n, errors)
+    dl_selected = [a for a in chosen["algos"] if a in D.ALL_DL_ALGOS]
     optuna_bounds = _parse_optuna_bounds(form, errors, dl_selected)
     deep = _parse_deep(form, errors) if dl_selected else None
     technical_lookbacks = _parse_technical_lookbacks(form, errors)
@@ -759,9 +794,9 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         "objective": {
             "target_symbol": target_symbol,
             "target_source": target_source,
-            "horizons": horizons,
-            "flat_thr": flat_thr,
-            "regimes": regimes,
+            "horizons": chosen["horizons"],
+            "flat_thr": n["flat_thr"],
+            "regimes": chosen["regimes"],
             **({"target_kind": "alpha", **({"benchmark": typed_benchmark} if typed_benchmark else {})}
                if target_kind == "alpha" else {}),
             **({"task": "value"} if task == "value" else {}),
@@ -770,27 +805,27 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
             "yf_tickers": yf_tickers,
             "fred_series": fred_series,
             "start_date": (form.get("start_date") or "2000-01-01").strip(),
-            "yf_coverage": yf_coverage,
+            "yf_coverage": n["yf_coverage"],
             "reduction_corr_threshold": reduction_corr_threshold,
             "fred_point_in_time": D.DEFAULT_FRED_POINT_IN_TIME,
             **({"user_series": imported} if imported else {}),
         },
         "data_quality": {
             "enabled": _checked(form, "data_quality_enabled"),
-            "max_frozen_run": max_frozen_run,
-            "max_gap_bdays": max_gap_bdays,
-            "max_robust_z": max_robust_z,
-            "max_universe_exclusion_frac": max_universe_exclusion_frac,
-            "min_history_years": min_history_years,
+            "max_frozen_run": n["max_frozen_run"],
+            "max_gap_bdays": n["max_gap_bdays"],
+            "max_robust_z": n["max_robust_z"],
+            "max_universe_exclusion_frac": n["max_universe_exclusion_frac"],
+            "min_history_years": n["min_history_years"],
             "window_years": D.DEFAULT_QUALITY_WINDOW_YEARS,     # ADR 0035 : tout nouveau run
         },
         "features": {
-            "families": families,
-            "vol_models": vol_models,
-            "interact_top_base": interact_top_base,
-            "interact_top_pairs": interact_top_pairs,
-            "interact_final_n": interact_final_n,
-            "pool_prefilter": pool_prefilter,
+            "families": chosen["families"],
+            "vol_models": chosen["vol_models"],
+            "interact_top_base": n["interact_top_base"],
+            "interact_top_pairs": n["interact_top_pairs"],
+            "interact_final_n": n["interact_final_n"],
+            "pool_prefilter": n["pool_prefilter"],
             **{flag: _checked(form, flag) for flag in D.OPTIONAL_FEATURE_FLAGS},     # I29, I30, I31 : décochées par défaut
             "enable_equity_context_features": D.DEFAULT_ENABLE_EQUITY_CONTEXT_FEATURES,
             "enable_crypto_context_features": D.DEFAULT_ENABLE_CRYPTO_CONTEXT_FEATURES,
@@ -800,67 +835,55 @@ def build_config_dict(form, *, target_symbol: str, name: str) -> tuple[dict, lis
         },
         "validation": {
             "scheme": form.get("scheme", "walkforward"),
-            "n_groups": n_groups,
-            "k_test_groups": k_test_groups,
-            "n_wf_folds": n_wf_folds,
-            "min_train_frac": min_train_frac,
+            "n_groups": n["n_groups"],
+            "k_test_groups": n["k_test_groups"],
+            "n_wf_folds": n["n_wf_folds"],
+            "min_train_frac": n["min_train_frac"],
             "purge": _checked(form, "purge"),
             "embargo_enabled": _checked(form, "embargo_enabled"),
-            "embargo_bars": embargo_bars,
-            "min_train_rows": min_train_rows,
-            "min_test_rows": min_test_rows,
-            "holdout_months": holdout_months,
+            "embargo_bars": n["embargo_bars"],
+            "min_train_rows": n["min_train_rows"],
+            "min_test_rows": n["min_test_rows"],
+            "holdout_months": n["holdout_months"],
             "regime_detection_enabled": _checked(form, "regime_detection_enabled"),
             "regime_threshold_mode": form.get("regime_threshold_mode", D.DEFAULT_REGIME_THRESHOLD_MODE),
-            "regime_threshold_values": [regime_threshold_lo, regime_threshold_hi],
+            "regime_threshold_values": [n["regime_threshold_lo"], n["regime_threshold_hi"]],
             "regime_method": "hmm" if form.get("regime_method") == "hmm" else "terciles",          # I21
             "label_method": "triple_barrier" if form.get("label_method") == "triple_barrier" else "horizon",   # I8
         },
         "selection": {
             "method": form.get("selection_method", D.DEFAULT_SELECTION_METHOD),
-            "n_features_grid": n_features_grid,
-            "shap_sample": shap_sample,
+            "n_features_grid": chosen["n_features_grid"],
+            "shap_sample": n["shap_sample"],
             "screening_mode": "total_window" if _checked(form, "staged_screening") else "exhaustive",
-            "screening_finalists_per_group": screening_finalists,
+            "screening_finalists_per_group": n["screening_finalists_per_group"],
             "track_stability": _checked(form, "track_stability"),
             **({"criterion": value_criterion} if task == "value" else {}),
         },
-        "sampler": {"candidates": ["none"] if task == "value" else sampler_candidates},
+        "sampler": {"candidates": ["none"] if task == "value" else chosen["sampler_candidates"]},
         "sampling": {"uniqueness_weights": _checked(form, "uniqueness_weights")},
         "models": {
-            "algos": algos,
+            "algos": chosen["algos"],
             **({"deep": deep} if deep is not None else {}),
             "calibration": _checked(form, "calibration"),
             "calibration_method": calibration_method,
             **({"value_distribution": "quantile"} if task == "value" and form.get("value_distribution") == "quantile" else {}),   # I27
             "stacking": _checked(form, "stacking"),
-            "stacking_n_models": stacking_n_models,
+            "stacking_n_models": n["stacking_n_models"],
         },
         "tuning": {
             "enabled": _checked(form, "tuning_enabled"),
-            "top_k": top_k,
-            "n_trials": n_trials,
-            "cv_splits": cv_splits,
+            "top_k": n["top_k"],
+            "n_trials": n["n_trials"],
+            "cv_splits": n["cv_splits"],
             "optuna_select_top_k_per_horizon": _checked(form, "optuna_select_top_k_per_horizon"),
             "optuna_bounds": optuna_bounds,
         },
-        "output": {"dir": out_dir, "seed": seed},
+        "output": {"dir": out_dir, "seed": n["seed"]},
     }
-    hypothesis = str(form.get("prereg_hypothesis") or "").strip()
-    if hypothesis:                                                           # I44 : seulement si une hypothèse est écrite
-        try:
-            threshold = float(str(form.get("prereg_threshold") or "0.52").replace(",", "."))
-        except ValueError:
-            errors.append("Seuil de l'hypothèse : nombre attendu.")
-            threshold = 0.52
-        metric = form.get("prereg_metric")
-        config_dict["preregistration"] = {
-            "hypothesis": hypothesis[:2000],
-            "metric": metric if metric in ("AUC_dir", "Brier_up", "F1_dir") else "AUC_dir",
-            "comparator": "<=" if form.get("prereg_comparator") == "<=" else ">=",
-            "threshold": threshold,
-            "registered_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
-        }
+    preregistration = _parse_preregistration(form, errors)
+    if preregistration:
+        config_dict["preregistration"] = preregistration
     return config_dict, errors
 
 
