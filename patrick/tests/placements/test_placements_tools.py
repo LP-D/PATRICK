@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from patrick.placements import projection, service, tools
+from patrick.placements import optimize, projection, service, tools
 
 
 def _monthly(values):
@@ -75,3 +75,61 @@ def test_the_same_returns_in_a_bad_order_exhaust_the_capital_first():
     out = tools.withdrawal(_paths(paths), 100_000, 1_150, 0.0)
     seq = {g["group"]: g for g in out["sequence"]}
     assert seq["bad"]["ruin"] == 1 and seq["good"]["ruin"] == 0 and seq["good"]["rent"] > seq["bad"]["rent"]
+
+
+# ---- outils du 26/12 repris dans la page (RP13 à RP17)
+def _ctx(holdings=None, objective="min_vol", cap=1.0, euro=()):
+    rng = np.random.default_rng(3)
+    common = rng.normal(0.004, 0.03, 120)
+    idx = pd.date_range("2015-01-31", periods=120, freq="ME")
+    panel = pd.DataFrame({"a": common + rng.normal(0, 0.01, 120), "b": rng.normal(0.002, 0.012, 120), "c": common * 0.6 + rng.normal(0, 0.02, 120), "m": 0.001}, index=idx)
+    params = service.Params(holdings=holdings or {}, euro_keys=tuple(euro))
+    w = optimize.OPTIMIZERS[objective](panel, "m", cap)
+    return tools.Context(panel, w, "m", 0.03, params, objective, cap)
+
+
+def test_bands_surround_the_displayed_weights_and_keep_its_cap(monkeypatch):
+    monkeypatch.setattr(tools, "BAND_DRAWS", 30)
+    out = tools.run_bands(_ctx(cap=0.6))
+    assert out["draws"] == 30 and out["months"] == 120
+    for r in out["rows"]:
+        assert 0 <= r["low"] <= r["high"] <= 0.6 + 1e-6 and r["low"] <= r["stable"] <= r["high"]
+    assert max(r["weight"] for r in out["rows"]) == pytest.approx(out["rows"][0]["weight"]) and any(r["high"] - r["low"] > 0.02 for r in out["rows"])
+
+
+def test_the_turnover_penalty_is_off_at_zero_and_keeps_more_of_what_is_held_when_on():
+    assert tools.run_turnover(_ctx(), 0.01) == {"available": False}                                        # rien de saisi : rien à comparer
+    ctx = _ctx({"a": 6000, "b": 2000, "c": 2000})
+    off, on, strong = (tools.run_turnover(ctx, p) for p in (0.0, 0.002, 0.05))
+    assert all(r["free"] == pytest.approx(r["penalised"], abs=1e-6) for r in off["rows"])
+    assert off["plans"]["free"]["moved"] > on["plans"]["penalised"]["moved"] > strong["plans"]["penalised"]["moved"] - 1e-9
+    assert on["plans"]["free"]["vol"] <= on["plans"]["penalised"]["vol"] + 1e-9 and off["total"] == 10_000
+
+
+def test_a_contribution_is_split_without_any_sale():
+    assert tools.run_contribution(_ctx(), 500)["available"] is False
+    out = tools.run_contribution(_ctx({"a": 6000, "b": 2000, "zz": 50}), 1_500)
+    assert sum(r["part"] for r in out["rows"]) == pytest.approx(1_500) and min(r["part"] for r in out["rows"]) >= 0
+    assert out["gap_after"] < out["gap_before"] and out["total"] == 8_000
+
+
+def test_asset_location_only_uses_the_returns_typed_by_the_user():
+    ctx = _ctx()
+    keys = [k for k, w in ctx.weights.items() if w > 0.0005]
+    assert tools.run_location(ctx, 1e4, 10, {"pea": 1e5, "cto": 1e6, "av": 0}, {}) == {"available": False, "missing": keys}
+    typed = {k: {"growth": 5.0, "income": 0.0, "pea": k == keys[0]} for k in keys}
+    out = tools.run_location(ctx, 1e4, 10, {"pea": 1e5, "cto": 1e6, "av": 0}, typed)
+    assert out["kinds"] == ["pea", "cto"] and out["net"] >= out["net_worst"] and out["rows"][0]["placed"][0] == pytest.approx(out["rows"][0]["amount"])
+    assert all(r["placed"][0] == pytest.approx(0) for r in out["rows"][1:])                                # non éligibles : jamais dans le PEA
+    with pytest.raises(service.AnalysisError):
+        tools.run_location(ctx, 1e4, 10, {"pea": 100, "cto": 0, "av": 0}, typed)
+
+
+def test_guard_rails_trade_ruin_for_cuts_on_the_same_paths():
+    R = np.random.default_rng(4).normal(0.003, 0.035, (400, 300))
+    out = tools.guarded(_paths(R), 100_000, 500, 2.0)
+    fixed, guard = out["rows"]
+    assert out["years"] == 25 and guard["ruin"] < fixed["ruin"] and guard["cut_paths"] > fixed["cut_paths"]
+    flat = tools.guarded(_paths(np.zeros((3, 120))), 12_000, 50, 0.0)["rows"][0]                             # 10 ans à 600 € par an : rien ne baisse
+    assert flat["ruin"] == 0 and flat["mean_spending"] == pytest.approx(50) and flat["final"] == pytest.approx(6_000)
+    assert tools.guarded(_paths(R), 1_000, 200, 2.0) is None                                               # plus que le capital la première année

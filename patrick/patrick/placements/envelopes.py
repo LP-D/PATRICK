@@ -9,9 +9,9 @@ Un jeu de paramètres unique décrit toutes les enveloppes (préréglages ci-des
   annuel après cette durée — assurance vie : 8 ans, 4 600 € pour une personne seule, 9 200 € pour un couple) ;
 - PER : versements déductibles (économie d'impôt au taux marginal d'entrée), capital imposé à la sortie au taux marginal de sortie.
 
-Valeurs par défaut 2026 (source officielle, date d'effet et date de relecture de chacune : `tax_rules.py`) : prélèvements sociaux 18,6 % (hausse de la CSG de 1,4 point par la
-LFSS 2026, flat tax 31,4 %), 17,2 % pour l'assurance vie, exclue de la hausse ; plafond d'abondement PEE 8 % du PASS 2026 (48 060 €) =
-3 844,80 €, abondement au plus égal à 300 % du versement. Frais, taux d'abondement et taux marginal sont des hypothèses à adapter au contrat.
+Valeurs par défaut 2027 (source officielle, date d'effet et date de relecture de chacune : `tax_rules.py`) : prélèvements sociaux 18,6 % (hausse de la CSG de 1,4 point par la
+LFSS 2026, flat tax 31,4 %), 17,2 % pour l'assurance vie, exclue de la hausse ; plafond d'abondement PEE 8 % du PASS 2027 (48 900 €) =
+3 912 € (3 844,80 € en 2026), abondement au plus égal à 300 % du versement. Frais, taux d'abondement et taux marginal sont des hypothèses à adapter au contrat.
 """
 from __future__ import annotations
 
@@ -19,26 +19,26 @@ import copy
 
 import numpy as np
 
-PASS_2026 = 48_060.0
-PS_2026 = 18.6
+PASS = 48_900.0                 # plafond annuel de la sécurité sociale 2027
+PS = 18.6
 PS_LIFE = 17.2
 IR_FLAT = 12.8
 
 ENVELOPES: dict[str, dict] = {
-    "pee": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 100.0, "abond_cap": round(0.08 * PASS_2026, 2), "abond_csg": 9.7, "euro_ps": 0.0,
-            "ps_exit": PS_2026, "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 5, "allowance": 0.0, "deductible": False, "tmi_in": 0.0,
+    "pee": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 100.0, "abond_cap": round(0.08 * PASS, 2), "abond_csg": 9.7, "euro_ps": 0.0,
+            "ps_exit": PS, "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 5, "allowance": 0.0, "deductible": False, "tmi_in": 0.0,
             "tmi_out": 0.0, "lock_years": 5},
-    "perco": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 100.0, "abond_cap": round(0.16 * PASS_2026, 2), "abond_csg": 9.7, "euro_ps": 0.0,
-              "ps_exit": PS_2026, "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 0, "allowance": 0.0, "deductible": False, "tmi_in": 0.0,
+    "perco": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 100.0, "abond_cap": round(0.16 * PASS, 2), "abond_csg": 9.7, "euro_ps": 0.0,
+              "ps_exit": PS, "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 0, "allowance": 0.0, "deductible": False, "tmi_in": 0.0,
               "tmi_out": 0.0, "lock_years": 0},
     "av": {"entry_fee": 0.0, "mgmt_fee": 0.6, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": PS_LIFE, "ps_exit": PS_LIFE,
            "ir_before": IR_FLAT, "ir_after": 7.5, "years_threshold": 8, "allowance": 4600.0, "premium_cap": 150_000.0, "ir_above": IR_FLAT, "other_premiums": 0.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
-    "per": {"entry_fee": 0.0, "mgmt_fee": 0.6, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS_2026,
+    "per": {"entry_fee": 0.0, "mgmt_fee": 0.6, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS,
             "ir_before": IR_FLAT, "ir_after": IR_FLAT, "years_threshold": 0, "allowance": 0.0, "deductible": True, "tmi_in": 30.0, "tmi_out": 30.0,
             "lock_years": 0},
-    "pea": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS_2026,
+    "pea": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS,
             "ir_before": IR_FLAT, "ir_after": 0.0, "years_threshold": 5, "allowance": 0.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
-    "cto": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS_2026,
+    "cto": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": PS,
             "ir_before": IR_FLAT, "ir_after": IR_FLAT, "years_threshold": 0, "allowance": 0.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
     "none": {"entry_fee": 0.0, "mgmt_fee": 0.0, "abond_rate": 0.0, "abond_cap": 0.0, "abond_csg": 0.0, "euro_ps": 0.0, "ps_exit": 0.0,
              "ir_before": 0.0, "ir_after": 0.0, "years_threshold": 0, "allowance": 0.0, "deductible": False, "tmi_in": 0.0, "tmi_out": 0.0, "lock_years": 0},
