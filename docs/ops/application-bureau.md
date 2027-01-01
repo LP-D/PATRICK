@@ -43,6 +43,7 @@ Tout est enregistré dans `~/.patrick/settings.json` (même fichier que les rég
 |---|---|---|
 | `sync_folder` | absente | dossier partagé; absente = ce PC travaille seul |
 | `sync_wealth_reference` | `false` | ne sert plus qu'une fois, au passage à la fusion du patrimoine (ADR 0031) |
+| `sync_phone` | `false` | résumé horaire de ce PC pour le widget iPhone ([partage](partage-entre-pc.md)) |
 | `setup_done` | `false` | l'assistant a été traité |
 | `auto_update` | `true` | installe les nouvelles versions sans rien demander (démarrage, fermeture, entre deux runs, PATRICK inutilisé) |
 | `sync_on_start` / `sync_on_close` | `true` | fusion au démarrage / publication à la fermeture |

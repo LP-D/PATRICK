@@ -68,17 +68,6 @@ def _shared(cache: dict) -> packets.Shared | None:
     return shared
 
 
-def job_origins() -> dict[str, str]:
-    """`{job: PC qui l'a envoyé}` d'après le cache de l'envoi ; vide sans dossier partagé ou sans échange au fil de l'eau."""
-    folder = core.configured_folder()
-    cache = _cache(folder) if folder else None
-    out: dict[str, str] = {}
-    for rel, info in ((cache or {}).get("packets") or {}).items():
-        if isinstance(info, dict):
-            out.update(dict.fromkeys(info.get("jobs") or [], str(rel).partition("/")[0]))
-    return out
-
-
 def _last_sent(cache: dict, pc: str, now: datetime) -> tuple[dict | None, int]:
     """Dernier lot envoyé par ce PC (numéro, date, runs, travaux) et nombre de lots envoyés."""
     own = []

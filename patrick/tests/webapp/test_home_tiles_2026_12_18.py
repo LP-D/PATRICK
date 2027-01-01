@@ -71,38 +71,6 @@ def test_the_journal_counts_the_last_24_hours_and_leaves_manual_stops_out(conn):
     assert (error["kind"], error["target"], error["cause"]) == ("error", "SI=F", "db_locked")
 
 
-def test_each_pc_shows_its_own_last_finished_run(conn):
-    """Un job reçu n'a pas de `worker_pid` ; un arrêt à la main ou un job coupé par l'échange n'est pas un résultat."""
-    here = _job(conn, "GC=F", "done", "2026-12-18 08:00:00")
-    stopped = _job(conn, "HG=F", "error", "2026-12-18 09:00:00", "Stopped by user")
-    conn.execute("UPDATE job SET worker_pid = 12 WHERE job_id IN (?, ?)", (here, stopped))
-    cut = _job(conn, "CL=F", "error", "2026-12-18 11:00:00", "Interrompu : importé par patrick sync")
-    there = _job(conn, "SI=F", "done", "2026-12-18 10:00:00")
-    older = _job(conn, "NG=F", "done", "2026-12-17 10:00:00")
-    conn.commit()
-
-    runs = home_tiles.last_runs(conn, dict.fromkeys((cut, there, older), "fixe"), "portable")
-
-    assert [(r["pc"], r["own"], r["target"], r["href"]) for r in runs] == [
-        ("portable", True, "GC=F", f"/runs/{here}"), ("fixe", False, "SI=F", f"/runs/{there}")]
-    unknown = home_tiles.last_runs(conn, {}, "portable")                            # échange par lots éteint : reçu, origine inconnue
-    assert [(r["pc"], r["target"]) for r in unknown] == [("portable", "GC=F"), (None, "SI=F")]
-
-
-def test_the_origin_of_a_job_comes_from_the_exchange_cache(tmp_path, monkeypatch):
-    from patrick.sync import core, exchange_view, packets
-
-    monkeypatch.setenv("PATRICK_SETTINGS_PATH", str(tmp_path / "settings.json"))
-    assert exchange_view.job_origins() == {}
-    folder = str(tmp_path / "share")
-    core.settings_mod.save({core.KEY_SYNC_FOLDER: folder})
-    path = packets._cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"folder": folder, "packets": {"fixe/000001.json": {"jobs": ["j1"]}, "portable/000001.json": {"jobs": ["j2"]}}}),
-                    encoding="utf-8")
-    assert exchange_view.job_origins() == {"j1": "fixe", "j2": "portable"}
-
-
 def test_the_predictions_pass_reads_its_marker():
     state = {"running": True, "started_at": "2026-12-18T10:23:06+00:00", "finished_at": "2026-12-08T03:58:05+00:00", "done": 3975,
              "failed": 19}
