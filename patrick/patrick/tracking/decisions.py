@@ -5,7 +5,11 @@ donne d'avoir raison, et sa raison. Le signal du champion au même moment est re
 (déclencheurs), et chaque ligne porte l'empreinte de la précédente (`journal.entry_hash`).
 
 Jugement sans avance sur les cours : la décision part de la PREMIÈRE clôture postérieure à son écriture, jamais d'un cours déjà connu, et
-s'arrête `horizon` séances plus tard. L'issue se recalcule à chaque lecture ; elle n'est pas stockée. Frais non comptés."""
+s'arrête `horizon` séances plus tard. L'issue se recalcule à chaque lecture ; elle n'est pas stockée. Frais non comptés.
+
+Une décision porte sur un cours Yahoo. Une série FRED n'en a pas, et une étiquette alpha désigne une surperformance : elles sont refusées, et les
+lignes écrites avant ce refus sont dites non jugeables. Deux fenêtres du même titre qui se recouvrent racontent la même histoire : les
+intervalles et le seuil de `MIN_JUDGED` ne comptent que les fenêtres disjointes, titre par titre (deux titres le même jour restent liés)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -16,8 +20,11 @@ from collections.abc import Callable
 import pandas as pd
 
 from patrick.analysis.stats_core import wilson
+from patrick.config import defaults as D
+from patrick.config.target_label import is_alpha_label, split_run_label
+from patrick.config.targets import macro_symbols
 from patrick.core.numeric import finite_or_none
-from patrick.data import session_calendar
+from patrick.data import fred_catalog, session_calendar
 from patrick.tracking import journal, live_rows
 
 SIDES = ("up", "down", "none")
@@ -36,6 +43,15 @@ Closes = Callable[[str], "pd.Series | None"]
 
 class DecisionError(ValueError):
     """Décision refusée ; le message est un code traduit par la page."""
+
+
+def price_symbol(target: str) -> str | None:
+    """Symbole Yahoo dont le cours juge `target` (une étiquette de valeur exacte se juge sur son actif), ou None : série FRED, étiquette alpha."""
+    symbol = split_run_label(target)[0]
+    if is_alpha_label(target):
+        return None
+    fred = macro_symbols() | set(fred_catalog.FIRST) | {row[0] for row in fred_catalog.OTHERS}
+    return None if symbol in fred and symbol not in D.DEFAULT_UNIVERSE_YF_TICKERS else symbol
 
 
 def _ensure_triggers(conn: sqlite3.Connection) -> None:
@@ -61,6 +77,8 @@ def _clean(target: str, horizon: int, side: str, confidence: float | None, reaso
     target, reason = (target or "").strip(), (reason or "").strip()
     if not target or len(target) > 40:
         raise DecisionError("target")
+    if price_symbol(target) is None:
+        raise DecisionError("source")
     if not 1 <= int(horizon) <= MAX_HORIZON:
         raise DecisionError("horizon")
     if side not in SIDES:
@@ -127,7 +145,7 @@ def verify(conn: sqlite3.Connection) -> dict:
     return {"ok": True, "n": n, "first_bad": None, "reason": None}
 
 
-def _known_closes(symbol: str, series: pd.Series | None, now: dt.datetime) -> pd.Series:
+def known_closes(symbol: str, series: pd.Series | None, now: dt.datetime) -> pd.Series:
     """Clôtures définitives à `now` : la barre d'une séance en cours porte un cours provisoire."""
     if series is None or series.empty:
         return pd.Series(dtype=float)
@@ -137,12 +155,14 @@ def _known_closes(symbol: str, series: pd.Series | None, now: dt.datetime) -> pd
     return s
 
 
-def _judge(row: dict, closes: pd.Series) -> dict:
-    out = {**row, "entry_day": None, "entry": None, "exit_day": None, "exit": None, "ret": None, "hit": None, "user_ret": None, "model_ret": None}
+def _judge(row: dict, symbol: str | None, closes: pd.Series) -> dict:
+    out = {**row, "judgeable": symbol is not None, "entry_day": None, "entry": None, "exit_day": None, "exit": None, "ret": None, "hit": None, "user_ret": None, "model_ret": None}
+    if symbol is None:
+        return out
     written = dt.datetime.fromisoformat(row["recorded_at"]).replace(tzinfo=dt.UTC)
     start = closes.index.searchsorted(pd.Timestamp(written.date()) - pd.Timedelta(days=1))
     first = next((i for i in range(start, len(closes))
-                  if session_calendar.signal_ready_utc(row["target"], "yfinance", closes.index[i].date()) > written), None)
+                  if session_calendar.signal_ready_utc(symbol, "yfinance", closes.index[i].date()) > written), None)
     if first is None:
         return out
     out |= {"entry_day": closes.index[first].date().isoformat(), "entry": float(closes.iloc[first])}
@@ -160,17 +180,31 @@ def judged(conn: sqlite3.Connection, closes: Closes, now: dt.datetime | None = N
     """Toutes les décisions, jugées quand leur dernière clôture est connue. `closes(symbole)` : série de clôtures, ou None."""
     now = now or dt.datetime.now(dt.UTC)
     rows = list_rows(conn)
-    series = {s: _known_closes(s, closes(s), now) for s in {r["target"] for r in rows}}
-    return [_judge(r, series[r["target"]]) for r in rows]
+    symbols = {t: price_symbol(t) for t in {r["target"] for r in rows}}
+    series = {s: known_closes(s, closes(s), now) for s in sorted({s for s in symbols.values() if s})}
+    return [_judge(r, s, series.get(s, pd.Series(dtype=float))) for r in rows for s in [symbols[r["target"]]]]
 
 
-def _record_of(pairs: list[tuple[float, float]]) -> dict:
-    """Bilan de `(sens, rendement)` : jugements, réussites, intervalle à 95 %, rendement moyen par décision."""
-    moved = [(s, r) for s, r in pairs if r != 0]
-    hits = sum((r > 0) == (s > 0) for s, r in moved)
-    lo, hi = wilson(hits, len(moved))
-    return {"n": len(moved), "hits": hits, "rate": hits / len(moved) if moved else None, "lo": lo, "hi": hi,
-            "mean_ret": sum(s * r for s, r in pairs) / len(pairs) if pairs else None}
+def independent_windows(rows: list[dict]) -> int:
+    """Nombre de fenêtres `[entrée, sortie[` disjointes, titre par titre : les plus tôt finies d'abord, sans regarder l'issue."""
+    last: dict[str, str] = {}
+    n = 0
+    for r in sorted(rows, key=lambda r: (r["exit_day"], r["entry_day"])):
+        symbol = split_run_label(r["target"])[0]
+        if r["entry_day"] >= last.get(symbol, ""):
+            last[symbol] = r["exit_day"]
+            n += 1
+    return n
+
+
+def _record_of(rows: list[dict], sign: Callable[[dict], float]) -> dict:
+    """Bilan de décisions jugées, du sens rendu par `sign` : réussites sur toutes, intervalle à 95 % sur les seules fenêtres disjointes, rendement
+    moyen par décision."""
+    moved = [r for r in rows if r["ret"] != 0]
+    hits = sum((r["ret"] > 0) == (sign(r) > 0) for r in moved)
+    rate, n = hits / len(moved) if moved else None, independent_windows(moved)
+    lo, hi = wilson((rate or 0.0) * n, n)
+    return {"n": len(moved), "n_independent": n, "hits": hits, "rate": rate, "lo": lo, "hi": hi, "mean_ret": _mean([sign(r) * r["ret"] for r in rows])}
 
 
 def _mean(values: list[float]) -> float | None:
@@ -185,10 +219,10 @@ def summary(rows: list[dict]) -> dict:
     both = [r for r in taken if r["model_side"]]
 
     def user(items: list[dict]) -> dict:
-        return _record_of([(_SIGN[r["side"]], r["ret"]) for r in items])
+        return _record_of(items, lambda r: _SIGN[r["side"]])
 
     def model(items: list[dict]) -> dict:
-        return _record_of([(_SIGN[r["model_side"]], r["ret"]) for r in items])
+        return _record_of(items, lambda r: _SIGN[r["model_side"]])
     groups = []
     for name in RELATIONS:
         items = [r for r in done if r["relation"] == name]
@@ -196,7 +230,8 @@ def summary(rows: list[dict]) -> dict:
             groups.append({"relation": name, "n": len(items), "user_mean_ret": _mean([r["user_ret"] for r in items]),
                            "model_mean_ret": _mean([r["model_ret"] for r in items if r["model_ret"] is not None])})
     scored = [(r["confidence"], float(r["hit"])) for r in taken if r["hit"] is not None]
-    return {"n": len(rows), "judged": len(done), "pending": len(rows) - len(done), "user": user(taken), "paired": user(both), "model": model(both),
-            "always_up": _record_of([(1.0, r["ret"]) for r in taken]), "by_relation": groups,
+    lost = sum(not r["judgeable"] for r in rows)
+    return {"n": len(rows), "judged": len(done), "pending": len(rows) - len(done) - lost, "not_judgeable": lost, "user": user(taken), "paired": user(both), "model": model(both),
+            "always_up": _record_of(taken, lambda r: 1.0), "by_relation": groups,
             "brier": _mean([(c - h) ** 2 for c, h in scored]), "mean_confidence": _mean([c for c, _ in scored]),
-            "enough": len(taken) >= MIN_JUDGED, "min_judged": MIN_JUDGED, "needed": NEEDED}
+            "enough": independent_windows(taken) >= MIN_JUDGED, "min_judged": MIN_JUDGED, "needed": NEEDED}

@@ -54,6 +54,46 @@ def test_a_decision_is_pending_until_its_last_close_is_final(conn):
     assert blind["ret"] is None
 
 
+def test_a_macro_series_is_refused_and_an_old_one_is_not_left_pending(conn):
+    """DN6 : une série FRED était jugée avec l'horaire et le symbole de Yahoo. Elle n'a pas de cours : refus à l'écriture."""
+    for series in ("DGS10", "UNRATE", "DEXMXUS", "MC.PA__alpha_^GSPC"):
+        with pytest.raises(decisions.DecisionError, match="source"):
+            _record(conn, target=series)
+    old = {"recorded_at": "2027-01-05 15:00:00.000000", "target": "DGS10", "horizon": 3, "side": "up", "confidence": 0.7, "reason": "ancienne",
+           "trial_id": None, "model_signal_date": None, "model_side": None, "model_p_up": None}
+    conn.execute(f"INSERT INTO user_decision ({', '.join(old)}, prev_hash, entry_hash) VALUES ({', '.join('?' * (len(old) + 2))})", (*old.values(), "GENESIS", "x"))
+    asked = []
+    rows = decisions.judged(conn, lambda s: asked.append(s), LATE)
+    assert asked == [] and rows[0]["judgeable"] is False and rows[0]["ret"] is None
+    seen = decisions.summary(rows)
+    assert (seen["pending"], seen["not_judgeable"]) == (0, 1)
+
+
+def test_an_exact_value_model_is_judged_on_the_price_of_its_asset(conn):
+    _record(conn, BEFORE, target="AAPL__val")
+    (row,) = decisions.judged(conn, _closes, LATE)
+    assert row["ret"] == pytest.approx(104 / 101 - 1)
+
+
+def _done(target: str, entry: str, exit_: str, ret: float = 0.01) -> dict:
+    return {"target": target, "entry_day": entry, "exit_day": exit_, "ret": ret, "side": "up", "model_side": "up", "relation": "follow", "hit": ret > 0,
+            "confidence": 0.6, "user_ret": ret, "model_ret": ret, "judgeable": True}
+
+
+def test_overlapping_windows_of_one_asset_count_once_in_the_interval():
+    """DN7 : trente décisions écrites la même semaine sur le même titre valaient trente preuves."""
+    same = [_done("AAPL", "2027-01-05", "2027-01-12")] * 30
+    s = decisions.summary(same)
+    assert (s["user"]["n"], s["user"]["n_independent"], s["user"]["rate"]) == (30, 1, 1.0) and s["enough"] is False
+    assert (s["user"]["lo"], s["user"]["hi"]) == pytest.approx(decisions.wilson(1, 1))
+
+    chain = [_done("AAPL", "2027-01-05", "2027-01-12"), _done("AAPL", "2027-01-08", "2027-01-15", -0.01), _done("AAPL", "2027-01-12", "2027-01-19"),
+             _done("MSFT", "2027-01-05", "2027-01-12")]
+    s = decisions.summary(chain)                                                    # bout à bout : deux fenêtres ; un autre titre compte à part
+    assert s["user"]["n_independent"] == s["model"]["n_independent"] == s["always_up"]["n_independent"] == 3 and s["user"]["hits"] == 3
+    assert s["user"]["lo"] == pytest.approx(decisions.wilson(0.75 * 3, 3)[0])
+
+
 def test_the_model_signal_of_the_moment_is_frozen_with_the_decision(conn, monkeypatch):
     tid = _champion(conn, monkeypatch, 0, "2027-01-04", p_up=0.4)
     row = _record(conn, BEFORE, side="up")
