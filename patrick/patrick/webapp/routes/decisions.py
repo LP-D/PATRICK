@@ -22,6 +22,10 @@ WORKERS = 4
 _jobs = background.JobBoard("cours-decisions", background.Job, user_errors=())
 
 
+class ReviewBody(BaseModel):
+    lesson: str
+
+
 class DecisionBody(BaseModel):
     target: str
     horizon: int
@@ -38,18 +42,23 @@ def _with_db(fn):
         conn.close()
 
 
+def _closes(symbol: str):
+    """Clôtures déjà sur ce disque ; une copie prise en séance ne donne pas la clôture de ce jour-là."""
+    series, taken_at = kept_prices.closes(symbol)
+    return None if series is None or taken_at is None else decisions.known_closes(symbol, series, taken_at)
+
+
 def _board(conn) -> dict:
     missing: list[str] = []
     old: list[str] = []
 
     def closes(symbol: str):
-        series, taken_at = kept_prices.closes(symbol)
-        if not kept_prices.is_recent(taken_at):
+        if not kept_prices.is_recent(kept_prices.closes(symbol)[1]):
             old.append(symbol)
-        if series is None or taken_at is None:
+        series = _closes(symbol)
+        if series is None:
             missing.append(symbol)
-            return None
-        return decisions.known_closes(symbol, series, taken_at)      # une copie prise en séance ne donne pas la clôture de ce jour-là
+        return series
     rows = decisions.judged(conn, closes)
     return jsonable({"rows": rows[::-1], "summary": decisions.summary(rows), "chain": decisions.verify(conn), "no_price": sorted(missing),
                      "stale": sorted(old),
@@ -72,6 +81,13 @@ def register(app: FastAPI, templates, context) -> None:
     @app.get("/api/decisions")
     async def decisions_board():
         return JSONResponse(await run_in_threadpool(_with_db, _board))
+
+    @app.post("/api/decisions/{decision_id}/review")
+    async def decisions_review(decision_id: int, body: ReviewBody):
+        try:
+            return JSONResponse(await run_in_threadpool(_with_db, lambda c: decisions.review(c, decision_id, body.lesson, _closes)))
+        except decisions.DecisionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/decisions/prices")
     def decisions_refresh_prices():

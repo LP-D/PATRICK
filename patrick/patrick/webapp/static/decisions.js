@@ -1,6 +1,6 @@
 /* Page /decisions : écrire une décision (figée, chaînée), bilan comparé au modèle et à « toujours hausse », liste. Tout texte saisi s'affiche
    par textContent. API : GET et POST /api/decisions, GET /api/decisions/signal,
-   POST /api/decisions/prices (cours renouvelés en tâche de fond). */
+   POST /api/decisions/{id}/review, POST /api/decisions/prices (cours renouvelés en tâche de fond). */
 (function () {
     "use strict";
     var PK = window.PK, root = document.getElementById("dec-root");
@@ -10,6 +10,10 @@
 
     function box(id) { return PK.clear(document.getElementById(id)); }
     function error(text) { return h("p", { class: "banner banner-error", role: "alert", text: text }); }
+    async function refusal(r) {
+        var key = "dec_err_" + (await r.json().catch(function () { return {}; })).detail;
+        return new Error(T(key) === key ? T("dec_err_unknown") : T(key));
+    }
     function range(r) { return isNum(r.lo) ? pct(r.lo, 0) + " – " + pct(r.hi, 0) : "—"; }
 
     function form() {
@@ -47,10 +51,7 @@
             try {
                 var r = await fetch("/api/decisions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
                     target: target.value, horizon: +horizon.value, side: side, confidence: side === "none" ? null : +confidence.value / 100, reason: reason.value }) });
-                if (!r.ok) {
-                    var detail = (await r.json().catch(function () { return {}; })).detail, key = "dec_err_" + detail;
-                    throw new Error(T(key) === key ? T("dec_err_unknown") : T(key));
-                }
+                if (!r.ok) throw await refusal(r);
                 reason.value = "";
                 load();
             } catch (e) { msg.appendChild(error(e.message)); }
@@ -87,13 +88,35 @@
         }), { num: [1, 2, 3] }));
         out.appendChild(PK.info(T("dec_power", { n: int(s.needed) })));
     }
+    function review(d) {
+        var due = d.rows.filter(function (r) { return r.ret !== null && !r.lessons.length; }), host = box("dec-review");
+        document.getElementById("dec-review-section").hidden = !due.length;
+        due.forEach(function (r) {
+            var lesson = h("textarea", { class: "cn-textarea", rows: 2, maxlength: 1000, required: true, placeholder: T("dec_f_lesson"), "aria-label": T("dec_f_lesson") });
+            var save = h("button", { type: "submit", class: "btn-secondary", text: T("dec_save_lesson") }), msg = h("div", { "aria-live": "polite" });
+            var f = h("form", { class: "cn-form" }, [
+                h("h3", { text: T("dec_review_head", { a: PK.instName(r.target), d: r.recorded_at.slice(0, 10), s: T("dec_side_" + r.side).toLowerCase(), v: spct(r.ret, 2) }) }),
+                h("blockquote", { text: r.reason }), lesson, h("div", { class: "ra-controls" }, [save]), msg]);
+            f.addEventListener("submit", async function (ev) {
+                ev.preventDefault();
+                save.disabled = true;
+                PK.clear(msg);
+                try {
+                    var a = await fetch("/api/decisions/" + r.decision_id + "/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lesson: lesson.value }) });
+                    if (!a.ok) throw await refusal(a);
+                    load();
+                } catch (e) { msg.appendChild(error(e.message)); save.disabled = false; }
+            });
+            host.appendChild(f);
+        });
+    }
     function rows(d) {
         var out = box("dec-list");
         if (!d.rows.length) { out.appendChild(PK.empty(T("dec_none"))); return; }
-        out.appendChild(PK.table([T("dec_c_date"), T("dec_f_target"), T("dec_f_horizon"), T("dec_f_side"), T("dec_f_confidence"), T("dec_rel"), T("dec_c_window"), T("dec_c_result"), T("dec_c_verdict"), T("dec_c_reason")], d.rows.map(function (r) {
+        out.appendChild(PK.table([T("dec_c_date"), T("dec_f_target"), T("dec_f_horizon"), T("dec_f_side"), T("dec_f_confidence"), T("dec_rel"), T("dec_c_window"), T("dec_c_result"), T("dec_c_verdict"), T("dec_c_reason"), T("dec_c_lesson")], d.rows.map(function (r) {
             var verdict = r.hit === null ? (r.ret === null ? PK.chip(T(r.judgeable ? "dec_pending" : "dec_not_judgeable")) : "—") : PK.chip(T(r.hit ? "dec_right" : "dec_wrong"), r.hit ? "ok" : "neg");
             return [{ cell: r.recorded_at.slice(0, 16), cls: "nowrap" }, { cell: h("a", { class: "ra-cell-link", href: "/targets/" + encodeURIComponent(r.target), title: r.target, text: PK.inst(r.target) }) }, r.horizon, T("dec_side_" + r.side),
-                isNum(r.confidence) ? pct(r.confidence, 0) : "—", T("dec_rel_" + r.relation), { cell: r.entry_day ? r.entry_day + " → " + (r.exit_day || "…") : "—", cls: "nowrap" }, spct(r.ret, 2), { cell: verdict }, r.reason];
+                isNum(r.confidence) ? pct(r.confidence, 0) : "—", T("dec_rel_" + r.relation), { cell: r.entry_day ? r.entry_day + " → " + (r.exit_day || "…") : "—", cls: "nowrap" }, spct(r.ret, 2), { cell: verdict }, r.reason, r.lessons.map(function (l) { return l.lesson; }).join(" · ") || "—"];
         }), { num: [2, 4, 7] }));
     }
     var fill = form(), renewed = false;
@@ -109,6 +132,7 @@
     function load() {
         PK.fetchJSON("/api/decisions").then(function (d) {
             fill(d); kpis(d); record(d); rows(d);
+            if (!document.getElementById("dec-review").contains(document.activeElement)) review(d);      // une leçon en cours de frappe reste là
             if (d.stale.length && !renewing) { renewing = true; renew(); }
             root.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
         }).catch(function (e) { box("dec-record").appendChild(error(T("ra_error") + " " + e.message)); });

@@ -66,7 +66,7 @@ LOCAL = ("schema_version", "worker_heartbeat", "machine_idle", "job_phase_timing
          "sync_received", "sync_champion_pending")
 # Données personnelles : jamais dans la recherche partagée (fonds et patrimoine ont leur propre fichier par PC).
 PERSONAL_PREFIXES = ("wealth_", "fund_")
-PERSONAL_EXACT = ("simulation", "user_decision")
+PERSONAL_EXACT = ("simulation", "user_decision", "user_decision_review")
 # Union par clé primaire naturelle, sans lien avec un run.
 _BY_KEY = ("snapshot", "excluded_symbol", "drift_feature_reference", "shap_selection_cache", "vol_model_cache")
 

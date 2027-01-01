@@ -146,3 +146,30 @@ def test_a_written_decision_cannot_change_and_the_chain_shows_it(conn):
     conn.execute("DROP TRIGGER user_decision_no_update")
     conn.execute("UPDATE user_decision SET reason = 'réécrite' WHERE decision_id = 1")
     assert decisions.verify(conn) == {"ok": False, "n": 1, "first_bad": 1, "reason": "hash_mismatch"}
+
+
+def test_a_due_decision_is_reviewed_without_touching_its_frozen_line(conn):
+    """DN8 : la leçon s'écrit à côté, une fois l'issue connue, et sa chaîne se vérifie aussi."""
+    _record(conn, BEFORE)
+    frozen = conn.execute("SELECT * FROM user_decision").fetchall()
+    for when, lesson, code in ((AFTER, "trop tôt", "not_due"), (LATE, "  ", "lesson"), (LATE, "x" * 1001, "lesson")):
+        with pytest.raises(decisions.DecisionError, match=code):
+            decisions.review(conn, 1, lesson, _closes, when)
+    with pytest.raises(decisions.DecisionError, match="not_due"):
+        decisions.review(conn, 99, "inconnue", _closes, LATE)
+    decisions.review(conn, 1, "raison trop vague", _closes, LATE)
+    decisions.review(conn, 1, "et trop courte", _closes, LATE)
+
+    assert conn.execute("SELECT * FROM user_decision").fetchall() == frozen
+    assert [x["lesson"] for x in decisions.judged(conn, _closes, LATE)[0]["lessons"]] == ["raison trop vague", "et trop courte"]
+    assert decisions.verify(conn) == {"ok": True, "n": 1, "first_bad": None, "reason": None}
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        conn.execute("DELETE FROM user_decision_review")
+    conn.execute("DROP TRIGGER user_decision_review_no_update")
+    conn.execute("UPDATE user_decision_review SET lesson = 'réécrite' WHERE review_id = 2")
+    assert decisions.verify(conn)["first_bad"] == 2
+
+
+def test_decisions_and_lessons_never_leave_for_a_public_share(conn):
+    from patrick.sync import core
+    assert {"user_decision", "user_decision_review"} <= set(core.personal_tables(conn))
