@@ -94,7 +94,7 @@ WEALTH_STRINGS: dict[str, dict[str, str]] = {
                          "Certain: {c}. Estimated: {e}, i.e. the past 12 months' dividends repeated for the quantity held; none is announced."),
     # ---- taux (QT40)
     "yr_title": _s("Bilan de l'année", "Year in review"), "yr_subtitle": _s("Comptes réels, au 31 décembre.", "Real accounts, as of 31 December."), "yr_partial": _s("Comptes réels, année en cours, au {d}.", "Real accounts, current year, as of {d}."),
-    "yr_print": _s("Imprimer", "Print"), "yr_years": _s("Années", "Years"), "yr_none": _s("Aucun mouvement dans un compte réel.", "No movement in a real account."),
+    "yr_print": _s("Imprimer", "Print"), "yr_years": _s("Années", "Years"), "yr_none": _s("Aucun mouvement dans un compte réel.", "No movement in a real account."), "yr_none_hint": _s("Le bilan se calcule à partir des mouvements saisis dans vos comptes réels.", "The review is computed from the movements entered in your real accounts."),
     "yr_start": _s("Au départ", "Start"), "yr_end": _s("À la fin", "End"), "yr_end_rel": _s("contre {v} au départ", "against {v} at the start"), "yr_total": _s("Ensemble", "Total"),
     "yr_deposits": _s("Versements", "Deposits"), "yr_withdrawals": _s("Retraits", "Withdrawals"), "yr_net": _s("Versements nets", "Net deposits"), "yr_net_rel": _s("{d} versés, {w} retirés", "{d} in, {w} out"),
     "yr_gain": _s("Gain ou perte", "Gain or loss"), "yr_gain_rel": _s("variation de valeur hors versements et retraits", "change in value excluding deposits and withdrawals"),

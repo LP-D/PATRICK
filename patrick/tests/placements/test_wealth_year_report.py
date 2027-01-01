@@ -53,7 +53,8 @@ def test_the_page_prints_and_only_counts_real_accounts(tmp_path, monkeypatch):
     monkeypatch.setenv("PATRICK_DB_PATH", str(tmp_path / "p.db"))
     monkeypatch.setattr(wealth_routes, "_page_prices", lambda fresh: lambda s: None)
     client = TestClient(app, base_url="http://localhost")
-    assert client.get("/patrimoine/bilan").status_code == 200
+    empty = client.get("/patrimoine/bilan")                                # base vide : la page dit pourquoi et mène à la saisie
+    assert empty.status_code == 200 and '<a class="btn-secondary" href="/mouvements">' in empty.text
     conn = trackdb.connect()
     for name, mode, amount in (("Vrai", "real", 1234), ("Jeu", "fictive", 9999)):
         acc = ledger.create_account(conn, name=name, kind="CTO", mode=mode)

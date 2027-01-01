@@ -13,7 +13,7 @@
     {% if r %}<button type="button" class="btn" onclick="window.print()">{{ t('yr_print') }}</button>{% endif %}
   </div>
 </div>
-{% if not r %}{{ empty_state(t('yr_none')) }}{% else %}
+{% if not r %}{{ empty_state(t('yr_none'), t('yr_none_hint'), '/mouvements', t('nav_mouvements')) }}{% else %}
 <nav class="run-tabs page-tabs" aria-label="{{ t('yr_years') }}">{% for y in r.years %}<a href="/patrimoine/bilan?year={{ y }}"{% if y == r.year %} aria-current="page"{% endif %}>{% if y == r.year %}<span class="tab-ink" aria-hidden="true"></span>{% endif %}{{ y }}</a> {% endfor %}</nav>
 <div class="metric-grid">
   {{ metric(t('yr_end'), r.total.end | eur, t('yr_end_rel', v=(r.total.start | eur))) }}
