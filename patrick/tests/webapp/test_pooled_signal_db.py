@@ -42,7 +42,7 @@ def seeded(tmp_path, monkeypatch):
 
 
 def test_compute_all_flags_the_real_signal_and_none_of_the_noise(seeded):
-    rows = pooled_signal.compute_all(seeded, n_shift=400)
+    rows = pooled_signal.compute_all(seeded)
     by_target = {r["target"]: r for r in rows}
     assert by_target["^VIX"]["significant"] is True and by_target["^VIX"]["n_runs"] == 2
     assert by_target["^VIX"]["auc"] > 0.8
@@ -52,7 +52,7 @@ def test_compute_all_flags_the_real_signal_and_none_of_the_noise(seeded):
 
 def test_save_load_and_summary_roundtrip(seeded):
     assert pooled_signal.summary(seeded) is None                      # jamais calculé
-    rows = pooled_signal.compute_all(seeded, n_shift=400)
+    rows = pooled_signal.compute_all(seeded)
     pooled_signal.save(seeded, rows)
     pooled_signal.save(seeded, rows)                                   # idempotent : la table est remplacée, pas complétée
     loaded = pooled_signal.load(seeded)
@@ -70,7 +70,7 @@ def test_suspect_runs_do_not_enter_the_pooled_test(seeded):
 
 
 def test_the_audit_signal_command_writes_the_table(seeded):
-    result = CliRunner().invoke(cli_app, ["audit", "signal", "--shifts", "200"])
+    result = CliRunner().invoke(cli_app, ["audit", "signal"])
     assert result.exit_code == 0, result.output
     assert "paires cible-horizon testées" in result.output and "volatility_index" in result.output
     assert len(pooled_signal.load(seeded)) == 26
@@ -79,7 +79,7 @@ def test_the_audit_signal_command_writes_the_table(seeded):
 def test_the_synthesis_page_shows_the_pooled_signals_card(seeded):
     client = TestClient(app)
     assert "Signaux regroupés" not in client.get("/").text
-    pooled_signal.save(seeded, pooled_signal.compute_all(seeded, n_shift=200))
+    pooled_signal.save(seeded, pooled_signal.compute_all(seeded))
     from patrick.webapp import cached_views
 
     db_file = seeded.execute("PRAGMA database_list").fetchone()[2]
@@ -99,7 +99,7 @@ def test_batch_cards_put_measured_classes_first_and_show_the_measure():
 
 
 def test_the_launch_batches_fragment_displays_the_class_auc(seeded):
-    pooled_signal.save(seeded, pooled_signal.compute_all(seeded, n_shift=200))
+    pooled_signal.save(seeded, pooled_signal.compute_all(seeded))
     html = TestClient(app).get("/fragments/launch-batches?family=ml").text
     assert "AUC 0." in html
 
@@ -107,7 +107,7 @@ def test_the_launch_batches_fragment_displays_the_class_auc(seeded):
 def test_the_table_refreshes_itself_when_empty_or_old_and_only_then(seeded, monkeypatch):
     calls = []
     real = pooled_signal.compute_all
-    monkeypatch.setattr(pooled_signal, "compute_all", lambda conn, **kw: calls.append(1) or real(conn, n_shift=400))
+    monkeypatch.setattr(pooled_signal, "compute_all", lambda conn, **kw: calls.append(1) or real(conn))
 
     first = pooled_signal.refresh_if_stale(seeded)
     again = pooled_signal.refresh_if_stale(seeded)
@@ -121,7 +121,7 @@ def test_the_table_refreshes_itself_when_empty_or_old_and_only_then(seeded, monk
 
 
 def test_a_refresh_with_nothing_testable_keeps_the_previous_measure(seeded, monkeypatch):
-    pooled_signal.save(seeded, pooled_signal.compute_all(seeded, n_shift=200))
+    pooled_signal.save(seeded, pooled_signal.compute_all(seeded))
     seeded.execute("UPDATE pooled_signal SET computed_at = datetime('now', '-30 days')")
     seeded.commit()
     monkeypatch.setattr(pooled_signal, "compute_all", lambda conn, **kw: [])
@@ -138,3 +138,14 @@ def test_the_daily_refresh_never_raises_when_the_pooled_signal_fails(tmp_path, m
     monkeypatch.setattr(pooled_signal, "refresh_if_stale", boom)
 
     assert live_refresh.refresh_pooled_signal(str(tmp_path / "patrick.db")) is None
+
+
+def test_the_rise_rate_before_the_holdout_leaves_out_labels_not_yet_due(seeded):
+    """300 étiquettes de test : hausses jusqu'au 20/05/2025, baisses ensuite. À 5 jours, celles des 12 derniers jours avant le contrôle final ne comptent pas."""
+    pairs = pooled_signal.holdout_pairs(seeded)
+    assert pairs[("^VIX", 5)]["base_rate"] is None                    # aucune prédiction de test : le test part de 0,5
+    trial = seeded.execute("SELECT MAX(trial_id) FROM trial JOIN run USING (run_id) WHERE run.target = '^VIX'").fetchone()[0]
+    days = __import__("pandas").bdate_range(end="2025-05-30", periods=300)
+    ups = [3.0 if d < __import__("pandas").Timestamp("2025-05-21") else 0.0 for d in days]
+    db.add_predictions(seeded, trial, fold_index=0, split="test", ts=[f"{d:%Y-%m-%d}" for d in days], y_true=ups, y_pred=ups, y_proba=[0.6] * 300)
+    assert pooled_signal.holdout_pairs(seeded)[("^VIX", 5)]["base_rate"] == 1.0

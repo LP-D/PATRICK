@@ -73,6 +73,7 @@ from patrick.tracking import (
     class_balance,
     class_overview,
     data_health,
+    live_board,
     memo,
     method_tags,
     no_signal,
@@ -2624,12 +2625,13 @@ def asset_signals_fragment(request: Request, symbol: str, dm_alpha: float = trac
     try:
         champions = asset_view.champions_by_horizon(conn, symbol)
         values = asset_view.value_champions(conn, symbol)
+        consensus = live_board.consensus_of(conn, symbol)
     finally:
         conn.close()
     horizons = sorted({h for h in overview["horizons"] if cells.get(h, {}).get("direction") or h in champions} | set(values))
     return templates.TemplateResponse(
         request, "_asset_signals.html",
-        {"symbol": symbol, "cells": cells, "horizons": horizons, "champions": champions, "values": values,
+        {"symbol": symbol, "cells": cells, "horizons": horizons, "champions": champions, "values": values, "consensus": consensus,
          "live_hit_rate_warning_threshold": trackhistory.LIVE_HIT_RATE_WARNING_THRESHOLD,
          "dm_significance_alpha": dm_alpha, **_i18n_context(request)},
     )

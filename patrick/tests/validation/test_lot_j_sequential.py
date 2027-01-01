@@ -7,13 +7,12 @@ import pytest
 from judge_support import HORIZONS, ar1, rejection_rate, world
 from scipy.stats import norm
 
-from patrick.analysis.sec_tests import MIN_SHIFT_BLOCKS
 from patrick.tracking.class_overview import shrink_auc
 from patrick.tracking.live_edge import holdout_shift
 from patrick.tracking.live_record import E_ALARM, e_process
 from patrick.validation.fdr import lord_plus_plus
 from patrick.validation.giacomini_white import volatility_predictability
-from patrick.validation.pooled_signal import shift_test
+from patrick.validation.pooled_signal import causal_test
 
 CUTS = (-0.43, 0.43)                                    # terciles d'une loi normale
 
@@ -35,9 +34,9 @@ def vol_pvalue(rng, h, effect=0.0):
     return volatility_predictability((p - y) ** 2, (ref - y) ** 2, vol, CUTS, h)["p_value"]
 
 
-def shift_pvalue(rng, h, b1=0.0):
+def chance_pvalue(rng, h, b1=0.0):
     w = world(rng, h=h, b1=b1)
-    return shift_test(w["y"], w["p1"] if b1 else ar1(rng, 260), h, n_shift=300)["p_value"]
+    return causal_test(w["y"], w["p1"] if b1 else ar1(rng, 260), h)["p_value"]
 
 
 def lord_world(rng, m=600, share=0.0, rho=0.5, block=20):
@@ -81,9 +80,9 @@ def test_volatility_levels_are_reported_even_when_the_test_is_not_measurable():
     assert np.isnan(r["p_value"]) and [x["n"] for x in r["levels"]] == [33, 33, 34]
 
 
-def test_time_shift_placebo_size_and_power_short():
-    assert rejection_rate(lambda r: shift_pvalue(r, 1), 300, 3) <= 0.10
-    assert rejection_rate(lambda r: shift_pvalue(r, 1, 0.5), 60, 4) >= 0.7
+def test_chance_test_size_and_power_short():
+    assert rejection_rate(lambda r: chance_pvalue(r, 1), 300, 3) <= 0.10
+    assert rejection_rate(lambda r: chance_pvalue(r, 1, 0.5), 60, 4) >= 0.7
 
 
 def test_e_value_ignores_a_model_equal_to_its_reference_and_rises_for_a_good_one():
@@ -135,12 +134,9 @@ def test_volatility_test_size_long(h):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("h", HORIZONS)
-def test_time_shift_placebo_size_long(h):
-    """Fiable partout où la page l'affiche ; à 17 jours (15 blocs) il rejette trop (8,6 %), et la page doit donc le taire."""
-    rate = rejection_rate(lambda r: shift_pvalue(r, h), 2000, 12)
-    shown = 260 / h >= MIN_SHIFT_BLOCKS
-    assert shown == (h != 17)
-    assert rate <= 0.07 if shown else rate > 0.07
+def test_chance_test_size_long(h):
+    """Fiable à tous les horizons, 17 jours (15 blocs) compris : l'ancien placebo par décalage y rejetait trop."""
+    assert rejection_rate(lambda r: chance_pvalue(r, h), 2000, 12) <= 0.07
 
 
 @pytest.mark.slow

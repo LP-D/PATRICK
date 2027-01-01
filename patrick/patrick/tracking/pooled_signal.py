@@ -14,6 +14,7 @@ from patrick.tracking import db as trackdb
 from patrick.validation import pooled_signal as core
 
 ALPHA = 0.10
+MIN_BASE = 250              # étiquettes passées nécessaires pour mesurer le taux de hausse d'avant
 REFRESH_DAYS = 7.0          # âge au-delà duquel `refresh_if_stale` recalcule (les holdouts ne bougent qu'avec de nouveaux runs)
 
 
@@ -24,12 +25,14 @@ def _good_run_ids(conn: sqlite3.Connection) -> dict[str, tuple[str, int]]:
 
 
 def holdout_pairs(conn: sqlite3.Connection) -> dict[tuple[str, int], dict]:
-    """`{(cible, horizon): {"frames": [P(hausse) par run], "y": direction réelle, "run_ids": [...]}}` sur le holdout."""
+    """`{(cible, horizon): {"frames": [P(hausse) par run], "y": direction réelle, "run_ids": [...], "base_rate": taux de
+    hausse d'avant}}` sur le holdout."""
     good = _good_run_ids(conn)
     if not good:
         return {}
+    trials: dict[tuple[str, int], int] = {}
     rows = pd.read_sql_query(
-        "SELECT t.run_id AS run_id, p.ts AS ts, p.y_true AS y_true, p.p_up AS p_up "
+        "SELECT t.run_id AS run_id, t.trial_id AS trial_id, p.ts AS ts, p.y_true AS y_true, p.p_up AS p_up "
         "FROM trial t JOIN prediction p ON p.trial_id = t.trial_id "
         "WHERE t.is_best = 1 AND p.split = 'holdout' AND p.p_up IS NOT NULL", conn)
     rows = rows[rows.run_id.isin(good)]
@@ -41,16 +44,27 @@ def holdout_pairs(conn: sqlite3.Connection) -> dict[tuple[str, int], dict]:
         entry["frames"].append(group.p_up.astype(float))
         entry["ys"].append((group.y_true >= 2).astype(int))
         entry["run_ids"].append(run_id)
-    for entry in out.values():                      # direction réelle d'une date : vote des runs (identique pour une cible brute)
+        trials[key] = max(trials.get(key, 0), int(group.trial_id.iloc[0]))
+    for key, entry in out.items():                  # direction réelle d'une date : vote des runs (identique pour une cible brute)
         entry["y"] = (pd.concat(entry.pop("ys"), axis=1).mean(axis=1) >= 0.5).astype(int)
+        entry["base_rate"] = _base_rate(conn, trials[key], entry["y"].index.min(), key[1])
     return out
 
 
-def compute_all(conn: sqlite3.Connection, n_shift: int = core.DEFAULT_SHIFTS, seed: int = 7, alpha: float = ALPHA) -> list[dict]:
+def _base_rate(conn: sqlite3.Connection, trial_id: int, first: pd.Timestamp, horizon: int) -> float | None:
+    """Taux de hausse de la cible AVANT le holdout : étiquettes du split `test` déjà échues à sa première date (`horizon` séances valent moins de
+    `1,5 x horizon + 5` jours de calendrier). None sous `MIN_BASE` étiquettes : le test part alors de 0,5."""
+    cutoff = (first - pd.Timedelta(days=int(1.5 * horizon) + 5)).strftime("%Y-%m-%d")
+    n, ups = conn.execute("SELECT COUNT(*), SUM(y_true >= 2) FROM prediction INDEXED BY sqlite_autoindex_prediction_1 "
+                          "WHERE trial_id = ? AND split = 'test' AND ts < ? AND y_true IS NOT NULL", (trial_id, cutoff)).fetchone()
+    return ups / n if n >= MIN_BASE else None
+
+
+def compute_all(conn: sqlite3.Connection, alpha: float = ALPHA) -> list[dict]:
     """Teste chaque paire puis corrige l'ensemble (Benjamini-Hochberg) ; renvoie une ligne par paire testable."""
     results: dict[str, dict] = {}
     for (target, horizon), entry in holdout_pairs(conn).items():
-        res = core.test_pair(entry["frames"], entry["y"], horizon, n_shift=n_shift, seed=seed)
+        res = core.test_pair(entry["frames"], entry["y"], horizon, entry["base_rate"])
         if res["n_dates"] >= core.MIN_DATES:
             results[f"{target}|{horizon}"] = {"target": target, "horizon": horizon, **res}
     adjusted = core.adjust(results, alpha=alpha)
