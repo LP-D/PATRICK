@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx
 from patrick.analysis.sec_tests import MAX_RIVALS, _value_model
+from patrick.core.lazy import lazy_module
 from patrick.validation import (
     conformal_online,
     model_set,
@@ -20,6 +20,8 @@ from patrick.validation import (
     small_sample,
 )
 from patrick.validation.diebold_mariano import diebold_mariano
+
+stats = lazy_module("scipy.stats")
 
 MIN_ROWS = 60
 N_NULL = 200
