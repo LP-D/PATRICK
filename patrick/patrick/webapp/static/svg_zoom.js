@@ -8,7 +8,7 @@
    tout seuls par leur classe, y compris ceux ajoutés plus tard, et agrandis par leur `viewBox`. */
 (function (root) {
     "use strict";
-    var CHARTS = ".pl-dist-box > svg, .pl-dist, .pl-qq, .pl-bars, .pl-scatter, .pl-chart > svg, .fund-scatter, .mc-svg, .night-gantt, .ps-chart, .earn-chart, .shap-waterfall, .sh-hist svg";
+    var CHARTS = ".pl-dist-box > svg, .pl-dist, .pl-qq, .pl-bars, .pl-scatter, .pl-chart > svg, .fund-scatter, .mc-svg, .night-gantt, .ps-chart, .earn-chart, .shap-waterfall, .sh-hist svg, .fund-draws";
     var MAX = 40, MOVED = 5;
 
     // ------------------------------------------------------------------ calculs purs (testés par node)
