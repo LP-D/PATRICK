@@ -1195,7 +1195,7 @@
         else root.addEventListener("resize", schedule);
 
         var api = {
-            redraw: schedule,
+            redraw: schedule, draw: draw,
             reset: resetView,
             getView: function () { return view ? view.slice() : null; },
             setView: function (a, b) { setView(a, b, false); },
@@ -1249,9 +1249,9 @@
     }
 
     if (root.addEventListener) {
-        root.addEventListener("patrick:themechange", function () {
+        root.addEventListener("patrick:themechange", function (ev) {
             live = live.filter(function (c) { return !c.isStale(); });
-            live.forEach(function (c) { c.redraw(); });
+            live.forEach(function (c) { if (ev.detail && ev.detail.now) c.draw(); else c.redraw(); });
         });
     }
 

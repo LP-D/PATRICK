@@ -224,6 +224,12 @@ STRINGS: dict[str, dict[str, str]] = {
     "log_raw_title": {"fr": "Journal technique", "en": "Technical log"},
 
     "section_run": {"fr": "Run", "en": "Run"},
+    # erreur imprévue (IV18) : l'identifiant est écrit tel quel dans le journal
+    "err_unexpected": {"fr": "Erreur imprévue, identifiant {id} (à chercher dans le journal).", "en": "Unexpected error, identifier {id} (search for it in the log)."},
+    "err_title": {"fr": "Erreur imprévue", "en": "Unexpected error"},
+    "err_hint": {"fr": "Copie cet identifiant : il figure tel quel dans le journal.", "en": "Copy this identifier: it appears as is in the log."},
+    "err_id": {"fr": "Identifiant de l'erreur", "en": "Error identifier"},
+    "err_log": {"fr": "Ouvrir le journal", "en": "Open the log"},
     "lvl_title": {"fr": "Niveau de réglage", "en": "Settings level"},
     "lvl_quick": {"fr": "Rapide", "en": "Quick"},
     "lvl_tuned": {"fr": "Réglé", "en": "Tuned"},

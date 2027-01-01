@@ -19,7 +19,7 @@
         fetch(url, { headers: { "Accept": "text/html" }, credentials: "same-origin", signal: ctrl ? ctrl.signal : undefined })
             .then(function (r) {
                 if (timer) clearTimeout(timer);
-                if (!r.ok) { var err = new Error(r.status); err.status = r.status; throw err; }
+                if (!r.ok) { var err = new Error(r.status); err.status = r.status; err.id = r.headers.get("X-Error-Id"); throw err; }
                 // 202 : le serveur prépare encore ce bloc (premier calcul du tableau de /predictions) -- on montre son message
                 // et on redemande toutes les 10 s, sans passer par le bouton « Réessayer ». CO12 : pas d'appel tant que l'onglet
                 // est caché (comme le reste de l'application), et pas plus de MAX_PENDING tentatives.
@@ -56,7 +56,7 @@
                 var msg = stale ? (el.dataset.labelStale || "Server too old: restart it.")
                     : timeout ? (el.dataset.labelTimeout || "No answer from the server.") : (el.dataset.labelError || "Error");
                 el.innerHTML = '<p class="banner banner-error" role="alert"></p>';
-                el.firstChild.textContent = msg;
+                el.firstChild.textContent = msg + (err && err.id ? " (" + err.id + ")" : "");      // IV18 : même identifiant dans le journal
                 if (!stale) {
                     var btn = document.createElement("button");
                     btn.type = "button"; btn.className = "btn-secondary lazy-retry";

@@ -15,7 +15,7 @@
   {% for tk in chart.x_ticks %}<text class="ps-tick" x="{{ tk.x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ tk.label }}</text>{% endfor %}
   <path class="ps-price" d="{{ chart.path }}"/>
   {% for m in chart.markers %}
-  <g class="ps-sig ps-{{ m.state }}"><title>{{ m.date }} · {{ t('ps_up') if m.up else t('ps_down') }}{% if m.p_up is not none %} · P(hausse) {{ '%.2f' | format(m.p_up) }}{% endif %} · {{ t('ps_state_' ~ m.state) }}</title>
+  <g class="ps-sig ps-{{ m.state }}"><title>{{ m.date }} · {{ t('ps_up') if m.up else t('ps_down') }}{% if m.p_up is not none %} · P(hausse) {{ m.p_up | num(2) }}{% endif %} · {{ t('ps_state_' ~ m.state) }}</title>
     <line class="ps-hold" x1="{{ m.x }}" y1="{{ m.y }}" x2="{{ m.x_exit }}" y2="{{ m.y_exit }}"/>
     {% if m.up %}<polygon points="{{ m.x - 4 }},{{ m.y + 11 }} {{ m.x + 4 }},{{ m.y + 11 }} {{ m.x }},{{ m.y + 3 }}"/>{% else %}<polygon points="{{ m.x - 4 }},{{ m.y - 11 }} {{ m.x + 4 }},{{ m.y - 11 }} {{ m.x }},{{ m.y - 3 }}"/>{% endif %}
   </g>

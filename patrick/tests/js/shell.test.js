@@ -50,6 +50,19 @@ const press = (p, key, more = {}) => { const ev = new p.window.Event("keydown", 
     press(p, "Escape");
     assert.ok(p.$("cmdk").hidden);
 
+    // ---- impression : palette claire et courbes redessinées tout de suite, puis retour au thème de l'écran (ou à aucun choix)
+    for (const chosen of ["dark", null]) {
+        const q = await open(), root = q.document.documentElement, seen = [];
+        if (chosen) root.setAttribute("data-theme", chosen); else root.removeAttribute("data-theme");
+        q.window.addEventListener("patrick:themechange", (ev) => seen.push([root.getAttribute("data-theme"), !!ev.detail.now]));
+        q.window.dispatchEvent(new q.window.Event("beforeprint"));
+        q.window.dispatchEvent(new q.window.Event("beforeprint"));
+        assert.deepEqual(seen, [["light", true]]);
+        q.window.dispatchEvent(new q.window.Event("afterprint"));
+        assert.equal(root.getAttribute("data-theme"), chosen);
+        assert.equal(seen.length, 2);
+    }
+
     // ---- 30 actifs au plus ; une seconde page reprend l'index gardé, sans le redemander
     p = await open({ routes: { "/api/asset-index": Array.from({ length: 50 }, (_, i) => ({ s: "ZZ" + i, n: "Action · ZZ" + i, g: "Actions" })) } });
     press(p, "/");

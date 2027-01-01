@@ -18,6 +18,7 @@ import os
 import re
 import sqlite3
 import threading
+import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -472,6 +473,22 @@ async def _data_root_unavailable_handler(request: Request, exc: paths.DataRootUn
         return JSONResponse({"error": message}, status_code=503)
     return HTMLResponse(f"<!doctype html><meta charset=\"utf-8\"><title>PATRICK</title><p>{html.escape(message)}</p>",
                         status_code=503)
+
+
+@app.exception_handler(Exception)
+async def _unexpected_error_handler(request: Request, exc: Exception):
+    """Erreur imprévue (IV18) : un identifiant court, le même à l'écran et dans le journal. Le détail technique reste dans le journal."""
+    error_id = uuid.uuid4().hex[:8]
+    logger.error("erreur %s : %s %s", error_id, request.method, request.url.path, exc_info=exc)
+    t = i18n.translator(i18n.get_lang(request))
+    headers = {"X-Error-Id": error_id}
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": t("err_unexpected", id=error_id), "error_id": error_id}, status_code=500, headers=headers)
+    return HTMLResponse('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">'
+                        '<title>PATRICK</title><body style="max-width:40rem;margin:4rem auto;padding:0 1rem;font-family:system-ui,sans-serif;line-height:1.5">'
+                        f'<h1>{html.escape(t("err_title"))}</h1><p>{html.escape(t("err_hint"))}</p>'
+                        f'<p><input readonly size="10" value="{error_id}" aria-label="{html.escape(t("err_id"))}" onfocus="this.select()"></p>'
+                        f'<p><a href="/diagnostics">{html.escape(t("err_log"))}</a> · <a href="/">{html.escape(t("nav_home"))}</a></p>', status_code=500, headers=headers)
 
 
 def _translated_errors(request: Request, errors: list[str]) -> list[str]:

@@ -41,8 +41,8 @@
    Sharpe déflaté et la place dans l'ensemble de confiance de modèles (MCS) arrivent après la page (calculs plus longs). #}
 {% call evidence_band('evidence-label', t('ev_title'), '#resume', t('ev_details')) %}
 {% set rel = detail.pbo.reliability if detail.pbo else none %}
-{% if rel and rel.ok %}{% set pbo_state = 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral') %}{{ verdict(t('evv_pbo_' ~ pbo_state), pbo_state, t('ev_pbo', v='%.2f' | format(detail.pbo.pbo), lo='%.2f' | format(rel.ci_low), hi='%.2f' | format(rel.ci_high))) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
-{% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{% set dm_state = 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral') %}{{ verdict(t('evv_dm_' ~ dm_state), dm_state, t('ev_dm', p='%.3f' | format(detail.dm_result.p_value))) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
+{% if rel and rel.ok %}{% set pbo_state = 'ok' if rel.ci_high < 0.5 else ('warning' if detail.pbo.pbo >= 0.5 else 'neutral') %}{{ verdict(t('evv_pbo_' ~ pbo_state), pbo_state, t('ev_pbo', v=detail.pbo.pbo | num(2), lo=rel.ci_low | num(2), hi=rel.ci_high | num(2))) }}{% else %}{{ status_badge(t('ev_pbo_none'), 'disabled') }}{% endif %}
+{% if detail.dm_result and detail.dm_result.p_value is not none and detail.dm_result.sample == 'holdout' %}{% set dm_state = 'ok' if detail.dm_result.p_value < dm_significance_alpha else ('warning' if detail.dm_result.worse else 'neutral') %}{{ verdict(t('evv_dm_' ~ dm_state), dm_state, t('ev_dm', p=detail.dm_result.p_value | num(3))) }}{% else %}{{ status_badge(t('ev_dm_none'), 'disabled') }}{% endif %}
 {% set hr = detail.holdout_reads %}
 {% if hr and hr.total %}{{ status_badge(t('ev_reads', n=hr.total), 'warning' if hr.total > 10 else 'neutral') }}{% endif %}
 <span class="evidence-lazy">{{ lazy_block('/fragments/run-evidence/' ~ (run.run_id | urlencode), 1, t('sb_loading'), t('lazy_retry')) }}</span>
@@ -60,7 +60,7 @@
                      'holdout': t('rd_sizes_holdout', n=sz.holdout.n, neff=sz.holdout.n_eff) if sz.holdout else ''} %}
 {{ headline_metrics(detail.headline, m_labels, size_notes, panel_keys_for(detail.kind)) }}
 {% set cbh = detail.class_balance or {} %}
-{% if detail.kind != 'value' and (cbh.test or cbh.holdout) %}<p class="hint base-rate">{{ t('rd_base_rate', test=('%.0f %%' | format(cbh.test.true_up * 100)) if cbh.test else '—', holdout=('%.0f %%' | format(cbh.holdout.true_up * 100)) if cbh.holdout else '—') }}</p>{% endif %}
+{% if detail.kind != 'value' and (cbh.test or cbh.holdout) %}<p class="hint base-rate">{{ t('rd_base_rate', test=((cbh.test.true_up * 100) | num(0, unit='%')) if cbh.test else '—', holdout=((cbh.holdout.true_up * 100) | num(0, unit='%')) if cbh.holdout else '—') }}</p>{% endif %}
 
 {# Ce ne sont pas des onglets : les trois cibles sont des sections de CETTE
    page, toutes rendues, toutes déjà là. Les styler en onglets (soulignement
@@ -84,14 +84,14 @@
 <div class="metric-grid metric-grid-spaced">
 {% set eff = detail.effective_trials %}
 {{ metric(t('tg_cum_title'), detail.cumulative_trials,
-          t('rd_cum_rel') ~ ((' ' ~ t('rd_cum_eff', e=eff.effective, n=eff.run_trials, k='%.1f' | format(eff.li_ji))) if eff and eff.ratio is not none else ''),
+          t('rd_cum_rel') ~ ((' ' ~ t('rd_cum_eff', e=eff.effective, n=eff.run_trials, k=eff.li_ji | num(1))) if eff and eff.ratio is not none else ''),
           "neutral") }}
 {# I39 : Minimum Backtest Length (Bailey et al. 2014) -- avec ce nombre d'essais, combien d'années de test faut-il pour qu'un Sharpe
    annualisé de 1 ne soit pas ce que le hasard donne au meilleur d'entre eux ? #}
 {% set mb = detail.min_backtest %}
 {% if mb %}
-{{ metric(t('rd_minbtl'), t('rd_years', y='%.1f' | format(mb.years_needed)),
-          t('rd_minbtl_rel', n=mb.effective, t=(t('rd_years', y='%.1f' | format(mb.years_tested)) if mb.years_tested is not none else '—')),
+{{ metric(t('rd_minbtl'), t('rd_years', y=mb.years_needed | num(1)),
+          t('rd_minbtl_rel', n=mb.effective, t=(t('rd_years', y=mb.years_tested | num(1)) if mb.years_tested is not none else '—')),
           "warning" if mb.short else "neutral") }}
 {% endif %}
 
@@ -103,7 +103,7 @@
 {% set rel = detail.pbo.reliability %}
 {% if rel and rel.ok %}
 {{ metric("PBO (" ~ t.tx(detail.pbo_label) ~ ")", "%.3f" | format(detail.pbo.pbo),
-          t('rd_pbo_ci', lo='%.3f' | format(rel.ci_low), hi='%.3f' | format(rel.ci_high), n=rel.n_combinations)
+          t('rd_pbo_ci', lo=rel.ci_low | num(3), hi=rel.ci_high | num(3), n=rel.n_combinations)
           ~ ((' · ' ~ t('pbo_exclusions', k=(detail.pbo.n_trials_incomplete or 0), r=(detail.pbo.n_runs_excluded or 0)))
              if (detail.pbo.n_trials_incomplete or detail.pbo.n_runs_excluded) else ''),
           "ok") }}
@@ -205,7 +205,7 @@
 {% endif %}
 
 {% if detail.target_fdr %}
-{{ metric(t('rd_fdr'), t('rd_adj_p', p='%.4f' | format(detail.target_fdr.adjusted_p_value)),
+{{ metric(t('rd_fdr'), t('rd_adj_p', p=detail.target_fdr.adjusted_p_value | num(4)),
           t('rd_fdr_rel', r=detail.target_fdr.rank, n=detail.fdr_result.n_tested, a=detail.fdr_result.alpha, s=(t('h_significant_short') if detail.target_fdr.significant else t('h_not_significant_short'))) ~ ((' · ' ~ t('fdr_test_' ~ detail.target_fdr.test_used)) if detail.target_fdr.test_used else '') ~ ((' · ' ~ t('fdr_family_mix', n=detail.fdr_result.n_tested, k=detail.fdr_result.n_with_p_value, u=detail.fdr_result.n_untestable)) if detail.fdr_result.n_untestable else ''),
           "ok" if detail.target_fdr.significant else "warning") }}
 {% else %}
@@ -214,7 +214,7 @@
 
 {% if detail.holdout_diag.n_trials >= 3 %}
 {{ metric(t('rd_corr'), "ρ = %.3f" | format(detail.holdout_diag.rho),
-          t('rd_corr_rel', p='%.4f' | format(detail.holdout_diag.p_value), n=detail.holdout_diag.n_trials),
+          t('rd_corr_rel', p=detail.holdout_diag.p_value | num(4), n=detail.holdout_diag.n_trials),
           "neutral") }}
 {% else %}
 {{ metric(t('rd_corr_short'), "—", t('rd_corr_none', n=detail.holdout_diag.n_trials), "disabled") }}
@@ -284,10 +284,10 @@
 <p class="hint">{{ t('cb_intro') }}</p>
 {% for split_key, split in (('test', cb_test), ('holdout', cb_ho)) if split and split.pred_one_sided %}
 {% set side_up = split.pred_up >= 0.5 %}
-<p class="banner banner-warning class-balance-warn" role="status">{{ t('cb_warn', split=t('cb_split_test' if split_key == 'test' else 'cb_split_holdout'), pct=('%.0f' | format((split.pred_up if side_up else split.pred_down) * 100)), side=t('cb_side_up' if side_up else 'cb_side_down')) }}</p>
+<p class="banner banner-warning class-balance-warn" role="status">{{ t('cb_warn', split=t('cb_split_test' if split_key == 'test' else 'cb_split_holdout'), pct=(((split.pred_up if side_up else split.pred_down) * 100) | num(0)), side=t('cb_side_up' if side_up else 'cb_side_down')) }}</p>
 {% endfor %}
-{% macro cb_cell(split, key, warn=false) %}{% if split %}<span{% if warn and split.pred_one_sided %} class="class-balance-warn"{% endif %}>{{ '%.1f %%' | format(split[key] * 100) }}</span>{% else %}—{% endif %}{% endmacro %}
-{% macro cb_class(split, kind, i) %}{% if split %}{{ '%.1f %%' | format(split[kind][i] * 100) }}{% else %}—{% endif %}{% endmacro %}
+{% macro cb_cell(split, key, warn=false) %}{% if split %}<span{% if warn and split.pred_one_sided %} class="class-balance-warn"{% endif %}>{{ (split[key] * 100) | num(1, unit='%') }}</span>{% else %}—{% endif %}{% endmacro %}
+{% macro cb_class(split, kind, i) %}{% if split %}{{ (split[kind][i] * 100) | num(1, unit='%') }}{% else %}—{% endif %}{% endmacro %}
 {% set cb_names = [t('cb_c0'), t('cb_c1'), t('cb_c2'), t('cb_c3')] %}
 {% set cb_rows = [] %}
 {% for i in range(4) %}
@@ -318,7 +318,6 @@
 </section>
 {% endif %}
 
-{% macro f3(v) %}{{ ('%.3f' | format(v)) if v is not none else '—' }}{% endmacro %}
 {% if kpi and kpi.n_candidates %}
 <section id="kpi" class="card">
 <h2>{{ t('rd_kpi_h') }}</h2>
@@ -470,7 +469,7 @@
 {% set mj = detail.feature_stability.mean_jaccard %}
 <p><strong>{{ t('rd_p6_stab') }}</strong> {{ t('rd_p6_jacc', n=detail.feature_stability.n_folds) }}
    {% if mj == mj %}
-   {{ status_badge('%.3f' | format(mj), 'ok' if mj >= detail.min_mean_jaccard_warning else 'warning') }}
+   {{ status_badge(mj | num(3), 'ok' if mj >= detail.min_mean_jaccard_warning else 'warning') }}
    {% if mj < detail.min_mean_jaccard_warning %}<br><span class="hint">{{ t('rd_p6_below', s=detail.min_mean_jaccard_warning) }}</span>{% endif %}
    {% else %}
    {{ status_badge(t('rd_p6_ncb'), 'disabled') }}
@@ -489,7 +488,7 @@
 <thead><tr><th scope="col"></th>{% for f in pw.folds %}<th scope="col">{{ t('rd_jacc_fold', n=f) }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for row in pw.matrix %}{% set fa = pw.folds[loop.index0] %}
-<tr><th scope="row">{{ t('rd_jacc_fold', n=fa) }}</th>{% for v in row %}<td class="pk-mono" style="--j: {{ v }}" title="{{ t('rd_jacc_fold', n=fa) }} × {{ t('rd_jacc_fold', n=pw.folds[loop.index0]) }} : {{ '%.2f' | format(v) }}">{{ '%.2f' | format(v) }}</td>{% endfor %}</tr>
+<tr><th scope="row">{{ t('rd_jacc_fold', n=fa) }}</th>{% for v in row %}<td class="pk-mono" style="--j: {{ v }}" title="{{ t('rd_jacc_fold', n=fa) }} × {{ t('rd_jacc_fold', n=pw.folds[loop.index0]) }} : {{ v | num(2) }}">{{ v | num(2) }}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
 </table>
@@ -522,7 +521,7 @@
 {% for tr in detail.trials %}
 {% if detail.is_cpcv %}
 {% set dist = detail.path_distributions.get(tr.trial_id) %}
-{% set perf = (t('rd_tr_median', m='%.4f' | format(dist.median), lo='%.4f' | format(dist.q05), hi='%.4f' | format(dist.q95), s='%.4f' | format(dist.std), n=dist.n_paths)) if dist and dist.n_paths else '—' %}
+{% set perf = (t('rd_tr_median', m=dist.median | num(4), lo=dist.q05 | num(4), hi=dist.q95 | num(4), s=dist.std | num(4), n=dist.n_paths)) if dist and dist.n_paths else '—' %}
 {% else %}
 {% set perf = ("%.4f" | format(tr.test_f1_dir)) if tr.test_f1_dir is not none else '<span class="na">—</span>' %}
 {% endif %}

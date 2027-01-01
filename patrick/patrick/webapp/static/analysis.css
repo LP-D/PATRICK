@@ -33,7 +33,7 @@
 }
 .ra-data td, .ra-data th { white-space: nowrap; }
 .ra-data .table-scroll { max-height: 22rem; overflow: auto; }
-@media print { .ra-png, .section-index, .ra-controls, .ra-export { display: none !important; } .card { break-inside: avoid; } }
+@media print { .ra-png, .section-index, .ra-controls, .ra-export { display: none !important; } }
 .ra-chart { display: block; width: 100%; height: auto; background: none; }
 .ra-axis { fill: var(--text-3); font: var(--fs-xs) var(--sans); }
 .ra-axis-label { fill: var(--text-2); }

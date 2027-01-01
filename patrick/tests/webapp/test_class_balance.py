@@ -95,7 +95,7 @@ def test_run_detail_shows_the_four_classes_for_test_and_holdout(tmp_path, monkey
     conn.close()
     page = TestClient(app).get("/runs/run1/detail").text
     assert 'id="repartition"' in page
-    assert "30.0 %" in page                                  # 3 hausses faibles sur 10 en réel
+    assert "30,0\u00a0%" in page                                  # 3 hausses faibles sur 10 en réel
     assert "class-balance-warn" in page
     assert "&lt;span" not in page and "&lt;strong" not in page   # le balisage du tableau ne doit jamais s'afficher en texte
 

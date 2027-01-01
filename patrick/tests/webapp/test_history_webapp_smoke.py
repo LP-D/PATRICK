@@ -182,7 +182,7 @@ def test_comparison_names_the_method_rules_that_differ_and_shows_the_base_rate(t
     conn.close()
     text = TestClient(app).get("/compare-runs", params={"run_ids": ["run1", "run2"]}).text
     assert 'data-method-mismatch="one_se_rule"' in text
-    assert "Taux de base" in text and "75 %" in text
+    assert "Taux de base" in text and "75\u00a0%" in text
 
 
 def test_run_comparison_requires_two_to_four_existing_runs(tmp_path, monkeypatch):

@@ -2,7 +2,6 @@
 {% from "_components.html" import status_badge, metric, data_table, lazy_block %}
 {% block title %}PATRICK — {{ t('nav_analysis') }}{% endblock %}
 
-{% macro f3(v) %}{{ ('%.3f' | format(v)) if v is not none else '—' }}{% endmacro %}
 {% set more = t('rows_more') %}{% set less = t('rows_less') %}
 
 {% block content %}
@@ -56,7 +55,7 @@
 {% set top = [] %}
 {% for f in a.features[:30] %}
 {% set _ = top.append(['<span class="pk-mono">' ~ (f.feature | e) ~ '</span>', t('an_fam_' ~ f.family), (f.series | join(', ') | e), f.n_models, f.n_targets,
-    ('%.0f' | format(f.mean_freq * 100) ~ ' %') if f.mean_freq is not none else '—',
+    ((f.mean_freq * 100) | num(0) ~ ' %') if f.mean_freq is not none else '—',
     ((f.best_panel.AUC_dir | pmfmt('AUC_dir')) ~ ' · ' ~ (f.best_panel.Brier_up | pmfmt('Brier_up'))) if f.best_panel else '—']) %}
 {% endfor %}
 {{ data_table([t('an_col_feature'), t('an_col_family'), t('an_col_series'), t('an_col_n_models'), t('an_col_targets'), t('an_col_freq'), t('an_col_best')],
@@ -66,7 +65,7 @@
 {% set low = [] %}
 {% for f in a.least_used %}
 {% set _ = low.append(['<span class="pk-mono">' ~ (f.feature | e) ~ '</span>', t('an_fam_' ~ f.family), (f.series | join(', ') | e), f.n_models, f.n_targets,
-    ('%.0f' | format(f.mean_freq * 100) ~ ' %') if f.mean_freq is not none else '—',
+    ((f.mean_freq * 100) | num(0) ~ ' %') if f.mean_freq is not none else '—',
     ((f.best_panel.AUC_dir | pmfmt('AUC_dir')) ~ ' · ' ~ (f.best_panel.Brier_up | pmfmt('Brier_up'))) if f.best_panel else '—']) %}
 {% endfor %}
 {{ data_table([t('an_col_feature'), t('an_col_family'), t('an_col_series'), t('an_col_n_models'), t('an_col_targets'), t('an_col_freq'), t('an_col_best')],

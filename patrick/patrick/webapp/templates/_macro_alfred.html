@@ -1,7 +1,7 @@
 {# Fragment `/fragments/macro-alfred` : FRED (version révisée d'aujourd'hui) contre ALFRED (première publication), série par série.
    Lu dans le cache local (`tracking/alfred_report.py`) ; le calcul, qui interroge l'API, se lance par le bouton. #}
 {% from "_components.html" import status_badge, data_table, metric, empty_state, glossary_terms %}
-{% macro n1(v) %}{{ ('%.1f' | format(v)) if v is not none else '—' }}{% endmacro %}
+{% macro n1(v) %}{{ (v | num(1)) if v is not none else '—' }}{% endmacro %}
 {% set mode_label = {'alfred': t('alf_mode_alfred'), 'hybrid': t('alf_mode_hybrid'), 'fred': t('alf_mode_fred')} %}
 {% set mode_state = {'alfred': 'ok', 'hybrid': 'warning', 'fred': 'disabled'} %}
 <section class="card" id="alfred-vs-fred" data-running="{{ 1 if state.running else 0 }}">
@@ -29,7 +29,7 @@
 </div>
 {% if sm.most_revised %}
 <p class="hint"><strong>{{ t('alf_top') }}</strong>
-{% for r in sm.most_revised %}{{ r.series | iname }} ({{ '%.1f' | format(r.ratio) }}×){% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% for r in sm.most_revised %}{{ r.series | iname }} ({{ r.ratio | num(1) }}×){% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 
 {% set rows = [] %}
@@ -38,12 +38,12 @@
     '<strong title="' ~ r.series ~ '">' ~ (r.series | iname_h) ~ '</strong>',
     status_badge(t('alf_mode_rebased') if r.level_break else mode_label[r.mode], 'warning' if r.level_break else mode_state[r.mode]),
     (r.first_vintage or '—'),
-    ('%.1f' | format(r.lost_years_if_alfred_only)) if r.lost_years_if_alfred_only is not none else '—',
+    (r.lost_years_if_alfred_only | num(1)) if r.lost_years_if_alfred_only is not none else '—',
     r.n_compared or '—',
-    ('%.0f %%' | format(r.share_revised * 100)) if r.share_revised is not none else (r.note | e if r.note else '—'),
+    ((r.share_revised * 100) | num(0, unit='%')) if r.share_revised is not none else (r.note | e if r.note else '—'),
     ('%.4g' | format(r.mean_abs_revision)) if r.mean_abs_revision is not none else '—',
-    ('%.2f' | format(r.revision_vs_move)) if r.revision_vs_move is not none else '—',
-    (('%.0f' | format(r.lag_real_days)) ~ ' / ' ~ ('%.0f' | format(r.lag_assumed_days))) if r.lag_real_days is not none else '—',
+    (r.revision_vs_move | num(2)) if r.revision_vs_move is not none else '—',
+    ((r.lag_real_days | num(0)) ~ ' / ' ~ (r.lag_assumed_days | num(0))) if r.lag_real_days is not none else '—',
 ]) %}
 {% endfor %}
 {{ data_table([t('alf_c_series'), t('alf_c_mode'), t('alf_c_vintage'), t('alf_c_lost'), t('alf_c_n'), t('alf_c_share'), t('alf_c_mean'), t('alf_c_ratio'), t('alf_c_lag')],

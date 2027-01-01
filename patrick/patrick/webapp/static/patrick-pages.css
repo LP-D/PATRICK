@@ -902,9 +902,11 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
 }
 
 @media print {
-  .sidebar, .topbar, .ticker, .cmdk, .launch-bar { display: none !important; }
-  .app-shell { display: block; }
-  .card, .metric { box-shadow: none; animation: none; break-inside: avoid; }
+  .sidebar, .topbar, .ticker, .cmdk, .launch-bar, .skip-link, .stats-bar, .refresh-bar, .page-tabs, .run-tabs, .section-index, .run-actions, .run-files, .pp-tools, .pp-ranges,
+  .table-tools, .page-actions, .btn-secondary, .btn-ghost, .to-top, dialog { display: none !important; }
+  .app-shell, .mosaic { display: block; }                 /* la grille à 12 colonnes coupait les tuiles entre deux pages */
+  .card, .metric { box-shadow: none; animation: none; }
+  .metric { break-inside: avoid; }                          /* une tuile entière peut se couper : gardée d'un bloc, elle laissait une demi-page blanche */
   /* D30 (24/11) : papier blanc, texte noir, rien d'interactif, tableaux qui se coupent entre deux lignes, titres jamais seuls en bas de page */
   :root { color-scheme: light; }
   html, body, .main, .card, .metric { background: #fff !important; color: #000 !important; }
@@ -916,7 +918,9 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   tr, figure, svg, .chart { break-inside: avoid; page-break-inside: avoid; }
   thead { display: table-header-group; }                  /* en-tête répété sur chaque page */
   .table-scroll, .table-wrap { overflow: visible !important; max-height: none !important; }
-  .table-scroll th { position: static; }
+  .table-scroll :is(th, td) { position: static !important; }
+  .data-table { font-size: 8pt; }
+  .data-table :is(th, td) { height: auto; padding: 3px 6px; white-space: normal !important; }      /* toutes les colonnes tiennent sur la page */
   svg, img, canvas { max-width: 100% !important; height: auto; }
   @page { margin: 14mm; }
 }
@@ -1151,6 +1155,15 @@ a.visually-hidden[href="#main"]:focus {
 .universe-class[open] > summary::before { transform: rotate(45deg); }
 .main-content .universe-class > summary > .group-title { margin: 0; line-height: var(--control-h); }
 .universe-class > summary > .hint { margin: 0 0 0 auto; }
+
+/* IV17 : sur téléphone, un tableau qui défile de côté garde sa première colonne, celle qui dit de quelle ligne on parle. La largeur est bornée
+   pour laisser voir au moins une autre colonne ; une colonne de cases à cocher est trop étroite pour servir de repère, la suivante est figée. */
+@media (max-width: 640px) {
+  .table-scroll > .data-table :is(th, td):first-child:not(.hc-check, [colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; overflow-wrap: break-word; border-radius: 0; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
+  .table-scroll > .data-table thead :is(th, td):first-child:not(.hc-check, [colspan]), .table-scroll > .data-table thead .hc-check + th:not([colspan]) { z-index: 2; }      /* au-dessus des autres en-têtes, figés eux aussi */
+  .table-scroll > .history-table-cls { min-width: 490px; }          /* 160 px pour le nom, au lieu de toute la largeur de l'écran */
+  .table-scroll > .data-table .hc-check + :is(th, td):not([colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
+}
 
 /* ============ /predictions : une ligne par actif, une case par horizon ============ */
 

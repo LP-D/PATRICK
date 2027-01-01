@@ -10,7 +10,7 @@ from patrick.webapp.routes import wealth
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "patrick" / "webapp" / "templates"
 # Les `'%.3f' | format(v)` des gabarits, antérieurs au filtre `num` : ce nombre ne peut que baisser.
-LEGACY_FORMAT_MAX = 169
+LEGACY_FORMAT_MAX = 81
 _LEGACY = re.compile(r"'%[^']*[fdeg%]'\s*\|\s*format")
 
 

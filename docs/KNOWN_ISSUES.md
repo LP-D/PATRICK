@@ -301,7 +301,7 @@ Python 3.10 retiré, tests de propriétés (Hypothesis) des découpeurs, règle 
 
 - **Format des nombres (D23)** : écarts volontaires au filtre `num` -- `pmfmt` (panneau des mesures de modèle) garde le point décimal
   pour AUC, Brier et MCC, qui se comparent aux articles et aux journaux ; ses pourcentages prennent la virgule (v5, ADR 0039) ; le JavaScript formate avec `toLocaleString(LANG)` (mêmes séparateurs en français) ;
-  169 `'%.Nf' | format(...)` subsistent dans les gabarits (point décimal), plafonnés par `test_numfmt`. Les « pb » (points de base) ne sont
+  81 `'%.Nf' | format(...)` subsistent dans les gabarits, plafonnés par `test_numfmt` : valeurs de style et de dessin (le navigateur exige le point), AUC, Brier, MCC, F1, IC et R² (point décimal des articles), et pages d'autres chantiers pas encore reprises. Les « pb » (points de base) ne sont
   pas unifiés.
 - **Santé statistique (D18)** : pi0 de Storey à lambda = 0,5, pas de lissage sur lambda ; non estimé sous 20 p-values. L'attendu des fausses
   découvertes BH (alpha · pi0 · découvertes) est une espérance, pas un compte.

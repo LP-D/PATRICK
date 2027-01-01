@@ -8,7 +8,6 @@
    avec le lien vers la page qui détaille. Les nombres sont lus à chaque chargement (aucun cache). `home` vient de
    `tracking/home.py`, `overview` de `tracking/history.py::synthesis_overview`. #}
 
-{% macro f3(v) %}{{ ('%.3f' | format(v)) if v is not none else '—' }}{% endmacro %}
 {% set more = t('rows_more') %}{% set less = t('rows_less') %}
 
 {% block content %}

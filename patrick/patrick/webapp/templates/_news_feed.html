@@ -12,7 +12,7 @@
 {% set cls = '' if it.score is none else ('exp-chip-pos' if it.score > 0.15 else ('exp-chip-neg' if it.score < -0.15 else '')) %}
 {% set time_cell %}{{ it.known_at_label }}{% if it.published_label and it.lag_hours and it.lag_hours > 1 %}<br><small class="hint">{{ t('news_published', d=it.published_label) }}</small>{% endif %}{% endset %}
 {% set title_cell %}{{ headline(it) }}{% if it.others %}<details><summary>{{ t('news_group', n=it.n_items, s=it.n_sources) }}</summary><ul>{% for o in it.others %}<li>{{ o.known_at_label }} · {{ o.source }} · {{ headline(o) }}</li>{% endfor %}</ul></details>{% endif %}{% endset %}
-{% set score_cell %}{% if it.score is not none %}<span class="exp-chip {{ cls }}">{{ '%+.2f' | format(it.score) }}</span>{% else %}<span class="na">—</span>{% endif %}{% endset %}
+{% set score_cell %}{% if it.score is not none %}<span class="exp-chip {{ cls }}">{{ it.score | num(2, true) }}</span>{% else %}<span class="na">—</span>{% endif %}{% endset %}
 {% set events_cell %}{% for tag in it.events %}<span class="exp-chip exp-chip-warn">{{ t('news_ev_' ~ tag) }}</span> {% endfor %}{% endset %}
 {% set symbols_cell %}{% for s in it.symbols %}<a href="/news?symbol={{ s | urlencode }}" title="{{ s }}">{{ s | iname }}</a> {% endfor %}{% endset %}
 {% set _ = out.append([
@@ -20,8 +20,8 @@
     title_cell,
     it.source | e,
     score_cell,
-    ('%+.2f' | format(it.tone)) if it.tone is not none else '—',
-    ('%.2f' | format(it.novelty)) if it.novelty is not none else '—',
+    (it.tone | num(2, true)) if it.tone is not none else '—',
+    (it.novelty | num(2)) if it.novelty is not none else '—',
     events_cell,
     symbols_cell,
 ]) %}

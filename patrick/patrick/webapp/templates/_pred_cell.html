@@ -20,11 +20,11 @@
 <dl class="pop-grid">
 {% if c.no_signal %}<dt>{{ _t('pb_why') }}</dt><dd><span class="hint">{{ _t('why_' ~ c.no_signal) }}</span></dd>{% endif %}
 {% if s %}
-<dt>{{ _t('pb_direction') }}</dt><dd>{% if c.no_opinion %}{{ status_badge(_t('pb_no_opinion'), 'neutral') }} · {% endif %}{{ _t.tx(s[0]) }}{% if c.confidence is not none %} · {{ _t('pb_confidence') }} {{ '%.2f' | format(c.confidence) }}<br><span class="hint">{{ _t('pb_conf_help') }}</span>{% endif %}</dd>
+<dt>{{ _t('pb_direction') }}</dt><dd>{% if c.no_opinion %}{{ status_badge(_t('pb_no_opinion'), 'neutral') }} · {% endif %}{{ _t.tx(s[0]) }}{% if c.confidence is not none %} · {{ _t('pb_confidence') }} {{ c.confidence | num(2) }}<br><span class="hint">{{ _t('pb_conf_help') }}</span>{% endif %}</dd>
 {% if c.p_up is defined and c.p_up is not none %}<dt>{{ _t('pb_pup_alpha' if '__alpha_' in (c.symbol or '') else 'pb_pup') }}</dt><dd>{{ (c.p_up | num(0, unit='%', scale=100)) if c.p_up_calibrated else (c.p_up | num(2)) }}<br><span class="hint">{{ _t('pb_pup_cal' if c.p_up_calibrated else 'pb_pup_raw') }}</span></dd>{% endif %}
 {# D13 : directions plausibles à 80 % (`conformal.live_set`) ; D12 : jour hors du domaine d'entraînement (`live/extrapolation.py`). #}
 {% if c.conformal %}<dt>{{ _t('pb_conformal') }}</dt><dd>{{ _t('pb_conformal_' ~ c.conformal) }}<br><span class="hint">{{ _t('pb_conformal_help') }}</span></dd>{% endif %}
-{% if c.extrapolation is not none and c.extrapolation > 0.99 %}<dt>{{ _t('pb_extrapolation') }}</dt><dd>{{ status_badge(_t('pb_extrapolation_on'), 'warning') }}<br><span class="hint">{{ _t('pb_extrapolation_help', p='%.1f' | format(100 * c.extrapolation)) }}</span></dd>{% endif %}
+{% if c.extrapolation is not none and c.extrapolation > 0.99 %}<dt>{{ _t('pb_extrapolation') }}</dt><dd>{{ status_badge(_t('pb_extrapolation_on'), 'warning') }}<br><span class="hint">{{ _t('pb_extrapolation_help', p=(100 * c.extrapolation) | num(1)) }}</span></dd>{% endif %}
 {% if c.reliability %}<dt>{{ _t('pb_reliability') }}</dt><dd class="{{ 'pos' if c.reliability.skill > 0 else 'neg' }}">{{ c.reliability.skill | num(1, true, unit='%', scale=100) }}<br><span class="hint">{{ _t('pb_reliability_good' if c.reliability.skill > 0 else 'pb_reliability_bad', n=c.reliability.n) }}</span></dd>{% endif %}
 {# Date seule : l'heure `00:00:00` d'un signal de clôture n'apporte rien. #}
 {% set ts = c.ts | string %}
@@ -57,15 +57,15 @@
 <dt>{{ _t('pb_signif') }}</dt><dd>
 {% if c.dm_p_value is not none and c.dm_sample == 'last_wf_fold' %}
 {# F08 : p-value calculee sur le fold qui a servi a choisir le modele -- jamais "significative". #}
-{{ status_badge(_t('pb_sel_badge', p='%.4f' | format(c.dm_p_value)), 'warning') }}<br><span class="hint">{{ _t('pb_sel_hint') }}</span>
+{{ status_badge(_t('pb_sel_badge', p=c.dm_p_value | num(4)), 'warning') }}<br><span class="hint">{{ _t('pb_sel_hint') }}</span>
 {% elif c.dm_p_value is not none %}
 {{ status_badge('p=%.4f' | format(c.dm_p_value), 'ok' if c.dm_p_value < alpha else 'warning') }}
 {% else %}{{ status_badge(_t('pb_pending'), 'neutral') }}{% endif %}
 </dd>
 <dt>{{ _t('pb_live') }}</dt><dd>
 {% if c.live_hit_rate is none %}{{ status_badge(_t('pb_no_live'), 'disabled') }}
-{% elif c.live_hit_rate_n < 10 %}{{ status_badge('%.0f' | format(c.live_hit_rate * 100) ~ '% (n=' ~ c.live_hit_rate_n ~ ', ' ~ _t('pb_few') ~ ')', 'neutral') }}
-{% else %}{{ status_badge('%.0f' | format(c.live_hit_rate * 100) ~ '% (n=' ~ c.live_hit_rate_n ~ ')', 'ok' if c.live_hit_rate >= warn_thr else 'warning') }}{% endif %}
+{% elif c.live_hit_rate_n < 10 %}{{ status_badge((c.live_hit_rate * 100) | num(0) ~ '% (n=' ~ c.live_hit_rate_n ~ ', ' ~ _t('pb_few') ~ ')', 'neutral') }}
+{% else %}{{ status_badge((c.live_hit_rate * 100) | num(0) ~ '% (n=' ~ c.live_hit_rate_n ~ ')', 'ok' if c.live_hit_rate >= warn_thr else 'warning') }}{% endif %}
 </dd>
 <dt>{{ _t('pb_drift') }}</dt><dd>
 {% set d = c.drift %}
@@ -74,7 +74,7 @@
 {# C30 : « stable » ne vaut « pas de dérive » que si la dérive de concept est testable ; sinon badge neutre. #}
 {% set drift_state = {'retrain': 'error', 'rupture': 'warning', 'watch': 'warning', 'ok': 'ok' if d.concept_testable else 'neutral', 'unmeasured': 'disabled'}[d.action] %}
 {{ status_badge(d.action_label ~ ((' · ' ~ d.n_significant ~ '/' ~ d.n_features) if d.data_level in ('watch', 'drift') else '') ~ (' · ' ~ _t('pb_stale') if d.stale else ''), drift_state) }}<br>
-<span class="hint">{{ _t.tx(d.reason) }}{% if d.psi is not none %} {{ _t('pb_psi', p='%.2f' | format(d.psi), w=d.worst_feature, d=d.measured_at) }}{% endif %}</span>
+<span class="hint">{{ _t.tx(d.reason) }}{% if d.psi is not none %} {{ _t('pb_psi', p=d.psi | num(2), w=d.worst_feature, d=d.measured_at) }}{% endif %}</span>
 {# D29 : le détail de la dérive (Page-Hinkley tracé avec son seuil, PSI par variable, réussite glissante) sur /derive. #}
 {% if c.symbol %}<br><a href="/derive?target={{ c.symbol | urlencode }}&amp;horizon={{ c.horizon }}#detail">{{ _t('pb_drift_detail') }}</a>{% endif %}
 {% endif %}
