@@ -1946,9 +1946,13 @@ def data_options_snapshot_cmd(symbols: str = typer.Option("", "--symbols", help=
     from patrick.data import option_chains
 
     names = [s.strip().upper() for s in symbols.split(",") if s.strip()] or option_chains.DEFAULT_SYMBOLS
-    done = option_chains.snapshot(names)
+    done = {"open": [], "partial": {}, **option_chains.snapshot(names)}
     typer.echo(f"Options : {len(done['saved'])} titre(s) archivé(s), {len(done['kept'])} déjà fait(s), {len(done['missing'])} sans chaîne"
                f"{' : ' + ', '.join(done['missing']) if done['missing'] else ''}. Dossier : {option_chains.folder()}")
+    if done["open"]:
+        typer.echo(f"  séance encore ouverte, rien d'écrit : {', '.join(done['open'])}. Relancer après la clôture de New York.")
+    for name, expiries in done["partial"].items():
+        typer.echo(f"  {name} : échéance(s) manquante(s) {', '.join(expiries)}")
 
 
 @data_app.command(name="init")

@@ -34,11 +34,53 @@ def test_one_file_per_symbol_and_session_never_rewritten():
             raise RuntimeError("fournisseur en panne")
         return None if symbol == "RIEN" else (DAY, _chain())
     first = oc.snapshot(("SPY", "KO", "RIEN"), NOW, fetch)
-    assert first == {"saved": ["SPY"], "kept": [], "missing": ["KO", "RIEN"]}
+    assert first == {"saved": ["SPY"], "kept": [], "missing": ["KO", "RIEN"], "open": [], "partial": {}}
     path = oc.folder() / "SPY" / "2026-12-24.parquet"
     before = path.read_bytes()
     assert oc.snapshot(("SPY",), NOW + dt.timedelta(days=2), fetch)["kept"] == ["SPY"] and path.read_bytes() == before
     assert oc.available() == {"SPY": ["2026-12-24"]} and calls == ["SPY", "KO", "RIEN", "SPY"]
+
+
+def test_a_session_still_running_is_not_frozen_and_the_night_writes_it():
+    """DN2 : un lancement à la main en séance écrivait les prix du moment ; la nuit gardait ensuite ce fichier."""
+    monday = dt.date(2026, 12, 21)
+    during, night = dt.datetime(2026, 12, 21, 17, 0, tzinfo=dt.UTC), dt.datetime(2026, 12, 21, 22, 0, tzinfo=dt.UTC)
+    chains = {during: _chain(0.01), night: _chain()}
+
+    def fetch(symbol, now):
+        return monday, chains[now]
+    assert oc.snapshot(("SPY",), during, fetch)["open"] == ["SPY"] and oc.available() == {}
+    assert oc.snapshot(("SPY",), night, fetch)["saved"] == ["SPY"]
+    before = (oc.folder() / "SPY" / "2026-12-21.parquet").read_bytes()
+    assert oc.snapshot(("SPY",), night, fetch)["kept"] == ["SPY"]
+    assert (oc.folder() / "SPY" / "2026-12-21.parquet").read_bytes() == before
+
+
+def test_one_failing_expiry_does_not_lose_the_others(monkeypatch):
+    """DN3 : une échéance en erreur faisait perdre tout le titre, pour une séance qui ne se rattrape pas."""
+    import types
+
+    import yfinance as yf
+    side = pd.DataFrame({"strike": [100.0], "bid": [1.0], "ask": [1.1]})
+    broken: set[str] = {"2027-03-19"}
+
+    class Ticker:
+        options = ("2027-01-22", "2027-03-19")
+
+        def __init__(self, symbol):
+            pass
+
+        def option_chain(self, expiry):
+            if expiry in broken:
+                raise RuntimeError("fournisseur en panne")
+            return types.SimpleNamespace(underlying={"regularMarketPrice": 100.0, "regularMarketTime": NOW.timestamp()}, calls=side, puts=side)
+    monkeypatch.setattr(yf, "Ticker", Ticker)
+    done = oc.snapshot(("SPY",), NOW)
+    assert done["saved"] == ["SPY"] and done["partial"] == {"SPY": ["2027-03-19"]}
+    kept = oc.load("SPY", "2026-12-24")
+    assert set(kept["expiry"]) == {"2027-01-22"} and kept.attrs["missing_expiries"] == ["2027-03-19"]
+    broken.add("2027-01-22")
+    assert oc.snapshot(("QQQ",), NOW)["missing"] == ["QQQ"]
 
 
 def test_one_expiry_per_target_length_and_never_the_same_day():
