@@ -378,6 +378,7 @@
         var links = [];
         var art = r.artifacts || {};
         function link(key, text) { return h("a", { class: "btn-secondary", href: "/runs/" + encodeURIComponent(runId) + "/download/" + encodeURIComponent(key), text: text }); }
+        if (r.files_missing) { art = {}; box.appendChild(note(tr("rlp_files_missing_note"))); }
         if (art.result_json) links.push(link("result_json", tr("rlp_dl_json")));
         if (art.oos_csv) links.push(link("oos_csv", tr("rlp_dl_csv")));
         if (art.journal_csv) links.push(link("journal_csv", tr("rlp_dl_journal")));
@@ -401,6 +402,9 @@
             });
             var kind = run.status === "done" ? "ok" : (run.status === "error" ? "neg" : "warn");
             var state = run.status === "done" && run.verdict ? verdictChip(run) : chip(run.status, kind);
+            if (run.files_missing) {
+                state = h("span", {}, [state, " ", h("span", { class: "hint", text: tr("rlp_files_missing"), title: tr("rlp_files_missing_note") })]);
+            }
             return [{ cell: run.name || run.run_id, cls: "pk-mono" }, (run.target ? (window.PatrickNames ? window.PatrickNames.label(run.target) : run.target) : "—"), run.algo || "—", { cell: state },
                 run.sharpe === undefined || run.sharpe === null ? "—" : { cell: num(run.sharpe, 2) + " / " + num(run.sharpe_buy_hold, 2), cls: "num pk-mono" },
                 typeof run.excess === "number" ? numCell((run.excess > 0 ? "+" : "") + pct(run.excess, 1), run.excess) : "—",

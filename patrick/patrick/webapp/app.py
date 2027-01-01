@@ -1484,7 +1484,8 @@ def run_results(run_id: str):
         from patrick.rl import reading as rl_reading
         from patrick.rl.history import display_warnings
 
-        result = {**display_warnings(result), "reading": rl_reading.of_result(result)}
+        result = {**display_warnings(result), "reading": rl_reading.of_result(result),
+                  "files_missing": rl_reading.files_missing((result.get("artifacts") or {}).get("oos_csv"))}
     return result
 
 
