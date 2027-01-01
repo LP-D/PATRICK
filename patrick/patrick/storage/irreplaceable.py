@@ -60,17 +60,17 @@ def protect() -> dict[str, dict]:
 
 
 def in_backup(backup: Path, live: sqlite3.Connection) -> list[dict]:
-    """`{table, live, backup}` : lignes ici et dans une sauvegarde de la base, ouverte sans rien écrire à côté."""
+    """`{table, live, backup}` : numéro de la dernière ligne (ces tables ne perdent jamais de ligne) ici et dans une sauvegarde de la base, ouverte sans rien écrire à côté."""
     conn = sqlite3.connect(backup.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
-        return [{"table": t, "live": _count(live, t), "backup": _count(conn, t)} for t in TABLES]
+        return [{"table": t, "live": _last(live, t), "backup": _last(conn, t)} for t in TABLES]
     finally:
         conn.close()
 
 
-def _count(conn: sqlite3.Connection, table: str) -> int | None:
-    """None : la table n'existe pas encore dans cette base."""
+def _last(conn: sqlite3.Connection, table: str) -> int | None:
+    """None : la table n'existe pas encore dans cette base. Un `COUNT(*)` relirait toute la table : plus d'une minute et demie sur la sauvegarde réelle."""
     try:
-        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        return conn.execute(f"SELECT MAX(rowid) FROM {table}").fetchone()[0] or 0
     except sqlite3.OperationalError:
         return None

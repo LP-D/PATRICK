@@ -68,7 +68,7 @@ def test_the_command_reads_only_and_counts_the_lines_of_the_backup(kept):
     live.close()
     before = sorted(paths.home_dir().rglob("*")), sorted(paths.data_root().rglob("*"))
     out = CliRunner().invoke(cli, ["storage", "irreplaceable"])
-    assert out.exit_code == 0 and "user_decision : 2 ligne(s) ici, 1 ligne(s) dans patrick_backup_20261224_030000.db" in out.output, out.output
+    assert out.exit_code == 0 and "user_decision : dernière ligne n° 2 ici ; dernière ligne n° 1 dans patrick_backup_20261224_030000.db" in out.output, out.output
     assert "user_decision_review : absente ici" in out.output and "1 à copier" in out.output
     assert (sorted(paths.home_dir().rglob("*")), sorted(paths.data_root().rglob("*"))) == before
     assert "1 copié(s), 0 à copier" in CliRunner().invoke(cli, ["storage", "irreplaceable", "--copy"]).output

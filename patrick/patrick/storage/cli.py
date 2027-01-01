@@ -180,8 +180,8 @@ def irreplaceable_cmd(copy: bool = typer.Option(False, "--copy", help="Recopier 
     live = sqlite3.connect(Path(paths.db_path()).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
     try:
         for row in irreplaceable.in_backup(backup, live):
-            here, kept = ("absente" if row[k] is None else f"{row[k]} ligne(s)" for k in ("live", "backup"))
-            typer.echo(f"  base, {row['table']} : {here} ici, {kept} dans {backup.name}")
+            here, kept = ("absente" if row[k] is None else f"dernière ligne n° {row[k]}" for k in ("live", "backup"))
+            typer.echo(f"  base, {row['table']} : {here} ici ; {kept} dans {backup.name}")
     finally:
         live.close()
 

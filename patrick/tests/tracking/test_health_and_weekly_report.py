@@ -43,7 +43,7 @@ def _fake_run(stdout, calls=None):
             assert "/V" not in command, "le détail de toutes les tâches de Windows prend 6 à 14 s"
             lines = ['"' + '","'.join(line.split('","')[1:4]) + '"\r\n' for line in lines]
         out = "".join(lines)
-        return SimpleNamespace(stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
+        return SimpleNamespace(returncode=0, stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
     return run
 
 
