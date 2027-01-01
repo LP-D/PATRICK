@@ -671,7 +671,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .macro-toc .tag:hover { border-color: var(--line-strong); color: var(--text); }
 .group-block[id^="macro-"] { scroll-margin-top: 16px; }
 .asset-panel h2 { flex-wrap: wrap; align-items: baseline; }
-.asset-panel-symbol { margin: 0; font-family: var(--sans); font-size: var(--fs-sm); font-weight: 500; }
 .asset-panel-body .chart-wrap { margin-bottom: 8px; }
 .asset-panel-body > .facts { margin-top: 16px; }
 
@@ -902,7 +901,7 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
 }
 
 @media print {
-  .sidebar, .topbar, .ticker, .cmdk, .launch-bar, .skip-link, .stats-bar, .refresh-bar, .page-tabs, .run-tabs, .section-index, .run-actions, .run-files, .pp-tools, .pp-ranges,
+  .sidebar, .topbar, .ticker, .cmdk, .launch-bar, .stats-bar, .refresh-bar, .page-tabs, .run-tabs, .section-index, .run-actions, .run-files, .pp-tools, .pp-ranges,
   .table-tools, .page-actions, .btn-secondary, .btn-ghost, .to-top, dialog { display: none !important; }
   .app-shell, .mosaic { display: block; }                 /* la grille à 12 colonnes coupait les tuiles entre deux pages */
   .card, .metric { box-shadow: none; animation: none; }
@@ -1706,9 +1705,7 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .exp-heat { display: block; }
 .exp-axis { fill: var(--text-3); font: var(--fs-xs) var(--sans); }
 .exp-cell { fill: var(--text); font: 500 calc(11px * var(--fs-scale)) var(--sans); pointer-events: none; }
-.exp-tip { fill: var(--text-2); }
 .exp-chart-wrap { max-width: 760px; }
-.exp-chart { display: block; width: 100%; height: auto; background: var(--chart-bg); border-radius: var(--radius-lg); }
 .exp-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 /* Verdicts des pages d'analyse : la même forme que `.status-badge` (un point et du texte), pas une étiquette encadrée. */
 .exp-chip { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }

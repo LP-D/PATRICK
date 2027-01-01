@@ -864,8 +864,8 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; }
   box-shadow: var(--shadow-card);
 }
 /* Tuile entièrement cliquable : le fond monte d'un ton au survol, la flèche en bas à droite dit qu'elle s'ouvre. */
-a.card, .card.is-link { transition: background-color 120ms var(--ease-out); }
-a.card:hover, .card.is-link:hover { background: var(--surface-2); }
+a.card { transition: background-color 120ms var(--ease-out); }
+a.card:hover { background: var(--surface-2); }
 .card h2 {
   display: flex;
   align-items: center;
@@ -1554,7 +1554,7 @@ legend {
     --text: CanvasText; --text-2: CanvasText; --text-3: CanvasText; --line: CanvasText; --line-strong: CanvasText; --chart-grid: GrayText;
     --focus: Highlight;
   }
-  :is(.card, .dash-panel, .metric, .nav-card, .mega-panel, .topbar-more.is-open, .cmdk-panel, .kbd-help-panel, .glossary-popover, .help-pop, .pred-pop,
+  :is(.card, .dash-panel, .metric, .mega-panel, .topbar-more.is-open, .cmdk-panel, .kbd-help-panel, .glossary-popover, .help-pop, .pred-pop,
       .chart-tooltip, .run-toast, .stats-bar-panel, .status-badge, .tag, .banner, .segmented, .progress-bar) { border: 1px solid CanvasText; }
   :is(.btn, .btn-secondary, .btn-danger, .icon-btn, .vocab-chip, .range-btn, button[type="submit"]) { border: 1px solid ButtonText; }
   :is(button, .btn, input, select):disabled { border-color: GrayText; color: GrayText; }
