@@ -216,6 +216,12 @@
 
     // Début d'année civile (ms UTC) de la dernière date : borne de la période « YTD ».
     function yearStart(t) { return Date.UTC(new Date(t).getUTCFullYear(), 0, 1); }
+    // Vue d'une période de `days` jours (0 : depuis le début d'année) dans l'étendue `ext`. `last` : dernier point RÉEL quand le graphique
+    // continue au-delà (cône de prévision) : la période se compte depuis lui, et le prolongement reste visible.
+    function rangeView(days, ext, last) {
+        var end = last === undefined || last === null ? ext[1] : last;
+        return [days ? end - days * DAY : yearStart(end), ext[1]];
+    }
 
     // ------------------------------------------------------------------ utilitaires d'environnement
     function lang() { return (root.document && root.document.documentElement.lang) || "fr"; }
@@ -999,10 +1005,10 @@
             stage.setAttribute("data-zoomed", zoomed ? "true" : "false");
             bReset.disabled = !zoomed; bOut.disabled = !zoomed; bIn.disabled = !!(view && (view[1] - view[0]) <= minSpan * 1.001);
             bar.querySelectorAll("button[data-ytd]").forEach(function (b) {
-                b.classList.toggle("active", !!(zoomed && Math.abs(view[1] - ext[1]) < DAY * 2 && Math.abs(view[0] - yearStart(ext[1])) < DAY * 4));
+                b.classList.toggle("active", !!(zoomed && Math.abs(view[1] - ext[1]) < DAY * 2 && Math.abs(view[0] - rangeView(0, ext, o.lastReal)[0]) < DAY * 4));
             });
             bar.querySelectorAll("button[data-days]").forEach(function (b) {
-                var d = b.getAttribute("data-days"), on = d === "all" ? !zoomed : (zoomed && Math.abs(view[1] - ext[1]) < DAY * 2 && Math.abs((view[1] - view[0]) - (+d) * DAY) < DAY * 3);
+                var d = b.getAttribute("data-days"), on = d === "all" ? !zoomed : (zoomed && Math.abs(view[1] - ext[1]) < DAY * 2 && Math.abs(view[0] - rangeView(+d, ext, o.lastReal)[0]) < DAY * 3);
                 b.classList.toggle("active", on);
             });
             if (o.onview) o.onview(view ? view.slice() : null);
@@ -1023,7 +1029,7 @@
                 var box = el("div", "preview-range-buttons"), total = span() / DAY;
                 [["1m", 30], ["3m", 91], ["6m", 182], ["ytd", 0], ["1y", 365], ["5y", 1826]].forEach(function (r) {
                     if (r[0] === "ytd") {
-                        var from = yearStart(ext[1]);
+                        var from = rangeView(0, ext, o.lastReal)[0];
                         if (total < 100 || from <= ext[0]) return;
                         var by = el("button", "range-btn", { type: "button", "data-ytd": "1", text: tr("chart_range_ytd", "YTD") });
                         by.addEventListener("click", function () { setView(from, ext[1], false); });
@@ -1032,7 +1038,7 @@
                     }
                     if (r[1] >= total * 0.9) return;
                     var b = el("button", "range-btn", { type: "button", "data-days": String(r[1]), text: tr("chart_range_" + r[0], r[0].toUpperCase()) });
-                    b.addEventListener("click", function () { setView(ext[1] - r[1] * DAY, ext[1], false); });
+                    b.addEventListener("click", function () { var v = rangeView(r[1], ext, o.lastReal); setView(v[0], v[1], false); });
                     box.appendChild(b);
                 });
                 var all = el("button", "range-btn", { type: "button", "data-days": "all", text: tr("chart_range_all", "All") });
@@ -1201,7 +1207,7 @@
             isStale: function () { return destroyed || (shown && !host.isConnected); },
             host: host,
         };
-        if (o.initialDays && timeAxis && span() > o.initialDays * DAY * 1.15) setView(ext[1] - o.initialDays * DAY, ext[1], false);   // vue de départ : les N derniers jours
+        if (o.initialDays && timeAxis && span() > o.initialDays * DAY * 1.15) setView(rangeView(o.initialDays, ext, o.lastReal)[0], ext[1], false);   // vue de départ : les N derniers jours
         live = live.filter(function (c) { return !c.isStale(); });      // élague les graphiques d'une analyse remplacée (détachés après avoir été affichés)
         live.push(api);
         if (o.sync) { syncGroups[o.sync] = (syncGroups[o.sync] || []).filter(function (c) { return !c.isStale(); }); syncGroups[o.sync].push(api); }
@@ -1249,7 +1255,7 @@
         });
     }
 
-    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, upperBound: upperBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, spreadLabels: spreadLabels, measure: measure, seriesShapes: seriesShapes, seriesTable: seriesTable, isSystemColor: isSystemColor, candleExtent: candleExtent, yearStart: yearStart, seriesCsv: seriesCsv } };
+    var api = { create: create, parseDate: parseDate, _internals: { visibleMarkers: visibleMarkers, peersOf: peersOf, lowerBound: lowerBound, upperBound: upperBound, nearestIndex: nearestIndex, niceTicks: niceTicks, decimalsFor: decimalsFor, timeTicks: timeTicks, decimate: decimate, yExtent: yExtent, withAlpha: withAlpha, windowChange: windowChange, spreadLabels: spreadLabels, measure: measure, seriesShapes: seriesShapes, seriesTable: seriesTable, isSystemColor: isSystemColor, candleExtent: candleExtent, yearStart: yearStart, rangeView: rangeView, seriesCsv: seriesCsv } };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     root.PatrickPlot = api;
 })(typeof window !== "undefined" ? window : globalThis);
