@@ -47,6 +47,30 @@ def test_the_exact_symbol_is_looked_up_once_then_read_from_disk():
     assert sec_source.company_facts("ZZZ", session=web) is None                                  # inconnu de la SEC
 
 
+def test_an_unknown_company_is_looked_up_again_after_a_few_days(monkeypatch):
+    """DN1 : l'absence était gardée dix ans, une entrée en Bourse n'était donc jamais vue. Un numéro trouvé, lui, ne change pas."""
+    web = _Web(_payload(NetIncomeLoss=INCOME), tickers="AAA")
+    assert sec_source.cik_of("NEW", web) is None and sec_source.cik_of("NEW", web) is None and len(web.urls) == 1
+    monkeypatch.setattr(sec_source, "UNKNOWN_DAYS", -1)
+    web.tickers = "AAA, NEW"
+    assert sec_source.cik_of("NEW", web) == 42 and sec_source.cik_of("NEW", web) == 42 and len(web.urls) == 2
+
+
+def test_accounts_in_another_currency_are_named_not_read_as_dollars():
+    """DN16 : une société qui publie en euros ou en normes IFRS rendait un tableau vide, sans dire pourquoi."""
+    euros = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"EUR": INCOME}}, "Assets": {"units": {"EUR": INCOME}}}}}
+    ifrs = {"facts": {"ifrs-full": {"ProfitLoss": {"units": {"DKK": INCOME}}, "Assets": {"units": {"DKK": INCOME, "USD": INCOME}},
+                                    "DilutedEarningsLossPerShare": {"units": {"CHF/shares": INCOME}}}}}
+    assert sec_source.parse(euros).empty and sec_source.unread_currencies(euros) == ["EUR"]
+    assert sec_source.unread_currencies(ifrs) == ["DKK", "USD (IFRS)"]
+    both = _payload(NetIncomeLoss=INCOME)
+    both["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["CAD"] = INCOME
+    assert sec_source.unread_currencies(both) == [] and sec_source.unread_currencies({}) == []           # les dollars suffisent
+
+    df = sec_source.company_facts("AAA", session=_Web(euros))
+    assert df.attrs["unread"] == ["EUR"] and sec_source.company_facts("AAA", refresh=False).attrs["unread"] == ["EUR"]
+
+
 def test_an_outage_serves_the_last_copy(monkeypatch):
     sec_source.company_facts("AAA", session=_Web(_payload(NetIncomeLoss=INCOME)))
     monkeypatch.setattr(sec_source, "FRESH_DAYS", -1)

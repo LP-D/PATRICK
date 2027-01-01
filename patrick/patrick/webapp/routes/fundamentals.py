@@ -18,9 +18,8 @@ from patrick.core import background
 from patrick.core.clock import utc_today
 from patrick.data.sources import sec_source
 from patrick.wealth import prices as wealth_prices
-from patrick.webapp import forms
+from patrick.webapp import forms, kept_prices
 
-ANY_AGE_DAYS = 36_500
 WORKERS = 5
 _board = background.JobBoard("comptes", background.Job, user_errors=())
 
@@ -32,7 +31,7 @@ def universe() -> list[str]:
 def _on_disk() -> dict:
     with ThreadPoolExecutor(WORKERS) as pool:
         names = universe()
-        return {s: f for s, f in zip(names, pool.map(lambda s: sec_source.company_facts(s, refresh=False), names), strict=True) if f is not None and len(f)}
+        return {s: f for s, f in zip(names, pool.map(lambda s: sec_source.company_facts(s, refresh=False), names), strict=True) if f is not None}
 
 
 def _download(job: background.Job) -> None:
@@ -49,8 +48,9 @@ def _download(job: background.Job) -> None:
 
 def _table(day: str) -> dict:
     facts = _on_disk()
-    rows = {s: asof.snapshot(f, day) for s, f in facts.items()}
-    return jsonable({"day": day, "n_universe": len(universe()), "n_loaded": len(facts),
+    rows = {s: asof.snapshot(f, day) for s, f in facts.items() if len(f)}
+    return jsonable({"day": day, "n_universe": len(universe()), "n_loaded": len(rows),
+                     "unread": [{"symbol": s, "currencies": f.attrs["unread"]} for s, f in facts.items() if f.attrs.get("unread")],
                      "rows": [{"symbol": s, **r} for s, r in rows.items() if r is not None]})
 
 
@@ -73,7 +73,7 @@ def _rules(raw: list[str]) -> list[tuple[str, str, float]]:
 
 def _replay(rules: list[tuple[str, str, float]]) -> dict:
     facts = _on_disk()
-    return jsonable(asof.replay(facts, {s: wealth_prices.fetch_latest(s, ANY_AGE_DAYS) for s in facts}, rules, utc_today()))
+    return jsonable(asof.replay(facts, {s: kept_prices.closes(s)[0] for s in facts}, rules, utc_today()))
 
 
 def register(app: FastAPI, templates, context) -> None:
@@ -104,6 +104,8 @@ def register(app: FastAPI, templates, context) -> None:
     def company_accounts_fragment(request: Request, symbol: str):
         if symbol not in universe():
             raise HTTPException(status_code=404, detail="Comptes disponibles pour les actions américaines de l'univers seulement")
-        facts = sec_source.company_facts(symbol)
+        facts = sec_source.company_facts(symbol, refresh=False)                     # le disque seul : une page ne télécharge pas
         now = None if facts is None or facts.empty else asof.snapshot(facts, utc_today().isoformat())
-        return templates.TemplateResponse(request, "_company_accounts.html", {**context(request), "now": now, "fixes": asof.corrections(facts)[:5] if now else []})
+        unread = [] if facts is None else facts.attrs.get("unread", [])
+        return templates.TemplateResponse(request, "_company_accounts.html", {
+            **context(request), "now": now, "unread": unread, "missing": facts is None and not sec_source.known_absent(symbol), "fixes": asof.corrections(facts)[:5] if now else []})

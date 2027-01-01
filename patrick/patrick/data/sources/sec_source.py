@@ -23,6 +23,7 @@ SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
 HEADERS = {"User-Agent": "research-client/1.0"}
 FRESH_DAYS = 7
 KEEP_DAYS = 3650
+UNKNOWN_DAYS = 7                    # une société absente de la SEC peut y entrer demain (introduction en Bourse)
 MIN_GAP_S = 0.15                    # au plus sept demandes par seconde, tous fils confondus
 
 # Grandeur -> rubriques comptables qui la portent, la plus précise d'abord. Les sociétés changent de rubrique au fil des normes.
@@ -36,6 +37,7 @@ TAGS: dict[str, tuple[str, ...]] = {
     "assets": ("Assets",),
     "equity": ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
 }
+IFRS_TAGS = ("Revenue", "ProfitLoss", "Assets", "Equity")          # normes des sociétés étrangères : reconnues, pas lues
 COLUMNS = ["metric", "tag", "start", "end", "value", "filed", "form"]
 
 _pace = threading.Lock()
@@ -60,10 +62,10 @@ def _disk():
 
 
 def cik_of(symbol: str, session=_Session) -> int | None:
-    """Numéro SEC d'un symbole (correspondance exacte), gardé sur le disque ; None si la SEC ne le connaît pas."""
+    """Numéro SEC d'un symbole (correspondance exacte), gardé sur le disque ; None si la SEC ne le connaît pas, redemandé après `UNKNOWN_DAYS`."""
     key = f"sec_cik_{symbol}"
     kept = _disk().load_json(key, max_age_days=KEEP_DAYS)
-    if kept is not None:
+    if kept is not None and (kept["cik"] is not None or _disk().load_json(key, max_age_days=UNKNOWN_DAYS) is not None):
         return kept["cik"]
     hits = net.get_json(SEARCH_URL, {"keysTyped": symbol}, session=session)["hits"]["hits"]
     cik = next((int(h["_id"]) for h in hits if symbol in str(h["_source"].get("tickers") or "").split(", ")), None)
@@ -81,8 +83,29 @@ def parse(payload: dict) -> pd.DataFrame:
     return df[~same].reset_index(drop=True)
 
 
+def known_absent(symbol: str) -> bool:
+    """La SEC a-t-elle déjà répondu qu'elle ne connaît pas ce symbole ? Lecture du disque."""
+    kept = _disk().load_json(f"sec_cik_{symbol}", max_age_days=KEEP_DAYS)
+    return kept is not None and kept["cik"] is None
+
+
+def unread_currencies(payload: dict) -> list[str]:
+    """Monnaies de comptes que `parse` ne lit pas, quand il n'a RIEN lu en dollars américains (normes américaines) : sans cela, la société
+    paraissait ne rien publier. Les normes internationales sont signalées même en dollars : leurs rubriques ne sont pas reprises."""
+    facts = payload.get("facts", {})
+    gaap, ifrs = facts.get("us-gaap", {}), facts.get("ifrs-full", {})
+    tags = [t for names in TAGS.values() for t in names]
+    if any("USD" in gaap.get(t, {}).get("units", {}) for t in tags):
+        return []
+
+    def units(table: dict, names) -> set[str]:
+        return {u for t in names for u in table.get(t, {}).get("units", {}) if len(u) == 3 and u.isalpha()}       # ni « shares » ni « EUR/shares »
+    return sorted(units(gaap, tags) | {"USD (IFRS)" if u == "USD" else u for u in units(ifrs, IFRS_TAGS)})
+
+
 def company_facts(symbol: str, refresh: bool = True, session=_Session) -> pd.DataFrame | None:
-    """Comptes datés d'une société : copie de moins de 7 jours, sinon téléchargement, sinon dernière copie. `refresh=False` : le disque seul."""
+    """Comptes datés d'une société : copie de moins de 7 jours, sinon téléchargement, sinon dernière copie. `refresh=False` : le disque seul.
+    `attrs["unread"]` : monnaies des comptes laissés de côté (`unread_currencies`)."""
     disk, key = _disk(), f"sec_facts_{symbol}"
     fresh = disk.load_dataframe(key, max_age_days=FRESH_DAYS if refresh else KEEP_DAYS)
     if fresh is not None or not refresh:
@@ -91,7 +114,9 @@ def company_facts(symbol: str, refresh: bool = True, session=_Session) -> pd.Dat
         cik = cik_of(symbol, session)
         if cik is None:
             return None
-        df = parse(net.get_json(FACTS_URL.format(cik=cik), {}, session=session))
+        payload = net.get_json(FACTS_URL.format(cik=cik), {}, session=session)
+        df = parse(payload)
+        df.attrs["unread"] = unread_currencies(payload)
         disk.save_dataframe(key, df, max_age_days=FRESH_DAYS)
         return df
     except (requests.RequestException, ValueError, KeyError) as exc:

@@ -32,6 +32,7 @@
     function drawTable() {
         var host = box("fdm-table");
         if (!data) return;
+        if (data.unread.length) host.appendChild(PK.info(T("fdm_unread", { s: data.unread.map(function (u) { return PK.inst(u.symbol) + " (" + u.currencies.join(", ") + ")"; }).join(", ") })));
         if (!data.n_loaded) { host.appendChild(PK.empty(T("fdm_none"))); return; }
         var kept = data.rows.filter(passes);
         host.appendChild(PK.info(T("fdm_loaded", { n: int(data.n_loaded), u: int(data.n_universe), k: int(data.rows.length) }) + " " + T("fdm_kept", { k: int(kept.length), n: int(data.rows.length) })));
