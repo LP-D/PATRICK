@@ -133,7 +133,26 @@ def test_the_replay_compares_the_kept_companies_with_the_others():
             rows["Assets"].append(_row(f"{y}-12-31", 100, f"{y + 1}-02-10"))
         facts[f"S{i}"] = sec_source.parse(_payload(**rows))
         prices[f"S{i}"] = pd.Series(np.exp(np.arange(len(days)) / 365 * np.log(1.10 if good else 1.04)), index=days)
-    seen = asof.replay(facts, prices, [("net_margin", "min", 0.10)], dt.date(2020, 12, 31))
+    read = asof.observations(facts, prices, {}, dt.date(2020, 12, 31))
+    seen = asof.replay(read, [("net_margin", "min", 0.10)])
     assert [y["day"][:4] for y in seen["years"]] == [str(y) for y in range(2012, 2020)] and seen["years"][0]["n_kept"] == 6
     assert seen["mean_gap"] == pytest.approx(0.06, abs=1e-3) and seen["ci95"][0] == pytest.approx(0.06, abs=2e-3)
-    assert asof.replay(facts, prices, [("roe", "min", 0.1)], dt.date(2020, 12, 31))["years"] == []         # ratio inconnu : personne ne passe
+    assert asof.replay(read, [("roe", "min", 0.1)])["years"] == []         # ratio inconnu : personne ne passe
+
+    # DN14 : quatre jours de départ, chacun avec son intervalle
+    assert [s["start"] for s in seen["starts"]] == ["03-31", "06-30", "09-30", "12-31"]
+    assert all(s["mean_gap"] == pytest.approx(0.06, abs=1e-3) and s["ci95"] and s["n"] >= 7 for s in seen["starts"])
+    # DN13 : dividendes compris si la moitié au moins les a, et jamais mélangés avec des cours nus
+    assert (seen["basis"], seen["n_without_dividends"]) == ("price", 0)
+    paying = {s: pd.Series(p.to_numpy() * np.exp(np.arange(len(days)) / 365 * (0.05 if int(s[1:]) < 6 else 0.0)), index=days) for s, p in prices.items()}
+    total = asof.replay(asof.observations(facts, prices, paying, dt.date(2020, 12, 31)), [("net_margin", "min", 0.10)])
+    assert total["basis"] == "total" and total["mean_gap"] == pytest.approx(1.10 * np.exp(0.05) - 1.04, abs=2e-3)
+    del paying["S11"]
+    partial = asof.replay(asof.observations(facts, prices, paying, dt.date(2020, 12, 31)), [("net_margin", "min", 0.10)])
+    assert partial["basis"] == "total" and partial["years"][0]["n_rest"] == 5 and partial["n_without_dividends"] > 0
+
+
+def test_several_days_read_once_give_the_same_accounts_as_one_by_one():
+    facts = _company(fix=90)
+    days = [f"{y}-{m:02d}-11" for y in (2024, 2025, 2026) for m in range(1, 13)]
+    assert asof.snapshots(facts, days) == {d: asof.snapshot(facts, d) for d in days}

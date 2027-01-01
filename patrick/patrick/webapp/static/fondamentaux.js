@@ -81,6 +81,11 @@
             host.appendChild(PK.table([T("fdm_c_day"), T("fdm_c_kept"), T("fdm_c_rest"), T("fdm_c_gap")], d.years.map(function (y) {
                 return [{ cell: y.day, cls: "nowrap" }, T("fdm_count", { v: spct(y.kept, 1), n: int(y.n_kept) }), T("fdm_count", { v: spct(y.rest, 1), n: int(y.n_rest) }), spct(y.kept - y.rest, 1)];
             }), { num: [1, 2, 3] }));
+            host.appendChild(h("h3", { text: T("fdm_starts") }));
+            host.appendChild(PK.table([T("fdm_c_start"), T("fdm_c_years"), T("fdm_c_gap"), T("fdm_c_ci")], d.starts.map(function (s) {
+                return [T("fdm_start_" + s.start.replace("-", "")), int(s.n), isNum(s.mean_gap) ? spct(s.mean_gap, 1) : "—", s.ci95 ? spct(s.ci95[0], 1) + " – " + spct(s.ci95[1], 1) : "—"];
+            }), { num: [1, 2, 3] }));
+            host.appendChild(PK.info(T("fdm_starts_note") + " " + (d.basis === "total" ? T("fdm_basis_total", { n: int(d.n_without_dividends) }) : T("fdm_basis_price"))));
             host.appendChild(PK.info(T("fdm_gap_trials", { k: int(tries) })));
             done();
         }).catch(function (e) { button.disabled = false; fail("fdm-replay", e); });

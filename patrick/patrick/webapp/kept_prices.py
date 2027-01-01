@@ -12,12 +12,17 @@ from patrick.storage.cache_manager import LocalCache
 from patrick.wealth import prices as wealth_prices
 
 
+def key(symbol: str) -> str:
+    """Nom de la copie dans le cache local."""
+    return f"wealth_close_{clean_symbol(symbol)}_{wealth_prices.HISTORY_START}"
+
+
 def closes(symbol: str) -> tuple[pd.Series | None, datetime | None]:
     """`(clôtures, moment du téléchargement)`, ou `(None, None)`. Le moment compte : la dernière barre d'une copie prise en séance porte un cours
     provisoire, même relue le lendemain."""
-    key, cache = f"wealth_close_{clean_symbol(symbol)}_{wealth_prices.HISTORY_START}", LocalCache()
-    kept = cache.load_dataframe(key, max_age_days=wealth_prices.ANY_AGE_DAYS)
-    return (None, None) if kept is None or kept.empty else (kept.iloc[:, 0], parse_utc(cache.read_meta(key)["updated_at"]))
+    name, cache = key(symbol), LocalCache()
+    kept = cache.load_dataframe(name, max_age_days=wealth_prices.ANY_AGE_DAYS)
+    return (None, None) if kept is None or kept.empty else (kept.iloc[:, 0], parse_utc(cache.read_meta(name)["updated_at"]))
 
 
 def is_recent(taken_at: datetime | None) -> bool:
