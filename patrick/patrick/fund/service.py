@@ -8,6 +8,7 @@ import math
 import re
 import sqlite3
 import threading
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -177,76 +178,105 @@ def _size_from_loss(max_loss: float, unit_loss: float, fees_for, whole: bool) ->
     return n * step if whole else round(n * step, 10)
 
 
-def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None,
-             orders: list[dict] | None = None) -> dict:
-    """`orders` : ordres du fonds à prendre en compte à la place de ceux de la base (import CSV : ceux des lignes précédentes en plus)."""
-    req = _clean(req)
-    strategy = store.get_strategy(conn, req.get("strategy_id") or "")
-    if strategy is None:
-        raise store.FundError("stratégie introuvable")
-    base = strategy["base_currency"]
-    orders = store.list_orders(conn, strategy["strategy_id"]) if orders is None else orders
-    action = req.get("action") or "open"
-    if action not in store.ACTIONS:
-        raise store.FundError(f"action inconnue : {action!r}")
-    req_spec = dict(req.get("spec") or {})
+@dataclass
+class _Instrument:
+    """Ce que l'ordre vise : l'instrument, et la position à laquelle il s'applique (`opening` : son ordre d'ouverture, None à l'ouverture)."""
+    kind: str
+    side: str
+    symbol: str
+    position_id: str
+    opening: dict | None = None
+    future: instruments.FutureSpec | None = None
+    year: int | None = None
+    month: int | None = None
+
+    @property
+    def multiplier(self) -> float:
+        return self.future.multiplier if self.future else 1.0
+
+
+@dataclass
+class _Quote:
+    """Le cours et le change retenus pour l'ordre, à la séance d'exécution."""
+    bars: pd.DataFrame
+    currency: str
+    requested: pd.Timestamp
+    day: pd.Timestamp
+    provisional: bool
+    price: float
+    source: str
+    fx: float = 1.0
+
+
+@dataclass
+class _Size:
+    """La taille demandée. `quantity` None : elle se déduit du montant ou de la perte acceptée, une fois les frais connus."""
+    quantity: float | None
+    amount: float | None
+    max_loss: float | None
+    by_amount: bool
+    by_loss: bool
+    exit_gap: float | None          # écart entre le cours et le seuil de sortie, positif du bon côté
+
+
+def _instrument(conn: sqlite3.Connection, req: dict, req_spec: dict, orders: list[dict], action: str, replace_order_id: int | None) -> _Instrument:
     position_id = req.get("position_id")
-    fut = None
-    year = month = None
-    if action == "open":
-        kind, side = req.get("instrument_kind"), req.get("side")
-        if kind not in store.INSTRUMENT_KINDS:
-            raise store.FundError(f"type d'instrument inconnu : {kind!r}")
-        if side not in ("long", "short"):
-            raise store.FundError("sens requis : long ou short")
-        if kind == "future":
-            fut = instruments.FUTURES_CATALOG.get(str(req_spec.get("root") or ""))
-            if fut is None:
-                raise store.FundError("racine de future inconnue (voir le catalogue)")
-            year, month = _contract(req_spec)
-            if month not in fut.months:
-                raise store.FundError(f"{fut.root} : pas de contrat en mois {month}")
-            symbol = fut.yahoo_symbol(year, month)
-        else:
-            symbol = str(req.get("symbol") or "").strip().upper()
-            if not symbol:
-                raise store.FundError("symbole manquant")
-        if position_id:
-            _check_new_position_id(conn, position_id, replace_order_id)
-        position_id = position_id or store.new_id("pos")
-        opening = None
-    else:
+    if action != "open":
         opening = _opening(orders, position_id or "")
         if opening is None:
             raise store.FundError("position introuvable")
-        kind, side, symbol = opening["instrument_kind"], opening["side"], opening["symbol"]
-        if kind == "future":
-            fut = instruments.FUTURES_CATALOG.get(opening["spec"].get("root"))
+        fut = instruments.FUTURES_CATALOG.get(opening["spec"].get("root")) if opening["instrument_kind"] == "future" else None
+        return _Instrument(opening["instrument_kind"], opening["side"], opening["symbol"], position_id, opening, fut)
+    kind, side = req.get("instrument_kind"), req.get("side")
+    fut = year = month = None
+    if kind not in store.INSTRUMENT_KINDS:
+        raise store.FundError(f"type d'instrument inconnu : {kind!r}")
+    if side not in ("long", "short"):
+        raise store.FundError("sens requis : long ou short")
+    if kind == "future":
+        fut = instruments.FUTURES_CATALOG.get(str(req_spec.get("root") or ""))
+        if fut is None:
+            raise store.FundError("racine de future inconnue (voir le catalogue)")
+        year, month = _contract(req_spec)
+        if month not in fut.months:
+            raise store.FundError(f"{fut.root} : pas de contrat en mois {month}")
+        symbol = fut.yahoo_symbol(year, month)
+    else:
+        symbol = str(req.get("symbol") or "").strip().upper()
+        if not symbol:
+            raise store.FundError("symbole manquant")
+    if position_id:
+        _check_new_position_id(conn, position_id, replace_order_id)
+    return _Instrument(kind, side, symbol, position_id or store.new_id("pos"), None, fut, year, month)
 
-    bars = prices.ensure_bars(conn, symbol)
+
+def _quote(conn: sqlite3.Connection, req: dict, ins: _Instrument, base: str, action: str, today: dt.date) -> _Quote:
+    bars = prices.ensure_bars(conn, ins.symbol)
     if bars.df is None or bars.df.empty:
-        raise FundRuleError([f"{symbol} : aucune cotation disponible"])
-    currency = opening["currency"] if opening else bars.currency
+        raise FundRuleError([f"{ins.symbol} : aucune cotation disponible"])
+    currency = ins.opening["currency"] if ins.opening else bars.currency
     if not currency:
-        raise FundRuleError([f"{symbol} : devise inconnue"])
+        raise FundRuleError([f"{ins.symbol} : devise inconnue"])
     requested = _day(req.get("date") or today.isoformat())
     exec_day, provisional = _execution_day(bars.df, requested, today)
     expiry_iso = None
-    if kind == "future":
-        expiry_iso = opening["spec"].get("expiry") if opening else fut.expiry(year, month).isoformat()
+    if ins.kind == "future":
+        expiry_iso = ins.opening["spec"].get("expiry") if ins.opening else ins.future.expiry(ins.year, ins.month).isoformat()
     if expiry_iso and action in ("open", "increase") and exec_day.date().isoformat() >= expiry_iso:
         raise FundRuleError([f"contrat échu le {expiry_iso} : ordre impossible à partir de cette date"])
     manual_price = _number(req.get("price"), "prix", positive=True)
     price = manual_price if manual_price is not None else float(bars.df["close"].loc[exec_day])
-    price_source = "manual" if manual_price is not None else "market"
-    fx = 1.0
+    out = _Quote(bars.df, currency, requested, exec_day, provisional, price, "manual" if manual_price is not None else "market")
     if currency != base:
         series = prices.fx_series(conn, base, currency)
         if series is None or series[series.index <= exec_day].empty:
             raise FundRuleError([f"change {base}/{currency} indisponible"])
-        fx = float(series[series.index <= exec_day].iloc[-1])
+        out.fx = float(series[series.index <= exec_day].iloc[-1])
+    return out
 
-    mult = fut.multiplier if fut else 1.0
+
+def _asked_size(req: dict, req_spec: dict, ins: _Instrument, action: str, price: float) -> _Size:
+    kind, side = ins.kind, ins.side
     quantity = _number(req.get("quantity"), "quantité", positive=True)
     amount = _number(req.get("amount"), "montant", positive=True)
     sized_by_amount = sized_by_loss = False
@@ -257,7 +287,7 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
     exit_gap = (price - exit_level) * (1 if side == "long" else -1) if exit_level is not None else None
     if action in ("open", "increase"):
         if kind in engine.EQUITY_KINDS and quantity is None and amount is not None:
-            sized_by_amount = True          # la quantité se calcule plus bas, une fois les frais connus
+            sized_by_amount = True          # la quantité se calcule plus tard, une fois les frais connus
         elif quantity is None and max_loss is not None:
             if exit_level is None:
                 raise store.FundError("perte acceptée : indique aussi le cours de sortie (stop)")
@@ -275,24 +305,28 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
         if abs(quantity - round(quantity)) > 1e-9 or round(quantity) < 1:
             raise store.FundError("quantité entière >= 1 requise")
         quantity = float(round(quantity))
+    return _Size(quantity, amount, max_loss, sized_by_amount, sized_by_loss, exit_gap)
 
-    # --- composantes
+
+def _order_spec(req_spec: dict, ins: _Instrument, quote: _Quote, action: str) -> tuple[dict, dict]:
+    """`(caractéristiques enregistrées avec l'ordre, réglages des frais)`, seuils de sortie vérifiés."""
+    kind, side, fut, price = ins.kind, ins.side, ins.future, quote.price
     spec: dict = {}
-    fee_ctx: dict = dict(opening["spec"].get("fee_ctx", {})) if opening else {}
+    fee_ctx: dict = dict(ins.opening["spec"].get("fee_ctx", {})) if ins.opening else {}
     if action == "open":
         if kind == "future":
-            spec.update({"root": fut.root, "year": year, "month": month,
+            spec.update({"root": fut.root, "year": ins.year, "month": ins.month,
                          "multiplier": fut.multiplier, "margin_per_unit": fut.margin,
-                         "expiry": fut.expiry(year, month).isoformat()})
-            fee_ctx = {"commission_per_contract_base": fut.commission * fx,
+                         "expiry": fut.expiry(ins.year, ins.month).isoformat()})
+            fee_ctx = {"commission_per_contract_base": fut.commission * quote.fx,
                        "tick_bps": TICK_HALF * fut.tick_size / price * 1e4}
         elif kind == "cfd":
-            cls = instruments.classify_cfd_underlying(symbol)
+            cls = instruments.classify_cfd_underlying(ins.symbol)
             cap = instruments.CFD_LEVERAGE_CAPS[cls]
             leverage = _number(req_spec.get("leverage"), "levier", positive=True) or min(cap, 5.0)
             spec.update({"leverage": leverage, "underlying_class": cls})
             fee_ctx = {"fee_class": instruments.CFD_FEE_CLASS[cls]}
-            if symbol.endswith("=F"):
+            if ins.symbol.endswith("=F"):
                 spec["price_quality"] = "continuous_roll_unadjusted"
         if kind in engine.DERIV_KINDS:
             spec["fee_ctx"] = fee_ctx
@@ -302,28 +336,26 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
                 spec[key] = _number(req_spec[key], key, positive=True)
         if action == "modify" and req_spec.get("leverage") not in (None, ""):
             spec["leverage"] = _number(req_spec["leverage"], "levier", positive=True)
-        ref = price if action == "open" else bars.df["close"].iloc[-1]
         stop, target = spec.get("stop"), spec.get("target")
         if action == "open":
-            if side == "long" and ((stop and stop >= ref) or (target and target <= ref)):
+            if side == "long" and ((stop and stop >= price) or (target and target <= price)):
                 raise FundRuleError(["long : stop sous le prix et objectif au-dessus"])
-            if side == "short" and ((stop and stop <= ref) or (target and target >= ref)):
+            if side == "short" and ((stop and stop <= price) or (target and target >= price)):
                 raise FundRuleError(["short : stop au-dessus du prix et objectif en dessous"])
+    return spec, fee_ctx
 
-    # --- frais (fonction de la quantité : le dimensionnement par montant en a besoin)
-    n_orders = sum(1 for o in orders if o["position_id"] == position_id) + 1
-    fee_seed = req.get("fee_seed")
-    if action != "modify" and req.get("fees_mode") != "manual":
-        fee_seed = fee_seed or fees_mod.make_seed(strategy["strategy_id"], position_id,
-                                                  exec_day.date().isoformat(), n_orders)
+
+def _fee_rule(req: dict, strategy: dict, ins: _Instrument, quote: _Quote, action: str, fee_ctx: dict, fee_seed):
+    """La fonction quantité -> `(frais, origine, détail)` : le dimensionnement par montant ou par perte en a besoin."""
+    kind, mult, price, fx = ins.kind, ins.multiplier, quote.price, quote.fx
     adv = None
-    vol = bars.df["volume"].tail(20).mean()
+    vol = quote.bars["volume"].tail(20).mean()
     if kind in engine.EQUITY_KINDS and vol and not math.isnan(vol):
         adv = float(vol) * price * fx
 
     # QT1 : impact de marché, seulement pour un fonds du laboratoire qui l'a demandé, et sur ce que l'on savait à la date de l'ordre
     impact_coef = strategy.get("impact_coef") if strategy.get("category") == "lab" and kind in engine.EQUITY_KINDS else None
-    past = bars.df[bars.df.index <= exec_day].tail(fees_mod.IMPACT_WINDOW + 1) if impact_coef else None
+    past = quote.bars[quote.bars.index <= quote.day].tail(fees_mod.IMPACT_WINDOW + 1) if impact_coef else None
     day_volume = float(past["volume"].tail(fees_mod.IMPACT_WINDOW).mean()) if impact_coef else 0.0
     day_vol = float(past["close"].pct_change().std()) if impact_coef and len(past) > 2 else 0.0
 
@@ -342,52 +374,81 @@ def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_
                 raise store.FundError("frais manuels : montant >= 0 requis")
             return typed, "manual", None
         ctx = fees_mod.FeeContext(kind=kind, notional_base=qty * mult * price * fx, quantity=qty,
-                                  currency=currency, base_currency=base, adv_notional_base=adv,
+                                  currency=quote.currency, base_currency=strategy["base_currency"], adv_notional_base=adv,
                                   flat_fee=strategy.get("fee_flat"), impact=impact_of(qty), **fee_ctx)
         breakdown = fees_mod.estimate_fees(ctx, fee_seed)
         return breakdown.total, "estimated", breakdown
+    return fees_for
 
-    if sized_by_amount:
-        # « investir ce montant » : titres ET frais tiennent dans le montant (sinon « tout mon cash » serait refusé)
-        unit = price * fx
-        qty = math.floor(amount / unit)
-        for _ in range(100):
-            if qty < 1:
-                break
-            if qty * unit + fees_for(float(qty))[0] <= amount + 1e-9:
-                break
-            qty = min(qty - 1, math.floor((amount - fees_for(float(qty))[0]) / unit))
-        else:
-            qty = 0
+
+def _size_from_amount(amount: float, unit: float, fees_for) -> float:
+    """« Investir ce montant » : titres ET frais tiennent dans le montant (sinon « tout mon cash » serait refusé)."""
+    qty = math.floor(amount / unit)
+    for _ in range(100):
         if qty < 1:
-            raise FundRuleError(["montant insuffisant pour une action entière"])
-        quantity = float(qty)
+            break
+        if qty * unit + fees_for(float(qty))[0] <= amount + 1e-9:
+            break
+        qty = min(qty - 1, math.floor((amount - fees_for(float(qty))[0]) / unit))
+    else:
+        qty = 0
+    if qty < 1:
+        raise FundRuleError(["montant insuffisant pour une action entière"])
+    return float(qty)
 
-    if sized_by_loss:
-        unit_loss = exit_gap * mult * fx
-        quantity = _size_from_loss(max_loss, unit_loss, lambda q: fees_for(q)[0], kind != "cfd")
+
+def _prepare(conn: sqlite3.Connection, req: dict, today: dt.date, replace_order_id: int | None = None,
+             orders: list[dict] | None = None) -> dict:
+    """`orders` : ordres du fonds à prendre en compte à la place de ceux de la base (import CSV : ceux des lignes précédentes en plus)."""
+    req = _clean(req)
+    strategy = store.get_strategy(conn, req.get("strategy_id") or "")
+    if strategy is None:
+        raise store.FundError("stratégie introuvable")
+    base = strategy["base_currency"]
+    orders = store.list_orders(conn, strategy["strategy_id"]) if orders is None else orders
+    action = req.get("action") or "open"
+    if action not in store.ACTIONS:
+        raise store.FundError(f"action inconnue : {action!r}")
+    req_spec = dict(req.get("spec") or {})
+    ins = _instrument(conn, req, req_spec, orders, action, replace_order_id)
+    quote = _quote(conn, req, ins, base, action, today)
+    size = _asked_size(req, req_spec, ins, action, quote.price)
+    spec, fee_ctx = _order_spec(req_spec, ins, quote, action)
+
+    n_orders = sum(1 for o in orders if o["position_id"] == ins.position_id) + 1
+    fee_seed = req.get("fee_seed")
+    if action != "modify" and req.get("fees_mode") != "manual":
+        fee_seed = fee_seed or fees_mod.make_seed(strategy["strategy_id"], ins.position_id,
+                                                  quote.day.date().isoformat(), n_orders)
+    fees_for = _fee_rule(req, strategy, ins, quote, action, fee_ctx, fee_seed)
+    quantity = size.quantity
+    if size.by_amount:
+        quantity = _size_from_amount(size.amount, quote.price * quote.fx, fees_for)
+    if size.by_loss:
+        unit_loss = size.exit_gap * ins.multiplier * quote.fx
+        quantity = _size_from_loss(size.max_loss, unit_loss, lambda q: fees_for(q)[0], ins.kind != "cfd")
         if not quantity:
             raise FundRuleError([f"perte acceptée trop petite : une seule unité perdrait déjà {unit_loss + 2 * fees_for(1.0)[0]:,.2f} {base} au stop"])
     if action == "close":
-        quantity = _remaining(conn, strategy, orders, position_id, today)
+        quantity = _remaining(conn, strategy, orders, ins.position_id, today)
     fees, fees_source, breakdown = fees_for(quantity)
-    planned_loss = quantity * exit_gap * mult * fx + 2 * fees if exit_gap is not None and exit_gap > 0 else None
+    planned_loss = quantity * size.exit_gap * ins.multiplier * quote.fx + 2 * fees if size.exit_gap is not None and size.exit_gap > 0 else None
     # AM2 : de quand date le cours utilisé. L'heure du relevé ne se donne que pour le cours du jour, qui bouge encore.
-    quoted = price_source == "market" and action != "modify"
-    read_at = (prices.get_meta(conn, symbol) or {}).get("refreshed_at") if quoted and provisional else None
-    quote_info = {"quote_day": exec_day.date().isoformat() if quoted else None,
-                  "quote_age_days": (today - exec_day.date()).days if quoted else None,
+    quoted = quote.source == "market" and action != "modify"
+    read_at = (prices.get_meta(conn, ins.symbol) or {}).get("refreshed_at") if quoted and quote.provisional else None
+    quote_info = {"quote_day": quote.day.date().isoformat() if quoted else None,
+                  "quote_age_days": (today - quote.day.date()).days if quoted else None,
                   "quote_read_at": f"{read_at.replace(' ', 'T')}+00:00" if read_at else None}      # stocké en UTC sans fuseau
     candidate = {
-        "order_id": replace_order_id, "strategy_id": strategy["strategy_id"], "position_id": position_id,
-        "ts": exec_day.date().isoformat(), "action": action, "instrument_kind": kind, "symbol": symbol,
-        "side": side, "quantity": quantity, "price": None if action == "modify" else price,
-        "price_source": None if action == "modify" else price_source, "currency": currency, "fx_rate": fx,
+        "order_id": replace_order_id, "strategy_id": strategy["strategy_id"], "position_id": ins.position_id,
+        "ts": quote.day.date().isoformat(), "action": action, "instrument_kind": ins.kind, "symbol": ins.symbol,
+        "side": ins.side, "quantity": quantity, "price": None if action == "modify" else quote.price,
+        "price_source": None if action == "modify" else quote.source, "currency": quote.currency, "fx_rate": quote.fx,
         "fees": fees, "fees_source": fees_source, "fee_seed": fee_seed, "spec": spec, "note": req.get("note"),
-        "requested": requested.date().isoformat(),   # date demandée (≠ ts quand il n'y a pas de séance)
+        "requested": quote.requested.date().isoformat(),   # date demandée (≠ ts quand il n'y a pas de séance)
     }
-    return {"strategy": strategy, "orders": orders, "candidate": candidate, "provisional": provisional,
-            "breakdown": breakdown, "multiplier": mult, "opening": opening, "future": fut, "quote_info": quote_info,
+    return {"strategy": strategy, "orders": orders, "candidate": candidate, "provisional": quote.provisional,
+            "breakdown": breakdown, "multiplier": ins.multiplier, "opening": ins.opening, "future": ins.future, "quote_info": quote_info,
             "fees_for": lambda q: fees_for(q)[0], "planned_loss": planned_loss}
 
 

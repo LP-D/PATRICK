@@ -175,9 +175,26 @@ class SimResult:
 
 
 def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -> SimResult:
-    base = market.base_currency
-    opened = pd.Timestamp(strategy["opened_on"])
+    """Rejoue les ordres séance par séance (séquence d'une journée : tête du fichier)."""
     end_ts = pd.Timestamp(end if end is not None else utc_today())
+    days, by_day, violations = _schedule(strategy, orders, market, end_ts)
+    book = _Book(strategy, market, end_ts, violations)
+    for i, day in enumerate(days):
+        # nuits à financer après cette clôture : jusqu'au prochain jour ouvré (3 le vendredi)
+        cal_days = (days[i + 1] - day).days if i + 1 < len(days) else 1
+        book.pay_dividends(day)
+        book.trigger_exits(day)
+        risk_up = book.run_orders(day, by_day.get(day, []))
+        book.settle(day, cal_days)
+        book.photograph(day, risk_up)
+    daily = pd.DataFrame(book.rows).set_index("date") if book.rows else pd.DataFrame(columns=DAILY_COLUMNS)
+    return SimResult(daily, [_view(p, market, end_ts) for p in book.positions.values()], violations, book.alert_days)
+
+
+def _schedule(strategy: dict, orders: list[dict], market: MarketData, end_ts: pd.Timestamp
+              ) -> tuple[pd.DatetimeIndex, dict[pd.Timestamp, list[dict]], list[dict]]:
+    """`(séances, ordres de chaque séance, ordres hors période)`."""
+    opened = pd.Timestamp(strategy["opened_on"])
     # Un ordre « du jour » est exécuté à la dernière clôture connue : un week-end ou le matin, c'est la séance
     # qui précède l'ouverture de la stratégie. Il reste valide, et la grille démarre alors à cette séance. Même chose
     # quand le marché local est fermé (jour férié) : sa dernière clôture peut précéder l'ouverture de plusieurs jours
@@ -211,24 +228,33 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             violations.append({"day": o["ts"], "message": f"ordre du {o['ts']} postérieur à la fin de la période", "rule": "after_end"})
             continue
         by_day.setdefault(days[i], []).append(o)
+    return days, by_day, violations
 
-    cash = float(strategy["initial_capital"])
-    positions: dict[str, _Pos] = {}
-    live: dict[str, _Pos] = {}              # positions encore ouvertes, dans l'ordre d'ouverture : une position fermée ne compte plus
-    totals = {"fees": 0.0, "dividends": 0.0, "financing": 0.0}
-    rows: list[dict] = []
-    alert_days: list[str] = []
 
-    def violate(day: str, message: str, rule: str) -> None:
-        violations.append({"day": day, "message": message, "rule": rule})
+class _Book:
+    """L'état du fonds pendant le rejeu (cash, positions, cumuls) ; une méthode par étape de la journée."""
 
-    def apply_open_or_increase(pos: _Pos, o: dict, fx: float) -> None:
-        nonlocal cash
+    def __init__(self, strategy: dict, market: MarketData, end_ts: pd.Timestamp, violations: list[dict]):
+        self.market, self.end_ts, self.violations = market, end_ts, violations
+        self.base, self.flat_fee = market.base_currency, strategy.get("fee_flat")
+        self.cash = float(strategy["initial_capital"])
+        self.positions: dict[str, _Pos] = {}
+        self.live: dict[str, _Pos] = {}         # positions encore ouvertes, dans l'ordre d'ouverture : une position fermée ne compte plus
+        self.totals = {"fees": 0.0, "dividends": 0.0, "financing": 0.0}
+        self.rows: list[dict] = []
+        self.alert_days: list[str] = []
+
+    def violate(self, day: str, message: str, rule: str) -> None:
+        self.violations.append({"day": day, "message": message, "rule": rule})
+
+    # ------------------------------------------------------------------ mouvements d'une position
+
+    def apply_open_or_increase(self, pos: _Pos, o: dict, fx: float) -> None:
         q, p = float(o["quantity"]), float(o["price"])
         if pos.kind == "future":
             pos.mark = (pos.qty * pos.mark + q * p) / (pos.qty + q)
         if pos.kind in EQUITY_KINDS:
-            cash -= q * p * fx
+            self.cash -= q * p * fx
         pos.cost_local += q * p
         pos.cost_base += q * p * fx
         pos.fx_ref = pos.cost_base / pos.cost_local if pos.cost_local > EPS else fx
@@ -236,11 +262,10 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         if pos.kind in EQUITY_KINDS:
             pos.engaged_peak = max(pos.engaged_peak, pos.cost_base)
 
-    def apply_reduce(pos: _Pos, o: dict, fx: float, day: str, whole: bool) -> None:
-        nonlocal cash
+    def apply_reduce(self, pos: _Pos, o: dict, fx: float, day: str, whole: bool) -> None:
         q = pos.qty if whole else float(o["quantity"])
         if q > pos.qty + 1e-6:
-            violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus", "oversell")
+            self.violate(day, f"{pos.symbol} : vente de {q:g} pour {pos.qty:g} détenus", "oversell")
         q = min(q, pos.qty)
         if q <= EPS:
             return
@@ -249,18 +274,18 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
         if pos.kind in EQUITY_KINDS:
             proceeds = q * p * fx
             pos.realized += proceeds - pos.cost_base / pos.qty * q
-            cash += proceeds
+            self.cash += proceeds
         elif pos.kind == "cfd":
             gain = pos.sgn * q * (p - pos.avg_local) * fx
             pos.realized += gain
-            cash += gain
+            self.cash += gain
         else:  # future : règle la variation de la quantité sortante jusqu'au prix de l'ordre
             local = pos.sgn * q * pos.multiplier * (p - pos.mark)
             gain = local * fx
             pos.realized += pos.sgn * q * pos.multiplier * (p - pos.avg_local) * fx   # lots sortis, au prix d'entrée moyen
             pos.pnl_local_cum += local
             pos.var_cum += gain
-            cash += gain
+            self.cash += gain
         pos.cost_local *= frac_left
         pos.cost_base *= frac_left
         pos.qty -= q
@@ -269,116 +294,121 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
             pos.cost_local = pos.cost_base = 0.0
             pos.status, pos.closed_on = "closed", day
 
-    def charge_fees(pos: _Pos, amount: float) -> None:
-        nonlocal cash
-        cash -= amount
+    def charge_fees(self, pos: _Pos, amount: float) -> None:
+        self.cash -= amount
         pos.fees += amount
-        totals["fees"] += amount
+        self.totals["fees"] += amount
 
-    def auto_close(pos: _Pos, price: float, day: pd.Timestamp, reason: str) -> None:
+    def auto_close(self, pos: _Pos, price: float, day: pd.Timestamp, reason: str) -> None:
         iso = day.date().isoformat()
-        fx = market.fx_at(pos.currency, day, pos.fx_ref)
+        fx = self.market.fx_at(pos.currency, day, pos.fx_ref)
         fc = pos.spec.get("fee_ctx", {})
         notional = pos.qty * pos.multiplier * price * fx
         ctx = fees_mod.FeeContext(kind=pos.kind, notional_base=notional, quantity=pos.qty,
-                                  currency=pos.currency, base_currency=base, flat_fee=strategy.get("fee_flat"), **fc)
+                                  currency=pos.currency, base_currency=self.base, flat_fee=self.flat_fee, **fc)
         amount = fees_mod.estimate_fees(ctx, fees_mod.make_seed(pos.position_id, reason)).total
-        apply_reduce(pos, {"price": price}, fx, iso, whole=True)
-        charge_fees(pos, amount)
+        self.apply_reduce(pos, {"price": price}, fx, iso, whole=True)
+        self.charge_fees(pos, amount)
         pos.status, pos.closed_on = reason, iso
 
-    for i, day in enumerate(days):
-        iso = day.date().isoformat()
-        # nuits à financer après cette clôture : jusqu'au prochain jour ouvré (3 le vendredi)
-        cal_days = (days[i + 1] - day).days if i + 1 < len(days) else 1
+    # ------------------------------------------------------------------ étapes d'une journée
 
-        # a. dividendes (quantité détenue en début de journée)
-        for pos in live.values():
+    def pay_dividends(self, day: pd.Timestamp) -> None:
+        """a. Dividendes, sur la quantité détenue en début de journée."""
+        for pos in self.live.values():
             if pos.status == "open" and pos.kind in EQUITY_KINDS and pos.qty > EPS:
-                div = market.dividend_on(pos.symbol, day)
+                div = self.market.dividend_on(pos.symbol, day)
                 if div:
-                    amount = pos.qty * div * market.fx_at(pos.currency, day, pos.fx_ref)
-                    cash += amount
+                    amount = pos.qty * div * self.market.fx_at(pos.currency, day, pos.fx_ref)
+                    self.cash += amount
                     pos.dividends += amount
-                    totals["dividends"] += amount
+                    self.totals["dividends"] += amount
 
-        # b. stop / objectif
-        for pos in live.values():
+    def trigger_exits(self, day: pd.Timestamp) -> None:
+        """b. Stop ou objectif touché dans la séance (futures et CFD)."""
+        iso = day.date().isoformat()
+        for pos in self.live.values():
             if pos.status != "open" or pos.kind not in DERIV_KINDS or pos.last_order_day >= iso:
                 continue
-            bar = market.range_on(pos.symbol, day)
+            bar = self.market.range_on(pos.symbol, day)
             if bar is None:
                 continue
             hit = _trigger(pos, *bar)
             if hit:
-                auto_close(pos, hit[1], day, hit[0])
+                self.auto_close(pos, hit[1], day, hit[0])
 
-        # c. ordres du jour
+    def run_orders(self, day: pd.Timestamp, orders: list[dict]) -> bool:
+        """c. Ordres du jour. Vrai si l'un d'eux augmente le risque."""
+        iso = day.date().isoformat()
         risk_up = False
-        for o in by_day.get(day, []):
+        for o in orders:
             pid, act = o["position_id"], o["action"]
-            pos = positions.get(pid)
+            pos = self.positions.get(pid)
             fx = float(o["fx_rate"])
             if act == "open":
                 if pos is not None:
-                    violate(iso, f"{o['symbol']} : position {pid} déjà ouverte", "position")
+                    self.violate(iso, f"{o['symbol']} : position {pid} déjà ouverte", "position")
                     continue
-                pos = positions[pid] = live[pid] = _Pos(pid, o["symbol"], o["instrument_kind"], o["side"], o["currency"],
+                pos = self.positions[pid] = self.live[pid] = _Pos(pid, o["symbol"], o["instrument_kind"], o["side"], o["currency"],
                                             dict(o.get("spec") or {}), iso)
             elif pos is None:
-                violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte", "position")
+                self.violate(iso, f"{o['symbol']} : ordre {act} sans position ouverte", "position")
                 continue
             elif pos.status != "open":
-                violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}", "position")
+                self.violate(iso, f"{pos.symbol} : position déjà clôturée ({pos.status}) le {pos.closed_on}", "position")
                 continue
             if act in ("open", "increase"):
-                apply_open_or_increase(pos, o, fx)
+                self.apply_open_or_increase(pos, o, fx)
                 risk_up = True
             elif act in ("reduce", "close"):
-                apply_reduce(pos, o, fx, iso, whole=(act == "close"))
+                self.apply_reduce(pos, o, fx, iso, whole=(act == "close"))
             elif act == "modify":
                 pos.spec.update({k: v for k, v in (o.get("spec") or {}).items() if k in ("stop", "target", "leverage")})
             else:
-                violate(iso, f"action inconnue : {act!r}", "position")
+                self.violate(iso, f"action inconnue : {act!r}", "position")
                 continue
-            charge_fees(pos, float(o.get("fees") or 0.0))
+            self.charge_fees(pos, float(o.get("fees") or 0.0))
             pos.last_order_day = iso
+        return risk_up
 
-        # d. règlement de fin de journée
-        for pos in live.values():
+    def settle(self, day: pd.Timestamp, cal_days: int) -> None:
+        """d. Règlement de fin de journée : variation et échéance des futures, financement des CFD."""
+        for pos in self.live.values():
             if pos.status != "open" or pos.qty <= EPS:
                 continue
-            close = market.close_at(pos.symbol, day)
+            close = self.market.close_at(pos.symbol, day)
             if close is None:
                 continue
-            fx = market.fx_at(pos.currency, day, pos.fx_ref)
+            fx = self.market.fx_at(pos.currency, day, pos.fx_ref)
             pos.last_price, pos.last_fx = close, fx
             if pos.kind == "future":
                 local = pos.sgn * pos.qty * pos.multiplier * (close - pos.mark)
-                cash += local * fx
+                self.cash += local * fx
                 pos.var_cum += local * fx
                 pos.pnl_local_cum += local
                 pos.mark = close
-                last = market.last_bar_day(pos.symbol)
+                last = self.market.last_bar_day(pos.symbol)
                 expiry = pd.Timestamp(pos.spec["expiry"]) if pos.spec.get("expiry") else None
-                if (expiry is not None and last is not None and expiry <= end_ts
-                        and last < end_ts - pd.Timedelta(days=7)):
+                if (expiry is not None and last is not None and expiry <= self.end_ts
+                        and last < self.end_ts - pd.Timedelta(days=7)):
                     expiry = min(expiry, last)
                 if expiry is not None and day >= expiry:
-                    auto_close(pos, close, day, "expired")
+                    self.auto_close(pos, close, day, "expired")
             elif pos.kind == "cfd":
                 notional = pos.qty * close * fx
-                rate = market.ref_rate(pos.currency, day)
+                rate = self.market.ref_rate(pos.currency, day)
                 fin = (-notional * (rate + FINANCING_SPREAD) if pos.side == "long"
                        else notional * (rate - FINANCING_SPREAD)) * cal_days / 365.0
-                cash += fin
+                self.cash += fin
                 pos.financing_cost -= fin
-                totals["financing"] -= fin
+                self.totals["financing"] -= fin
 
-        # e. photographie
+    def photograph(self, day: pd.Timestamp, risk_up: bool) -> None:
+        """e. Valeur, marge et exposition après la clôture."""
+        iso = day.date().isoformat()
         equity_value = cfd_unreal = margin = gross = net = 0.0
-        live = {pid: pos for pid, pos in live.items() if pos.status == "open"}
-        for pos in live.values():
+        self.live = {pid: pos for pid, pos in self.live.items() if pos.status == "open"}
+        for pos in self.live.values():
             if pos.status != "open" or pos.qty <= EPS or pos.last_price is None:
                 continue
             c, fx = pos.last_price, pos.last_fx
@@ -402,19 +432,16 @@ def simulate(strategy: dict, orders: list[dict], market: MarketData, end=None) -
                 gross += notional
                 net += pos.sgn * notional
                 pos.engaged_peak = max(pos.engaged_peak, m)
-        nav = cash + equity_value + cfd_unreal
-        buying_power = cash + cfd_unreal - margin
+        nav = self.cash + equity_value + cfd_unreal
+        buying_power = self.cash + cfd_unreal - margin
         if risk_up and buying_power < -1e-6:        # alléger ou fermer ne doit jamais être bloqué
-            violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {base})", "funds")
+            self.violate(iso, f"liquidités ou marge insuffisantes le {iso} (disponible {buying_power:,.2f} {self.base})", "funds")
         if margin > EPS and nav < 0.5 * margin:
-            alert_days.append(iso)
-        rows.append({"date": day, "cash": cash, "equity_value": equity_value, "cfd_unrealized": cfd_unreal,
-                     "nav": nav, "margin_used": margin, "buying_power": buying_power,
-                     "gross_exposure": gross, "net_exposure": net, "fees_cum": totals["fees"],
-                     "dividends_cum": totals["dividends"], "financing_cum": totals["financing"]})
-
-    daily = pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame(columns=DAILY_COLUMNS)
-    return SimResult(daily, [_view(p, market, end_ts) for p in positions.values()], violations, alert_days)
+            self.alert_days.append(iso)
+        self.rows.append({"date": day, "cash": self.cash, "equity_value": equity_value, "cfd_unrealized": cfd_unreal,
+                          "nav": nav, "margin_used": margin, "buying_power": buying_power,
+                          "gross_exposure": gross, "net_exposure": net, "fees_cum": self.totals["fees"],
+                          "dividends_cum": self.totals["dividends"], "financing_cum": self.totals["financing"]})
 
 
 def _session_days(start: pd.Timestamp, end_ts: pd.Timestamp, market: MarketData,
