@@ -149,7 +149,7 @@ def generate_report_html(run_id: str, db_path: str | None = None, fdr_alpha: flo
     # Phase 6.1 (P6.1) -- validation scheme active for THIS run, never
     # implicit: displayed at the top of the report, and changes how the
     # whole "Validité statistique" section below reads (holdout/DM
-    # structurally not computed in CPCV, see `pipeline/engine.py::_run_cpcv_scan`).
+    # structurally not computed in CPCV, see `pipeline/cpcv_scan.py::run_cpcv_scan`).
     val_cfg = config.get("validation", {})
     scheme = val_cfg.get("scheme", "walkforward")
     is_cpcv = scheme == "cpcv"

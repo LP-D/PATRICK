@@ -514,7 +514,7 @@ def test_run_writes_full_db_trail_and_is_reproducible_on_same_snapshot(tiny_conf
 def test_cpcv_scheme_runs_end_to_end_and_reports_a_path_distribution(tiny_config, monkeypatch, tmp_path):
     """Phase 6.1 (P6.1) -- `validation.scheme: cpcv` bout-en-bout : le pipeline
     complet (features avancées incluses) tourne sans planter sur le chemin
-    d'export final (`_run_cpcv_scan` -> branchement finalize de `run_pipeline`,
+    d'export final (`run_cpcv_scan` -> branchement finalize de `run_pipeline`,
     qui référence `pool_builder`/`ctx`/`last_fold` -- tous `None` en CPCV --
     donc ce test couvre précisément le risque de crash identifié pendant le
     développement). Un seul horizon (le scan CPCV boucle sur tous les horizons
@@ -529,7 +529,7 @@ def test_cpcv_scheme_runs_end_to_end_and_reports_a_path_distribution(tiny_config
     tiny_config.validation.scheme = "cpcv"
     tiny_config.validation.n_groups = 5
     tiny_config.validation.k_test_groups = 2
-    tiny_config.tuning.enabled = False  # affinage Optuna hors périmètre CPCV (cf. _run_cpcv_scan)
+    tiny_config.tuning.enabled = False  # affinage Optuna hors périmètre CPCV (cf. run_cpcv_scan)
     db_path = str(tmp_path / "patrick_test_cpcv.db")
 
     result = engine_module.run_pipeline(
@@ -552,7 +552,7 @@ def test_cpcv_scheme_runs_end_to_end_and_reports_a_path_distribution(tiny_config
     assert result["model_path"] is not None
     import os
     assert os.path.exists(result["model_path"])
-    # non applicables en CPCV (cf. _run_cpcv_scan) : jamais silencieusement
+    # non applicables en CPCV (cf. run_cpcv_scan) : jamais silencieusement
     # remplis avec une valeur walk-forward.
     assert result["holdout"] is None
     assert result["diebold_mariano"] is None

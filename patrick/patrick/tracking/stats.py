@@ -328,7 +328,7 @@ def pbo_for_target_cpcv(conn: sqlite3.Connection, target: str, horizon: int, reg
     potentially fewer than `MIN_BLOCKS` walk-forward blocks (guard C5) on a
     still-short run history. Same mechanism as `pbo_for_target`, just a
     different source: `split='test_path'` (fold_index=path), written by
-    `pipeline/engine.py::_run_cpcv_scan`, never mixed with the per-
+    `pipeline/cpcv_scan.py::run_cpcv_scan`, never mixed with the per-
     combination metrics (`split='test'`, fold_index=combination). Runs are
     grouped by target definition only (a path spans the whole history). `metric` : comme `pbo_for_target` (A10)."""
     return _pbo_on(conn, target, horizon, regime, metric, "test_path", with_logits)

@@ -1,6 +1,6 @@
 """CPCV : les formules d'interaction d'une combinaison ne doivent rien lire de ses groupes de test.
 
-Constat de l'audit du 2026-10-19. `_run_cpcv_scan` découvrait les formules UNE fois, sur le groupe 0 (étiquettes
+Constat de l'audit du 2026-10-19. `run_cpcv_scan` découvrait les formules UNE fois, sur le groupe 0 (étiquettes
 comprises). Or le groupe 0 est un groupe de TEST dans 6 combinaisons sur 21 (7 groupes, k=2) : le choix des
 variables d'interaction de ces combinaisons était informé par les étiquettes qu'on prétendait prédire. Chaque
 combinaison découvre désormais ses formules sur ses seules lignes d'entraînement (purgées et mises sous embargo).
@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from patrick.config.schema import RunConfig
-from patrick.pipeline import engine
+from patrick.pipeline import cpcv_scan, engine
 from patrick.validation import cpcv
 
 TARGET = "tgt"
@@ -66,20 +66,20 @@ def test_each_cpcv_combination_gets_formulas_discovered_without_its_test_groups(
     cfg = _config()
     groups = cpcv.build_groups(len(pool), 4)
     combos = cpcv.all_combinations(4, 2)
-    base = engine._cpcv_interaction_formulas(pool, y, cfg, TARGET, groups, combos, HORIZON, None)
+    base = cpcv_scan._cpcv_interaction_formulas(pool, y, cfg, TARGET, groups, combos, HORIZON, None)
     assert set(base) == set(combos)
     for combo in combos:
         split = cpcv.build_split(groups, combo, HORIZON, None)
         outside_train = ~np.asarray(y.index.isin(pool.index[split.train_mask]))
         assert outside_train.any()
         pool2, y2 = _garble(pool, y, outside_train)
-        again = engine._cpcv_interaction_formulas(pool2, y2, cfg, TARGET, groups, [combo], HORIZON, None)
+        again = cpcv_scan._cpcv_interaction_formulas(pool2, y2, cfg, TARGET, groups, [combo], HORIZON, None)
         assert again[combo] == base[combo], f"combination {combo}: formulas depend on rows outside its training set"
 
 
 def test_a_combination_only_sees_its_own_interaction_columns():
     feature_pool = ["a", "b", "a__prod__b", "a__minus__b", "b__sum__a"]
-    out = engine._combo_feature_pool(feature_pool, all_formulas=["a__prod__b", "a__minus__b", "b__sum__a"],
+    out = cpcv_scan._combo_feature_pool(feature_pool, all_formulas=["a__prod__b", "a__minus__b", "b__sum__a"],
                                      combo_formulas=["a__minus__b"])
     assert out == ["a", "b", "a__minus__b"]
 
