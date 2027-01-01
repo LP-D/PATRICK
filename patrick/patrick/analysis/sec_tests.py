@@ -149,7 +149,6 @@ def _crps_holdout(ctx: Ctx) -> dict:
 
 
 VOL_WINDOW = 20
-MIN_SHIFT_BLOCKS = 30       # placebo décalé : 5,6 à 6,4 % de rejets sous H0 au-dessus, 7 à 9 % en dessous (simulé) -- trop, donc pas affiché
 
 
 def _volatility(ctx: Ctx) -> dict:
@@ -176,16 +175,18 @@ def _volatility(ctx: Ctx) -> dict:
     return {"available": True, "samples": samples} if samples else {"available": False, "reason": "not_enough"}
 
 
-def _shift(ctx: Ctx) -> dict:
-    """QT25 : placebo par décalage temporel. Le modèle est figé : décaler TOUTES ses variables de k jours revient à décaler ses prédictions de k
-    jours, donc rien n'est recalculé ; les variables gardent leur rythme, seul leur lien avec la réalité est coupé."""
-    from patrick.validation.pooled_signal import shift_test
+def _chance(ctx: Ctx) -> dict:
+    """QT25 : le contrôle final dépasse-t-il le hasard ? Chaque prédiction n'est comparée qu'aux précédentes, contre le taux de hausse d'avant
+    (`validation/pooled_signal.causal_test`, ADR 0060). Remplace un placebo par décalage que toute prédiction liée au niveau du cours trompait."""
+    from patrick.validation.pooled_signal import MIN_BLOCKS, causal_test
     h = max(1, ctx.fr.horizon)
     d = ctx.evaluated(("holdout",))
-    d = d[d["p_up"].notna()]
-    if len(d) / h < MIN_SHIFT_BLOCKS:
-        return {"available": False, "reason": "blocks", "blocks": len(d) / h, "need": MIN_SHIFT_BLOCKS}
-    res = shift_test(d["ut"].to_numpy(dtype=float), d["p_up"].to_numpy(dtype=float), h)
+    d = d[d["p_up"].notna()].sort_values("ts")
+    if len(d) / h < MIN_BLOCKS:
+        return {"available": False, "reason": "blocks", "blocks": len(d) / h, "need": MIN_BLOCKS}
+    past = ctx.evaluated(("test",)).sort_values("ts")
+    past = past[past["ts"] < d["ts"].min()]["ut"].iloc[:-h]                     # étiquettes déjà échues au premier jour du contrôle final
+    res = causal_test(d["ut"].to_numpy(dtype=float), d["p_up"].to_numpy(dtype=float), h, float(past.mean()) if len(past) >= 250 else None)
     return {"available": bool(np.isfinite(res["p_value"])), "reason": "not_enough", **res}
 
 
@@ -207,4 +208,4 @@ def _e_value(ctx: Ctx) -> dict:
 
 def extra_tests(ctx: Ctx) -> dict:
     return {"available": True, "horizon": max(1, ctx.fr.horizon), "pair": _pair(ctx), "crps": _crps(ctx), "crps_holdout": _crps_holdout(ctx),
-            "volatility": _volatility(ctx), "shift": _shift(ctx), "e_value": _e_value(ctx)}
+            "volatility": _volatility(ctx), "chance": _chance(ctx), "e_value": _e_value(ctx)}

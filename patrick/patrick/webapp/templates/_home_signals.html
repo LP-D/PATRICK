@@ -15,5 +15,5 @@
   </section>
   {% endfor %}
 </div>
-<p class="hint sig-legend">{{ t('hb_map_hint', shown=map.n_shown, total=map.n_total, proven=map.n_proven) }}</p>
+<p class="hint sig-legend">{{ t('hb_map_hint' if map.n_proven else 'hb_map_hint_none', shown=map.n_shown, total=map.n_total, proven=map.n_proven) }}</p>
 {% endif %}

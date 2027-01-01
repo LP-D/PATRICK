@@ -859,19 +859,17 @@ def research_pairs_cmd(
 
 @audit_app.command(name="signal")
 def audit_signal_cmd(
-    shifts: int = typer.Option(1000, "--shifts", help="Décalages circulaires de l'étiquette par paire (précision de la p-value)"),
     alpha: float = typer.Option(0.10, "--alpha", help="Niveau Benjamini-Hochberg sur l'ensemble des paires"),
-    seed: int = typer.Option(7, "--seed", help="Graine des décalages (résultat reproductible)"),
 ) -> None:
-    """Signal de chaque paire cible-horizon en regroupant ses runs (prédictions du holdout) : AUC du score moyen, test de permutation par
-    décalage circulaire (respecte le chevauchement des horizons) et correction Benjamini-Hochberg sur toutes les paires. Écrit la table
+    """Signal de chaque paire cible-horizon en regroupant ses runs (prédictions du holdout) : AUC et test qui ne comparent chaque score qu'aux
+    scores passés (sans biais de fenêtre courte, chevauchement des horizons compris, ADR 0060) et correction Benjamini-Hochberg sur toutes les paires. Écrit la table
     `pooled_signal` lue par la Synthèse et les cartes de lots ; ne modifie ni run ni prédiction."""
     from patrick.tracking import db as trackdb
     from patrick.tracking import pooled_signal
 
     conn = trackdb.connect()
     try:
-        rows = pooled_signal.compute_all(conn, n_shift=shifts, seed=seed, alpha=alpha)
+        rows = pooled_signal.compute_all(conn, alpha=alpha)
         pooled_signal.save(conn, rows)
     finally:
         conn.close()

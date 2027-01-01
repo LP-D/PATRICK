@@ -231,7 +231,9 @@ def _show(title: str, table: pd.DataFrame) -> None:
 
 def analyse(work: Path) -> None:
     from patrick.validation.forecast_tests import delong_test
-    from patrick.validation.pooled_signal import shift_test
+    from patrick.validation.pooled_signal import (
+        causal_test,  # le rapport du 27/12 jugeait l'ancien test par décalage (ADR 0060)
+    )
 
     pairs = (((("LightGBM", 5), ("XGBoost", 5))), (("XGBoost", 9), ("XGBoost", 5)), (("LogisticRegression", 9), ("XGBoost", 5)),
              (("LogisticRegression", 9), ("LightGBM", 9)))
@@ -257,7 +259,7 @@ def analyse(work: Path) -> None:
                 o = delong_test(y, pa, pb, h=h)
                 duels.append({"duel": f"{a[0]}-{a[1]} / {b[0]}-{b[1]}", "h": h, "ecart": auc(y, pa) - auc(y, pb), "z": o["z"], "p": o["p_value"]})
             for a in (("XGBoost", 5), ("LogisticRegression", 9)):
-                shifts.append({"modele": a[0], "h": h, "faux": shift_test(y, wide[a].to_numpy(), h, n_shift=300)["p_value"] < 0.05})
+                shifts.append({"modele": a[0], "h": h, "faux": causal_test(y, wide[a].to_numpy(), h)["p_value"] < 0.05})
     r, q = pd.DataFrame(rows), pd.DataFrame(duels)
     for part in ("cv", "holdout"):
         sub = r[r.part == part]
