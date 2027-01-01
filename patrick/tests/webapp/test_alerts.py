@@ -182,3 +182,33 @@ def test_trailing_all_nan_row_is_dropped_before_the_forward_fill(monkeypatch):
 
     # last real row = 110, five rows earlier = 100 -> +10 %
     assert alerts.get_cached()["gainers"][0]["pct"] == 10.0
+
+
+def _prices(last_return: float, swing: float, n: int = 40) -> list[float]:
+    prices = [100.0]
+    for i in range(n):
+        prices.append(prices[-1] * (1 + (swing if i % 2 else -swing)))
+    return [*prices, prices[-1] * (1 + last_return)]
+
+
+def test_big_moves_are_ranked_against_each_assets_own_volatility(monkeypatch):
+    """2 % sur une devise calme passe devant 5 % sur une action agitée, et 1 % sur cette action n'est rien."""
+    index = pd.bdate_range("2026-09-01", periods=42)
+    frame = pd.DataFrame({"calme": _prices(-0.02, 0.003), "agite": _prices(0.05, 0.02), "banal": _prices(0.01, 0.02),
+                          "suspendu": _prices(0.5, 0.01)}, index=index)
+    frame.loc[index[-6]:, "suspendu"] = float("nan")                  # plus coté depuis une semaine
+    frame["neuf"] = [float("nan")] * 32 + _prices(0.5, 0.01, 8)       # trop peu de séances pour une volatilité
+    moves = alerts._big_moves(frame, {"calme": "EURUSD=X"})
+    assert [m["symbol"] for m in moves] == ["EURUSD=X", "agite"]
+    assert moves[0]["pct"] == pytest.approx(-0.02) and moves[0]["sigmas"] == pytest.approx(6.6, abs=0.2)
+
+
+def test_the_longer_download_leaves_the_five_day_ranking_unchanged(monkeypatch):
+    """Un titre qui ne cote plus depuis deux mois n'entre pas au classement à 0 % à cause des 90 jours téléchargés."""
+    index = pd.bdate_range("2026-09-01", periods=60)
+    frame = pd.DataFrame({"TSLA": [100.0] * 59 + [110.0], "AMZN": [50.0] * 5 + [float("nan")] * 55}, index=index)
+    monkeypatch.setattr(alerts, "_active_tickers", lambda: ["TSLA", "AMZN"])
+    monkeypatch.setattr(alerts, "download_batch", lambda t, s: frame)
+    alerts._compute_once()
+    out = alerts.get_cached()
+    assert [g["symbol"] for g in out["gainers"]] == ["TSLA"] and out["n_ranked"] == 1

@@ -17,6 +17,8 @@ import math
 import threading
 import time
 
+import pandas as pd
+
 from patrick.config import defaults as D
 from patrick.core.clock import local_now, utc_today
 from patrick.data.sources.yfinance_source import clean_symbol, download_batch
@@ -25,10 +27,18 @@ from patrick.webapp import forms
 
 REFRESH_SECONDS = 30 * 60
 LOOKBACK_DAYS = 5
+RANKING_DAYS = LOOKBACK_DAYS * 3 + 5          # jours calendaires lus par le bandeau et la carte des marchés
+# « Gros mouvements » de la Synthèse : la dernière séance rapportée à la volatilité habituelle du titre (1 % sur l'euro-dollar est un choc,
+# pas sur une action de semi-conducteurs).
+VOL_DAYS = 90                                   # jours calendaires téléchargés : environ 60 séances
+VOL_MIN_SESSIONS = 20
+BIG_MOVE_SIGMAS = 2.0
+BIG_MOVES_SHOWN = 6
+BIG_MOVE_MAX_AGE_DAYS = 4                       # un titre suspendu ne garde pas son dernier mouvement à l'affiche
 TOP_N = 8
 
 _lock = threading.Lock()
-_cache: dict = {"gainers": [], "losers": [], "updated_at": None, "error": None,
+_cache: dict = {"gainers": [], "losers": [], "big_moves": [], "updated_at": None, "error": None,
                 "n_ranked": 0, "n_requested": 0}
 _started = False
 
@@ -106,10 +116,28 @@ def _active_tickers() -> list[str]:
     return [t for t in _mover_pool() if t not in excluded]
 
 
+def _big_moves(raw: pd.DataFrame, symbol_of: dict[str, str]) -> list[dict]:
+    """Dernière séance de chaque titre, en écarts-types de ses rendements quotidiens PRÉCÉDENTS (la séance jugée n'entre pas dans sa propre
+    volatilité) : ceux d'au moins `BIG_MOVE_SIGMAS`, du plus inhabituel au moins inhabituel."""
+    out = []
+    for clean in raw.columns:
+        s = raw[clean].dropna()
+        s = s[s > 0]
+        returns = s.pct_change().dropna()
+        if len(returns) <= VOL_MIN_SESSIONS or (raw.index[-1] - s.index[-1]).days > BIG_MOVE_MAX_AGE_DAYS:
+            continue
+        last, vol = float(returns.iloc[-1]), float(returns.iloc[:-1].std())
+        if not vol > 0 or abs(last) / vol < BIG_MOVE_SIGMAS:
+            continue
+        sym = symbol_of.get(clean, clean)
+        out.append({"symbol": sym, "label": _label_for(sym), "pct": last, "sigmas": abs(last) / vol, "asof": str(s.index[-1])[:10]})
+    return sorted(out, key=lambda m: -m["sigmas"])[:BIG_MOVES_SHOWN]
+
+
 def _compute_once() -> None:
     tickers = _active_tickers()
     reverse = {clean_symbol(t): t for t in tickers}
-    start = (utc_today() - dt.timedelta(days=LOOKBACK_DAYS * 3 + 5)).isoformat()
+    start = (utc_today() - dt.timedelta(days=VOL_DAYS)).isoformat()
 
     try:
         df = download_batch(tickers, start)
@@ -127,7 +155,14 @@ def _compute_once() -> None:
     # yet closed): it is dropped BEFORE the forward-fill (which would
     # otherwise copy the previous row into it and shorten the lookback), then
     # one-off gaps (local holidays differing by exchange) are filled.
-    raw = df.dropna(axis=0, how="all")                 # VI14 : variation de chaque place sur SES séances (pas de 0 % recopié)
+    full = df.dropna(axis=0, how="all")
+    if full.empty:
+        with _lock:
+            _cache["error"] = "Pas assez de données téléchargées."
+        return
+    raw = full[full.index >= full.index[-1] - dt.timedelta(days=RANKING_DAYS)]
+    big_moves = _big_moves(full, reverse)
+    # VI14 : variation de chaque place sur SES séances (pas de 0 % recopié)
     df = raw.ffill().dropna(axis=1, how="all")
     if len(df) < 2:
         with _lock:
@@ -163,6 +198,7 @@ def _compute_once() -> None:
                       "d5": None if math.isnan(float(d5)) else round(float(d5), 2)}
     with _lock:
         _cache["world"] = world                             # VI14 (26/11) : carte des marchés de la page Indices
+        _cache["big_moves"] = big_moves
         _cache["gainers"] = _rows(ranked.head(TOP_N))
         _cache["losers"] = _rows(ranked.tail(TOP_N)[::-1])
         _cache["updated_at"] = local_now().strftime("%Y-%m-%d %H:%M")

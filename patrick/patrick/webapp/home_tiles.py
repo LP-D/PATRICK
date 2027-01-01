@@ -2,6 +2,7 @@
 
 - `fund_day` : la dernière séance de chaque catégorie de fonds, lue dans la vue en cache des fonds (`cached_views.FUND_OVERVIEW`) ; une
   catégorie à la fois, jamais un total qui mélangerait un capital virtuel et un fonds réel (`fund/service.py::overview`) ;
+- `last_runs` : le dernier lancement fini de chaque PC ;
 - `journal` : les dernières 24 heures (lancements terminés, nouveaux champions, erreurs) et l'état de la passe de prédictions ;
 - `advice` : le résumé du lot « runs conseillés » (`launch_batches.recommended`), calculé en tâche de fond (`cached_views.LAUNCH_ADVICE`).
 
@@ -10,6 +11,7 @@ Rien n'est calculé à l'ouverture de la page : chaque tuile est un fragment cha
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +20,8 @@ from patrick.core.clock import parse_utc, utc_now
 JOURNAL_HOURS = 24
 JOURNAL_EVENTS = 6
 ADVICE_SHOWN = 5
+# Job coupé par l'échange entre PC (`sync/core.py`, `sync/merge.py`) : il n'était pas fini, ce n'est pas un résultat.
+IMPORTED_UNFINISHED = re.compile(r"Interrompu : (importé|exporté) par patrick sync")
 NEW_CHAMPION = ("challenger_wins", "promoted_first")
 
 
@@ -40,7 +44,7 @@ def _last_two(series: list[dict]) -> tuple[dict, dict] | None:
 
 def fund_day(overview: dict | None) -> list[dict]:
     """Une ligne par catégorie de fonds non vide : `category`, `date` (la dernière séance de la catégorie, ISO ; `day` : JJ/MM), `delta` (variation de la valeur, en
-    devise de base), `pct` (rapportée à la valeur de la veille), `n` (stratégies qui ont coté ce jour-là), `best` / `worst` (`name`, `pct`).
+    devise de base), `pct` (rapportée à la valeur de la veille), `n` (stratégies qui ont coté ce jour-là), `pnl` / `pnl_pct` (P&L net de la catégorie depuis le départ), `best` / `worst` (`name`, `pct`).
     Une stratégie dont la dernière valeur date d'avant la séance de la catégorie n'y entre pas (elle n'a pas bougé ce jour-là)."""
     out = []
     for cat in (overview or {}).get("categories") or []:
@@ -63,9 +67,36 @@ def fund_day(overview: dict | None) -> list[dict]:
         ranked = sorted((m for m in today if m["pct"] is not None), key=lambda m: m["pct"])
         delta = sum(m["delta"] for m in today)
         out.append({"category": cat.get("category"), "date": day, "day": f"{day[8:10]}/{day[5:7]}", "delta": delta, "pct": delta / base if base else None, "n": len(today),
+                    "pnl": (cat.get("fund") or {}).get("pnl"), "pnl_pct": (cat.get("fund") or {}).get("pnl_pct"),
                     "best": {"name": ranked[-1]["name"], "pct": ranked[-1]["pct"]} if len(ranked) > 1 else None,
                     "worst": {"name": ranked[0]["name"], "pct": ranked[0]["pct"]} if len(ranked) > 1 else None})
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------- runs par PC
+
+def last_runs(conn: sqlite3.Connection, pc_of: dict[str, str], own: str) -> list[dict]:
+    """Le dernier lancement fini de chaque PC, celui d'ici en tête : `pc` (None : reçu, mais le PC d'origine n'est pas connu), `own`, `target`,
+    `horizons`, `family`, `status`, `at`, `href`. Un job reçu d'un autre PC n'a pas de `worker_pid` (`sync/merge.py`) ; `pc_of` (job -> PC)
+    vient des lots de l'échange. L'état « en cours » d'un autre PC n'est pas partagé : seuls ses lancements terminés arrivent ici."""
+    from patrick.tracking import data_health
+
+    found: dict[str | None, dict] = {}
+    known = {pc for pc in pc_of.values() if pc != own}
+    for job_id, status, cfg_json, finished_at, error, here in conn.execute(
+            "SELECT job_id, status, config_json, finished_at, error, worker_pid IS NOT NULL FROM job "
+            "WHERE status IN ('done', 'error') AND finished_at IS NOT NULL AND phase != 'deleted' ORDER BY finished_at DESC"):
+        pc = own if here else pc_of.get(job_id)
+        if pc in found or (pc is None and known):
+            continue
+        if status == "error" and (data_health.classify_error(error)[0] == "stopped" or IMPORTED_UNFINISHED.match(error or "")):
+            continue
+        target, horizons, family = _label(cfg_json)
+        found[pc] = {"pc": pc, "own": pc == own, "target": target, "horizons": horizons, "family": family, "status": status,
+                     "at": _local(finished_at), "href": f"/runs/{job_id}"}
+        if own in found and (known or {None}) <= found.keys():
+            break
+    return sorted(found.values(), key=lambda r: not r["own"])
 
 
 # ---------------------------------------------------------------------------------------------------------------------- journal
