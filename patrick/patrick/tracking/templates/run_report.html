@@ -1,0 +1,155 @@
+{#- Rapport HTML d'un run (`tracking/report.py`) : page autonome, styles compris, sans réseau. Les calculs sont faits en Python, l'échappement par Jinja. -#}
+{% macro metrics_table(metrics) -%}
+{% if metrics %}<table class='metrics'><tbody>{% for k, v in metrics | dictsort(case_sensitive=true) %}<tr><td>{{ k }}</td><td class='num'>{{ '%.4f' | format(v) }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class='hint'>—</p>{% endif %}
+{%- endmacro %}
+{% macro dm_line(entry) -%}
+{% if entry %}p-value = {{ '%.4f' | format(entry.p_value) }}{% if entry.p_value >= 0.05 %} <span class='flag'>non significatif (p ≥ 0.05)</span>{% endif %} (vs {{ entry.baseline }}){% else %}—{% endif %}
+{%- endmacro %}
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>PATRICK — rapport de run {{ run_id }}</title>
+<style>
+  :root { --bg:#0B0D12; --panel:#151822; --panel-2:#1b1f2b; --gold-1:#E8C97A; --text:#E7E9EE; --muted:#8A90A2; }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif;
+          margin: 0; padding: 2.5rem 1.5rem; line-height: 1.5; }
+  h1 { font-family: 'Cormorant Garamond', Georgia, serif; color: var(--gold-1); font-size: 2.2rem; margin: 0 0 .25rem; }
+  h2 { font-family: 'Cormorant Garamond', Georgia, serif; color: var(--gold-1); font-size: 1.4rem; margin: 0 0 .75rem; }
+  .subtitle { color: var(--muted); margin: 0 0 2rem; }
+  .card { background: var(--panel); border: 1px solid #262b3a; border-radius: 10px;
+           padding: 1.25rem 1.5rem; margin: 0 auto 1.25rem; max-width: 920px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #262b3a; font-size: .92rem; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best { background: rgba(232,201,122,0.08); }
+  .hint { color: var(--muted); font-size: .9rem; }
+  .flag { color: #E39A9A; font-size: .85rem; }
+  .on { color: #3FA985; }
+  .off { color: #C1544C; }
+  pre { background: var(--panel-2); border-radius: 8px; padding: .9rem; overflow-x: auto; font-size: .85rem; }
+  code { background: var(--panel-2); padding: .1rem .3rem; border-radius: 4px; }
+  table.metrics { margin: .25rem 0 0; }
+</style></head>
+<body>
+<h1>Rapport de run — {{ config.get('name', run_id) }}</h1>
+<p class="subtitle">run_id={{ run_id }} · cible={{ run.target }} · horizon={{ run.horizon }}j ·
+   statut={{ run.status }} · généré le {{ generated_at }}</p>
+
+<section class='card'><h2>Reproductibilité</h2>
+{% if is_cpcv %}
+<p><strong>Schéma de validation</strong> : <span class='on'>CPCV</span> (N={{ cpcv.n_groups }} groupes, k={{ cpcv.k_test_groups }} groupes de test -&gt; {{ cpcv.n_paths if cpcv.n_paths is not none else '?' }} chemins de backtest). Alternative au walk-forward (cf. glossaire) -- holdout terminal, affinage Optuna et Diebold-Mariano non calculés dans ce mode (limites assumées, cf. METHODOLOGY.md).</p>
+{% else %}
+<p><strong>Schéma de validation</strong> : <span class='on'>walk-forward</span></p>
+{% endif %}
+<table><tbody>
+<tr><td>Snapshot</td><td>{{ run.snapshot_id }}</td></tr>
+<tr><td>Config hash</td><td>{{ run.config_hash }}</td></tr>
+<tr><td>Git SHA</td><td>{{ run.git_sha }}</td></tr>
+<tr><td>Seed</td><td class="num">{{ run.seed }}</td></tr>
+<tr><td>Démarré</td><td>{{ run.started_at or '—' }}</td></tr>
+<tr><td>Terminé</td><td>{{ run.finished_at or '—' }}</td></tr>
+<tr><td>Essais (ce run)</td><td class="num">{{ run.n_trials if run.n_trials is not none else trials | length }}</td></tr>
+</tbody></table>
+<p class="hint">Versions des dépendances :</p>
+<pre>{{ lib_versions_json }}</pre>
+</section>
+
+<section class='card'><h2>Corrections phase 6 (rigueur d'échantillonnage)</h2>
+{% if not dq_enabled %}
+<p><strong>Portes de qualité de données</strong> : <span class='off'>désactivées</span> pour ce run (<code>data_quality.enabled: false</code>).</p>
+{% elif quality_issues %}
+<p><strong>Portes de qualité de données</strong> : <span class='on'>actives</span> — {{ quality_issues | length }} série(s) exclue(s) de l'univers de ce snapshot.</p>
+<table><thead><tr><th>Série</th><th>Motif</th><th>Détail</th></tr></thead><tbody>
+{% for i in quality_issues %}<tr><td>{{ i.series }}</td><td>{{ i.reason }}</td><td>{{ i.detail }}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}
+<p><strong>Portes de qualité de données</strong> : <span class='on'>actives</span> — aucune exclusion sur ce snapshot.</p>
+{% endif %}
+{% if not stability_enabled %}
+<p><strong>Stabilité de la sélection de features</strong> : <span class='off'>désactivée</span> pour ce run (<code>selection.track_stability: false</code>).</p>
+{% elif stability is none %}
+<p><strong>Stabilité de la sélection de features</strong> : <span class='off'>non calculée</span> (aucune config n'a pu être évaluée sur au moins 2 folds pour cet horizon).</p>
+{% else %}
+<p><strong>Stabilité de la sélection de features</strong> (Jaccard moyen entre {{ stability.n_folds }} folds, config gagnante de cet horizon) : <span class='on'>{{ 'non calculable (< 2 folds)' if jaccard is none else '%.3f' | format(jaccard) }}</span></p>
+{% if jaccard is not none and jaccard < jaccard_warning %}
+<p class='flag'>Sous le seuil ({{ jaccard_warning }}) -- sélection instable, indiscernable de l'artefact de corrélation mesuré sur données sans signal réel (cf. rapport de correction P6.3). Le signal identifié n'est pas démontré reproductible.</p>
+{% endif %}
+<p class='hint'>Fréquence de sélection par feature (top 20) :</p>
+<table><thead><tr><th>Feature</th><th class='num'>Sélectionnée (folds)</th></tr></thead><tbody>
+{% for r in stability.selection_freq[:20] %}<tr><td>{{ r.feature }}</td><td class='num'>{{ '%.0f' | format(r.selection_freq * 100) }}%</td></tr>{% else %}<tr><td colspan='2' class='hint'>Aucune donnée.</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+{% if not uniqueness_enabled %}
+<p><strong>Poids d'unicité / bootstrap séquentiel</strong> : <span class='off'>désactivés</span> pour ce run (<code>sampling.uniqueness_weights: false</code>).</p>
+{% elif n_train is not none and n_eff is not none %}
+<p><strong>Taille d'échantillon effective</strong> (config gagnante, moyenne folds) : <span class='on'>n_eff={{ '%.1f' | format(n_eff) }}</span> pour <strong>n={{ '%.0f' | format(n_train) }}</strong> (ratio {{ '%.1f' | format(n_eff_ratio * 100) }}%) — les fenêtres de label se chevauchent (horizon &gt; 1), les observations d'entraînement ne sont pas indépendantes ; l'incertitude statistique de toute métrique ci-dessus est celle d'un échantillon de ~{{ '%.0f' | format(n_eff) }} lignes, pas {{ '%.0f' | format(n_train) }}.</p>
+{% else %}
+<p><strong>Taille d'échantillon effective</strong> : <span class='off'>non disponible</span> pour ce run.</p>
+{% endif %}
+</section>
+
+<section class='card'><h2>Configuration</h2><pre>{{ config_json }}</pre></section>
+
+<section class='card'><h2>Essais (table `trial`)</h2>
+<table>
+<thead><tr><th>#</th><th>Régime</th><th>Algo</th><th>Sampler</th><th class="num">N</th>
+<th>Sélecteur</th><th class="num">F1_dir (test, moy. folds)</th><th></th></tr></thead>
+<tbody>
+{% for t in trials %}
+<tr class="{{ 'best' if t.is_best }}">
+    <td>{{ t.trial_id }}</td><td>{{ t.regime }}</td>
+    <td>{{ t.algo }}</td><td>{{ t.sampler }}</td>
+    <td class="num">{{ t.n_features }}</td><td>{{ t.selector }}</td>
+    {% set dist = path_distributions.get(t.trial_id) %}
+    <td class="num">{% if not is_cpcv %}{{ '%.4f' | format(t.test_metrics.get('F1_dir', nan)) }}{% elif dist and dist.n_paths %}médiane={{ '%.4f' | format(dist.median) }} [{{ '%.4f' | format(dist.q05) }}, {{ '%.4f' | format(dist.q95) }}] (std={{ '%.4f' | format(dist.std) }}, {{ dist.n_paths }} chemins){% else %}—{% endif %}</td>
+    <td>{{ '★ meilleur' if t.is_best }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+
+<section class='card'><h2>Baselines systématiques</h2>
+<table><thead><tr><th>Baseline</th><th>Métriques (test)</th></tr></thead>
+<tbody>
+{% for b in baselines %}<tr><td>{{ b.baseline }}</td>{{ metrics_table(b.metrics) }}</tr>{% else %}<tr><td colspan='2' class='hint'>Aucune baseline enregistrée.</td></tr>{% endfor %}
+</tbody></table>
+</section>
+
+<section class='card'><h2>Validité statistique (Phase 2)</h2>
+{% if job_stats %}
+{% set dm = job_stats.diebold_mariano %}
+{% set pbo = job_stats.pbo %}
+<p><strong>Essais cumulés (tout historique, table `trial`)</strong> : {{ job_stats.cumulative_trials }}</p>
+<p><strong>Diebold-Mariano</strong> : {% if is_cpcv %}non calculé -- <span class='hint'>sans objet en mode CPCV (repose sur la topologie "train=préfixe" du walk-forward, cf. METHODOLOGY.md)</span>{% elif dm %}<span class='hint'>classe d'actif : {{ dm.asset_class or '—' }}</span><br>spécifique à la classe : {{ dm_line(dm.class_specific) }}<br>commune (persistance) : {{ dm_line(dm.common) }}{% else %}—{% endif %}</p>
+<p><strong>PBO</strong> ({{ pbo.n_blocks if pbo else '—' }} {{ 'blocs walk-forward' if not is_cpcv else 'chemins CPCV' if pbo else '—' }}) :
+   {{ '%.3f' | format(pbo.pbo) if pbo else '—' }}
+   {# Un point de PBO isolé n'est pas interprétable : son intervalle bootstrap l'accompagne, ou le refus quand les blocs manquent. #}
+   {% set rel = pbo.reliability if pbo else none %}
+   {% if rel and not rel.ok %}<br><span class='flag'>{{ rel.message }}</span>{% elif rel %}<br><span class='hint'>IC 90% (bootstrap, {{ rel.n_combinations }} combinaisons) : [{{ '%.3f' | format(rel.ci_low) }}, {{ '%.3f' | format(rel.ci_high) }}] (écart-type bootstrap {{ '%.3f' | format(rel.bootstrap_std) }}) -- <strong>un PBO issu d'un run unique n'est pas interprétable isolément</strong>, cf. rapport d'audit.</span>{% endif %}</p>
+<p><strong>Holdout terminal</strong> (job) : {% if is_cpcv %}non calculé -- <span class='hint'>pas de holdout terminal en mode CPCV (toutes les combinaisons participent au scan, cf. METHODOLOGY.md)</span>{% else %}{{ metrics_table(job_stats.holdout or {}) }}{% endif %}</p>
+{% else %}
+<p class='hint'>Non disponible : run lancé hors interface web (pas de job associé) — holdout/DM/PBO calculés au niveau du job, pas persistés séparément par run pour un <code>patrick run</code>/<code>patrick resume</code> en CLI.</p>
+{% if best_holdout %}<p><strong>Holdout (essai gagnant, table fold_metric)</strong></p>{{ metrics_table(best_holdout) }}{% endif %}
+{% endif %}
+<p><strong>Diagnostic — corrélation de rang test vs holdout (F1_dir), grille SCAN complète</strong> : {% if holdout_diag.n_trials >= 3 %}ρ = {{ '%.4f' | format(holdout_diag.rho) }} (p = {{ '%.4f' | format(holdout_diag.p_value) }}, n = {{ holdout_diag.n_trials }} trials){% else %}non calculable (n = {{ holdout_diag.n_trials }} trials avec test+holdout, minimum 3){% endif %} <span class='hint'>Lecture seule : ne choisit jamais une config, n'informe que ce rapport (cf. rapport d'audit, C4).</span></p>
+</section>
+
+<section class='card'><h2>Correction FDR entre cibles (Phase 6.4)</h2>
+{% if fdr.n_tested == 0 %}
+<p class='hint'>Aucun résultat Diebold-Mariano disponible dans l'historique (aucun run walk-forward n'a encore produit de config gagnante) — correction FDR non calculable.</p>
+{% else %}
+<p><strong>Cibles testées (avec résultat DM)</strong> : {{ fdr.n_tested }} · <strong>significatives (p brut ≤ {{ fdr.alpha }})</strong> : {{ fdr.n_raw_significant }} · <strong>significatives après correction BH</strong> : <span class='on'>{{ fdr.n_bh_significant }}</span></p>
+{% if target_fdr %}
+<p><strong>Cette cible</strong> ({{ run.target }}) : meilleure p-value DM historique = {{ '%.4f' | format(target_fdr.p_value) }}, p-value ajustée (BH) = {{ '%.4f' | format(target_fdr.adjusted_p_value) }} (rang {{ target_fdr.rank }}/{{ fdr.n_tested }}) — <span class='{{ 'on' if target_fdr.significant else 'off' }}'>{{ 'significatif' if target_fdr.significant else 'non significatif' }}</span> au seuil FDR {{ fdr.alpha }}.</p>
+{% else %}
+<p class='hint'>Cette cible n'a pas encore de résultat Diebold-Mariano (pas de run walk-forward avec config gagnante à ce jour).</p>
+{% endif %}
+<p class='hint'>Chercher un signal en essayant plusieurs cibles soulève le même problème de tests multiples qu'essayer plusieurs configs sur une seule cible (section 4, METHODOLOGY.md) — la p-value ajustée, pas la p-value brute, est celle qui compte pour juger une cible significative.</p>
+{% endif %}
+</section>
+
+<section class='card'><h2>Importances SHAP</h2><p class='hint'>Non incluses : les features sélectionnées ne sont actuellement pas persistées par nom en base (seul le nombre `N` l'est) — limite connue, hors scope Phase 3.</p></section>
+
+</body></html>
