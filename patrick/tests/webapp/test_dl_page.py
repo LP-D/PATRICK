@@ -63,7 +63,7 @@ def test_the_page_offers_networks_only_and_every_training_field(client):
 
 def test_the_simple_view_keeps_the_networks_visible_and_folds_the_detail(client):
     html = client.get("/dl").text
-    assert 'id="run-form" data-mode="simple"' in html and 'id="settings-mode-toggle"' in html
+    assert 'id="run-form" data-mode="quick"' in html and 'id="settings-level"' in html
     # le choix des réseaux est hors d'un bloc <details class="adv"> (visible en vue simplifiée) ...
     networks = html.index('class="dl-networks"')
     assert 'class="adv"' not in html[networks:html.index("</fieldset>", networks)]

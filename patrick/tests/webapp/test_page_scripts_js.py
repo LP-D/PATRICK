@@ -61,3 +61,11 @@ def test_every_script_and_template_is_used():
     unused = [p.name for p in (*package.glob("templates/*.html"), *package.glob("static/*.js"))
               if p.name not in families and not any(p.name in text for q, text in sources.items() if q != p)]
     assert not unused
+
+
+def test_since_last_visit_dates():
+    _run("since_visit.test.js")
+
+
+def test_launch_levels_send_the_same_settings():
+    _run("launch_levels.test.js")

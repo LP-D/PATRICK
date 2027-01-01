@@ -16,6 +16,7 @@ Aucune logique de nav ailleurs : le template itere `nav_sections(path)`
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 
@@ -238,6 +239,14 @@ def tab_pages() -> list[dict]:
 def page_urls() -> list[str]:
     """Toutes les pages sans paramètre : entrées, pages d'usage et onglets (contrôles de qualité page par page)."""
     return sorted({e.url for e in (*NAV_ENTRIES, *UTILITY_ENTRIES)} | {tab.url for group in PAGE_TABS for tab in group})
+
+
+def labelled_pages(t: Callable[[str], str], path: str = "") -> list[dict[str, str]]:
+    """Toutes les pages sans paramètre, dans l'ordre de la navigation : `url`, `label`, `group` (titre de la section, ou PATRICK)."""
+    def page(entry: dict, group: str) -> dict[str, str]:
+        return {"url": entry["url"], "label": t(entry["label_key"]) if entry["label_key"] else entry["label"], "group": group}
+    return [page(e, t(section["label_key"])) for section in nav_sections(path) for e in section["entries"]] + \
+           [page(e, "PATRICK") for e in (*tab_pages(), *utility_links(path))]
 
 
 def utility_links(path: str) -> list[dict]:

@@ -72,6 +72,12 @@ assert.equal(K.h("p", { style: "color:red" }).attrs.style, "color:red");
 
     // ---- vitesse ressentie : ni symbole ni numéro, 40 ouvertures par page, 4 versions
     const V = require(path.join(STATIC, "vitals.js"));
+    // IV9 : compteur des pages ouvertes, gardé d'une version à l'autre ; une page à paramètre (adresse vide) n'y entre pas.
+    let pages = V.opened(null, "/ml", 1000);
+    pages = V.opened(V.opened(pages, "/ml", 2000), "", 3000);
+    assert.deepEqual(pages, { since: 1000, pages: { "/ml": 2 } });
+    assert.deepEqual(V.neverOpened(pages, ["/", "/ml", "/dl"]), ["/", "/dl"]);
+    assert.deepEqual(V.neverOpened(null, ["/"]), ["/"]);
     assert.deepEqual(["/", "/ml", "/targets/AAPL", "/runs/42/analyse"].map(V.pageName), ["/", "/ml", "/targets/…", "/runs/…"]);
     let store = null;
     for (let i = 1; i <= 50; i++) store = V.add(store, "v1", "/ml", { lcp: i * 10, react: i === 50 ? 80 : undefined });

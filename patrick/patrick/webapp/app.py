@@ -118,6 +118,7 @@ from patrick.webapp import (
     run_stream,
     security,
     shap_chart,
+    since_visit,
     sparks,
     stats_help,
     todo_actions,
@@ -346,6 +347,7 @@ templates.env.template_class = _TimedTemplate
 # feature/nav-categories-registry: sidebar built from the registry only
 # (base_v2.html iterates `nav_sections(request.url.path)`).
 templates.env.globals["nav_sections"] = nav_registry.nav_sections
+templates.env.globals["page_urls"] = nav_registry.page_urls
 templates.env.globals["utility_links"] = nav_registry.utility_links
 templates.env.globals["page_tabs"] = nav_registry.page_tabs
 # Bandeau défilant des plus fortes variations (base_v2.html, sur toutes les pages) : lu dans le cache en mémoire de `alerts`,
@@ -731,6 +733,7 @@ def _render_launch(request: Request, view: dict, errors: list[str], status_code:
         {"family": family,
             "torch_ok": torch_ok,
             "view": view,
+            "usual": {"flat_thr": D.DEFAULT_FLAT_THR, "regimes": ",".join(D.DEFAULT_REGIMES)},      # IV7 : un réglage masqué mais changé reste affiché
             "errors": _translated_errors(request, errors),
             "active_run": active,
             "queued_runs": run_manager.queued_runs(),
@@ -1073,6 +1076,20 @@ def home_journal_fragment(request: Request):
         conn.close()
     return templates.TemplateResponse(request, "_home_journal.html", {
         "log": log, "live_pass": home_tiles.predictions_pass(live_refresh.read_pass_state()), **_i18n_context(request)})
+
+
+@app.get("/fragments/home-since")
+def home_since_fragment(request: Request, depuis: str = ""):
+    """Encadré « Depuis ma dernière visite » (IV6) : la date vient du navigateur (`static/since_visit.js`)."""
+    since = since_visit.parse_since(depuis)
+    if since is None:
+        raise HTTPException(status_code=400, detail="Date de visite illisible")
+    conn = trackdb.connect()
+    try:
+        log = since_visit.overview(conn, since, home_board.proven_pairs(pooled_signal.load(conn)))
+    finally:
+        conn.close()
+    return templates.TemplateResponse(request, "_home_since.html", {"log": log, "since": since, **_i18n_context(request)})
 
 
 @app.get("/fragments/home-advice")

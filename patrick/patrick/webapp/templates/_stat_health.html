@@ -1,4 +1,5 @@
 {% from "_components.html" import metric %}
+{% from "_evidence_verdict.html" import verdict, evidence_band %}
 {# Fragment de /sante-statistique (D18) : une section par famille (directionnelle, alpha), jamais mélangées (F05). `sh` = stat_health.overview #}
 <div class="metric-grid">
 {{ metric(t('sh_kpi_trials'), (sh.cumulative_trials | num(0)), t('sh_kpi_trials_rel', runs=sh.n_runs, targets=sh.n_targets), "neutral") }}
@@ -9,6 +10,10 @@
 {% if not f.m %}
 <p class="hint">{{ t('sh_empty') }}</p>
 {% else %}
+{% call evidence_band('sh-ev-' ~ f.family, t('ev_title'), '/garde-fous#paires', t('ag_s_pairs')) %}
+{{ verdict(t('ev_n_proven', n=f.n_bh), 'ok' if f.n_bh else 'neutral', t('sh_kpi_bh_rel', a=sh.alpha, e=(f.expected_false_bh | num(1)))) }}
+{{ verdict(t('ev_n_unproven', n=f.m - f.n_bh), 'neutral', t('sh_kpi_m_rel', p=f.n_with_p, u=f.n_untestable, b=f.n_selection_biased)) }}
+{% endcall %}
 <div class="metric-grid">
 {{ metric(t('sh_kpi_m'), f.m, t('sh_kpi_m_rel', p=f.n_with_p, u=f.n_untestable, b=f.n_selection_biased), "neutral") }}
 {{ metric(t('sh_kpi_raw'), f.n_raw, t('sh_kpi_raw_rel', a=sh.alpha, e=(f.expected_raw_h0 | num(1))), "ok" if f.n_raw > 1.5 * f.expected_raw_h0 and f.n_raw > 0 else "neutral") }}

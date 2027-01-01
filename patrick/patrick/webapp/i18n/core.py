@@ -224,6 +224,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "log_raw_title": {"fr": "Journal technique", "en": "Technical log"},
 
     "section_run": {"fr": "Run", "en": "Run"},
+    "lvl_title": {"fr": "Niveau de réglage", "en": "Settings level"},
+    "lvl_quick": {"fr": "Rapide", "en": "Quick"},
+    "lvl_tuned": {"fr": "Réglé", "en": "Tuned"},
+    "lvl_expert": {"fr": "Expert", "en": "Expert"},
+    "lvl_quick_hint": {"fr": "Cible et horizons. Le reste garde sa valeur.", "en": "Target and horizons. Everything else keeps its value."},
+    "lvl_tuned_hint": {"fr": "En plus : objectif, validation, modèles et recherche.", "en": "Plus: objective, validation, models and search."},
+    "lvl_expert_hint": {"fr": "Tous les réglages.", "en": "Every setting."},
     "settings_mode_simple_title": {"fr": "Réglages essentiels", "en": "Essential settings"},
     "settings_mode_simple_hint": {
         "fr": "Les réglages avancés sont masqués ; leurs valeurs actuelles restent conservées.",

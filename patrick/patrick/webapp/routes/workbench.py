@@ -38,16 +38,7 @@ SPLIT_LAYOUTS: tuple[str, ...] = ("s1", "c2", "c3", "r2", "g4", "l12", "t12")
 
 def split_pages(lang: str) -> list[dict[str, str]]:
     """Les pages proposées dans le sélecteur d'un volet : celles de la navigation (pas /split lui-même) et les pages d'usage."""
-    t = i18n.translator(lang)
-    pages = []
-    for section in nav_registry.nav_sections("/split"):
-        for entry in section["entries"]:
-            if entry["url"] != "/split":
-                pages.append({"url": entry["url"], "label": t(entry["label_key"]) if entry["label_key"] else entry["label"],
-                              "group": t(section["label_key"])})
-    for entry in (*nav_registry.tab_pages(), *nav_registry.utility_links("/split")):
-        pages.append({"url": entry["url"], "label": t(entry["label_key"]) if entry["label_key"] else entry["label"], "group": "PATRICK"})
-    return pages
+    return [p for p in nav_registry.labelled_pages(i18n.translator(lang), "/split") if p["url"] != "/split"]
 
 
 def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Request], dict]) -> None:

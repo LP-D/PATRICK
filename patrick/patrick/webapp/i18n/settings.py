@@ -16,6 +16,12 @@ SETTINGS_STRINGS: dict[str, dict[str, str]] = {
     "app_saved": _s("Enregistré.", "Saved."),
     "app_error": _s("Erreur : {error}", "Error: {error}"),
 
+    # --- pages jamais ouvertes (IV9)
+    "app_usage_title": _s("Pages jamais ouvertes", "Pages never opened"),
+    "app_usage_none": _s("Ce navigateur n'a encore rien compté.", "This browser has not counted anything yet."),
+    "app_usage_since": _s("{n} page(s) jamais ouvertes dans ce navigateur depuis le {d}. Rien n'est envoyé.", "{n} page(s) never opened in this browser since {d}. Nothing is sent."),
+    "app_usage_all": _s("Toutes les pages ont été ouvertes au moins une fois.", "Every page has been opened at least once."),
+
     # --- partage entre PC
     "app_share_title": _s("Partage entre PC", "Sharing between PCs"),
     "app_share_intro": _s(

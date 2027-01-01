@@ -48,7 +48,10 @@
 .settings-mode strong { font-size: var(--fs-base); }
 .settings-mode .hint { margin-top: 2px; }
 .settings-mode button { flex: none; }
-.run-form[data-mode="simple"] details.adv { display: none; }
+/* Trois niveaux (IV7, launch_levels.js) : un réglage masqué reste envoyé ; changé, il reste affiché (`is-changed`). /rl garde ses deux vues. */
+.run-form[data-mode="simple"] details.adv,
+.run-form[data-mode="quick"] :is(details.adv, [data-from="tuned"]:not(.is-changed)),
+.run-form[data-mode="tuned"] details.adv:not([data-from="tuned"]) { display: none; }
 
 .launch-bar {
   position: sticky;
@@ -1898,6 +1901,9 @@ body[data-exp-size="large"] :is(.exp-chart-wrap, .exp-chart-wrap.pp, .exp-scatte
 .home-journal, .home-advice { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-base); }
 .home-journal li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
 .home-journal li > .pk-mono { color: var(--text-3); font-size: var(--fs-xs); }
+.usage-pages { columns: 220px; margin: 8px 0 0; padding: 0; list-style: none; line-height: calc(28px * var(--fs-scale)); }
+.since-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 0 32px; }
+#since-visit[hidden] { display: none; }
 .home-journal .status-error { color: var(--neg); } .home-journal .up { color: var(--pos); }
 .home-advice { margin-top: 12px; }
 .home-advice li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }

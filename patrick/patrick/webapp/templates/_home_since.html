@@ -1,0 +1,34 @@
+{# Encadré « Depuis ma dernière visite » (IV6, `/fragments/home-since`, `webapp/since_visit.py`). Un signal inversé n'est coloré que s'il est démontré. #}
+{% macro rest(n, shown) %}{% if n > shown %}<li class="hint">{{ t('hs_more', n=n - shown) }}</li>{% endif %}{% endmacro %}
+<p class="hint">{{ t('hs_since') }} <time class="rel-time" datetime="{{ since.isoformat() }}">{{ since.astimezone().strftime('%d/%m %H:%M') }}</time></p>
+<div class="since-grid">
+<section>
+<h3 class="home-journal-title"><a href="/predictions">{{ t('hs_signals') }}</a> <span class="pk-mono">{{ log.signals.n }}</span></h3>
+<ul class="home-journal">
+{% for s in log.signals.rows %}
+<li><a href="/targets/{{ s.target | urlencode }}">{{ s.target | iname_short }}</a> <span class="hint">{{ s.horizon }} {{ t('day_suffix') }}</span>
+<span{% if s.proven %} class="{{ 'up' if s.up else 'status-error' }}"{% endif %}>{{ t('hs_now_up') if s.up else t('hs_now_down') }}</span></li>
+{% else %}<li class="hint">{{ t('hs_none') }}</li>{% endfor %}
+{{ rest(log.signals.n, log.signals.rows | length) }}
+</ul>
+{% if log.signals.n %}<p class="hint">{{ t('hs_proven', n=log.signals.n_proven) }}</p>{% endif %}
+</section>
+<section>
+<h3 class="home-journal-title"><a href="/modeles">{{ t('hs_champions') }}</a> <span class="pk-mono">{{ log.champions.n }}</span></h3>
+<ul class="home-journal">
+{% for target, horizons in log.champions.rows %}
+<li><a href="/targets/{{ target | urlencode }}">{{ target | iname_short }}</a> <span class="hint">{{ horizons | join(', ') }} {{ t('day_suffix') }}</span></li>
+{% else %}<li class="hint">{{ t('hs_none') }}</li>{% endfor %}
+{{ rest(log.champions.n, log.champions.shown) }}
+</ul>
+</section>
+<section>
+<h3 class="home-journal-title"><a href="/fonds">{{ t('hs_orders') }}</a> <span class="pk-mono">{{ log.orders.n }}</span></h3>
+<ul class="home-journal">
+{% for o in log.orders.rows %}
+<li><span>{{ t('fund_action_' ~ o.action) }}</span> <a href="/targets/{{ o.symbol | urlencode }}">{{ o.symbol | iname_short }}</a> <a class="hint" href="/fonds?strategy={{ o.strategy_id | urlencode }}">{{ o.fund }}</a></li>
+{% else %}<li class="hint">{{ t('hs_none') }}</li>{% endfor %}
+{{ rest(log.orders.n, log.orders.rows | length) }}
+</ul>
+</section>
+</div>

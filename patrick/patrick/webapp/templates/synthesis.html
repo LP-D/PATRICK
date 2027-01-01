@@ -23,6 +23,15 @@
    `data-home-block` se réordonnent et se masquent (VI26, static/home_layout.js, gardé dans ce navigateur) ; « À faire » ne se masque pas. #}
 <div id="home-layout" class="mosaic" data-label-up="{{ t('hl_up') }}" data-label-down="{{ t('hl_down') }}" data-label-hide="{{ t('hl_hide') }}" data-label-show="{{ t('hl_show') }}">
 
+{# ---- Depuis ma dernière visite (IV6) : caché tant que ce navigateur n'a pas de visite précédente (static/since_visit.js) ---- #}
+<section class="card" id="since-visit" data-home-block="since" data-home-label="{{ t('hs_title') }}" hidden>
+<h2>{{ t('hs_title') }}</h2>
+<div class="lazy-block" data-since-url="/fragments/home-since" data-label-error="{{ t('lazy_error') }}" data-label-retry="{{ t('lazy_retry') }}"
+     data-label-stale="{{ t('lazy_stale') }}" data-label-timeout="{{ t('lazy_timeout') }}" aria-busy="true" aria-live="polite">
+  <div class="lazy-skeleton" role="status" aria-label="{{ t('sb_loading') }}">{% for w in (100, 86, 94) %}<div class="skeleton-line sk-{{ w }} sk-gap-lg"></div>{% endfor %}</div>
+</div>
+</section>
+
 {% macro lead_metrics() %}
 <div class="metric-grid">
 {{ metric(t('home_kpi_auc'), home.panel_median.AUC_dir | pmfmt('AUC_dir'), t('home_kpi_auc_rel', b=home.panel_median.Brier_up | pmfmt('Brier_up'), m=home.panel_median.MCC_4cls | pmfmt('MCC_4cls'), a=home.panel_median.Acc_dir_p | pmfmt('Acc_dir_p')), "neutral") }}
@@ -181,6 +190,7 @@
 
 </div>
 <script src="{{ asset('market_state.js') }}" defer></script>
+<script src="{{ asset('since_visit.js') }}" defer></script>
 <script src="{{ asset('home_board.js') }}" defer></script>
 <script src="{{ asset('home_layout.js') }}" defer></script>
 {% endblock %}

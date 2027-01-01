@@ -379,7 +379,7 @@ Thèmes clair et sombre : le choix explicite est gardé dans localStorage et pos
         </div>
     </div>
     {# Vitesse ressentie, gardée dans ce navigateur, jamais envoyée (PE10). `is defined` : serveur démarré avant la mise à jour. #}
-    {% if app_build is defined %}<script src="{{ asset('vitals.js') }}" data-version="{{ app_build() }}" defer></script>{% endif %}
+    {% if app_build is defined %}<script src="{{ asset('vitals.js') }}" data-version="{{ app_build() }}" data-page="{{ request.url.path if request.url.path in page_urls() else '' }}" defer></script>{% endif %}
     <script src="{{ asset('confirm.js') }}" defer></script>
     <script src="{{ asset('shell.js') }}" defer></script>
     <script src="{{ asset('motion.js') }}" defer></script>
