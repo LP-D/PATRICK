@@ -42,7 +42,8 @@
 
     function form(defaults, onSaved) {
         defaults = defaults || {};
-        var kind = PK.select(KINDS.map(function (k) { return { value: k, label: T("cn_k_" + k) }; }), defaults.kind || "hypothesis", function () {}, T("cn_f_kind"));
+        var kindField = PK.select(KINDS.map(function (k) { return { value: k, label: T("cn_k_" + k) }; }), defaults.kind || "hypothesis", function () {}, T("cn_f_kind"));
+        var kind = kindField.querySelector("select");            // `PK.select` avec libellé rend le <label> : sa `value` n'existe pas, le type ne partait jamais
         var title = h("input", { type: "text", class: "ra-num cn-wide", maxlength: 160, placeholder: T("cn_f_title"), "aria-label": T("cn_f_title") });
         var text = h("textarea", { class: "cn-textarea", rows: 3, maxlength: 8000, placeholder: T("cn_f_body"), "aria-label": T("cn_f_body") });
         var tags = h("input", { type: "text", class: "ra-num cn-wide", placeholder: T("cn_f_tags"), "aria-label": T("cn_f_tags") });
@@ -51,7 +52,7 @@
         var run = h("input", { type: "text", class: "ra-num cn-wide", value: defaults.run_id || "", placeholder: T("cn_f_run"), "aria-label": T("cn_f_run"), disabled: !!defaults.lock });
         var msg = h("div", {});
         var save = h("button", { type: "submit", class: "primary", text: T("cn_save") });
-        var f = h("form", { class: "cn-form" }, [h("div", { class: "ra-controls" }, [kind, title]), text, h("div", { class: "ra-controls" }, [tags, target, horizon, run]), h("div", { class: "ra-controls" }, [save]), msg]);
+        var f = h("form", { class: "cn-form" }, [h("div", { class: "ra-controls" }, [kindField, title]), text, h("div", { class: "ra-controls" }, [tags, target, horizon, run]), h("div", { class: "ra-controls" }, [save]), msg]);
         f.addEventListener("submit", function (ev) {
             ev.preventDefault();
             save.disabled = true;

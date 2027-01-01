@@ -53,8 +53,8 @@ def split_pages(lang: str) -> list[dict[str, str]]:
 def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Request], dict]) -> None:
     @app.get("/api/asset-index")
     def asset_index_api(request: Request):
-        """Index de recherche de la palette (Ctrl K) : chargé une seule fois à la première ouverture, puis gardé par le navigateur."""
-        return JSONResponse(asset_index(i18n.get_lang(request)), headers={"Cache-Control": "private, max-age=600"})
+        """Index de recherche de la palette (Ctrl K) : chargé une seule fois à la première ouverture, puis gardé par le navigateur (une copie par langue : `Vary`)."""
+        return JSONResponse(asset_index(i18n.get_lang(request)), headers={"Cache-Control": "private, max-age=600", "Vary": "Cookie, Referer"})
 
     @app.get("/api/search-index")
     def search_index_api(request: Request):

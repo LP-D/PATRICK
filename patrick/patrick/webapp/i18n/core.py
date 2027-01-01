@@ -8,6 +8,7 @@ both languages.
 from __future__ import annotations
 
 from contextvars import ContextVar
+from urllib.parse import parse_qs, urlsplit
 
 from starlette.requests import Request
 
@@ -913,8 +914,19 @@ def ui_t(key: str, **kwargs) -> str:
     return translator(_REQUEST_LANG.get())(key, **kwargs)
 
 
+def _page_lang(request: Request) -> str | None:
+    """`?lang=` de la page dont un script fait cette demande (`Sec-Fetch-Dest: empty`, posé par le navigateur) : la réponse suit la langue de la
+    page sans que chaque script ait à recopier le réglage (IV1). Un lien suivi n'est pas concerné."""
+    if request.headers.get("sec-fetch-dest") != "empty":
+        return None
+    try:
+        return parse_qs(urlsplit(request.headers.get("referer", "")).query).get("lang", [None])[0]
+    except ValueError:
+        return None
+
+
 def get_lang(request: Request) -> str:
-    lang = request.query_params.get("lang") or request.cookies.get(LANG_COOKIE)
+    lang = request.query_params.get("lang") or _page_lang(request) or request.cookies.get(LANG_COOKIE)
     return lang if lang in SUPPORTED_LANGS else DEFAULT_LANG
 
 

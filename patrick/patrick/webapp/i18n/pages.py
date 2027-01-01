@@ -145,7 +145,6 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "rt_compare": _s("Comparer", "Compare"),
     # ------------------------------------------------------------------ navigation
     "nav_data_quality": _s("Qualité des données", "Data quality"),
-    "nav_vocabulary": _s("Vocabulaire", "Vocabulary"),
     "nav_analysis": _s("Variables & modèles", "Features & models"),
     # Onglets entre pages sœurs (`nav_registry.PAGE_TABS`).
     "nav_page_tabs": _s("Pages du même sujet", "Pages on the same topic"),
@@ -712,16 +711,7 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "pred_no_track": _s("Pas encore de signal suivi : le suivi démarre au premier lancement de l'app après l'entraînement.",
                         "No tracked signal yet: tracking starts the first time the app is launched after training."),
     # ------------------------------------------------------------------ vocabulaire
-    "vocab_title": _s("Vocabulaire", "Vocabulary"),
-    "vocab_subtitle": _s(
-        "Tous les termes utilisés dans PATRICK, expliqués : cibles, métriques, p-values, validation, données, classes d'actifs. "
-        "Les mêmes définitions que les bulles « ? » des pages.",
-        "Every term used in PATRICK, explained: targets, metrics, p-values, validation, data, asset classes. The same "
-        "definitions as the \"?\" bubbles across the pages."),
-    "vocab_search": _s("Chercher un terme (auc, p-value, alpha, fuite…)", "Search a term (auc, p-value, alpha, leak…)"),
-    "vocab_count": _s("{n} terme(s) affiché(s) sur {total}", "{n} term(s) shown out of {total}"),
     "vocab_none": _s("Aucun terme ne correspond.", "No matching term."),
-    "vocab_permalink": _s("Lien vers ce terme", "Link to this term"),
     "vocab_open_page": _s("Voir tout le vocabulaire", "See the whole vocabulary"),
     # ------------------------------------------------------------------ bandeau « comprendre les p-values »
     "sb_label": _s("Lire les p-values", "Reading p-values"),
@@ -1095,6 +1085,9 @@ PAGES_STRINGS: dict[str, dict[str, str]] = {
     "queue_sort_urgency_tip": _s("D'abord les paires sans champion, puis les champions les plus anciens ; l'ordre reste modifiable ensuite.", "Pairs without a champion first, then the oldest champions; the order can still be changed afterwards."),
     "queue_toggle_aria": _s("Afficher ou masquer la file d'attente", "Show or hide the queue"),
     "lazy_error": _s("Ce bloc n'a pas pu être chargé.", "This block could not be loaded."),
+    "instant_no_js": _s("JavaScript est coupé.", "JavaScript is off."),
+    "instant_stuck": _s("Le contenu n'arrive pas ?", "Nothing showing up?"),
+    "instant_full": _s("Ouvrir la page entière", "Open the full page"),
     "lazy_stale": _s("Le serveur est plus ancien que cette page : relancez « patrick serve ».", "The server is older than this page: restart “patrick serve”."),
     "lazy_timeout": _s("Le serveur ne répond pas (base occupée ?).", "The server is not answering (database busy?)."),
     "m_section_title": _s("Métriques par fold", "Metrics per fold"),

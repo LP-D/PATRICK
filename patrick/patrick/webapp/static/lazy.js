@@ -12,6 +12,7 @@
         var lang = new URLSearchParams(window.location.search).get("lang");
         if (lang && url.indexOf("lang=") === -1) url += (url.indexOf("?") === -1 ? "?" : "&") + "lang=" + encodeURIComponent(lang);
         el.setAttribute("aria-busy", "true");
+        el.setAttribute("data-lazy-on", "");                  // le cadre retire son message « Le contenu n'arrive pas ? »
         // CO11 : sans délai maximal, une base verrouillée laissait « Chargement… » indéfiniment.
         var ctrl = window.AbortController ? new AbortController() : null;
         var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS) : null;

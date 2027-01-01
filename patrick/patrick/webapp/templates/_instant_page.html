@@ -6,6 +6,9 @@
 {% call lazy_block(body_url, 12, t('sb_loading'), t('lazy_retry')) %}
 <h1 class="page-title">{{ t(title_key) }}</h1>
 {% if subtitle_key %}<p class="page-subtitle">{{ t(subtitle_key) }}</p>{% endif %}
+{# JavaScript coupé : tout de suite. Script absent ou en erreur : après 8 s (CSS seul), sauf si `lazy.js` a démarré (`data-lazy-on`). #}
+<noscript><style>.instant-stuck { animation-delay: 0s !important; }</style></noscript>
+<p class="banner banner-warning instant-stuck"><noscript>{{ t('instant_no_js') }} </noscript>{{ t('instant_stuck') }} <a href="{{ full_url }}">{{ t('instant_full') }}</a></p>
 {% endcall %}
 {% if marks %}<span hidden {{ marks }}></span>{% endif %}
 {% endblock %}

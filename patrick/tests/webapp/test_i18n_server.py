@@ -16,6 +16,7 @@ from patrick.validation import pbo_reliability
 from patrick.webapp import forms
 from patrick.webapp.app import app
 from patrick.webapp.i18n.server import translate
+from patrick.webapp.page_assets import STATIC
 
 _FRENCH_LETTERS = re.compile(r"[àâçéèêëîïôùûœ]")
 
@@ -87,6 +88,29 @@ def test_http_errors_follow_the_visitor_language(tmp_path, monkeypatch):
     client.cookies.set("patrick_lang", "en")
     en = client.get("/runs/absent/panel")
     assert en.status_code == 404 and en.json()["detail"] == "Run not found."
+
+
+def test_a_script_request_follows_the_language_of_the_page_that_sends_it():
+    """`/sante?lang=en` sans cookie : ses contrôles, demandés par un script sans `lang`, revenaient en français (IV1)."""
+    client = TestClient(app)
+    page = {"Referer": "http://testserver/sante?lang=en", "Sec-Fetch-Dest": "empty"}
+    def detail(url="/runs/absent/panel", **headers):
+        return client.get(url, headers=headers).json()["detail"]
+    assert detail(**page) == "Run not found."
+    assert detail("/runs/absent/panel?lang=fr", **page) == "Run introuvable"                      # l'adresse demandée l'emporte
+    assert detail(**{**page, "Referer": "http://testserver/sante"}) == "Run introuvable"
+    assert detail(**{**page, "Referer": "http://testserver/sante?lang=xx"}) == "Run introuvable"
+    assert detail(**{**page, "Referer": "http://[pas-une-adresse?lang=en"}) == "Run introuvable"     # en-tête illisible : ignoré
+    assert detail(**{**page, "Sec-Fetch-Dest": "document"}) == "Run introuvable"                  # un lien suivi n'emporte pas la langue
+    client.cookies.set("patrick_lang", "fr")
+    assert detail(**page) == "Run not found."                                                     # comme la page, qui préfère `lang` au cookie
+
+
+def test_lists_kept_by_the_browser_are_kept_per_language():
+    """Ces réponses restent plusieurs minutes dans le navigateur : sans langue dans l'adresse, le français resservirait en anglais."""
+    source = (STATIC / "shell.js").read_text(encoding="utf-8")
+    assert re.findall(r'"/api/(?:asset-index|search-index)([^"]*)"', source) == ["?lang=", "?lang="]
+    assert TestClient(app).get("/api/asset-index").headers["vary"].startswith("Cookie, Referer")
 
 
 def test_shared_macro_defaults_follow_the_page_language(tmp_path, monkeypatch):

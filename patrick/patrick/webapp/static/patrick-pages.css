@@ -1449,21 +1449,11 @@ select option.target-short { color: var(--text-3); opacity: .55; font-style: ita
 .pop-journal .jr-direction .jr-mark { color: var(--warn); }
 .pop-journal .jr-wrong .jr-mark { color: var(--neg); }
 
-/* ---- Vocabulaire (/vocabulary) ----------------------------------------------------------------------------------- */
-.vocab-tools { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
+/* ---- Recherche et pastilles de filtre (classes d'actifs, fiche d'un actif, macro) ---------------------------------- */
 .vocab-search { min-width: min(100%, 380px); flex: 1 1 320px; max-width: 520px; }
-.vocab-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
 .vocab-chip { display: inline-flex; gap: 8px; align-items: center; padding: 4px 12px; border-radius: var(--radius-pill); text-decoration: none; font-size: var(--fs-base);
     background: var(--surface); color: inherit; }
 .vocab-chip:hover { background: var(--surface-2); }
-.vocab-list { margin: 0; display: grid; gap: 0; }
-.vocab-term { padding: 12px 0; border-top: 1px solid var(--line); scroll-margin-top: 80px; }
-.vocab-term:first-child { border-top: 0; }
-.vocab-term:target { background: var(--brand-soft); border-radius: var(--radius-lg); padding-left: 12px; }
-.vocab-term dt { font-weight: 600; margin-bottom: 4px; }
-.vocab-term dd { margin: 0; max-width: 92ch; color: var(--text-2); line-height: 1.55; }
-.vocab-link { opacity: 0; margin-left: 8px; text-decoration: none; color: var(--brand); }
-.vocab-term:hover .vocab-link, .vocab-link:focus { opacity: 1; }
 .glossary-more { display: inline-block; margin-top: 8px; font-size: var(--fs-base); color: var(--brand); text-decoration: none; }
 .glossary-more:hover { text-decoration: underline; }
 
@@ -1615,6 +1605,10 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .stack.span-4 .card .metric-grid { gap: 16px; }
 .as-signals td:nth-child(3) { min-width: 200px; }
 .lazy-skeleton { padding: 8px 0; }
+/* Cadre d'une page (`_instant_page.html`) dont le script n'a pas démarré : message montré au bout de 8 s, sans JavaScript. */
+.instant-stuck { visibility: hidden; max-height: 0; margin: 0; padding-block: 0; overflow: hidden; animation: instant-stuck 1ms linear 8s forwards; }
+[data-lazy-on] .instant-stuck { display: none; }
+@keyframes instant-stuck { to { visibility: visible; max-height: 12rem; margin: 12px 0; padding-block: 12px; } }
 .lazy-ready { animation: lazy-in 140ms linear; }                 /* fondu de remplacement, sans glissement */
 @keyframes lazy-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lazy-ready { animation: none; } }
@@ -2913,7 +2907,6 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .cn-form .cn-textarea { width: 100%; min-height: 96px; font-family: var(--sans); font-size: var(--fs-base); }
 .main-content textarea { max-width: 100%; }
 
-.vocab-body > section, #vocab-body > section { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 
 .fund-verdicts { margin: 12px 0 16px; }
 

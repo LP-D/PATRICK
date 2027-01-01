@@ -1,5 +1,5 @@
-"""Scripts de page sans test jusqu'ici (EF9 des 70 idées) : économétrie, historique, outils de tableau. Le vrai script tourne sous Node dans un
-DOM minimal (`tests/js/dom.js`) ; pour l'économétrie, sur la page rendue par le serveur, donc avec ses vrais identifiants."""
+"""Scripts de page (EF9 des 70 idées, IV23 à IV25) : le vrai script tourne sous Node dans un DOM minimal (`tests/js/dom.js`), le plus souvent
+sur la page rendue par le serveur, donc avec ses vrais identifiants."""
 from __future__ import annotations
 
 import shutil
@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
+from patrick import webapp
 
 JS_DIR = Path(__file__).resolve().parents[1] / "js"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
@@ -26,11 +28,36 @@ def test_runs_panel_dialogs_searches_columns_and_comparison():
     _run("runs_panel.test.js")
 
 
-def test_econometrics_page_script(tmp_path):
+def _pages(tmp_path, *urls: str) -> list[str]:
+    """Les pages rendues par le serveur, enregistrées pour Node : le script y trouve ses vrais identifiants."""
     from patrick.webapp.app import app
 
-    response = TestClient(app).get("/econometrie")
-    assert response.status_code == 200
-    html = tmp_path / "econometrie.html"
-    html.write_text(response.text, encoding="utf-8")
-    _run("econometrics.test.js", str(html))
+    files = []
+    for number, url in enumerate(urls):
+        response = TestClient(app).get(url)
+        assert response.status_code == 200, url
+        files.append(tmp_path / f"page{number}.html")
+        files[-1].write_text(response.text, encoding="utf-8")
+    return [str(f) for f in files]
+
+
+@pytest.mark.parametrize("script", ["run_notify", "predictions_pop"])
+def test_scripts_of_every_page(script):
+    _run(f"{script}.test.js")
+
+
+@pytest.mark.parametrize(("script", "urls"), [
+    ("shell", ["/reglages"]), ("journal_carnet", ["/journal", "/carnet"]),
+    ("donnees_modeles", ["/donnees", "/modeles", "/modeles/fiche?target=AAPL&horizon=5"]), ("econometrics", ["/econometrie"])])
+def test_scripts_in_their_rendered_pages(tmp_path, script, urls):
+    _run(f"{script}.test.js", *_pages(tmp_path, *urls))
+
+
+def test_every_script_and_template_is_used():
+    """Une page retirée part avec son script : `vocabulary.html` et `vocabulary.js` sont restés orphelins six jours."""
+    package = Path(webapp.__file__).parent
+    sources = {p: p.read_text(encoding="utf-8") for p in package.rglob("*") if p.suffix in (".py", ".js", ".html")}
+    families = {"ml.html", "dl.html"}                                         # nommés par famille : `f"{family}.html"`
+    unused = [p.name for p in (*package.glob("templates/*.html"), *package.glob("static/*.js"))
+              if p.name not in families and not any(p.name in text for q, text in sources.items() if q != p)]
+    assert not unused

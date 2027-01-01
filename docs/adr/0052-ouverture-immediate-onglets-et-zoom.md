@@ -27,6 +27,5 @@ Tests : `tests/webapp/test_instant_pages.py`, `test_nav_registry.py`, `test_svg_
 ## Conséquences
 
 - Le temps total de calcul d'une page à cadre ne baisse pas ; c'est l'attente devant un écran blanc qui disparaît.
-- Une page à cadre fait deux requêtes. Sans JavaScript, son corps ne s'affiche pas.
+- Une page à cadre fait deux requêtes. Sans JavaScript, ou si `lazy.js` ne démarre pas, le cadre propose la page entière (`?corps=0`).
 - Sur l'analyse d'un run, glisser choisit toujours une période : le zoom y passe par la molette et les boutons.
-- Restent orphelins, à supprimer sur accord : `templates/vocabulary.html`, `static/vocabulary.js` et leurs textes.

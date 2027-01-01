@@ -198,7 +198,7 @@
     function loadExtra() {
         if (extra !== null || extraLoading) return;
         extraLoading = true;
-        fetch("/api/search-index", { credentials: "same-origin" })
+        fetch("/api/search-index?lang=" + root.lang, { credentials: "same-origin" })
             .then(function (r) { return r.ok ? r.json() : []; })
             .then(function (rows) {
                 extra = rows.map(function (x) {
@@ -219,7 +219,7 @@
             if (saved && Date.now() - saved.at < ASSET_TTL_MS && saved.rows && saved.rows.length) { assets = toAssetItems(saved.rows); return; }
         } catch (e) { /* stockage indisponible : on recharge */ }
         assetsLoading = true;
-        fetch("/api/asset-index", { credentials: "same-origin" })
+        fetch("/api/asset-index?lang=" + root.lang, { credentials: "same-origin" })
             .then(function (r) { return r.ok ? r.json() : []; })
             .then(function (rows) {
                 assets = toAssetItems(rows);
