@@ -94,3 +94,19 @@ def test_two_processes_writing_together_lose_nothing():
 def test_without_a_register_nothing_is_written():
     service.run(_spec(robustness={"random": False, "bootstrap": False}), _book())
     assert not trials.path().exists()
+
+
+def test_the_haircut_sharpe_uses_the_same_trials_as_the_deflated_one():
+    """VF14 : t du Sharpe -> p -> p x nombre d'essais -> Sharpe, à côté du Sharpe déflaté qui ne bouge pas."""
+    import numpy as np
+    from scipy import stats
+
+    from patrick.strategylab import robustness
+
+    r = np.random.default_rng(0).normal(0.0012, 0.01, 1000)
+    out = robustness.deflated(r, np.linspace(-0.02, 0.05, 20))
+    sr = r.mean() / r.std(ddof=1)
+    p = min(1.0, 20 * 2 * stats.t.sf(sr * np.sqrt(1000), 999))
+    assert out["trials"] == 20 and out["haircut"]["p_adjusted"] == pytest.approx(p)
+    assert out["haircut"]["sharpe_annual"] == pytest.approx(sr * np.sqrt(252))
+    assert 0 <= out["haircut"]["adjusted_annual"] < out["haircut"]["sharpe_annual"]

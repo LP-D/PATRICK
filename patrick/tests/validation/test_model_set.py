@@ -54,6 +54,26 @@ def test_models_without_skill_are_indistinguishable_and_do_not_beat_chance():
     assert len(out["mcs"]["included"]) >= 2 and out["spa"]["p_consistent"] > 0.05
 
 
+def test_beating_a_coin_flip_is_not_beating_the_up_rate():
+    """VF12 : sur une série qui monte 7 fois sur 10, annoncer toujours 0,7 bat le pile ou face sans rien prévoir."""
+    conn = _seed({"a": 0.0, "b": 0.0}, champion="a")
+    try:
+        rng = np.random.default_rng(1)
+        ups = {r[0]: 3.0 if rng.random() < 0.7 else 0.0 for r in conn.execute("SELECT DISTINCT ts FROM prediction")}
+        for ts, y in ups.items():
+            conn.execute("UPDATE prediction SET y_true = ?, p_up = 0.7 + 0.02 * (trial_id % 2) WHERE ts = ?", (y, ts))
+        assert model_set.evaluate(conn, "^GSPC", 1, reps=300)["up_rate"] is None                # aucun pli de test : pas de référence
+        days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2024-01-01", periods=100)]
+        for (trial,) in conn.execute("SELECT trial_id FROM trial").fetchall():
+            trackdb.add_predictions(conn, trial, fold_index=0, split="test", ts=days, y_true=[3.0] * 70 + [0.0] * 30, y_pred=[3] * 100,
+                                    y_proba=[0.7] * 100, p_up=[0.7] * 100)
+        out = model_set.evaluate(conn, "^GSPC", 1, reps=300)
+    finally:
+        conn.close()
+    assert out["spa"]["p_consistent"] < 0.05                                                      # le test en place, inchangé, est convaincu
+    assert out["up_rate"]["winners"] == [] and set(out["up_rate"]["rates"].values()) == {0.7}
+
+
 def test_a_single_model_is_not_compared_and_the_page_section_renders():
     conn = _seed({"seul": 0.1}, champion="seul")
     conn.close()

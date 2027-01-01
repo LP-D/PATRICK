@@ -18,6 +18,35 @@
         }));
     }
 
+    // ---------------------------------------------------------------- second regard (VF8 à VF11, VF13) : affichage seul
+    RA.render.second_look = function (m, d) {
+        function why(s) { return PK.empty(T((s.reason === "short_horizon" ? "ra_sl_no_" : "ra_xt_no_") + (s.reason || "unknown"))); }
+        function p3(v) { return isNum(v) ? PK.pval(v) : T("ra_xt_unmeasurable"); }
+        var c = d.corp, e = d.equivalence, f = d.fixed_b, v = d.coverage, t = d.pit;
+        m.appendChild(titled(T("ra_sl_corp"), c.available ? PK.table([T("ra_xt_sample"), "Brier", T("ra_sl_mcb"), T("ra_sl_mcb_null"), T("ra_sl_mcb_p"), T("ra_sl_dsc"), T("ra_sl_unc"), "ECE", T("ra_sc_t_n")],
+            c.samples.map(function (s) { return [splitLabel(s.sample), num(s.score, 4), num(s.mcb, 4), num(s.mcb_null, 4), p3(s.mcb_p_value), num(s.dsc, 4), num(s.unc, 4), num(s.ece, 3), int(s.n)]; }), { num: [1, 2, 3, 4, 5, 6, 7, 8] }) : why(c), T("ra_sl_corp_hint")));
+        m.appendChild(titled(T("ra_sl_eq"), e.available ? PK.table([T("ra_xt_rival"), T("ra_sl_eq_gap"), T("ra_sl_eq_ci"), T("ra_sl_eq_verdict"), T("ra_sc_t_n")],
+            e.rows.map(function (r) { return [r.run_id, isNum(r.gap) ? (r.gap > 0 ? "+" : "") + num(r.gap, 3) : "—", r.ci ? "[" + num(r.ci[0], 3) + " ; " + num(r.ci[1], 3) + "]" : "—", T(r.verdict ? "ra_sl_eq_" + r.verdict : "ra_xt_unmeasurable"), int(r.n)]; }), { num: [1, 2, 4] }) : why(e), T("ra_sl_eq_hint", { m: num(e.margin || 0.05, 2) })));
+        m.appendChild(titled(T("ra_sl_fb"), f.available ? h("div", { class: "metric-grid ra-kpis" }, [
+            PK.kpi(T("ra_sl_fb_gain"), (f.gain > 0 ? "+" : "") + num(f.gain, 4), T("ra_sl_fb_gain_sub"), "neutral"),
+            PK.kpi(T("ra_sl_fb_now"), p3(f.p_current), T("ra_xt_crps_n", { n: int(f.n) }), "neutral"),
+            PK.kpi(T("ra_sl_fb_new"), p3(f.p_fixed_b), T("ra_xt_crps_n", { n: int(f.n) }), "neutral")]) : why(f), f.available ? T("ra_sl_fb_hint", { r: pct(f.rate, 0) }) : null));
+        m.appendChild(titled(T("ra_sl_cov"), v.available ? h("div", {}, [PK.table([T("ra_sl_method"), T("ra_sl_cov_got"), T("ra_sl_cov_worst"), T("ra_sl_cov_called"), T("ra_sl_cov_acc"), T("ra_sc_t_n")],
+            v.rows.map(function (r) { return [T("ra_sl_cov_" + r.method), pct(r.coverage, 1), pct(r.worst_block, 0), pct(r.called_share, 0), isNum(r.called_accuracy) ? pct(r.called_accuracy, 1) : "—", int(r.n)]; }), { num: [1, 2, 3, 4, 5] }),
+            PK.info(T("ra_sl_cov_base", { n: int(v.n), u: pct(v.up_rate, 0) }))]) : why(v), T("ra_sl_cov_hint", { n: pct(v.nominal || 0.8, 0) })));
+        if (t.reason === "not_value") return;
+        var body = !t.available ? why(t) : null;
+        if (t.available && !t.measurable) body = PK.info(T("ra_sl_pit_wait", { n: int(t.n), need: int(t.need) }));
+        if (t.available && t.measurable) {
+            var X = t.shares.map(function (_, i) { return i + 1; });
+            var P = PK.plot({ w: 780, h: 220, x: { type: "linear", domain: [0.4, 10.6], ticks: X, fmt: function (x) { return String(x); }, label: T("ra_sl_pit_x") }, y: { domain: [0, Math.max(0.2, Math.max.apply(null, t.shares) * 1.1)], fmt: function (y) { return pct(y, 0); } }, title: T("ra_sl_pit") });
+            PK.bars(P, X, t.shares, { base: 0, color: function () { return "var(--brand)"; }, title: function (i) { return X[i] + " · " + pct(t.shares[i], 0); }, width: 46 });
+            PK.hline(P, 0.1, { color: "var(--text-3)", dash: "5 4" });
+            body = h("div", {}, [P.node, PK.info(T("ra_sl_pit_p", { p: p3(t.knuppel), n: int(t.n) }) + (isNum(t.berkowitz) ? " " + T("ra_sl_pit_pb", { p: p3(t.berkowitz) }) : ""))]);
+        }
+        m.appendChild(titled(T("ra_sl_pit"), body, T("ra_sl_pit_hint")));
+    };
+
     // ---------------------------------------------------------------- plis
     RA.render.folds = function (m, d) {
         var all = {};

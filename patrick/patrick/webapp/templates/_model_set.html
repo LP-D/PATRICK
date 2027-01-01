@@ -12,6 +12,10 @@
 {% if r.mcs.champion_in is true %}<span class="tag">{{ t('ms_champion_in') }}</span>{% elif r.mcs.champion_in is false %}<span class="tag tag-suspect">{{ t('ms_champion_out') }}</span>{% endif %}</p>
 <p>{{ t('ms_spa', p='%.3f' | format(r.spa.p_consistent)) }}
 {% if r.spa.p_consistent < 0.05 %}<span class="tag">{{ t('ms_spa_yes') }}</span>{% else %}<span class="tag tag-suspect">{{ t('ms_spa_no') }}</span>{% endif %}</p>
+{% if r.up_rate %}
+<p>{{ t('ms_rw', k=r.up_rate.winners | length, m=r.up_rate.rates | length) }}
+{% if r.up_rate.winners %}<span class="tag">{{ t('ms_rw_yes') }}</span>{% else %}<span class="tag tag-suspect">{{ t('ms_rw_no') }}</span>{% endif %}</p>
+{% endif %}
 {# D6 (2026-12-08) : tous les modèles, triés par perte moyenne ; la barre est la p-value MCS (au-delà du seuil, le modèle reste
    indiscernable du meilleur). #}
 <table class="data-table ms-table" aria-label="{{ t('ms_title') ~ ' · ' ~ (r.horizon | hlabel) }}">
