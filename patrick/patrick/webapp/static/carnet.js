@@ -68,7 +68,9 @@
     if (root) {
         var st = { q: "", kind: "", status: "", tag: "", archived: false };
         var list = document.getElementById("cn-list"), filters = document.getElementById("cn-filters"), kpis = document.getElementById("cn-kpis");
-        var load = function () {
+        var one = window.PatrickKit.latest(), TYPING_MS = 250;
+        var load = function () { stats(); notes(); };            // après une modification ; un filtre ne relit que la liste
+        var stats = function () {
             PK.fetchJSON("/api/carnet/stats").then(function (s) {
                 PK.clear(kpis);
                 var hy = s.hypotheses;
@@ -76,8 +78,10 @@
                 kpis.appendChild(PK.kpi(T("cn_k_hyp"), int((hy.open || 0) + (hy.confirmed || 0) + (hy.refuted || 0)), T("cn_k_hyp_sub", { o: hy.open || 0, c: hy.confirmed || 0, r: hy.refuted || 0 }), "neutral"));
                 kpis.appendChild(PK.kpi(T("cn_k_rate"), s.confirmation_rate === null ? "—" : pct(s.confirmation_rate, 0), T("cn_k_rate_sub", { n: s.decided }), s.confirmation_rate !== null && s.confirmation_rate > 0.8 && s.decided >= 5 ? "warning" : "neutral"));
             });
+        };
+        var notes = function (wait) {
             var qs = PK.qs({ q: st.q, kind: st.kind, status: st.status, tag: st.tag, archived: st.archived ? 1 : "" });
-            PK.fetchJSON("/api/carnet/notes" + (qs ? "?" + qs : "")).then(function (d) {
+            one(function (signal) { return PK.fetchJSON("/api/carnet/notes" + (qs ? "?" + qs : ""), { signal: signal }); }, wait).then(function (d) {
                 PK.clear(list);
                 if (!d.notes.length) list.appendChild(PK.empty(T("cn_none")));
                 d.notes.forEach(function (n) { list.appendChild(card(n, load)); });
@@ -85,15 +89,15 @@
             }).catch(function (e) { PK.clear(list).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("ra_error") + " " + e.message })); });
         };
         var s = h("input", { type: "search", placeholder: T("cn_filter_q"), "aria-label": T("cn_filter_q") });
-        s.addEventListener("input", function () { st.q = s.value; load(); });
+        s.addEventListener("input", function () { st.q = s.value; notes(TYPING_MS); });
         filters.appendChild(s);
-        filters.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(KINDS.map(function (k) { return { value: k, label: T("cn_k_" + k) }; })), "", function (v) { st.kind = v; load(); }, T("cn_f_kind")));
-        filters.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(STATUSES.map(function (k) { return { value: k, label: T("cn_s_" + k) }; })), "", function (v) { st.status = v; load(); }, T("ah_c_status")));
+        filters.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(KINDS.map(function (k) { return { value: k, label: T("cn_k_" + k) }; })), "", function (v) { st.kind = v; notes(); }, T("cn_f_kind")));
+        filters.appendChild(PK.select([{ value: "", label: T("ah_all_status") }].concat(STATUSES.map(function (k) { return { value: k, label: T("cn_s_" + k) }; })), "", function (v) { st.status = v; notes(); }, T("ah_c_status")));
         var tg = h("input", { type: "text", class: "ra-num", placeholder: "#tag", "aria-label": "tag" });
-        tg.addEventListener("change", function () { st.tag = tg.value.replace("#", ""); load(); });
+        tg.addEventListener("change", function () { st.tag = tg.value.replace("#", ""); notes(); });
         filters.appendChild(tg);
         var cb = h("input", { type: "checkbox" });
-        cb.addEventListener("change", function () { st.archived = cb.checked; load(); });
+        cb.addEventListener("change", function () { st.archived = cb.checked; notes(); });
         filters.appendChild(h("label", { class: "ra-control" }, [cb, h("span", { text: T("cn_show_archived") })]));
         document.getElementById("cn-form").appendChild(form({}, load));
         load();

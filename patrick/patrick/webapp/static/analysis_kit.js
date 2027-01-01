@@ -545,8 +545,8 @@
         });
         return box;
     }
-    function fetchJSON(url) {
-        return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
+    function fetchJSON(url, options) {
+        return fetch(url, { headers: { Accept: "application/json" }, signal: options && options.signal }).then(function (r) {
             if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.detail || b.error || ("HTTP " + r.status)); });
             return r.json();
         });

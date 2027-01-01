@@ -5,7 +5,9 @@
     var PK = window.PK, root = document.getElementById("dg-root");
     if (!PK || !root) return;
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, int = PK.int, isNum = PK.isNum;
-    var st = { auto: true, timer: null, log: "", lines: 200, onlyErr: false, filter: "" };
+    var st = { auto: true, watch: null, log: "", text: [], lines: 200, onlyErr: false, filter: "" };
+
+    var oneLog = window.PatrickKit.latest();
 
     function bytes(v) {
         if (!isNum(v)) return "—";
@@ -45,7 +47,8 @@
             s.disks.map(function (x) { return [x.mount, bytes(x.total), bytes(x.used), bytes(x.free), { cell: num(x.percent, 0) + " %", cls: x.percent > 92 ? "neg" : "" }, x.holds_data ? PK.chip(T("dg_data_here"), "ok") : ""]; }), { num: [1, 2, 3, 4] }));
         root.dispatchEvent(new CustomEvent("patrick:content", { bubbles: true }));
     }
-    function loadSystem() { PK.fetchJSON("/api/diagnostics/system").then(renderSystem).catch(function (e) { PK.clear(document.getElementById("dg-app")).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("ra_error") + " " + e.message })); }); }
+    function loadSystem() { PK.fetchJSON("/api/diagnostics/system").then(renderSystem).catch(systemError); }
+    function systemError(e) { PK.clear(document.getElementById("dg-app")).appendChild(h("p", { class: "banner banner-error", role: "alert", text: T("ra_error") + " " + e.message })); }
     function loadStorage() {
         PK.fetchJSON("/api/diagnostics/storage").then(function (d) {
             var mx = Math.max.apply(null, d.items.map(function (i) { return i.bytes; }).concat([1]));
@@ -60,14 +63,17 @@
     var pre = document.getElementById("dg-log");
     function loadLog() {
         if (!st.log) return;
-        PK.fetchJSON("/api/diagnostics/log?name=" + encodeURIComponent(st.log) + "&lines=" + st.lines).then(function (d) {
-            var lines = d.lines, f = st.filter.trim().toLowerCase();
-            if (st.onlyErr) lines = lines.filter(function (l) { return /error|exception|traceback|failed|erreur|critical/i.test(l); });
-            if (f) lines = lines.filter(function (l) { return l.toLowerCase().indexOf(f) >= 0; });
-            var atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
-            pre.textContent = lines.join("\n") || T("dg_log_empty");
-            if (atBottom) pre.scrollTop = pre.scrollHeight;
-        }).catch(function (e) { pre.textContent = e.message; });
+        oneLog(function (signal) { return PK.fetchJSON("/api/diagnostics/log?name=" + encodeURIComponent(st.log) + "&lines=" + st.lines, { signal: signal }); })
+            .then(function (d) { st.text = d.lines; showLog(); }).catch(function (e) { pre.textContent = e.message; });
+    }
+    // Les filtres portent sur les lignes déjà reçues : rien à redemander à chaque lettre.
+    function showLog() {
+        var lines = st.text, f = st.filter.trim().toLowerCase();
+        if (st.onlyErr) lines = lines.filter(function (l) { return /error|exception|traceback|failed|erreur|critical/i.test(l); });
+        if (f) lines = lines.filter(function (l) { return l.toLowerCase().indexOf(f) >= 0; });
+        var atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+        pre.textContent = lines.join("\n") || T("dg_log_empty");
+        if (atBottom) pre.scrollTop = pre.scrollHeight;
     }
     function logControls(files) {
         var box = PK.clear(document.getElementById("dg-log-controls"));
@@ -76,10 +82,10 @@
         box.appendChild(PK.select(files.map(function (f) { return { value: f.name, label: f.name + " · " + bytes(f.bytes) + " · " + f.modified }; }), st.log, function (v) { st.log = v; loadLog(); }, T("dg_f_file")));
         box.appendChild(PK.select([100, 200, 500].map(function (n) { return { value: n, label: T("dg_lines", { n: n }) }; }), st.lines, function (v) { st.lines = +v; loadLog(); }));
         var cb = h("input", { type: "checkbox" });
-        cb.addEventListener("change", function () { st.onlyErr = cb.checked; loadLog(); });
+        cb.addEventListener("change", function () { st.onlyErr = cb.checked; showLog(); });
         box.appendChild(h("label", { class: "ra-control" }, [cb, h("span", { text: T("dg_only_errors") })]));
         var q = h("input", { type: "search", class: "ra-num", style: { width: "170px" }, placeholder: T("dg_filter"), "aria-label": T("dg_filter") });
-        q.addEventListener("input", function () { st.filter = q.value; loadLog(); });
+        q.addEventListener("input", function () { st.filter = q.value; showLog(); });
         box.appendChild(q);
         loadLog();
     }
@@ -95,8 +101,12 @@
         box.appendChild(now);
     }
     function schedule() {
-        if (st.timer) clearInterval(st.timer);
-        st.timer = st.auto ? setInterval(function () { if (!document.hidden) { loadSystem(); if (st.log) loadLog(); } }, 5000) : null;
+        if (st.watch) st.watch.stop();
+        st.watch = st.auto ? window.PatrickWatch.start({
+            url: "/api/diagnostics/system", every: 5000, retries: Infinity,
+            read: function (d) { renderSystem(d); loadLog(); },
+            miss: function () { systemError(new Error(T("dg_no_answer"))); }
+        }) : null;
     }
 
     // ---------------------------------------------------------------- vitesse ressentie (vitals.js, stockage de ce navigateur)

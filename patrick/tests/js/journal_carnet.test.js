@@ -2,7 +2,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { page, settle, server } = require("./dom.js");
+const { clock, page, settle, server } = require("./dom.js");
 const [JOURNAL, CARNET] = process.argv.slice(2).map((f) => fs.readFileSync(f, "utf8"));
 
 async function open(html, script, routes, globals = {}) {
@@ -65,7 +65,7 @@ async function testJournal() {
 
 const note = { note_id: 4, kind: "hypothesis", status: "open", title: "<i>Or</i>", body: "texte", target: "GC=F", horizon: 5, run_id: "r 1", before_run: false, tags: ["or"], created_at: "2026-12-01T10:00:00", revisions: 0 };
 const stats = { by_kind: { hypothesis: 3, note: 1 }, hypotheses: { open: 1, confirmed: 2, refuted: 0 }, confirmation_rate: 1, decided: 2 };
-const carnet = (more = {}) => open(CARNET, "carnet.js", { "/api/carnet/stats": stats, "/api/carnet/notes": { notes: [note, { ...note, note_id: 5, kind: "note", status: "archived", tags: [], run_id: null, target: null }] }, ...more });
+const carnet = (more = {}, globals) => open(CARNET, "carnet.js", { "/api/carnet/stats": stats, "/api/carnet/notes": { notes: [note, { ...note, note_id: 5, kind: "note", status: "archived", tags: [], run_id: null, target: null }] }, ...more }, globals);
 
 async function testCarnet() {
     // ---- une note : texte jamais lu comme du HTML ; une hypothèse ouverte se tranche, une note archivée n'offre plus rien
@@ -112,6 +112,14 @@ async function testCarnet() {
     p.set(box.querySelector('input[type="text"]'), "#or");
     box.querySelector('input[type="checkbox"]').click(); await settle();
     assert.equal(p.net.to("/api/carnet/notes?").at(-1).url, "/api/carnet/notes?q=or%20%26%20argent&kind=hypothesis&tag=or&archived=1");
+
+    // ---- un mot tapé d'un trait : une seule demande, une fois la frappe finie ; les compteurs ne sont pas relus
+    const time = clock();
+    p = await carnet({}, time.globals);
+    for (const word of ["o", "or", "or "]) { p.set(p.$("cn-filters").querySelector('input[type="search"]'), word, "input"); await time.advance(100); }
+    assert.equal(p.net.to("/api/carnet/notes").length, 1);
+    await time.advance(250);
+    assert.deepEqual([p.net.to("/api/carnet/notes").length, p.net.to("/api/carnet/stats").length], [2, 1]);
 
     // ---- lecture impossible : dite
     p = await carnet({ "/api/carnet/notes": 500 });

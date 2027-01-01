@@ -38,5 +38,5 @@ DIAG_STRINGS: dict[str, dict[str, str]] = {
     "dg_c_folder": _s("Dossier", "Folder"), "dg_c_size": _s("Taille", "Size"), "dg_c_files": _s("Fichiers", "Files"), "dg_c_path": _s("Chemin", "Path"), "dg_absent": _s("absent", "absent"),
     "dg_storage_total": _s("Total : {t}.", "Total: {t}."), "dg_partial": _s("Au moins un dossier dépasse le budget de calcul : total partiel.", "At least one folder exceeds the compute budget: partial total."),
     "dg_f_file": _s("Journal", "Log"), "dg_lines": _s("{n} dernières lignes", "Last {n} lines"), "dg_only_errors": _s("Erreurs seulement", "Errors only"),
-    "dg_filter": _s("Filtrer les lignes", "Filter lines"), "dg_log_empty": _s("(aucune ligne)", "(no line)"), "dg_no_logs": _s("Aucun journal dans le dossier des journaux.", "No log in the logs folder."),
+    "dg_filter": _s("Filtrer les lignes", "Filter lines"), "dg_no_answer": _s("le serveur ne répond pas, nouvel essai en cours.", "the server is not answering, retrying."), "dg_log_empty": _s("(aucune ligne)", "(no line)"), "dg_no_logs": _s("Aucun journal dans le dossier des journaux.", "No log in the logs folder."),
 }

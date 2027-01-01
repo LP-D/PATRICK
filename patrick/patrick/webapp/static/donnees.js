@@ -7,7 +7,7 @@
     var T = PK.T, h = PK.h, num = PK.num, pct = PK.pct, spct = PK.spct, int = PK.int, isNum = PK.isNum;
     var PANELS = ["lake", "pit", "gaps", "rev", "quar", "cal", "fred", "watch", "import"];
     var st = { tab: "lake", lake: null, key: "", snapshot: "", asOf: "", compare: "", column: "", frame: null, onlyStale: false, filter: "", loaded: {}, wid: null, preview: null, file: null };
-    var seq = { frame: 0, series: 0, watch: 0 };
+    var latest = window.PatrickKit.latest, one = { frame: latest(), series: latest(), watch: latest() };
 
     function box(id) { return PK.clear(document.getElementById(id)); }
     function skeleton() { return h("div", { class: "ra-skeleton", role: "status", "aria-label": T("dx_loading") }, [h("div", { class: "skeleton-line", style: { width: "70%" } })]); }
@@ -101,17 +101,15 @@
         if (st.key) loadFrame();
     }
     function loadFrame() {
-        var n = ++seq.frame;
         box("dx-pit").appendChild(skeleton());
         box("dx-series");
-        PK.fetchJSON("/api/donnees/frame?" + PK.qs({ key: st.key, snapshot: st.snapshot, as_of: st.asOf })).then(function (d) {
-            if (n !== seq.frame) return;
+        one.frame(function (signal) { return PK.fetchJSON("/api/donnees/frame?" + PK.qs({ key: st.key, snapshot: st.snapshot, as_of: st.asOf }), { signal: signal }); }).then(function (d) {
             st.frame = d;
             if (!st.asOf) st.asOf = d.as_of;
             if (!st.snapshot) st.snapshot = d.snapshot_id;
             pitControls(d.snapshots);
             renderFrame(d);
-        }).catch(function (e) { if (n === seq.frame) fail("dx-pit", e); });
+        }).catch(function (e) { fail("dx-pit", e); });
     }
     function renderFrame(d) {
         var host = box("dx-pit");
@@ -144,10 +142,8 @@
         draw();
     }
     function loadSeries() {
-        var n = ++seq.series;
         box("dx-series").appendChild(skeleton());
-        PK.fetchJSON("/api/donnees/series?" + PK.qs({ key: st.key, column: st.column, snapshot: st.snapshot, as_of: st.asOf, compare: st.compare })).then(function (d) {
-            if (n !== seq.series) return;
+        one.series(function (signal) { return PK.fetchJSON("/api/donnees/series?" + PK.qs({ key: st.key, column: st.column, snapshot: st.snapshot, as_of: st.asOf, compare: st.compare }), { signal: signal }); }).then(function (d) {
             var host = box("dx-series"), vx = d.dates.map(PK.dateMs), ax = d.after_dates.map(PK.dateMs), cx = d.compare ? d.compare.dates.map(PK.dateMs) : [];
             var xs = vx.concat(ax, cx);
             if (!xs.length) return;
@@ -167,7 +163,7 @@
             if (d.compare) items.push({ color: "var(--ra-c2)", label: T("dx_series_compare"), line: true });
             host.appendChild(h("div", { class: "ra-block" }, [h("h3", { text: T("dx_series_title", { c: d.column, t: d.as_of }) }), PK.legend(items), P.node]));
             done();
-        }).catch(function (e) { if (n === seq.series) fail("dx-series", e); });
+        }).catch(function (e) { fail("dx-series", e); });
     }
 
     // ------------------------------------------------------------------------------------------------ révisions
@@ -430,10 +426,8 @@
         return PK.s("svg", { viewBox: "0 0 " + w + " " + hh, width: w, height: hh, role: "img", "aria-hidden": "true" }, [PK.s("polyline", { points: d, fill: "none", stroke: up ? "var(--pos)" : "var(--neg)", "stroke-width": 1.4 })]);
     }
     function loadOverview(id) {
-        var n = ++seq.watch;
         box("dx-watch").appendChild(skeleton());
-        PK.fetchJSON("/api/donnees/watchlists/" + id + "/overview").then(function (d) {
-            if (n !== seq.watch) return;
+        one.watch(function (signal) { return PK.fetchJSON("/api/donnees/watchlists/" + id + "/overview", { signal: signal }); }).then(function (d) {
             var host = box("dx-watch");
             if (d.tags.length) host.appendChild(h("div", { class: "ra-legend" }, d.tags.map(function (t) { return PK.chip(t, "neutral"); })));
             if (!d.rows.length) { host.appendChild(PK.empty(T("dx_w_empty"))); return; }
@@ -445,7 +439,7 @@
                         : [PK.inst(r.symbol), { cell: T("dx_not_in_lake"), cls: "hint" }, "—", "—", "—", "—", "—", "—", ""];
                 }), { num: [1, 2, 3, 4, 5, 6, 7] }));
             done();
-        }).catch(function (e) { if (n === seq.watch) fail("dx-watch", e); });
+        }).catch(function (e) { fail("dx-watch", e); });
     }
     function checkControls() {
         var c = box("dx-check-controls");

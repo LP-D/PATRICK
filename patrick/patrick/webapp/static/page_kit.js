@@ -65,7 +65,25 @@
         }));
     }
 
-    var kit = { esc: esc, fill: fill, num: num, pct: pct, h: h, load: load };
+    /* Une seule demande utile à la fois (IV12). `var une = latest();` puis `une(function (signal) { return fetch(url, { signal: signal })… })` : la
+       nouvelle demande interrompt la précédente, dont ni la réponse ni l'erreur n'arrivent plus. `wait` : millisecondes d'attente avant de
+       partir, pour une saisie au clavier (une seule demande pour un mot tapé d'un trait). */
+    function latest() {
+        var current = null, timer = null;
+        return function (job, wait) {
+            if (current) current.abort();
+            root.clearTimeout(timer);
+            var mine = current = new root.AbortController();
+            return new Promise(function (resolve, reject) {
+                function go() {
+                    job(mine.signal).then(function (v) { if (current === mine) resolve(v); }, function (e) { if (current === mine) reject(e); });
+                }
+                if (wait) timer = root.setTimeout(go, wait); else go();
+            });
+        };
+    }
+
+    var kit = { esc: esc, fill: fill, num: num, pct: pct, h: h, load: load, latest: latest };
     if (typeof module !== "undefined" && module.exports) module.exports = kit;
     root.PatrickKit = kit;
 })(typeof window !== "undefined" ? window : globalThis);

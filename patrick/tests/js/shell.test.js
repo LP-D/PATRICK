@@ -21,7 +21,7 @@ async function open({ routes = {}, html = HTML, before, ...options } = {}) {
     const net = server({ "/api/run-state": { queue: [] }, "/api/app/boot": { boot_id: "a" }, "/api/night-status": {}, "/api/asset-index": ASSETS, "/api/search-index": EXTRA, ...routes });
     const p = page(html, { pathname: "/runs", globals: { ...time.globals, fetch: net.fetch, I18N: TEXTS, PATRICK_PALETTE: PALETTE, performance: { getEntriesByType: () => [] } }, ...options });
     if (before) before(p);
-    p.run("shell.js");
+    p.run("watch.js", "shell.js");
     await settle();
     return { ...p, net, time, labels: () => p.document.querySelectorAll("#cmdk-list .cmdk-item").map((li) => li.querySelector("span").textContent) };
 }
