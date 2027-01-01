@@ -2682,6 +2682,7 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .corr-pos { background: color-mix(in srgb, var(--neg) calc(var(--a) * 70%), transparent); }
 .corr-neg { background: color-mix(in srgb, var(--pos) calc(var(--a) * 70%), transparent); }
 /* VF19 : étendue des tirages au hasard, un trait par tirage */
+.fund-auto-options > .hint { margin-bottom: 8px; }
 .fund-draws { display: block; width: 100%; max-width: 46rem; height: 48px; }
 .fund-draws rect { fill: var(--surface-2); }
 .fund-draws line { stroke: var(--text-3); stroke-width: 1; vector-effect: non-scaling-stroke; }
