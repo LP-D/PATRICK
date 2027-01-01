@@ -13,7 +13,7 @@ l'a écrite).
 Usage :
     python scripts/backup_db.py
     python scripts/backup_db.py --backup-dir D:\\backups\\patrick
-    python scripts/backup_db.py --log-file C:\\Users\\leonp\\.patrick\\logs\\backup.log
+    python scripts/backup_db.py --log-file %USERPROFILE%\\.patrick\\logs\\backup.log
 
 `--log-file` existe car le Planificateur de tâches Windows ne capture pas
 la sortie standard d'une tâche par défaut (même remarque déjà faite pour

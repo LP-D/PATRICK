@@ -29,7 +29,7 @@ préciser explicitement ; par défaut, c'est `os.getcwd()` au lancement.
 Usage (exécuté avec le venv du projet, idéalement avec `--base-dir` pointant
 vers le checkout de déploiement réel) :
     python scripts/daily_predict.py
-    python scripts/daily_predict.py --base-dir "C:\\Users\\leonp\\PATRICK\\patrick"
+    python scripts/daily_predict.py --base-dir "C:\\...\\PATRICK\\patrick"
     python scripts/daily_predict.py --dry-run
     python scripts/daily_predict.py --limit 3 --log-file daily_predict.log
 
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                               "charger les modèles (chdir effectué dans ce répertoire avant tout "
                               "appel predict_live) -- défaut : cwd du process au lancement. En "
                               "production, doit être le checkout de déploiement réel "
-                              "(ex: C:\\Users\\leonp\\PATRICK\\patrick).")
+                              "(ex: C:\\...\\PATRICK\\patrick).")
     parser.add_argument("--dry-run", action="store_true",
                          help="Liste les candidats trouvés sans appeler predict_live.")
     parser.add_argument("--limit", type=int, default=None,
