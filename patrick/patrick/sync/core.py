@@ -81,11 +81,24 @@ LIGHT_FULL_PUSH_DAYS = 30
 PERSONAL_PREFIXES = sync_merge.PERSONAL_PREFIXES
 PERSONAL_EXACT = sync_merge.PERSONAL_EXACT
 
+# Délais des commandes externes : sans limite, une seule bloquée (fenêtre d'identification de `gh`, planificateur de Windows muet) retenait le
+# partage sans fin. L'envoi et la réception portent jusqu'à trois fichiers de 2 Go.
+COMMAND_TIMEOUT_S = 120
+TRANSFER_TIMEOUT_S = 3 * 3600
+
 _SNAPSHOT_REL_RE = re.compile(r"(snapshot=[^/\\]+)[/\\]([^/\\]+)$")
 
 
 class SyncError(RuntimeError):
     """Échec attendu et expliqué à l'utilisateur (garde-fou, fichier invalide...)."""
+
+
+def _run_command(cmd: list[str], timeout: float = COMMAND_TIMEOUT_S) -> subprocess.CompletedProcess:
+    """Commande externe avec un délai maximal ; passé ce délai, elle est arrêtée et l'erreur est une `SyncError`, que les appelants traitent déjà."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise SyncError(f"« {' '.join(cmd[:3])} » ne répond pas après {timeout:.0f} s : commande arrêtée.") from exc
 
 
 # --------------------------------------------------------------------------
@@ -573,7 +586,7 @@ class GithubTransport:
         cmd = ["gh", *args]
         if self.repo:
             cmd += ["--repo", self.repo]
-        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+        return _run_command(cmd, TRANSFER_TIMEOUT_S if args[:2] in (("release", "upload"), ("release", "download")) else COMMAND_TIMEOUT_S)
 
     def _check(self, proc: subprocess.CompletedProcess, what: str) -> None:
         if proc.returncode != 0:
@@ -1852,18 +1865,16 @@ def register_task(minutes: int = 60) -> str:
     log = os.path.normpath(str(paths.logs_dir() / "sync.log"))
     os.makedirs(os.path.dirname(log), exist_ok=True)
     command = f'"{pythonw if pythonw.exists() else exe}" -m patrick.cli sync auto --only push --log-file "{log}"'
-    proc = subprocess.run(["schtasks", "/Create", "/TN", SYNC_TASK, "/TR", command, "/SC", "MINUTE",
-                           "/MO", str(minutes), "/F"], capture_output=True, text=True, check=False)
+    proc = _run_command(["schtasks", "/Create", "/TN", SYNC_TASK, "/TR", command, "/SC", "MINUTE", "/MO", str(minutes), "/F"])
     if proc.returncode != 0:
         raise SyncError(f"schtasks : {(proc.stderr or proc.stdout).strip()}")
     # Par défaut Windows ne lance pas (et arrête) une tâche sur batterie : sur un portable elle n'aurait
     # jamais lieu. On l'autorise, et on rattrape un passage manqué (PC éteint à l'heure prévue).
-    settings = subprocess.run(
+    settings = _run_command(
         ["powershell", "-NoProfile", "-Command",
          (f"Set-ScheduledTask -TaskName '{SYNC_TASK}' -Settings (New-ScheduledTaskSettingsSet "
           "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable "
-          "-ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null")],      # aucune limite de durée (30/10)
-        capture_output=True, text=True, check=False)
+          "-ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null")])      # aucune limite de durée (30/10)
     if settings.returncode != 0:
         raise SyncError(f"réglages de la tâche (batterie) : {(settings.stderr or settings.stdout).strip()}")
     return command
@@ -1875,19 +1886,21 @@ def unregister_task() -> bool:
         raise SyncError("La tâche planifiée n'est gérée que sous Windows.")
     if task_status()["registered"] is False:
         return False
-    proc = subprocess.run(["schtasks", "/Delete", "/TN", SYNC_TASK, "/F"], capture_output=True, text=True,
-                          check=False)
+    proc = _run_command(["schtasks", "/Delete", "/TN", SYNC_TASK, "/F"])
     if proc.returncode != 0:
         raise SyncError(f"schtasks : {(proc.stderr or proc.stdout).strip()}")
     return True
 
 
 def task_status() -> dict:
-    """État de la tâche planifiée `PATRICK-Sync` : `{"supported", "registered", "next_run"}` (lecture seule)."""
+    """État de la tâche planifiée `PATRICK-Sync` : `{"supported", "registered", "next_run"}` (lecture seule). `registered` vaut None quand
+    Windows ne répond pas : la tâche existe peut-être."""
     if os.name != "nt":
         return {"supported": False, "registered": False, "next_run": None}
-    proc = subprocess.run(["schtasks", "/Query", "/TN", SYNC_TASK, "/FO", "LIST", "/V"], capture_output=True,
-                          text=True, check=False)
+    try:
+        proc = _run_command(["schtasks", "/Query", "/TN", SYNC_TASK, "/FO", "LIST", "/V"])
+    except SyncError:
+        return {"supported": True, "registered": None, "next_run": None}
     if proc.returncode != 0:
         return {"supported": True, "registered": False, "next_run": None}
     next_run = None
