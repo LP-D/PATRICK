@@ -45,5 +45,5 @@
   {% endif %}
   <p class="hint" data-keep>{{ t('pat_rate_cover', v=(r.bond_value | eur), s=(r.share | pct)) }}{% if r.unknown_value > 0 %} {{ t('pat_rate_unknown', v=(r.unknown_value | eur)) }}{% endif %}{% if r.term_deposit_value > 0 %} {{ t('pat_rate_dat', v=(r.term_deposit_value | eur)) }}{% endif %}</p>
 </section>
-{{ lazy_block('/fragments/wealth-bonds?' ~ ({'account': detail.account.account_id if one_account else '', 'bond': request.query_params.get('bond', ''), 'bond_price': request.query_params.get('bond_price', '')} | dictsort | rejectattr('1', 'equalto', '') | list | urlencode), 4) }}
+<div id="obligations">{{ lazy_block('/fragments/wealth-bonds?' ~ ({'account': detail.account.account_id if one_account else '', 'bond': request.query_params.get('bond', ''), 'bond_price': request.query_params.get('bond_price', '')} | dictsort | rejectattr('1', 'equalto', '') | list | urlencode), 4) }}</div>
 {% endif %}

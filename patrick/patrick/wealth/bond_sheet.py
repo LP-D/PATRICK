@@ -22,7 +22,8 @@ def _one(b: dict, curve: Curve, day) -> dict:
         out["year"] = rates_bond.carry_roll(rate, mat, day, price, curve)
     try:
         table = rates_bond.default_table(rate, mat, day, price, curve)
-        out["default"] = [{"recovery": float(r), "one_year": float(x["one_year"]), "to_maturity": float(x["to_maturity"])} for r, x in table.iterrows()]
+        if table["intensity"].max() > 1e-6:      # écart nul ou négatif : le prix ne dit rien du défaut, et « 0 % » se lirait « sans risque »
+            out["default"] = [{"recovery": float(r), "one_year": float(x["one_year"]), "to_maturity": float(x["to_maturity"])} for r, x in table.iterrows()]
     except bonds.BondError:
         pass                                     # prix sous le recouvrement supposé : aucun chiffre plutôt qu'un chiffre faux
     return out

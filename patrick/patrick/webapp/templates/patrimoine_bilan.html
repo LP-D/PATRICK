@@ -14,7 +14,7 @@
   </div>
 </div>
 {% if not r %}{{ empty_state(t('yr_none')) }}{% else %}
-<nav class="page-tabs" aria-label="{{ t('yr_years') }}">{% for y in r.years %}<a href="/patrimoine/bilan?year={{ y }}"{% if y == r.year %} aria-current="page"{% endif %}>{{ y }}</a> {% endfor %}</nav>
+<nav class="run-tabs page-tabs" aria-label="{{ t('yr_years') }}">{% for y in r.years %}<a href="/patrimoine/bilan?year={{ y }}"{% if y == r.year %} aria-current="page"{% endif %}>{% if y == r.year %}<span class="tab-ink" aria-hidden="true"></span>{% endif %}{{ y }}</a> {% endfor %}</nav>
 <div class="metric-grid">
   {{ metric(t('yr_end'), r.total.end | eur, t('yr_end_rel', v=(r.total.start | eur))) }}
   {{ metric(t('yr_net'), (r.total.deposits - r.total.withdrawals) | eur, t('yr_net_rel', d=(r.total.deposits | eur), w=(r.total.withdrawals | eur))) }}

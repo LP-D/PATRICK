@@ -933,7 +933,7 @@
             if (!o.rules) return null;
             var g = o.rules;
             return h("div", {}, [h("h4", { text: t("pl_gr_h") }),
-                simpleTable([t("pl_gr_rule"), t("pl_gr_cut"), t("pl_gr_low", { p: pct(g.low, 0) }), t("pl_gr_lowest50"), t("pl_gr_lowest5"), t("pl_gr_mean"), t("pl_gr_ruin", { n: g.years }), t("pl_wd_final")], g.rows.map(function (r) {
+                simpleTable([t("pl_gr_rule"), t("pl_gr_cut"), t("pl_gr_low", { p: pct(g.low, 0) }), t("pl_gr_lowest50"), t("pl_gr_lowest5"), t("pl_gr_mean"), t("pl_gr_ruin", { n: g.years }), t("pl_gr_final")], g.rows.map(function (r) {
                     return [t("pl_gr_" + r.rule), pct(r.cut_paths, 0), pct(r.low_years, 0), eur(r.lowest.p50), eur(r.lowest.p05), eur(r.mean_spending), pct(r.ruin, 0), eur(r.final)];
                 })), keep(t("pl_gr_warn")), hint(t("pl_gr_note"))]);
         }

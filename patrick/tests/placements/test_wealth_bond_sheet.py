@@ -57,7 +57,8 @@ def test_a_bond_priced_on_the_curve_has_no_gap_and_its_keys_add_up():
     out = bond_sheet.sheet([_row(price=price, quantity=600.0), _row(price=price, quantity=400.0), {"symbol": "MC.PA", "is_bond": False}], curve, DAY)
     b = out["rows"][0]
     assert len(out["rows"]) == 1 and b["quantity"] == 1000 and b["gap"] == pytest.approx(0, abs=1e-9)
-    assert all(d["to_maturity"] == pytest.approx(0, abs=1e-6) for d in b["default"])
+    dear = bond_sheet.sheet([_row(price=price + 0.05)], curve, DAY)["rows"][0]
+    assert dear["gap"] < 0 and dear["default"] is None                     # jamais « 0 % de défaut » affiché
     cheap = bond_sheet.sheet([_row(price=price)], curve, DAY, {"FR0000000001": price - 0.05})["rows"][0]
     assert cheap["source"] == "typed" and cheap["gap"] > 0.005 and cheap["default"][0]["to_maturity"] < cheap["default"][-1]["to_maturity"]
 
