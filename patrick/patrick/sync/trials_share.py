@@ -12,7 +12,6 @@ import math
 import os
 from pathlib import Path
 
-from patrick.core import atomic
 from patrick.strategylab import trials
 
 PREFIX = "strategylab-trials-"
@@ -72,5 +71,5 @@ def exchange(folder: str, pc: str) -> dict:
     data = here.read_bytes() if here.is_file() else b""
     published = bool(data) and (not mine.is_file() or mine.read_bytes() != data)
     if published:
-        atomic.write(mine, lambda tmp: tmp.write_bytes(data))
+        mine.write_bytes(data)                                       # sous son nom final : Google Drive gêne un renommage (`core.FolderTransport.upload`)
     return {"added": len(new), "published": published}

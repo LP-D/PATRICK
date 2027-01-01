@@ -104,6 +104,7 @@
                 try {
                     var a = await fetch("/api/decisions/" + r.decision_id + "/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lesson: lesson.value }) });
                     if (!a.ok) throw await refusal(a);
+                    f.remove();
                     load();
                 } catch (e) { msg.appendChild(error(e.message)); save.disabled = false; }
             });
