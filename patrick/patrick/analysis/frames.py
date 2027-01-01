@@ -214,10 +214,13 @@ def _first_column(path: str) -> str | None:
 def forward_and_daily(levels: pd.Series, bench: pd.Series | None, config: dict, horizon: int) -> tuple[pd.Series, pd.Series, pd.Series, bool]:
     """(niveau de travail, rendement futur à `horizon`, rendement d'une barre, est_alpha).
 
+    Les séries commencent à la première cotation : avant elle, ni niveau ni rendement, comme les étiquettes du pipeline
+    (`features/target.build_target`) et l'ingestion (`data/ingest.py`). Un trou intérieur garde le dernier cours connu.
+
     Cible brute : comme le pipeline (`s.shift(-h)/s - 1` sur la série remplie). Cible alpha : rendement excédentaire
     `actif - β_connu × benchmark` (`features/alpha_target.py`), le « niveau » étant le portefeuille long actif / short β benchmark."""
     obj = config.get("objective") or {}
-    s = levels.ffill().bfill()
+    s = levels.ffill().dropna()
     if obj.get("target_kind") == "alpha" and bench is not None and obj.get("benchmark"):
         from patrick.features import alpha_target
         ns = types.SimpleNamespace(**{k: obj.get(k) for k in ("disable_session_lag", "benchmark", "target_symbol", "target_source")})
@@ -248,7 +251,7 @@ def load_frame(conn: sqlite3.Connection, run_id: str, trial_id: int | None = Non
     if with_levels and not df.empty:
         levels, bench, notes = load_levels(run, config, store)
         fr.notes.extend(notes)
-        if levels is not None:
+        if levels is not None and levels.notna().any():
             try:
                 fr.levels, fwd, daily, fr.is_alpha = forward_and_daily(levels, bench, config, horizon)
                 fr.fwd, fr.daily = fwd, daily
