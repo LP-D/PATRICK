@@ -47,6 +47,7 @@ def test_the_panel_shows_attribution_witnesses_the_journal_and_the_risk_settings
     for text in ("vient le résultat", "Par modèle (règle)", "Par sens", "Témoins : les mêmes ordres",
                  "Toujours acheteur", "Pile ou face", "Modèles remplacés", "Part max par classe", "Arrêt si repli sous le plus haut"):
         assert text in panel.text, text
+    assert "titre par titre" in panel.text and "Part mangée" in panel.text                    # VF20
     assert 'name="max_class_share"' in panel.text and 'value="60"' in panel.text
     assert client.get(f"/api/fund/strategies/{sid}/panel", headers={"Accept-Language": "en"}).status_code == 200
 

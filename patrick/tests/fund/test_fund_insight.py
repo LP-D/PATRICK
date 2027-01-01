@@ -150,6 +150,30 @@ def test_random_shares_replay_the_same_dates_and_amounts(conn, monkeypatch):
     assert len(store.list_orders(conn, sid)) == 1
 
 
+def test_the_strip_places_every_draw_the_fund_and_the_capital_on_one_axis():
+    """VF19."""
+    strip = insight.draws_strip([float(v) for v in range(110, 90, -1)], 85.0, 100.0)
+    assert strip["nav"] == 0 and strip["draws"][-1] == 100 and len(strip["draws"]) == 20 and strip["draws"] == sorted(strip["draws"])
+    assert strip["capital"] == pytest.approx(60) and strip["p10"] == pytest.approx(92.9) and strip["p90"] == pytest.approx(108.1)
+    flat = insight.draws_strip([100.0, 100.0], 100.0, 100.0)
+    assert flat["draws"] == [0, 0]
+
+
+def test_fees_by_symbol_add_up_to_the_fund_and_never_invent_a_share():
+    """VF20, à la main : AAA gagne 100 avant 30 de frais et 10 de financement ; BBB perd avant même les frais."""
+    def order(oid, symbol, action, quantity, price, kind="cfd", **spec):
+        return {"order_id": oid, "symbol": symbol, "action": action, "quantity": quantity, "price": price, "fx_rate": 0.5, "instrument_kind": kind, "spec": spec}
+    def position(symbol, fees, financing, pnl):
+        return {"symbol": symbol, "kind": "cfd", "fees": fees, "financing": financing, "pnl": pnl}
+    snap = {"positions": [position("BBB", 5.0, 0.0, -25.0), position("AAA", 10.0, 10.0, 30.0), position("AAA", 20.0, 0.0, 30.0)],
+            "orders": [order(1, "AAA", "open", 10, 100.0), order(2, "AAA", "modify", 0, None), order(3, "AAA", "close", 10, 100.0),
+                       order(4, "BBB", "open", 2, 50.0, kind="future", multiplier=20.0)]}
+    a, b = insight.fees_by_symbol(snap)
+    assert (a["symbol"], a["n_orders"], a["traded"], a["fees"], a["financing"], a["pnl"]) == ("AAA", 2, 1000.0, 30.0, 10.0, 60.0)
+    assert a["gross"] == 100.0 and a["eaten"] == pytest.approx(0.4) and a["rate"] == pytest.approx(0.03)
+    assert b["traded"] == 1000.0 and b["gross"] == -20.0 and b["eaten"] is None
+
+
 def test_a_partial_sale_keeps_its_share_of_the_position(conn, monkeypatch):
     _stored_quotes(conn, monkeypatch, insight.MIN_POOL, lambda i: 0.0)
     sid, today = _cash_strategy(conn), dt.date(2026, 1, 20)

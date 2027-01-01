@@ -2681,6 +2681,16 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .corr-cell { padding: 4px 6px; text-align: center; min-width: 42px; }
 .corr-pos { background: color-mix(in srgb, var(--neg) calc(var(--a) * 70%), transparent); }
 .corr-neg { background: color-mix(in srgb, var(--pos) calc(var(--a) * 70%), transparent); }
+/* VF19 : étendue des tirages au hasard, un trait par tirage */
+.fund-draws { display: block; width: 100%; max-width: 46rem; height: 48px; }
+.fund-draws rect { fill: var(--surface-2); }
+.fund-draws line { stroke: var(--text-3); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fund-draws line.nav { stroke: var(--brand); stroke-width: 3; }
+.fund-draws line.capital { stroke: var(--text); stroke-dasharray: 4 3; }
+.fund-draws-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8rem; color: var(--text-2); }
+.fund-draws-key span::before { content: ""; display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 1px solid var(--text-3); }
+.fund-draws-key .nav::before { border-top: 3px solid var(--brand); }
+.fund-draws-key .capital::before { border-top: 1px dashed var(--text); }
 /* VI6 (26/11) : nuage risque / rendement */
 .fund-scatter { width: 100%; max-width: 720px; height: auto; display: block; }
 .sc-axis { stroke: var(--line-strong); stroke-width: 1; }
