@@ -14,7 +14,7 @@ def test_two_modules_never_load_at_the_same_time(tmp_path, monkeypatch):
     for name in ("pat_a", "pat_b"):
         (tmp_path / f"{name}.py").write_text("import time, pat_journal\npat_journal.lines.append('début')\ntime.sleep(0.2)\npat_journal.lines.append('fin')\nx = 1\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
-    threads = [threading.Thread(target=lambda m=lazy_module(name): m.x) for name in ("pat_a", "pat_b")]
+    threads = [threading.Thread(target=getattr, args=(lazy_module(name), "x")) for name in ("pat_a", "pat_b")]
     [t.start() for t in threads]
     [t.join() for t in threads]
     try:

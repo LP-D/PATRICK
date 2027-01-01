@@ -14,7 +14,6 @@ import threading
 from types import ModuleType
 from typing import Any
 
-
 # Un seul verrou pour tous les modules : deux fils qui chargent à la fois deux modules dépendant de scipy se bloquent l'un l'autre dans ses imports
 # croisés, et Python lève `_DeadlockError` (page `/volatilite`, 01/01/2027). Réentrant : un module chargé ici peut en charger un autre.
 _LOADING = threading.RLock()
