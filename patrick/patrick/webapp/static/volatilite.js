@@ -77,11 +77,11 @@
             if (symbol !== pick.symbol) return;
             var host = box("vlt-history"), rows = d.sessions.filter(function (s) { return isNum(s.vol); });
             if (rows.length < 2) { host.appendChild(PK.note(T("vlt_history_short", { n: int(rows.length) }))); return; }
-            [["vol", "vlt_chart_vol30", BLUE], ["skew", "vlt_chart_skew30", ORANGE]].forEach(function (c) {
+            [["vol", "vlt_chart_vol30", BLUE, 1], ["skew", "vlt_chart_skew30", ORANGE, 2]].forEach(function (c) {
                 var seen = rows.filter(function (s) { return isNum(s[c[0]]); });
                 if (seen.length < 2) return;
                 host.appendChild(h("h3", { text: T(c[1]) }));
-                timePlot(host, seen.map(function (s) { return s.session; }), [{ y: seen.map(function (s) { return s[c[0]]; }), color: c[2] }], function (v) { return pct(v, 1); }, T(c[1]));
+                timePlot(host, seen.map(function (s) { return s.session; }), [{ y: seen.map(function (s) { return s[c[0]]; }), color: c[2] }], function (v) { return pct(v, c[3]); }, T(c[1]));
             });
             host.appendChild(PK.info(T("vlt_history_note")));
             done();

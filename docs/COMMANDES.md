@@ -46,6 +46,7 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick champions list`, `history`, `init` | modèle en titre de chaque (cible, horizon), et ceux qu'il a remplacés |
 | `patrick why <cible> <horizon>` | pourquoi ce modèle tient le titre : depuis quand, contre qui, selon quelle règle |
 | `patrick champions restore-models`, `repair-sync` | rapporte les fichiers de modèle manquants ; rend leur titre aux champions écrasés |
+| `patrick champions without-model` | liste les champions dont le fichier de modèle n'est nulle part, et le lancement qui les remplacerait ; ne lance rien |
 | `patrick champions retire-macro` | retire leur titre aux champions à cible macro (FRED), sans rien supprimer d'autre ; simulation par défaut, `--expect N` pour appliquer, `--undo <fichier>` pour revenir en arrière |
 | `patrick alerts add`, `list`, `check`, `remove` | alertes sur un cours ou un signal |
 | `patrick morning` | résumé du matin lisible sur téléphone, sans montant ni compte |
@@ -93,11 +94,13 @@ Une configuration est un fichier YAML par cible (`patrick/configs/examples/`). S
 | `patrick doctor` | état de l'installation : `main` local en retard, Python, dépendances, clés (présentes ou non, jamais leur valeur), disques, tâches Windows, base |
 | `patrick data status` | où sont les données et combien il reste de place |
 | `patrick data options-snapshot` | archiver la chaîne d'options du jour de 15 titres (étape de nuit ; page `/volatilite`) |
+| `patrick data canary` | demander cinq titres témoins à Yahoo et contrôler le format de la réponse (étape de nuit ; page `/sante`) |
 | `patrick data init`, `move`, `rollback`, `use` | changer de disque ([mémo](ops/racine-de-donnees-sur-un-autre-disque.md)) |
 | `patrick storage report` | ce qui pèse dans la base et les caches, taux de réussite du cache de variables sur 30 jours |
 | `patrick storage evict`, `prune-prices`, `prune-share`, `archive-predictions`, `compress-caches` | font de la place |
 | `patrick storage analyze`, `reindex`, `vacuum`, `repair-store-index` | entretien de la base et de l'index des cours |
 | `patrick storage verify-backup`, `offsite`, `offsite-restore` | contrôle de la sauvegarde, copie hors site chiffrée |
+| `patrick storage irreplaceable` | ce qui ne se rachète pas a-t-il une copie ? archive d'options, essais de stratégies, écarts achat-vente ; `--copy` pour recopier |
 | `patrick storage share-feature-cache` | réserve partagée du cache de variables |
 | `patrick sync auto`, `status`, `setup`, `merge`, `push`, `pull` | échange entre PC ([partage](ops/partage-entre-pc.md)) |
 

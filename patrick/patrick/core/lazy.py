@@ -15,18 +15,22 @@ from types import ModuleType
 from typing import Any
 
 
+# Un seul verrou pour tous les modules : deux fils qui chargent à la fois deux modules dépendant de scipy se bloquent l'un l'autre dans ses imports
+# croisés, et Python lève `_DeadlockError` (page `/volatilite`, 01/01/2027). Réentrant : un module chargé ici peut en charger un autre.
+_LOADING = threading.RLock()
+
+
 class LazyModule:
-    """Mandataire d'un module : `importlib.import_module(name)` au premier attribut lu (une fois, protégé par un verrou)."""
+    """Mandataire d'un module : `importlib.import_module(name)` au premier attribut lu (une fois, un seul chargement à la fois)."""
 
     def __init__(self, name: str):
         object.__setattr__(self, "_lazy_name", name)
         object.__setattr__(self, "_lazy_module", None)
-        object.__setattr__(self, "_lazy_lock", threading.Lock())
 
     def _load(self) -> ModuleType:
         module = object.__getattribute__(self, "_lazy_module")
         if module is None:
-            with object.__getattribute__(self, "_lazy_lock"):
+            with _LOADING:
                 module = object.__getattribute__(self, "_lazy_module")
                 if module is None:
                     module = importlib.import_module(object.__getattribute__(self, "_lazy_name"))
