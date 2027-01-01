@@ -34,6 +34,11 @@
         m.appendChild(titled(T("ra_sl_cov"), v.available ? h("div", {}, [PK.table([T("ra_sl_method"), T("ra_sl_cov_got"), T("ra_sl_cov_worst"), T("ra_sl_cov_called"), T("ra_sl_cov_acc"), T("ra_sc_t_n")],
             v.rows.map(function (r) { return [T("ra_sl_cov_" + r.method), pct(r.coverage, 1), pct(r.worst_block, 0), pct(r.called_share, 0), isNum(r.called_accuracy) ? pct(r.called_accuracy, 1) : "—", int(r.n)]; }), { num: [1, 2, 3, 4, 5] }),
             PK.info(T("ra_sl_cov_base", { n: int(v.n), u: pct(v.up_rate, 0) }))]) : why(v), T("ra_sl_cov_hint", { n: pct(v.nominal || 0.8, 0) })));
+        var l = d.looks, lb = !l.available ? why(l) : PK.info(T("ra_sl_lo_wait", { n: int(l.n), e: int(l.every || 0) }));
+        if (l.available && l.rows.length) lb = h("div", {}, [PK.table([T("ra_sl_lo_look"), T("ra_sl_lo_date"), T("ra_sl_lo_n"), T("ra_sl_fb_gain"), T("ra_sl_lo_z"), T("ra_sl_lo_bound")],
+            l.rows.map(function (r) { return [int(r.look) + " / " + int(l.looks), r.date, int(r.n), (r.gain > 0 ? "+" : "") + num(r.gain, 4), isNum(r.z) ? num(r.z, 2) : T("ra_xt_unmeasurable"), num(r.bound, 2)]; }), { num: [2, 3, 4, 5] }),
+            PK.info(l.crossed ? T("ra_sl_lo_yes", { k: int(l.crossed) }) : T(l.rows.length >= l.looks ? "ra_sl_lo_end" : "ra_sl_lo_no", { n: int((l.rows.length + 1) * l.every) }))]);
+        m.appendChild(titled(T("ra_sl_lo"), lb, T("ra_sl_lo_hint", { k: int(l.looks || 12), e: int(l.every || 21), n: int((l.looks || 12) * (l.every || 21)) })));
         if (t.reason === "not_value") return;
         var body = !t.available ? why(t) : null;
         if (t.available && !t.measurable) body = PK.info(T("ra_sl_pit_wait", { n: int(t.n), need: int(t.need) }));

@@ -5,6 +5,7 @@ import json
 
 import joblib
 import numpy as np
+import pandas as pd
 import pytest
 from analysis_support import seed_run
 from test_sec_tests import _FakeValueModel, add_rival, crown
@@ -85,4 +86,35 @@ def test_the_forecast_distribution_is_judged_on_live_signals_only(tmp_path, monk
     assert pit["measurable"] and pit["n"] == 40 and sum(pit["shares"]) == pytest.approx(1) and 0 <= pit["berkowitz"] <= 1
     conn.execute("DELETE FROM prediction WHERE trial_id = ? AND split = 'live' AND ts > ?", (tid, ts[9]))
     assert look(conn, info["run_id"])["pit"] == {"available": True, "measurable": False, "n": 10, "need": 15}
+    conn.close()
+
+
+def _live(conn, info, n, p_of):
+    """`n` signaux réels jugés, un par jour, hausse un jour sur deux."""
+    conn.execute("DELETE FROM prediction WHERE trial_id = ? AND split = 'live'", (info["trial_id"],))
+    up = [float(i % 2) for i in range(n)]
+    ts = [f"{d:%Y-%m-%d} 00:00:00" for d in pd.bdate_range("2030-01-01", periods=n)]
+    p = [p_of(u) for u in up]
+    trackdb.add_predictions(conn, info["trial_id"], 0, "live", ts, up, [2.0] * n, p, p_up=p)
+    conn.commit()
+
+
+def test_live_signals_are_only_read_on_the_dates_set_in_advance(tmp_path, monkeypatch):
+    conn, info = seed_run(tmp_path, monkeypatch, live=0, horizon=1)
+    assert look(conn, info["run_id"])["looks"] == {"available": False, "reason": "no_judged"}
+    rng = np.random.default_rng(3)
+    good = lambda u: float(np.clip(0.5 + 0.25 * (2 * u - 1) + rng.normal(0, 0.1), 0.01, 0.99))
+    _live(conn, info, 20, good)
+    early = look(conn, info["run_id"])["looks"]
+    assert early["n"] == 20 and early["rows"] == [] and early["crossed"] is None
+    _live(conn, info, 62, good)
+    now = look(conn, info["run_id"])["looks"]
+    assert [r["n"] for r in now["rows"]] == [21, 42]                 # le 62e signal ne déclenche rien avant le 63e
+    assert now["rows"][0]["bound"] > now["rows"][1]["bound"] > 4
+    _live(conn, info, 300, good)
+    full = look(conn, info["run_id"])["looks"]
+    assert [r["n"] for r in full["rows"]] == [21 * k for k in range(1, 13)] and full["n"] == 252
+    assert full["crossed"] and full["rows"][-1]["gain"] > 0
+    _live(conn, info, 300, lambda u: float(rng.uniform(0.2, 0.8)))
+    assert look(conn, info["run_id"])["looks"]["crossed"] is None
     conn.close()

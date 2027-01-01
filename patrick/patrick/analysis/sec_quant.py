@@ -1,4 +1,4 @@
-"""Section « Second regard » d'un run (VF8 à VF11 et VF13, 2027-01-01) : des outils statistiques mesurés le 26/12, montrés à côté de ceux en place.
+"""Section « Second regard » d'un run (VF8 à VF11, VF13 et VF15, 2027-01-01) : des outils statistiques mesurés le 26/12, montrés à côté de ceux en place.
 
 Affichage seul : aucun de ces chiffres n'entre dans un duel, dans la famille BH ou dans le choix d'un champion. Leurs limites mesurées
 (`docs/research/quant-1-inference-2026-12-26.md` et `quant-2-probabilites-2026-12-26.md`) sont écrites dans la page."""
@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from patrick.analysis import stats_core as sc
 from patrick.analysis.context import Ctx
@@ -13,6 +14,7 @@ from patrick.analysis.sec_tests import MAX_RIVALS, _value_model
 from patrick.validation import (
     conformal_online,
     model_set,
+    multiplicity,
     score_corp,
     score_pit,
     small_sample,
@@ -24,6 +26,9 @@ N_NULL = 200
 ALPHA = 0.2                 # même niveau que `tracking.history.conformal_for_trial`
 AUC_MARGIN = 0.05           # marge de la mesure du 26/12 : en dessous, deux modèles classent aussi bien
 FIXED_B_MIN_HORIZON = 10    # à un jour, le DM en place garde 7 points de puissance de plus
+# Calendrier de relecture du réel, fixé le 2027-01-01 AVANT toute lecture : 12 lectures, une tous les 21 signaux jugés, la dernière au 252e.
+# Le changer après avoir vu des résultats annule la garantie.
+LOOKS, LOOK_EVERY = 12, 21
 
 
 def _sample(ctx: Ctx, name: str) -> tuple[np.ndarray, np.ndarray]:
@@ -141,6 +146,33 @@ def _fixed_b(ctx: Ctx) -> dict:
             "p_current": diebold_mariano(loss, ref, h)["p_value"], "p_fixed_b": small_sample.fixed_b_dm(loss, ref, h)["p_value"]}
 
 
+def _looks(ctx: Ctx) -> dict:
+    """VF15 : les signaux réels relus à dates fixées d'avance, seuils d'O'Brien et Fleming. Mêmes pertes que l'e-valeur (`sec_tests._e_value`) : Brier
+    du modèle contre le taux de hausse connu avant le réel. Simulé avec ce calendrier : 4 à 6 % de fausses alertes selon l'horizon, contre 10 à 19 %
+    sans correction."""
+    known = ctx.evaluated(("test", "holdout"))
+    rows = ctx.conn.execute(
+        "SELECT ts, y_true, p_up FROM prediction INDEXED BY sqlite_autoindex_prediction_1 WHERE trial_id = ? AND split = 'live' "
+        "AND y_true IS NOT NULL AND p_up IS NOT NULL AND COALESCE(live_backfill, 0) = 0 ORDER BY ts LIMIT ?",
+        (ctx.fr.trial["trial_id"], LOOKS * LOOK_EVERY)).fetchall()
+    if known.empty or not rows:
+        return {"available": False, "reason": "no_judged"}
+    rate = float(known["ut"].mean())
+    up, p = np.array([float(r[1] >= 0.5) for r in rows]), np.array([r[2] for r in rows], dtype=float)
+    loss, ref = (p - up) ** 2, (rate - up) ** 2
+    out = []
+    for k, bound in enumerate(multiplicity.obrien_fleming_bounds(np.arange(1, LOOKS + 1) / LOOKS), start=1):
+        n = k * LOOK_EVERY
+        if n > len(rows):
+            break
+        p_better = small_sample.fixed_b_dm(loss[:n], ref[:n], max(1, ctx.fr.horizon))["p_better"]
+        z = float(stats.norm.isf(p_better)) if np.isfinite(p_better) else None
+        out.append({"look": k, "n": n, "date": str(rows[n - 1][0])[:10], "gain": float((ref - loss)[:n].mean()), "z": z, "bound": float(bound),
+                    "crossed": z is not None and z > bound})
+    return {"available": True, "looks": LOOKS, "every": LOOK_EVERY, "n": len(rows), "rate": rate, "rows": out,
+            "crossed": next((r["look"] for r in out if r["crossed"]), None)}
+
+
 def second_look(ctx: Ctx) -> dict:
-    return {"available": True, "horizon": max(1, ctx.fr.horizon), "corp": _corp(ctx), "pit": _pit(ctx), "coverage": _coverage(ctx),
+    return {"available": True, "horizon": max(1, ctx.fr.horizon), "looks": _looks(ctx), "corp": _corp(ctx), "pit": _pit(ctx), "coverage": _coverage(ctx),
             "equivalence": _equivalence(ctx), "fixed_b": _fixed_b(ctx)}
