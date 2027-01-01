@@ -241,21 +241,38 @@ def _bond_amount(kind: str, amount: float, derived: float, nominal: float, rate:
     return amount
 
 
+def _write_movement(conn: sqlite3.Connection, account_id: str, mv: dict) -> int:
+    """One INSERT, inside the caller's transaction."""
+    cur = conn.execute(
+        "INSERT INTO wealth_movement (account_id, ts, kind, symbol, quantity, price, amount, fees, rate, "
+        f"maturity, note, uid, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW_SQL})",
+        (account_id, mv["ts"], mv["kind"], mv["symbol"], mv["quantity"], mv["price"], mv["amount"],
+         mv["fees"], mv["rate"], mv["maturity"], mv["note"], new_movement_uid()),
+    )
+    return int(cur.lastrowid)
+
+
 def _insert_movement(conn: sqlite3.Connection, account_id: str, mv: dict) -> int:
     with conn:
-        cur = conn.execute(
-            "INSERT INTO wealth_movement (account_id, ts, kind, symbol, quantity, price, amount, fees, rate, "
-            f"maturity, note, uid, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW_SQL})",
-            (account_id, mv["ts"], mv["kind"], mv["symbol"], mv["quantity"], mv["price"], mv["amount"],
-             mv["fees"], mv["rate"], mv["maturity"], mv["note"], new_movement_uid()),
-        )
-    return int(cur.lastrowid)
+        return _write_movement(conn, account_id, mv)
 
 
 def add_movement(conn: sqlite3.Connection, account_id: str, raw: dict) -> int:
     if get_account(conn, account_id) is None:
         raise LedgerError(f"compte introuvable : {account_id}")
     return _insert_movement(conn, account_id, normalize_movement(raw))
+
+
+def add_movements(conn: sqlite3.Connection, rows: list[tuple[str, dict]]) -> int:
+    """Writes `(account_id, movement)` pairs in ONE transaction: all of them or none. Returns their number."""
+    for account_id in {a for a, _ in rows}:
+        if get_account(conn, account_id) is None:
+            raise LedgerError(f"compte introuvable : {account_id}")
+    ready = [(account_id, normalize_movement(raw)) for account_id, raw in rows]
+    with conn:
+        for account_id, mv in ready:
+            _write_movement(conn, account_id, mv)
+    return len(ready)
 
 
 def get_movement(conn: sqlite3.Connection, movement_id: int) -> dict | None:

@@ -66,7 +66,8 @@ def test_a_foreign_quote_says_how_old_its_exchange_rate_is(monkeypatch):
     get = _provider(monkeypatch, {"FIC": pd.Series(110.0, index=days), "EURUSD=X": pd.Series(1.1, index=days[:2])})
     s = get("FIC")
     assert s.iloc[-1] == pytest.approx(100.0)
-    assert s.attrs["fx"] == {"pair": "EURUSD=X", "rate_date": "2025-03-04", "quote_date": "2025-03-07", "age_days": 3}
+    assert s.attrs["fx"] == {"pair": "EURUSD=X", "rate_date": "2025-03-04", "quote_date": "2025-03-07", "age_days": 3,
+                             "dropped": 0, "first_rate": "2025-03-03"}
     row = performance.holdings_table([_mv(1, ts="2025-03-03", kind="buy", symbol="FIC", quantity=1, price=90)], get,
                                      as_of="2025-03-07")["rows"][0]
     assert row["fx_age_days"] == 3 and row["fx_rate_date"] == "2025-03-04"
@@ -84,6 +85,22 @@ def test_a_quote_older_than_every_known_rate_is_flagged_as_using_a_later_rate(mo
     days = pd.bdate_range("2025-03-03", periods=5)
     get = _provider(monkeypatch, {"FIC": pd.Series(110.0, index=days[:2]), "EURUSD=X": pd.Series(1.1, index=days[3:])})
     assert get("FIC").attrs["fx"]["age_days"] == -2
+
+
+def test_quotes_before_the_first_known_rate_are_left_out_not_converted_at_a_later_one(monkeypatch):
+    """RP1 : 110 $ le lundi ne valent pas 100 € parce que le premier taux connu, celui du mercredi, vaut 1,10."""
+    days = pd.bdate_range("2025-03-03", periods=5)
+    get = _provider(monkeypatch, {"FIC": pd.Series(110.0, index=days), "EURUSD=X": pd.Series(1.1, index=days[2:])})
+    s = get("FIC")
+    assert list(s.index) == list(days[2:]) and s.tolist() == pytest.approx([100.0] * 3)
+    assert s.attrs["fx"]["age_days"] == 0 and s.attrs["fx"]["dropped"] == 2 and s.attrs["fx"]["first_rate"] == "2025-03-05"
+
+
+def test_when_no_quote_has_a_rate_only_the_last_one_is_kept_and_flagged(monkeypatch):
+    days = pd.bdate_range("2025-03-03", periods=5)
+    get = _provider(monkeypatch, {"FIC": pd.Series(110.0, index=days[:3]), "EURUSD=X": pd.Series(1.1, index=days[3:])})
+    s = get("FIC")
+    assert list(s.index) == [days[2]] and s.attrs["fx"]["age_days"] == -1
 
 
 # ---- AM34

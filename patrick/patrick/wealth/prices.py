@@ -27,8 +27,12 @@ bought in EUR). The quote currency comes from the venue suffix
 series is dropped (the position falls back on its EUR trade price) rather
 than shown in the wrong currency. A missing rate of the day is replaced by
 the last known one, and the series says so (`attrs["fx"]`: pair, date of the
-rate, of the quote, days between them; negative = a later rate). A bare ISIN (a bond Yahoo does not
-quote) is never asked to Yahoo.
+rate, of the quote, days between them; negative = a later rate). Quotes older
+than the FIRST known rate (EURUSD=X starts in December 2003) are left out:
+converted at a later rate they would show a value nobody ever had
+(`attrs["fx"]`: `dropped`, `first_rate`). When no quote at all has a rate, the
+last one alone is kept, converted at the first later rate and flagged. A bare
+ISIN (a bond Yahoo does not quote) is never asked to Yahoo.
 """
 from __future__ import annotations
 
@@ -163,14 +167,18 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
                 print(f"  [WARN] {symbol} : cours {currency}{ccy} indisponible, cotation en {ccy} écartée")
                 series = None
             else:
-                aligned = rate.reindex(rate.index.union(series.index)).ffill().bfill().reindex(series.index)
-                quote_date = series.index[-1]
+                quote_date, n_quotes = series.index[-1], len(series)
                 known = rate.index[rate.index <= quote_date]
                 rate_date = known[-1] if len(known) else rate.index[0]      # no rate yet that day: the first later one is used
-                series = (series / aligned).dropna()
+                if len(known):
+                    aligned = rate.reindex(rate.index.union(series.index)).ffill().reindex(series.index)
+                    series = (series / aligned).dropna()
+                else:
+                    series = series.iloc[-1:] / float(rate.iloc[0])
                 if len(series):
                     series.attrs["fx"] = {"pair": f"{currency}{ccy}=X", "rate_date": rate_date.date().isoformat(),
-                                          "quote_date": quote_date.date().isoformat(), "age_days": (quote_date - rate_date).days}
+                                          "quote_date": quote_date.date().isoformat(), "age_days": (quote_date - rate_date).days,
+                                          "dropped": n_quotes - len(series), "first_rate": rate.index[0].date().isoformat()}
                 else:
                     series = None
         memo[symbol] = series
