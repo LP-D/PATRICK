@@ -231,7 +231,9 @@ def _show(title: str, table: pd.DataFrame) -> None:
 
 def analyse(work: Path) -> None:
     from patrick.validation.forecast_tests import delong_test
-    from patrick.validation.pooled_signal import causal_test        # le rapport du 27/12 jugeait l'ancien test par décalage (ADR 0060)
+    from patrick.validation.pooled_signal import (
+        causal_test,  # le rapport du 27/12 jugeait l'ancien test par décalage (ADR 0060)
+    )
 
     pairs = (((("LightGBM", 5), ("XGBoost", 5))), (("XGBoost", 9), ("XGBoost", 5)), (("LogisticRegression", 9), ("XGBoost", 5)),
              (("LogisticRegression", 9), ("LightGBM", 9)))

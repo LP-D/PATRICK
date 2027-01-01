@@ -2,7 +2,7 @@
 
 Date : 2027-01-01 (mesures du 2026-12-25). Statut : acceptée. Remplace le test du point 4 de l'ADR 0013. Code : `validation/pooled_signal.py`,
 `validation/cross_section.py`, `tracking/pooled_signal.py`, `tracking/ranking.py`, `tracking/live_board.py`, `analysis/sec_tests.py`,
-migration 0078. Tests : `tests/validation/test_pooled_signal.py`, `test_cross_section.py`, `tests/webapp/test_live_board.py`.
+migration 0078. Tests : `tests/validation/test_pooled_signal.py`, `test_cross_section_auc.py`, `tests/webapp/test_live_board.py`.
 
 ## Constat
 
