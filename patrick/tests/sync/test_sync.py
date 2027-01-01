@@ -12,6 +12,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -357,7 +358,8 @@ def test_a_stuck_external_command_ends_with_an_explained_error(monkeypatch):
         seen.append((cmd[0], kwargs.get("timeout")))
         raise sync.subprocess.TimeoutExpired(cmd, kwargs["timeout"])
     monkeypatch.setattr(sync.subprocess, "run", stuck)
-    monkeypatch.setattr(sync.os, "name", "nt")
+    # Seul le module testé se croit sous Windows : changer `os.name` pour tous empêche Linux de créer un chemin.
+    monkeypatch.setattr(sync, "os", SimpleNamespace(**{**vars(sync.os), "name": "nt"}))
     hub = sync.GithubTransport()
     register, unregister, status = REAL_TASK
     monkeypatch.setattr(sync, "task_status", status)
