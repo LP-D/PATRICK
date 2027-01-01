@@ -50,17 +50,18 @@ const press = (p, key, more = {}) => { const ev = new p.window.Event("keydown", 
     press(p, "Escape");
     assert.ok(p.$("cmdk").hidden);
 
-    // ---- impression : palette claire et courbes redessinées tout de suite, puis retour au thème de l'écran (ou à aucun choix)
-    for (const chosen of ["dark", null]) {
-        const q = await open(), root = q.document.documentElement, seen = [];
+    // ---- impression : palette claire le temps de l'impression, sans redessiner les courbes (Edge les laisserait blanches), puis retour
+    for (const chosen of ["dark", "light", null]) {
+        const q = await open(), root = q.document.documentElement, say = (type) => q.window.dispatchEvent(new q.window.Event(type));
         if (chosen) root.setAttribute("data-theme", chosen); else root.removeAttribute("data-theme");
-        q.window.addEventListener("patrick:themechange", (ev) => seen.push([root.getAttribute("data-theme"), !!ev.detail.now]));
-        q.window.dispatchEvent(new q.window.Event("beforeprint"));
-        q.window.dispatchEvent(new q.window.Event("beforeprint"));
-        assert.deepEqual(seen, [["light", true]]);
-        q.window.dispatchEvent(new q.window.Event("afterprint"));
+        q.window.addEventListener("patrick:themechange", () => assert.fail("aucun graphique redessiné pendant l'impression"));
+        say("beforeprint");
+        say("beforeprint");
+        assert.equal(root.getAttribute("data-theme"), "light");
+        assert.equal(root.getAttribute("data-print-from"), chosen || "dark");
+        say("afterprint");
         assert.equal(root.getAttribute("data-theme"), chosen);
-        assert.equal(seen.length, 2);
+        assert.equal(root.getAttribute("data-print-from"), null);
     }
 
     // ---- 30 actifs au plus ; une seconde page reprend l'index gardé, sans le redemander

@@ -58,19 +58,21 @@
         if (mq.addEventListener) mq.addEventListener("change", onSystem);
     }
 
-    /* ---- Impression (IV15) : toujours la palette claire. En thème sombre, les textes et les courbes sortaient en gris clair sur papier blanc. */
+    /* ---- Impression (IV15) : toujours la palette claire. En thème sombre, les textes et les courbes sortaient en gris clair sur papier blanc.
+       Les courbes ne sont PAS redessinées : Edge laisse blanc un graphique retracé pendant `beforeprint`. Leurs couleurs sont inversées par la
+       feuille de style (`data-print-from`). */
     var screenTheme;
     window.addEventListener("beforeprint", function () {
         if (screenTheme !== undefined) return;
+        root.setAttribute("data-print-from", effectiveTheme());
         screenTheme = root.getAttribute("data-theme");
         root.setAttribute("data-theme", "light");
-        window.dispatchEvent(new CustomEvent("patrick:themechange", { detail: { theme: "light", now: true } }));      // `now` : redessiné avant la copie
     });
     window.addEventListener("afterprint", function () {
         if (screenTheme === undefined) return;
         if (screenTheme) root.setAttribute("data-theme", screenTheme); else root.removeAttribute("data-theme");
+        root.removeAttribute("data-print-from");
         screenTheme = undefined;
-        announceTheme();
     });
 
     /* ---- Sidebar: desktop collapse, mobile drawer ---- */

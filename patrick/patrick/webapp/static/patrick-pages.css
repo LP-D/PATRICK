@@ -921,6 +921,7 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   .data-table { font-size: 8pt; }
   .data-table :is(th, td) { height: auto; padding: 3px 6px; white-space: normal !important; }      /* toutes les colonnes tiennent sur la page */
   svg, img, canvas { max-width: 100% !important; height: auto; }
+  :root[data-print-from="dark"] canvas { filter: invert(1) hue-rotate(180deg); }      /* courbes tracées pour un fond sombre (`shell.js`) */
   @page { margin: 14mm; }
 }
 
@@ -1161,6 +1162,7 @@ a.visually-hidden[href="#main"]:focus {
   .table-scroll > .data-table :is(th, td):first-child:not(.hc-check, [colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; overflow-wrap: break-word; border-radius: 0; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
   .table-scroll > .data-table thead :is(th, td):first-child:not(.hc-check, [colspan]), .table-scroll > .data-table thead .hc-check + th:not([colspan]) { z-index: 2; }      /* au-dessus des autres en-têtes, figés eux aussi */
   .table-scroll > .history-table-cls { min-width: 490px; }          /* 160 px pour le nom, au lieu de toute la largeur de l'écran */
+  .table-scroll > .history-table-rl { min-width: 618px; }           /* de même : 458 px de colonnes, 160 px pour le nom */
   .table-scroll > .data-table .hc-check + :is(th, td):not([colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
 }
 
