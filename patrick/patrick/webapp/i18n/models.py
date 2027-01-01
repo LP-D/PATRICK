@@ -340,8 +340,8 @@ MODELS_STRINGS: dict[str, dict[str, str]] = {
     "ph_target": _s("Cible", "Target"),
     "ph_cell_title": _s("AUC regroupée {auc} · q = {q} · {n} run(s)", "Pooled AUC {auc} · q = {q} · {n} run(s)"),
     "ph_hint": _s("{shown} cibles sur {total} : celles qui ont au moins une paire significative (en vert, Benjamini-Hochberg) d'abord, puis les plus fortes AUC. Plus la case est pleine, plus l'AUC est haute (pleine à 0,65).", "{shown} targets out of {total}: those with at least one significant pair (in green, Benjamini-Hochberg) first, then the strongest AUC. The fuller the cell, the higher the AUC (full at 0.65)."),
-    "pooled_kpi_rel": _s("paires cible-horizon dont l'AUC regroupée dépasse le hasard (permutation, BH α={alpha})",
-                         "target-horizon pairs whose pooled AUC beats chance (permutation, BH α={alpha})"),
+    "pooled_kpi_rel": _s("paires cible-horizon dont l'AUC regroupée dépasse le hasard (scores passés seulement, BH α={alpha})",
+                         "target-horizon pairs whose pooled AUC beats chance (past scores only, BH α={alpha})"),
     "batch_class_auc": _s("AUC {auc} · {n} signal(aux)", "AUC {auc} · {n} signal(s)"),
     # Lots prêts à lancer (`launch_batches.py`, `_launch_batches.html`, `launch_batches.js`) : en plus des profils, sur /ml, /dl et /rl.
     "batch_title": _s("Lots prêts à lancer", "Ready-made batches"),

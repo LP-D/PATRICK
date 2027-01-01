@@ -54,6 +54,19 @@
 {{ block(t('lb_s_horizon'), t('lb_h_horizon'), board.by_horizon, t('lb_c_horizon'), horizon_label) }}
 {{ block(t('lb_s_algo'), t('lb_h_algo'), board.by_algo, t('lb_c_algo'), plain) }}
 
+{# ADR 0060 : le même jour, les actifs les mieux notés montent-ils plus souvent que les autres ? #}
+<section class="card" id="classement">
+  <h2>{{ t('lb_s_rank') }}</h2>
+  <p class="hint">{{ t('lb_h_rank') }}</p>
+  {% macro gain(g) %}{{ g.diff | num(3, true) }}{% if g.interval %} ({{ g.interval[0] | num(3, true) }} / {{ g.interval[1] | num(3, true) }}){% endif %}{% endmacro %}
+  {% set out = [] %}
+  {% for r in board.ranking %}
+    {% set _ = out.append([t('lb_horizon_days', h=r.horizon), r.n_days, r.n_assets | round | int, r.auc.past | num(3), r.auc.model | num(3), r.auc.average | num(3), gain(r.gain.average)]) %}
+  {% endfor %}
+  {{ data_table([t('lb_c_horizon'), t('lb_c_days'), t('lb_c_assets'), t('lb_c_rank_past'), t('lb_c_rank_model'), t('lb_c_rank_avg'), t('lb_c_rank_gain')], out,
+                empty_message=t('lb_rank_none'), num_cols=[1, 2, 3, 4, 5, 6], title=t('lb_s_rank')) }}
+</section>
+
 {# D29 : écart réel / holdout par champion, le réel le plus en dessous d'abord. #}
 <section class="card" id="ecarts">
   <h2>{{ t('lb_s_gap') }} <span class="hint">({{ board.gaps | length }})</span></h2>

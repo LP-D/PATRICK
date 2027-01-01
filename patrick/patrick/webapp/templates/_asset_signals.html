@@ -6,6 +6,7 @@
 {% if not horizons %}
 {{ empty_state(t('as_no_signal'), t('as_no_signal_hint'), '/ml?profile=quick&target=' ~ (symbol | urlencode), t('es_launch_quick')) }}
 {% else %}
+{% if consensus %}<p class="as-consensus"><strong>{{ t('as_consensus', p=consensus.score | pct(0)) }}</strong> <span class="hint">{{ t('as_consensus_hint', up=consensus.n_up, n=consensus.n_horizons) }}</span></p>{% endif %}
 <div class="table-scroll">
 <table class="data-table as-signals as-signals-two" aria-label="{{ t('as_signals_h') }}">
     <thead><tr>

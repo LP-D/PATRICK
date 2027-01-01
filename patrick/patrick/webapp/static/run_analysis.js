@@ -431,12 +431,12 @@
                 p.auc.map(function (a) { return [a.run_id + (a.run_id === p.champion_run ? " ★" : ""), num(a.value, 3), "[" + num(a.lo, 3) + " ; " + num(a.hi, 3) + "]", int(a.n)]; }), { num: [1, 2, 3] }), T("ra_xt_sim_hint", { n: p.auc.length })));
             if (p.murphy && p.murphy.verdict) m.appendChild(titled(T("ra_xt_mu_h", { run: p.murphy_run }), murphyChart(p.murphy), T("ra_xt_mu_hint")));
         } else m.appendChild(titled(T("ra_xt_enc"), why(p), T("ra_xt_enc_hint")));
-        var v = d.volatility, sh = d.shift, e = d.e_value;
+        var v = d.volatility, sh = d.chance, e = d.e_value;
         m.appendChild(titled(T("ra_xt_vol"), v.available ? PK.table([T("ra_xt_sample"), T("ra_xt_vol_0"), T("ra_xt_vol_1"), T("ra_xt_vol_2"), "p", T("ra_sc_t_n")],
             v.samples.map(function (s) { return [splitLabel(s.sample)].concat(s.levels.map(function (l) { return l.gain === null ? "—" : { cell: (l.gain > 0 ? "+" : "") + num(l.gain, 4) + " (" + int(l.n) + ")", cls: l.gain > 0 ? "pos" : "neg" }; }), [isNum(s.p_value) ? PK.pval(s.p_value) : T("ra_xt_unmeasurable"), int(s.n_obs)]); }), { num: [1, 2, 3, 4, 5] }) : why(v), T("ra_xt_vol_hint")));
-        m.appendChild(titled(T("ra_xt_shift"), sh.available ? h("div", { class: "metric-grid ra-kpis" }, [
-            PK.kpi("AUC", num(sh.auc, 3), T("ra_xt_shift_sub", { sd: num(sh.null_sd, 3) }), "neutral"), PK.kpi(T("ra_xt_shift_p"), PK.pval(sh.p_value), T("ra_xt_crps_n", { n: int(sh.n) }), sh.p_value < 0.05 ? "ok" : "neutral")])
-            : (sh.reason === "blocks" ? PK.info(T("ra_xt_shift_blocks", { b: num(sh.blocks, 0), n: sh.need })) : why(sh)), T("ra_xt_shift_hint")));
+        m.appendChild(titled(T("ra_xt_chance"), sh.available ? h("div", { class: "metric-grid ra-kpis" }, [
+            PK.kpi("AUC", num(sh.auc, 3), T("ra_xt_chance_sub", { sd: num(sh.null_sd, 3) }), "neutral"), PK.kpi(T("ra_xt_chance_p"), PK.pval(sh.p_value), T("ra_xt_crps_n", { n: int(sh.n) }), sh.p_value < 0.05 ? "ok" : "neutral")])
+            : (sh.reason === "blocks" ? PK.info(T("ra_xt_chance_blocks", { b: num(sh.blocks, 0), n: sh.need })) : why(sh)), T("ra_xt_chance_hint")));
         var eBody = why(e);
         if (e.available) {
             eBody = h("div", {}, [PK.info(T(e.max >= e.alarm ? "ra_xt_e_yes" : "ra_xt_e_no", { v: num(e.current, 2), m: num(e.max, 2), a: int(e.alarm), n: int(e.n) }))]);

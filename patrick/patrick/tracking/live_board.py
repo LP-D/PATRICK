@@ -6,6 +6,7 @@ Tout part des prédictions quotidiennes (`split='live'`) des champions en titre 
   n'apporte rien ;
 - biais de direction : part de hausses annoncées contre part de hausses réalisées, et ce qu'aurait donné un seuil de décision recalé
   sur le passé (MESURE SEULE : aucun signal n'est modifié) ;
+- classement entre actifs, par horizon : le modèle seul, la moyenne des horizons et la part de hausses passées (`tracking/ranking.py`) ;
 - avis d'ensemble : le dernier signal de chaque horizon d'une même cible, réunis en un avis.
 
 Rappel : sur une ligne `live`, `y_true` est binaire (1 = hausse) ; `y_pred` est l'indice de classe (2 et 3 = hausse).
@@ -25,7 +26,7 @@ from patrick.config.targets import is_withdrawn_target
 from patrick.core.clock import utc_today
 from patrick.core.direction_classes import is_up
 from patrick.data.session_calendar import classify_asset_class
-from patrick.tracking import live_rows
+from patrick.tracking import live_rows, ranking
 
 _CHUNK = 500
 MIN_GROUP = 30               # jugements en dessous desquels une ligne de tableau n'est pas affichée
@@ -232,6 +233,13 @@ def _consensus(conn: sqlite3.Connection, champions: dict[int, dict], today: dt.d
     return out
 
 
+def consensus_of(conn: sqlite3.Connection, target: str, today: dt.date | None = None) -> dict | None:
+    """L'avis d'ensemble d'une seule cible (fiche d'un actif), ou None avec moins de deux horizons récents."""
+    own = {t: m for t, m in _champions(conn).items() if m["target"] == target}
+    found = _consensus(conn, own, today or utc_today()) if len(own) > 1 else []
+    return found[0] if found else None
+
+
 def _holdout_accuracy(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, tuple[int, int]]:
     """`{trial_id: (bonnes directions, lignes)}` du holdout (4 classes : hausse = classe >= 2)."""
     out: dict[int, tuple[int, int]] = {}
@@ -278,8 +286,11 @@ def board(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
     jugements (les semaines sont toutes gardées)."""
     today = today or utc_today()
     champions = _champions(conn)
-    judged = []
-    for trial_id, ts, y_pred, y_true, p_up, _calibrated in _rows(conn, list(champions), "y_true IS NOT NULL"):
+    judged, signals = [], []
+    for trial_id, ts, y_pred, y_true, p_up, _calibrated in _rows(conn, list(champions), ""):
+        signals.append((trial_id, ts, y_true, p_up))
+        if y_true is None:
+            continue                                         # pas encore jugé : ne sert qu'à la moyenne des horizons du même jour
         meta = champions[trial_id]
         up, pred_up = int(float(y_true) >= 0.5), int(is_up(y_pred))
         judged.append({**meta, "trial_id": trial_id, "week": _week(ts), "up": up, "pred_up": pred_up, "hit": int(up == pred_up), "p_up": p_up})
@@ -292,4 +303,4 @@ def board(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
             "total": total[0] if total else _stat(0, 0, 0, 0),
             "by_week": sorted(_by_week(judged), key=lambda r: r["key"]), "by_class": table(lambda r: r["asset_class"]),
             "by_horizon": sorted(table(lambda r: r["horizon"]), key=lambda r: r["key"]), "by_algo": table(lambda r: r["algo"]),
-            "bias": _bias_shadow(judged), "consensus": _consensus(conn, champions, today), "gaps": _gaps(conn, judged, champions)}
+            "bias": _bias_shadow(judged), "ranking": ranking.table(conn, signals, champions), "consensus": _consensus(conn, champions, today), "gaps": _gaps(conn, judged, champions)}
