@@ -89,3 +89,19 @@ def test_errors_say_what_to_do():
 def test_long_lists_keep_their_ends():
     short = mcp_server.shorten({"a": list(range(100)), "b": [1, 2]}, keep=4)
     assert short == {"a": [0, 1, "… 96 éléments omis …", 98, 99], "b": [1, 2]}
+
+
+def test_the_option_archive_is_read_but_never_taken(monkeypatch):
+    from test_option_chains import DAY, NOW, _chain
+
+    from patrick.data import option_chains
+    monkeypatch.setattr(option_chains, "fetch", lambda *a: pytest.fail("aucun téléchargement"))
+    _, (empty,) = _ask(("patrick_list_option_archive", {}))
+    assert json.loads(_text(empty))["data"] == {"symbols": {}}
+    option_chains.snapshot(("SPY",), NOW, lambda s, n: (DAY, _chain()))
+    q = {"symbol": "SPY", "session": "2026-12-24"}
+    _, (listed, term, past, unknown, path) = _ask(("patrick_list_option_archive", {}), ("patrick_get_option_term", q), ("patrick_get_option_history", {"symbol": "SPY"}),
+                                                  ("patrick_get_option_term", {**q, "session": "2026-12-23"}), ("patrick_get_option_term", {**q, "session": "../x"}))
+    assert json.loads(_text(listed))["data"]["symbols"] == {"SPY": ["2026-12-24"]}
+    assert len(json.loads(_text(term))["data"]["expiries"]) == 2 and json.loads(_text(past))["data"]["sessions"][0]["session"] == "2026-12-24"
+    assert unknown.is_error and path.is_error

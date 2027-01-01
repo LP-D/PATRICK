@@ -1,5 +1,5 @@
 /* Page /volatilite : courbe des futures VIX, volatilité annoncée contre réalisée, options archivées (volatilité par échéance, sourire), prix et
-   sensibilités d'une option. Lecture seule. Données : /api/volatilite/{curve,premium,archive,term,smile,option}. */
+   sensibilités d'une option. Lecture seule. Données : /api/volatilite/{curve,premium,archive,history,term,smile,option}. */
 (function () {
     "use strict";
     var PK = window.PK, root = document.getElementById("vlt-root");
@@ -68,8 +68,24 @@
     var pick = { symbol: null, session: null }, archive = {}, smileAsked = 0;
     function smileControls() {
         var host = box("vlt-smile-controls");
-        host.appendChild(PK.select(Object.keys(archive).map(function (s) { return { value: s, label: PK.inst(s) }; }), pick.symbol, function (v) { pick = { symbol: v, session: archive[v][archive[v].length - 1] }; smileControls(); term(); }, T("vlt_f_symbol")));
+        host.appendChild(PK.select(Object.keys(archive).map(function (s) { return { value: s, label: PK.inst(s) }; }), pick.symbol, function (v) { pick = { symbol: v, session: archive[v][archive[v].length - 1] }; smileControls(); past(); term(); }, T("vlt_f_symbol")));
         host.appendChild(PK.select(archive[pick.symbol].slice().reverse().map(function (s) { return { value: s, label: s }; }), pick.session, function (v) { pick.session = v; term(); }, T("vlt_f_session")));
+    }
+    function past() {
+        var symbol = pick.symbol;
+        PK.fetchJSON(API + "history?" + PK.qs({ symbol: symbol })).then(function (d) {
+            if (symbol !== pick.symbol) return;
+            var host = box("vlt-history"), rows = d.sessions.filter(function (s) { return isNum(s.vol); });
+            if (rows.length < 2) { host.appendChild(PK.note(T("vlt_history_short", { n: int(rows.length) }))); return; }
+            [["vol", "vlt_chart_vol30", BLUE], ["skew", "vlt_chart_skew30", ORANGE]].forEach(function (c) {
+                var seen = rows.filter(function (s) { return isNum(s[c[0]]); });
+                if (seen.length < 2) return;
+                host.appendChild(h("h3", { text: T(c[1]) }));
+                timePlot(host, seen.map(function (s) { return s.session; }), [{ y: seen.map(function (s) { return s[c[0]]; }), color: c[2] }], function (v) { return pct(v, 1); }, T(c[1]));
+            });
+            host.appendChild(PK.info(T("vlt_history_note")));
+            done();
+        }).catch(function (e) { if (symbol === pick.symbol) fail("vlt-history", e); });
     }
     function term() {
         var mine = ++smileAsked, q = { symbol: pick.symbol, session: pick.session };
@@ -146,6 +162,7 @@
         pick = { symbol: names.indexOf("SPY") >= 0 ? "SPY" : names[0] };
         pick.session = archive[pick.symbol][archive[pick.symbol].length - 1];
         smileControls();
+        past();
         term();
     }).catch(function (e) { fail("vlt-term", e); });
     calculator();

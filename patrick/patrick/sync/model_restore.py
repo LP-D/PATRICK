@@ -22,6 +22,7 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
+from patrick.config.targets import is_withdrawn_target
 from patrick.sync import core
 from patrick.sync import tree as sync_tree
 from patrick.tracking import usage
@@ -45,6 +46,19 @@ def missing_models(conn: sqlite3.Connection, *, every_run: bool = False) -> tupl
         "(t.trial_id IN (SELECT trial_id FROM champion) OR (t.is_best = 1 AND t.run_id IN (SELECT run_id FROM sync_champion_pending)))")
     trials, roots = _trials(conn, where), usage.artifact_roots()
     return [t for t in trials if usage.find_model(t["artifact_path"], roots) is None], len(trials)
+
+
+def lost_for_good(conn: sqlite3.Connection, folder: str | None = None) -> list[dict]:
+    """Champions sans fichier de modèle nulle part (DN23), avec `launch` : `relaunch` (relancer leur run, sa configuration est dans la base), `new` (run sans
+    configuration : en préparer un neuf) ou `none` (cible retirée, plus rien à entraîner). Sans `folder`, seul ce PC est regardé. Lecture seule."""
+    if folder:
+        found = plan(conn, folder)
+        lost = [*found["absent"], *found["refused"]]
+    else:
+        lost = missing_models(conn)[0]
+    with_config = {t["run_id"] for t in lost
+                   if (row := conn.execute("SELECT config_json FROM run WHERE run_id = ?", (t["run_id"],)).fetchone()) and row[0]}
+    return [{**t, "launch": "none" if is_withdrawn_target(t["symbol"]) else "relaunch" if t["run_id"] in with_config else "new"} for t in lost]
 
 
 def _shared_models(folder: Path, run_ids: set[str]) -> tuple[dict, dict[str, list[dict]]]:

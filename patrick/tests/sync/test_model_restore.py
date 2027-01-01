@@ -207,3 +207,24 @@ def test_the_command_waits_for_the_end_of_an_exchange(lost, share, monkeypatch):
         out = _command(lost, share, monkeypatch, "--apply")
     assert out.exit_code == 1 and "une autre synchronisation est en cours" in out.output
     assert not _path(lost, "a").exists()
+
+
+def test_champions_lost_everywhere_come_with_the_launch_that_replaces_them(lost, share, monkeypatch):  # noqa: F811
+    """DN23 : liste seulement. « a » et « b » sont sur le partage ; perdus seulement si l'on ne regarde que ce PC."""
+    from patrick import cli
+
+    monkeypatch.setenv("PATRICK_DB_PATH", str(lost.db))
+    monkeypatch.setattr(cli.paths, "models_dir", lambda: lost.dir / "models")
+    before = _rows(lost.db, "trial"), _q(lost.db, "SELECT COUNT(*) FROM job")
+    everywhere = CliRunner().invoke(cli.app, ["champions", "without-model", "--from", str(share)])
+    assert everywhere.exit_code == 0 and "0 champion(s) sans fichier de modèle ni ici, ni sur le partage" in everywhere.output
+    here = CliRunner().invoke(cli.app, ["champions", "without-model"])
+    assert "2 champion(s)" in here.output and "il n'a pas été regardé" in here.output and "Rien n'a été lancé" in here.output
+    _exec(lost.db, "UPDATE run SET config_json = '{}' WHERE run_id = 'a'")
+    _exec(lost.db, "UPDATE run SET config_json = '' WHERE run_id = 'b'")
+    conn = trackdb.connect(str(lost.db))
+    try:
+        assert {t["run_id"]: t["launch"] for t in model_restore.lost_for_good(conn)} == {"a": "relaunch", "b": "new"}
+    finally:
+        conn.close()
+    assert (_rows(lost.db, "trial"), _q(lost.db, "SELECT COUNT(*) FROM job")) == before

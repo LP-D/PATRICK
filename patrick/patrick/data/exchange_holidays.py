@@ -118,6 +118,19 @@ def covers(venue: str, year: int) -> bool:
     return calendar is not None and year in calendar.years
 
 
+def last_days(today: date) -> list[dict]:
+    """`{place, end, days}` : dernier jour couvert SANS trou à partir de cette année (ou la fin déjà passée) et jours restants, le plus proche d'abord."""
+    rows = []
+    for c in CALENDARS:
+        year = today.year if today.year in c.years else max(y for y in c.years if y < today.year) if min(c.years) < today.year else None
+        if c.name == "VIX" or year is None:                          # le VIX suit New York
+            continue
+        while year + 1 in c.years:
+            year += 1
+        rows.append({"place": c.name, "end": date(year, 12, 31).isoformat(), "days": (date(year, 12, 31) - today).days})
+    return sorted(rows, key=lambda r: (r["end"], r["place"]))
+
+
 def special_day(venue: str, day: date) -> str | None:
     """`closed` (aucune séance), `half` (séance écourtée) ou None (séance ordinaire, ou place ou année non couverte)."""
     calendar = _BY_VENUE.get(venue)

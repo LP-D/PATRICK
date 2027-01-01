@@ -25,8 +25,9 @@ from patrick.config import defaults as D
 from patrick.config.target_label import split_run_label
 from patrick.config.targets import is_withdrawn_target
 from patrick.core import paths
-from patrick.data import alfred
+from patrick.data import alfred, exchange_holidays, option_chains
 from patrick.data.session_calendar import classify_asset_class, last_closed_session
+from patrick.data.sources import canary
 from patrick.data.store import DataStore
 from patrick.tracking import (
     backup,
@@ -50,12 +51,16 @@ LOST_MODELS_ERROR_SHARE = 0.01          # part des champions sans fichier de mod
 PROVIDER_WARN_HOURS, PROVIDER_ERROR_HOURS = 48, 120      # la nuit télécharge tous les jours, week-end compris
 AGE_BUCKETS = (0, 1, 2, 5, 10)           # âge des signaux en séances manquées : 0, 1, 2, 3 à 5, 6 à 10, plus de 10 (AF6)
 HEARTBEAT_WARN_MINUTES = 15
+CANARY_LATE_HOURS = 48
+OPTIONS_RECENT = 5                       # séances manquées au-delà desquelles un trou de l'archive, qui ne se rattrape pas, n'alerte plus
+HOLIDAYS_WARN_DAYS = 30
 
 
 # Où agir quand un contrôle est en défaut (AM5) ; la phrase est `hl_<key>_fix` dans `webapp/i18n/health.py`.
 REMEDIES = {"tasks": "/sante#nuit", "backup": "/reglages", "providers": "/data-quality", "signals": "/sante#nuit", "champion_models": "/modeles",
             "live_failures": "/", "job_errors": "/data-quality", "worker": "/ml", "pooled": "/sante#nuit", "drift": "/derive",
-            "disk": "/reglages", "data_disk": "/reglages", "growth": "/reglages"}
+            "disk": "/reglages", "data_disk": "/reglages", "growth": "/reglages", "canary": "/data-quality", "options": "/volatilite",
+            "holidays": "/data-quality"}
 
 
 def _check(key: str, status: str, value=None, detail=None, **more) -> dict:
@@ -338,6 +343,35 @@ def _providers(now: datetime) -> dict:
     return _check("providers", _graded(max(known), PROVIDER_WARN_HOURS, PROVIDER_ERROR_HOURS), max(known), rows)
 
 
+def _canary(now: datetime) -> dict:
+    """DN24 : les cinq titres témoins de la dernière nuit. Un seul en défaut peut venir du titre ; plusieurs, du fournisseur."""
+    if (seen := canary.last()) is None:
+        return _check("canary", "unknown", None, [])
+    bad = [t for t in seen["titles"] if t["problem"]]
+    late = (_hours_since(seen["at"], now) or 0) > CANARY_LATE_HOURS
+    return _check("canary", "error" if len(bad) > 1 else "warning" if bad or late else "ok", len(bad), {**seen, "late": late})
+
+
+def _options(now: datetime) -> dict:
+    """DN15 : séances et titres absents de l'archive d'options, que rien ne rattrapera. `value` : séances entièrement manquées."""
+    due = option_chains.coverage(now)
+    if not due and not option_chains.available():
+        return _check("options", "warning", None, None)
+    empty = [d["session"] for d in due if len(d["missing"]) == len(option_chains.DEFAULT_SYMBOLS)]
+    partial = [d for d in due if d["missing"] and d["session"] not in empty]
+    recent = {d["session"] for d in due[-OPTIONS_RECENT:]}
+    status = "error" if len(due) >= 3 and all(d["session"] in empty for d in due[-3:]) else (
+        "warning" if recent & {*empty, *(d["session"] for d in partial)} else "ok")
+    return _check("options", status, len(empty), {"n": len(due), "nights": empty, "partial": partial})
+
+
+def _holidays(now: datetime) -> dict:
+    """DN22 : places dont le calendrier officiel recopié s'arrête bientôt, ou s'est déjà arrêté."""
+    rows = exchange_holidays.last_days(now.date())
+    ending = [r for r in rows if r["days"] < HOLIDAYS_WARN_DAYS]
+    return _check("holidays", "warning" if ending else "ok", len(ending), {"ending": ending, "next": rows[len(ending)] if len(ending) < len(rows) else None})
+
+
 def _growth(db_file: str | None) -> dict:
     """IM6 : la base ou un cache grossit-il beaucoup plus vite que d'habitude ?"""
     sizes = health_history.sizes(db_file)
@@ -395,7 +429,7 @@ def _data_disk(db_file: str | None) -> dict | None:
 
 
 KEYS = ("tasks", "backup", "providers", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift", "disk", "data_disk",
-        "growth")
+        "growth", "canary", "options", "holidays")
 
 
 def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_file: str | None = None, only: tuple[str, ...] = KEYS) -> list[dict]:
@@ -406,7 +440,8 @@ def checks(conn: sqlite3.Connection, now: datetime | None = None, run=None, db_f
                "signals": lambda: _signals(conn, now), "champion_models": lambda: _champion_models(conn),
                "live_failures": lambda: _live_failures(conn), "job_errors": lambda: _job_errors(conn),
                "worker": lambda: _worker(conn, now), "pooled": lambda: _pooled(conn, now), "drift": lambda: _drift(conn),
-               "disk": lambda: _disk(db_file), "data_disk": lambda: _data_disk(db_file), "growth": lambda: _growth(db_file)}
+               "disk": lambda: _disk(db_file), "data_disk": lambda: _data_disk(db_file), "growth": lambda: _growth(db_file),
+               "canary": lambda: _canary(now), "options": lambda: _options(now), "holidays": lambda: _holidays(now)}
     out = []
     for key in (k for k in KEYS if k in only):
         try:

@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from patrick.core import paths
-from patrick.data.session_calendar import bar_is_final
+from patrick.core import atomic, paths
+from patrick.data import exchange_holidays
+from patrick.data.session_calendar import bar_is_final, last_closed_session
 from patrick.data.sources import net
 
 logger = logging.getLogger(__name__)
@@ -32,8 +32,12 @@ def folder() -> Path:
     return paths.data_root() / "option_chains"
 
 
+def file_name(symbol: str) -> str:
+    return "".join(c if c.isalnum() or c in ".-" else "_" for c in symbol)
+
+
 def _dir(symbol: str) -> Path:
-    return folder() / "".join(c if c.isalnum() or c in ".-" else "_" for c in symbol)
+    return folder() / file_name(symbol)
 
 
 def pick_expiries(expiries: Iterable[str], day: dt.date) -> list[str]:
@@ -94,10 +98,7 @@ def snapshot(symbols: Iterable[str] = DEFAULT_SYMBOLS, now: dt.datetime | None =
         if not bar_is_final("equities_us", session, now, symbol):
             out["open"].append(symbol)
             continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        chain.assign(taken_at=now).to_parquet(tmp, index=False)
-        os.replace(tmp, path)                                        # un disque plein ne laisse pas de fichier coupé sous le vrai nom
+        atomic.write(path, lambda tmp, c=chain: c.assign(taken_at=now).to_parquet(tmp, index=False))    # un disque plein ne laisse pas de fichier coupé sous le vrai nom
         out["saved"].append(symbol)
         if chain.attrs.get("missing_expiries"):
             out["partial"][symbol] = chain.attrs["missing_expiries"]
@@ -112,6 +113,20 @@ def sessions(symbol: str) -> list[str]:
 def available() -> dict[str, list[str]]:
     root = folder()
     return {d.name: days for d in sorted(root.iterdir()) if d.is_dir() and (days := sessions(d.name))} if root.is_dir() else {}
+
+
+def coverage(now: dt.datetime, last: int = 20) -> list[dict]:
+    """`{session, missing}` des `last` dernières séances que l'archive devrait avoir, la plus ancienne d'abord. Rien avant le premier fichier : le passé
+    d'avant l'archive n'a jamais existé ici. La dernière séance close n'y est pas encore : Yahoo rend ses prix jusqu'à l'ouverture suivante."""
+    have = {symbol: set(sessions(symbol)) for symbol in DEFAULT_SYMBOLS}
+    if not (known := set().union(*have.values())):
+        return []
+    first, day, due = dt.date.fromisoformat(min(known)), last_closed_session("SPY", "yfinance", now), []
+    while day >= first and len(due) <= last:
+        if day.weekday() < 5 and exchange_holidays.special_day("us", day) != "closed":
+            due.append(day.isoformat())
+        day -= dt.timedelta(days=1)
+    return [{"session": s, "missing": [name for name, got in have.items() if s not in got]} for s in reversed(due[1:])]
 
 
 def load(symbol: str, session: str) -> pd.DataFrame:

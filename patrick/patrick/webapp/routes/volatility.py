@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from patrick.analysis import volatility
+from patrick.analysis import option_history, volatility
 from patrick.analysis.stats_core import jsonable
 from patrick.core.clock import utc_today
 from patrick.core.lazy import lazy_module
@@ -57,24 +57,15 @@ def _known(symbol: str, session: str) -> None:
 
 
 def _term(symbol: str, session: str) -> dict:
-    """Volatilité à la monnaie et écart de part et d'autre, par échéance ; sans ajuster de courbe (rapide)."""
     chain = option_chains.load(symbol, session)
-    spot, rows = float(chain["spot"].iloc[0]), []
-    for expiry, part in chain.groupby("expiry"):
-        quotes = option_chains.quoted(part, session)
-        try:
-            sm = option_smile.smile(quotes)
-        except ValueError as exc:
-            rows.append({"expiry": expiry, "error": str(exc)})
-            continue
-        iv = np.sqrt(sm["w"] / sm["maturity"])
-        order = np.argsort(sm["k"], kind="stable")
-        k, iv = sm["k"][order], iv[order]
-        atm = float(np.interp(0.0, k, iv))
-        move = atm * math.sqrt(sm["maturity"])                       # un écart-type : l'écart se lit à la même distance à toute échéance
-        rows.append({"expiry": expiry, "error": None, "days": round(sm["maturity"] * 365), "forward": sm["forward"], "atm": atm, "move": move,
-                     "skew": float(np.interp(-move, k, iv) - np.interp(move, k, iv)) if k[0] <= -move and k[-1] >= move else None, "n": len(k)})
-    return jsonable({"symbol": symbol, "session": session, "spot": spot, "expiries": rows})
+    return jsonable({"symbol": symbol, "session": session, "spot": float(chain["spot"].iloc[0]), "expiries": option_history.term(chain, session)})
+
+
+def _history(symbol: str) -> dict:
+    """Une ligne par séance archivée : volatilité à 30 jours et asymétrie."""
+    if symbol not in option_chains.available():
+        raise HTTPException(status_code=404, detail="Titre non archivé")
+    return jsonable({"symbol": symbol, "days": option_history.DAYS, "sessions": option_history.series(symbol)})
 
 
 def _ordered(sm: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -125,6 +116,10 @@ def register(app: FastAPI, templates, context) -> None:
     async def volatility_term(symbol: str, session: str):
         await run_in_threadpool(_known, symbol, session)
         return JSONResponse(await run_in_threadpool(_term, symbol, session))
+
+    @app.get("/api/volatilite/history")
+    async def volatility_history(symbol: str):
+        return JSONResponse(await run_in_threadpool(_history, symbol))
 
     @app.get("/api/volatilite/smile")
     async def volatility_smile(symbol: str, session: str, expiry: str):

@@ -6,6 +6,8 @@ import datetime as dt
 import pandas as pd
 import pytest
 
+from patrick.analysis import option_history
+from patrick.core import paths
 from patrick.data import option_chains as oc
 from patrick.econometrics import option_pricing, option_smile
 
@@ -109,3 +111,41 @@ def test_an_option_without_a_buyer_is_archived_but_not_read():
 def test_the_session_is_a_date_never_a_path():
     with pytest.raises(ValueError):
         oc.load("SPY", "../../secret")
+
+
+def test_the_coverage_names_what_will_never_come_back():
+    """DN15 : Noël (fermé) et le week-end ne comptent pas ; la dernière séance close se prend encore, elle n'est pas comptée."""
+    now = dt.datetime(2026, 12, 30, 12, 0, tzinfo=dt.UTC)
+    assert oc.coverage(now) == []
+    for symbol in oc.DEFAULT_SYMBOLS:
+        for day in ("2026-12-23", "2026-12-28") if symbol != "TLT" else ("2026-12-23",):
+            path = oc.folder() / symbol / f"{day}.parquet"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+    assert oc.coverage(now) == [{"session": "2026-12-23", "missing": []}, {"session": "2026-12-24", "missing": list(oc.DEFAULT_SYMBOLS)},
+                                {"session": "2026-12-28", "missing": ["TLT"]}]
+    assert [d["session"] for d in oc.coverage(now, last=1)] == ["2026-12-28"]
+
+
+def test_thirty_days_are_read_between_the_two_nearest_expiries():
+    """DN18 : la variance totale s'interpole ; rien n'est prolongé hors des échéances archivées."""
+    rows = [{"error": None, "days": d, "atm": v, "skew": s} for d, v, s in ((20, 0.30, 0.02), (40, 0.20, None), (60, 0.20, 0.06))] + [{"error": "vide"}]
+    got = option_history.at_days(rows)
+    assert got["vol"] == pytest.approx(((0.09 * 20 + 0.04 * 40) / 2 / 30) ** 0.5) and got["skew"] == pytest.approx(0.03)
+    assert option_history.at_days(rows, 10) == {"vol": None, "skew": None} == option_history.at_days([])
+
+
+def test_one_line_per_session_computed_once_and_the_archive_untouched(monkeypatch):
+    monkeypatch.setattr(oc, "bar_is_final", lambda *a: True)
+    for day in (DAY, dt.date(2026, 12, 23)):
+        oc.snapshot(("SPY",), NOW, lambda s, n, day=day: (day, _chain()))
+    before = {p: p.read_bytes() for p in oc.folder().rglob("*.parquet")}
+    first = option_history.series("SPY")
+    assert [r["session"] for r in first] == ["2026-12-23", "2026-12-24"] and first[1]["spot"] == 100
+    assert first[1]["vol"] == pytest.approx(0.2, abs=0.002)
+    with monkeypatch.context() as m:
+        m.setattr(oc, "load", lambda *a: pytest.fail("déjà calculée"))
+        assert option_history.series("SPY") == first
+    kept = next((paths.cache_dir() / "option_daily").glob("*.json"))
+    kept.write_text("{abîmé", encoding="utf-8")
+    assert option_history.series("SPY") == first and {p: p.read_bytes() for p in oc.folder().rglob("*.parquet")} == before
