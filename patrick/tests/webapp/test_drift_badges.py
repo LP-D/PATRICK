@@ -66,7 +66,7 @@ def test_predictions_page_shows_the_badge(tmp_path, monkeypatch):
     _seed(conn)
     db.record_drift_psi_batch(conn, "^VIX", 5, {"f1": 0.31, "f2": 0.02})
     html = TestClient(app).get("/predictions").text
-    assert "surveiller · 1/2" in html and "PSI max 0.31 (f1)" in html
+    assert "surveiller · 1/2" in html and "PSI max 0,31 (f1)" in html
 
 
 def test_measure_route(monkeypatch):

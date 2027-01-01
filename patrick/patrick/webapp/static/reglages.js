@@ -56,9 +56,11 @@
         $("share-clear").classList.toggle("hidden", !folder);
         $("share-open").classList.toggle("hidden", !folder);
         if ($("share-schedule")) {
-            $("share-schedule").checked = !!o.share.task.registered;
-            $("share-task").textContent = o.share.task.registered
-                ? tr("app_task_on", {next: o.share.task.next_run || "—"}) : tr("app_task_off");
+            var registered = o.share.task.registered;                  // null : Windows n'a pas répondu, on ne sait pas
+            $("share-schedule").checked = !!registered;
+            $("share-schedule").indeterminate = registered === null;
+            $("share-task").textContent = registered === null ? tr("app_task_unknown")
+                : registered ? tr("app_task_on", {next: o.share.task.next_run || "—"}) : tr("app_task_off");
         }
         ["sync_on_start", "sync_on_close", "auto_update", "app_window", "notify_night", "notify_phone"].forEach(function (key) {
             $("pref-" + key).checked = !!o.prefs[key];
@@ -188,7 +190,7 @@
     $("share-save").addEventListener("click", function () {
         var folder = $("share-folder").value.trim();
         var body = {folder: folder || null};
-        if ($("share-schedule")) { body.schedule = $("share-schedule").checked; }
+        if ($("share-schedule")) { body.schedule = $("share-schedule").indeterminate ? null : $("share-schedule").checked; }      // état inconnu : inchangé
         api("POST", "/api/app/share/apply", body).then(function (res) {
             if (!res.ok) { return failed(res); }
             flash((res.data.warnings && res.data.warnings.length) ? res.data.warnings.join(" ") : tr("app_saved"),

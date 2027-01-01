@@ -81,11 +81,11 @@ def _families(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, str]:
     """Famille (`ml` ou `dl`) de chaque run. Seuls les runs jamais vus sont lus : relire les 9 000 configurations à chaque ouverture de la
     page prenait l'essentiel de la seconde d'attente."""
     db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
-    known = {r: _run_families[(db, r)] for r in run_ids if (db, r) in _run_families}
+    known = {r: _run_families[(db, r)] for r in run_ids if (db, r) in _run_families} if db else {}
     for chunk in chunked([r for r in run_ids if r not in known]):
         for run_id, raw in conn.execute(f"SELECT run_id, config_json FROM run WHERE run_id IN ({','.join('?' for _ in chunk)})", chunk):
             known[run_id] = config_family(_loads(raw))
-            if db is not None:
+            if db:
                 _run_families[(db, run_id)] = known[run_id]
     return known
 

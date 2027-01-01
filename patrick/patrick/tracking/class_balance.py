@@ -66,13 +66,14 @@ def for_trials(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict
     if not trial_ids:
         return {}
     db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
-    last = _last_rows(conn, trial_ids) if db is not None else {}
-    out = {t: _MEMO[(db, t)][1] for t, ts in last.items() if (db, t) in _MEMO and _MEMO[(db, t)][0] == ts}
+    last = _last_rows(conn, trial_ids) if db else {}
+    seen = {t: _MEMO.get((db or "", t)) for t in last}
+    out = {t: kept[1] for t, kept in seen.items() if kept and kept[0] == last[t]}
     missing = [t for t in trial_ids if t not in out]
     found = _count(conn, missing) if missing else {}
-    _MEMO.update({(db, t): (last[t], found.get(t)) for t in missing if t in last})
+    _MEMO.update({(db or "", t): (last[t], found.get(t)) for t in missing if t in last})
     out.update(found)
-    return {t: out[t] for t in trial_ids if out.get(t)}
+    return {t: counted for t in trial_ids if (counted := out.get(t))}
 
 
 def _count(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, dict]]:

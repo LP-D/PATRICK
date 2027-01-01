@@ -293,7 +293,7 @@ def test_a_cell_says_no_call_flags_extrapolation_and_explains_a_missing_signal(t
     conn.close()
     text = TestClient(app).get("/predictions").text
     assert "Pas d&#39;avis" in text or "Pas d'avis" in text
-    assert 'class="pred-extra"' in text and "hors du domaine d" in text and "99.5" in text
+    assert 'class="pred-extra"' in text and "hors du domaine d" in text and "99,5" in text
     assert "hausse et baisse" in text
     assert "Aucun modèle entraîné pour cette cible à cet horizon." in text           # ^VIX aux autres horizons
     assert "/derive?target=" not in text or "horizon=" in text

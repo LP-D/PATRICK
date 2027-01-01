@@ -64,6 +64,17 @@ def test_the_signals_fragment_gives_one_signal_per_horizon_with_the_champion(con
     assert "1j" not in html.split("<tbody>")[1].split("</tbody>")[0].split("5j")[0]      # seuls les horizons qui ont un signal ou un champion
 
 
+def test_the_asset_page_shows_the_common_evidence_band(conn):
+    """IV8 : le même bandeau que les autres pages ; sans p-value, l'horizon est « non démontré », jamais « démontré »."""
+    def html_of() -> str:
+        return FullPageClient(app).get("/fragments/asset-signals/%5EVIX").text
+
+    assert "data-evidence" not in html_of()                               # aucun champion : rien à juger
+    _train_vix(conn)
+    band = html_of().split("data-evidence")[1].split("as-signals")[0]
+    assert "0 démontré" in band and "1 non démontré" in band and "à surveiller" not in band
+
+
 def test_an_asset_without_a_model_still_has_a_page_with_a_way_to_launch_one(conn):
     client = FullPageClient(app)
     resp = client.get("/targets/GC=F")

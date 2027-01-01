@@ -205,6 +205,7 @@ function page(html, { lang = "fr", search = "", hash = "", pathname = "/page", g
         URL: { createObjectURL: (blob) => { window.blobs.push(blob); return "blob:1"; }, revokeObjectURL() {} }, blobs: [],
         setTimeout: (fn, ms) => { if (!(ms >= 10000)) fn(); return 0; }, clearTimeout() {}, AbortController,      // au-delà de 10 s (garde, suivi) : jamais
         addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); }, fire: (t) => (listeners[t] || []).forEach((f) => f({})),
+        dispatchEvent: (ev) => (listeners[ev.type] || []).forEach((f) => f(ev)),
         ...globals,
     };
     window.window = window;

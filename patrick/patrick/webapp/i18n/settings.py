@@ -175,6 +175,7 @@ SETTINGS_STRINGS: dict[str, dict[str, str]] = {
                                  "PC is updated)."),
     "app_task_on": _s("Publication horaire active (prochaine : {next})", "Hourly publication active (next: {next})"),
     "app_task_off": _s("Publication horaire inactive.", "Hourly publication inactive."),
+    "app_task_unknown": _s("Publication horaire : état inconnu, Windows n'a pas répondu.", "Hourly publication: status unknown, Windows did not answer."),
     "app_lastsync_title": _s("Dernière synchronisation au démarrage", "Last sync at startup"),
     "app_confirm_clear": _s(
         "Ne plus partager ? Tes données restent sur ce PC et la publication horaire est arrêtée. "
@@ -254,7 +255,7 @@ SETTINGS_JS_KEYS: tuple[str, ...] = (
     "app_inspect_empty", "app_inspect_create", "app_inspect_readonly", "app_inspect_missing", "app_inspect_other",
     "app_status_loading", "app_status_local", "app_status_remote", "app_status_remote_empty", "app_status_remote_missing", "app_status_last",
     "app_status_never", "app_status_todo", "app_status_uptodate", "app_status_pull", "app_status_push",
-    "app_status_disk", "app_status_disk_low", "app_status_data_disk", "app_status_data_low", "app_status_data_missing", "app_status_role_merge", "app_status_role_switch", "app_task_on", "app_task_off", "app_confirm_clear",
+    "app_status_disk", "app_status_disk_low", "app_status_data_disk", "app_status_data_low", "app_status_data_missing", "app_status_role_merge", "app_status_role_switch", "app_task_on", "app_task_off", "app_task_unknown", "app_confirm_clear",
     "app_confirm_sync", "app_confirm_update",
     "app_share_clear_label", "app_share_sync_now_label", "app_update_apply_label", "app_relaunch_lost", "app_busy_training", "app_update_uptodate",
     "app_update_available", "app_update_validating", "app_update_checking", "app_shortcuts_done", "app_backup_info", "app_backup_none",

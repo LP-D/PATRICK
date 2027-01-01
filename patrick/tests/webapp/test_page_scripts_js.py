@@ -47,7 +47,7 @@ def test_scripts_of_every_page(script):
 
 
 @pytest.mark.parametrize(("script", "urls"), [
-    ("shell", ["/reglages"]), ("journal_carnet", ["/journal", "/carnet"]),
+    ("shell", ["/reglages"]), ("reglages", ["/reglages"]), ("journal_carnet", ["/journal", "/carnet"]),
     ("donnees_modeles", ["/donnees", "/modeles", "/modeles/fiche?target=AAPL&horizon=5"]), ("econometrics", ["/econometrie"])])
 def test_scripts_in_their_rendered_pages(tmp_path, script, urls):
     _run(f"{script}.test.js", *_pages(tmp_path, *urls))
