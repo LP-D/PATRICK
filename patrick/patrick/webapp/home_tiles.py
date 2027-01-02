@@ -2,6 +2,7 @@
 
 - `fund_day` : la dernière séance de chaque catégorie de fonds, lue dans la vue en cache des fonds (`cached_views.FUND_OVERVIEW`) ; une
   catégorie à la fois, jamais un total qui mélangerait un capital virtuel et un fonds réel (`fund/service.py::overview`) ;
+- `last_run` : le dernier lancement fini sur ce PC (résumé du téléphone) ;
 - `journal` : les dernières 24 heures (lancements terminés, nouveaux champions, erreurs) et l'état de la passe de prédictions ;
 - `advice` : le résumé du lot « runs conseillés » (`launch_batches.recommended`), calculé en tâche de fond (`cached_views.LAUNCH_ADVICE`).
 
@@ -40,7 +41,7 @@ def _last_two(series: list[dict]) -> tuple[dict, dict] | None:
 
 def fund_day(overview: dict | None) -> list[dict]:
     """Une ligne par catégorie de fonds non vide : `category`, `date` (la dernière séance de la catégorie, ISO ; `day` : JJ/MM), `delta` (variation de la valeur, en
-    devise de base), `pct` (rapportée à la valeur de la veille), `n` (stratégies qui ont coté ce jour-là), `best` / `worst` (`name`, `pct`).
+    devise de base), `pct` (rapportée à la valeur de la veille), `n` (stratégies qui ont coté ce jour-là), `pnl` / `pnl_pct` (P&L net de la catégorie depuis le départ), `best` / `worst` (`name`, `pct`).
     Une stratégie dont la dernière valeur date d'avant la séance de la catégorie n'y entre pas (elle n'a pas bougé ce jour-là)."""
     out = []
     for cat in (overview or {}).get("categories") or []:
@@ -63,9 +64,28 @@ def fund_day(overview: dict | None) -> list[dict]:
         ranked = sorted((m for m in today if m["pct"] is not None), key=lambda m: m["pct"])
         delta = sum(m["delta"] for m in today)
         out.append({"category": cat.get("category"), "date": day, "day": f"{day[8:10]}/{day[5:7]}", "delta": delta, "pct": delta / base if base else None, "n": len(today),
+                    "pnl": (cat.get("fund") or {}).get("pnl"), "pnl_pct": (cat.get("fund") or {}).get("pnl_pct"),
                     "best": {"name": ranked[-1]["name"], "pct": ranked[-1]["pct"]} if len(ranked) > 1 else None,
                     "worst": {"name": ranked[0]["name"], "pct": ranked[0]["pct"]} if len(ranked) > 1 else None})
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------- dernier run
+
+def last_run(conn: sqlite3.Connection) -> dict | None:
+    """Le dernier lancement fini sur CE PC (`target`, `horizons`, `family`, `status` done|error, `at` en UTC). Un job reçu d'un autre PC n'a pas
+    de `worker_pid` (`sync/merge.py`) ; un arrêt à la main n'est pas un résultat."""
+    from patrick.tracking import data_health
+
+    for status, cfg_json, finished_at, error in conn.execute(
+            "SELECT status, config_json, finished_at, error FROM job WHERE status IN ('done', 'error') AND finished_at IS NOT NULL "
+            "AND worker_pid IS NOT NULL AND phase != 'deleted' ORDER BY finished_at DESC"):
+        if status == "error" and data_health.classify_error(error)[0] == "stopped":
+            continue
+        target, horizons, family = _label(cfg_json)
+        return {"target": target, "horizons": horizons, "family": family, "status": status,
+                "at": parse_utc(str(finished_at).replace(" ", "T")).isoformat(timespec="seconds")}
+    return None
 
 
 # ---------------------------------------------------------------------------------------------------------------------- journal

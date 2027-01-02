@@ -1566,6 +1566,9 @@ def sync_setup_cmd(
     light: bool = typer.Option(None, "--light/--no-light",
                                help="Allègement (ADR 0047) : avec l'échange par lots, une publication complète tous les 30 jours au lieu "
                                     "de chaque jour. Sans effet tant que --packets est coupé. Défaut : inchangé (coupé au départ)"),
+    phone: bool = typer.Option(None, "--phone/--no-phone",
+                               help="Pose chaque heure dans le dossier partagé le résumé de ce PC pour le widget iPhone : P&L des fonds, run en "
+                                    "cours ou dernier run fini, gros mouvements. Défaut : inchangé (coupé au départ)"),
 ) -> None:
     """Enregistre le dossier de partage de CE PC (à faire une fois par PC) : `sync auto` s'en sert."""
     from patrick.core import settings
@@ -1582,11 +1585,18 @@ def sync_setup_cmd(
         updates[sync_packets.KEY_SYNC_PACKETS] = packets
     if light is not None:
         updates[sync.KEY_SYNC_LIGHT] = light
+    if phone is not None:
+        from patrick.webapp import phone_summary
+
+        updates[phone_summary.KEY_SYNC_PHONE] = phone
     settings.save(updates)
     typer.echo(f"Dossier de partage enregistré : {folder}")
     if packets is not None:
         typer.echo("Échange au fil de l'eau activé : les runs terminés partent et arrivent à chaque passage de `sync auto`." if packets
                    else "Échange au fil de l'eau coupé.")
+    if phone is not None:
+        typer.echo("Résumé pour le téléphone activé : écrit à chaque passage horaire de `sync auto`." if phone
+                   else "Résumé pour le téléphone coupé (le dernier fichier reste dans le dossier partagé).")
     if light is not None:
         mode = sync.light_mode()
         typer.echo(f"Allègement activé : une publication complète tous les {sync.LIGHT_FULL_PUSH_DAYS} jours." if mode["active"]
@@ -1659,7 +1669,8 @@ def sync_auto_cmd(
                                          "(défaut : réglage sync_min_push_hours, sinon 24 ; 0 = sans délai)"),
 ) -> None:
     """Met ce PC et le partage à niveau : fusionne ce que l'autre PC a publié, publie ce que ce PC a de neuf.
-    Sûr : n'écrase jamais un run, attend la fin d'un entraînement, demande que PATRICK soit fermé."""
+    Sûr : n'écrase jamais un run, attend la fin     Sûr : n'écrase jamais un run, attend la fin d'un entraînement, demande que PATRICK soit fermé."""
+    from patrick.core import settings
     from patrick.sync import core as sync
 
     folder = _sync_folder(folder)
@@ -1673,6 +1684,11 @@ def sync_auto_cmd(
         out["skipped"].append(f"dossier de partage introuvable ({folder}) : le client Google Drive est-il lancé ?")
         lines.append(f"Reporté : {out['skipped'][0]}")
     else:
+        # Avant l'échange, qui peut durer des heures ; pas au lancement de PATRICK (`--only pull`), que les cours retiendraient.
+        if only != "pull" and settings.load().get("sync_phone"):
+            from patrick.webapp import phone_summary
+
+            lines += phone_summary.publish(folder)
         try:
             out = sync.auto(folder, only=only, min_push_hours=min_push_hours)
         except (sync.SyncError, OSError) as exc:        # un OSError (dossier partagé illisible...) est écrit dans le journal, pas perdu

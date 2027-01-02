@@ -97,6 +97,14 @@ jamais le dossier partagé : il s'affiche même quand Google Drive est arrêté.
 - **Tableau** : les cinq derniers lots reçus.
 - **Dernier passage** de la tâche horaire ou de la fermeture, lu dans `~/.patrick/sync_last_pass.json`, que chaque `sync auto` réécrit.
 
+### Résumé pour le téléphone (`--phone`)
+
+`patrick sync setup --folder <dossier> --phone`, à lancer sur chaque PC, ajoute au passage horaire un petit fichier
+`patrick-telephone-<nom du PC>.txt` : P&L de chaque catégorie de fonds, run en cours ou dernier run fini, gros mouvements (dernière séance
+d'au moins deux écarts-types de l'actif). Il est destiné au widget iPhone, qui le lit dans Google Drive. Il part même pendant un
+entraînement, a au plus une heure de retard sur un PC allumé, et s'arrête avec `--no-phone`. Une partie qui échoue vaut `null` ; la raison
+est dans `sync.log`.
+
 ### Règles de la fusion
 
 - Un run est identifié par son `run_id` : présent des deux côtés, il n'est jamais modifié; absent, il est
