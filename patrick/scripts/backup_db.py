@@ -13,7 +13,7 @@ l'a écrite).
 Usage :
     python scripts/backup_db.py
     python scripts/backup_db.py --backup-dir D:\\backups\\patrick
-    python scripts/backup_db.py --log-file C:\\Users\\leonp\\.patrick\\logs\\backup.log
+    python scripts/backup_db.py --log-file %USERPROFILE%\\.patrick\\logs\\backup.log
 
 `--log-file` existe car le Planificateur de tâches Windows ne capture pas
 la sortie standard d'une tâche par défaut (même remarque déjà faite pour
@@ -29,6 +29,8 @@ import sqlite3
 import sys
 import time
 
+from patrick.core import paths
+from patrick.storage import irreplaceable
 from patrick.system.keep_awake import keep_awake
 from patrick.system.logfiles import rotate_if_large
 from patrick.tracking.backup import (
@@ -87,6 +89,15 @@ def main(argv: list[str] | None = None) -> int:
         handlers=handlers,
         force=True,
     )
+
+    # Avant la base, et quoi qu'il lui arrive : ce qui ne se rachete pas et n'est pas dans la base (quelques Mo, seulement le nouveau).
+    try:
+        for name, state in irreplaceable.protect().items():
+            logger.info("Copie de %s : %d fichier(s), %d a jour", name, state["files"], state["ok"])
+            if state["shorter"]:
+                logger.warning("%s : %d fichier(s) plus court(s) que leur copie, la copie est gardee", name, state["shorter"])
+    except (OSError, paths.DataRootUnavailable):
+        logger.exception("Copie de ce qui ne se rachete pas : echec")
 
     t0 = time.perf_counter()
     try:

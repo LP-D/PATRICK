@@ -12,6 +12,7 @@ import html
 import sqlite3
 from pathlib import Path
 
+from patrick.core import atomic
 from patrick.core.direction_classes import is_up
 
 FILE_NAME = "patrick-matin.html"
@@ -72,10 +73,8 @@ def write(conn: sqlite3.Connection, folder: str, name_of=None, now: dt.datetime 
     if not dest.is_dir():
         raise FileNotFoundError(f"dossier introuvable : {folder}")
     path = dest / FILE_NAME
-    tmp = path.with_suffix(".html.tmp")
     now = now or dt.datetime.now()  # noqa: DTZ005 -- heure locale lue par l'utilisateur
     signals = latest_signals(conn)
     kept = recent(signals, now.date())
-    tmp.write_text(render(kept[:limit], now, name_of, n_old=len(signals) - len(kept)), encoding="utf-8")
-    tmp.replace(path)
+    atomic.write_text(path, render(kept[:limit], now, name_of, n_old=len(signals) - len(kept)))
     return path

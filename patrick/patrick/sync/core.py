@@ -50,7 +50,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from patrick.core import paths
+from patrick.core import atomic, paths
 from patrick.core import settings as settings_mod
 from patrick.fund import share as fund_share
 from patrick.sync import merge as sync_merge
@@ -81,11 +81,24 @@ LIGHT_FULL_PUSH_DAYS = 30
 PERSONAL_PREFIXES = sync_merge.PERSONAL_PREFIXES
 PERSONAL_EXACT = sync_merge.PERSONAL_EXACT
 
+# Délais des commandes externes : sans limite, une seule bloquée (fenêtre d'identification de `gh`, planificateur de Windows muet) retenait le
+# partage sans fin. L'envoi et la réception portent jusqu'à trois fichiers de 2 Go.
+COMMAND_TIMEOUT_S = 120
+TRANSFER_TIMEOUT_S = 3 * 3600
+
 _SNAPSHOT_REL_RE = re.compile(r"(snapshot=[^/\\]+)[/\\]([^/\\]+)$")
 
 
 class SyncError(RuntimeError):
     """Échec attendu et expliqué à l'utilisateur (garde-fou, fichier invalide...)."""
+
+
+def _run_command(cmd: list[str], timeout: float = COMMAND_TIMEOUT_S) -> subprocess.CompletedProcess:
+    """Commande externe avec un délai maximal ; passé ce délai, elle est arrêtée et l'erreur est une `SyncError`, que les appelants traitent déjà."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise SyncError(f"« {' '.join(cmd[:3])} » ne répond pas après {timeout:.0f} s : commande arrêtée.") from exc
 
 
 # --------------------------------------------------------------------------
@@ -573,7 +586,7 @@ class GithubTransport:
         cmd = ["gh", *args]
         if self.repo:
             cmd += ["--repo", self.repo]
-        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+        return _run_command(cmd, TRANSFER_TIMEOUT_S if args[:2] in (("release", "upload"), ("release", "download")) else COMMAND_TIMEOUT_S)
 
     def _check(self, proc: subprocess.CompletedProcess, what: str) -> None:
         if proc.returncode != 0:
@@ -981,11 +994,7 @@ def load_state() -> dict:
 
 def save_state(**fields) -> dict:
     data = {**load_state(), **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-    path = state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(state_path(), data, indent=1, sort_keys=True)
     return data
 
 
@@ -1053,11 +1062,7 @@ def record_pass(only: str | None, *, actions: list[str], skipped: list[str], ref
     since = before.get("since") if before.get("code") == code and code != "ok" and before.get("since") else at
     passes[kind] = {"at": at, "kind": kind, "code": code, "since": since, "folder": folder, "actions": list(actions), "skipped": lines,
                     "refused": refused, "next_full_push": next_full}
-    path = last_pass_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")             # deux passages en même temps (tâche horaire et lancement)
-    tmp.write_text(json.dumps(passes, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(last_pass_path(), passes, indent=1, ensure_ascii=False)              # deux passages en même temps (tâche horaire et lancement)
     return passes[kind]
 
 
@@ -1559,7 +1564,23 @@ def auto(folder: str, *, only: str | None = None, wealth_reference: bool | None 
     if os.path.exists(db_path):
         _funds_stage(folder, db_path, backup_dir, out)          # indépendant de la recherche et des entraînements
         _wealth_stage(folder, db_path, backup_dir, out)         # idem
+        _trials_stage(folder, out)
     return out
+
+
+def _trials_stage(folder: str, out: dict) -> None:
+    """Réunit le registre des réglages de stratégies essayés (`sync/trials_share.py`). Ne lève jamais, comme les deux autres."""
+    from patrick.sync import trials_share
+
+    try:
+        done = trials_share.exchange(folder, pc_name())
+    except OSError as exc:
+        out["skipped"].append(f"essais de stratégies : {exc}")
+        return
+    if done["added"]:
+        out["actions"].append(f"essais de stratégies : {done['added']} réglage(s) ajouté(s) depuis l'autre PC")
+    if done["published"]:
+        out["actions"].append("essais de stratégies publiés")
 
 
 # --------------------------------------------------------------------------
@@ -1852,18 +1873,16 @@ def register_task(minutes: int = 60) -> str:
     log = os.path.normpath(str(paths.logs_dir() / "sync.log"))
     os.makedirs(os.path.dirname(log), exist_ok=True)
     command = f'"{pythonw if pythonw.exists() else exe}" -m patrick.cli sync auto --only push --log-file "{log}"'
-    proc = subprocess.run(["schtasks", "/Create", "/TN", SYNC_TASK, "/TR", command, "/SC", "MINUTE",
-                           "/MO", str(minutes), "/F"], capture_output=True, text=True, check=False)
+    proc = _run_command(["schtasks", "/Create", "/TN", SYNC_TASK, "/TR", command, "/SC", "MINUTE", "/MO", str(minutes), "/F"])
     if proc.returncode != 0:
         raise SyncError(f"schtasks : {(proc.stderr or proc.stdout).strip()}")
     # Par défaut Windows ne lance pas (et arrête) une tâche sur batterie : sur un portable elle n'aurait
     # jamais lieu. On l'autorise, et on rattrape un passage manqué (PC éteint à l'heure prévue).
-    settings = subprocess.run(
+    settings = _run_command(
         ["powershell", "-NoProfile", "-Command",
          (f"Set-ScheduledTask -TaskName '{SYNC_TASK}' -Settings (New-ScheduledTaskSettingsSet "
           "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable "
-          "-ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null")],      # aucune limite de durée (30/10)
-        capture_output=True, text=True, check=False)
+          "-ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null")])      # aucune limite de durée (30/10)
     if settings.returncode != 0:
         raise SyncError(f"réglages de la tâche (batterie) : {(settings.stderr or settings.stdout).strip()}")
     return command
@@ -1875,19 +1894,21 @@ def unregister_task() -> bool:
         raise SyncError("La tâche planifiée n'est gérée que sous Windows.")
     if task_status()["registered"] is False:
         return False
-    proc = subprocess.run(["schtasks", "/Delete", "/TN", SYNC_TASK, "/F"], capture_output=True, text=True,
-                          check=False)
+    proc = _run_command(["schtasks", "/Delete", "/TN", SYNC_TASK, "/F"])
     if proc.returncode != 0:
         raise SyncError(f"schtasks : {(proc.stderr or proc.stdout).strip()}")
     return True
 
 
 def task_status() -> dict:
-    """État de la tâche planifiée `PATRICK-Sync` : `{"supported", "registered", "next_run"}` (lecture seule)."""
+    """État de la tâche planifiée `PATRICK-Sync` : `{"supported", "registered", "next_run"}` (lecture seule). `registered` vaut None quand
+    Windows ne répond pas : la tâche existe peut-être."""
     if os.name != "nt":
         return {"supported": False, "registered": False, "next_run": None}
-    proc = subprocess.run(["schtasks", "/Query", "/TN", SYNC_TASK, "/FO", "LIST", "/V"], capture_output=True,
-                          text=True, check=False)
+    try:
+        proc = _run_command(["schtasks", "/Query", "/TN", SYNC_TASK, "/FO", "LIST", "/V"])
+    except SyncError:
+        return {"supported": True, "registered": None, "next_run": None}
     if proc.returncode != 0:
         return {"supported": True, "registered": False, "next_run": None}
     next_run = None
@@ -1906,8 +1927,4 @@ def forget_exchange() -> None:
     state = load_state()
     for key in ("remote_sha", "local_fp", "at", "pushed_at"):
         state.pop(key, None)
-    path = state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic.write_json(state_path(), state, indent=1, sort_keys=True)

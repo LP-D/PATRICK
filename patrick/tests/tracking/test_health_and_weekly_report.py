@@ -43,7 +43,7 @@ def _fake_run(stdout, calls=None):
             assert "/V" not in command, "le détail de toutes les tâches de Windows prend 6 à 14 s"
             lines = ['"' + '","'.join(line.split('","')[1:4]) + '"\r\n' for line in lines]
         out = "".join(lines)
-        return SimpleNamespace(stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
+        return SimpleNamespace(returncode=0, stdout=out.encode("cp850") if isinstance(stdout, bytes) else out)
     return run
 
 
@@ -77,7 +77,7 @@ def test_an_empty_platform_reports_facts_without_crashing(conn, tmp_path):
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
     assert set(items) == {"tasks", "backup", "providers", "growth", "signals", "champion_models", "live_failures", "job_errors", "worker", "pooled", "drift",
-                          "disk"}
+                          "disk", "canary", "options", "holidays"}
     assert items["signals"]["status"] == "unknown" and items["live_failures"]["status"] == "ok" and items["job_errors"]["status"] == "ok"
     assert items["worker"]["status"] == "ok" and items["pooled"]["status"] == "warning" and items["drift"]["status"] == "unknown"
     assert items["disk"]["value"] > 0 and items["champion_models"]["status"] == "unknown"
@@ -166,7 +166,7 @@ def test_a_failing_check_never_hides_the_others(conn, monkeypatch, tmp_path):
 
     items = _by_key(health.checks(conn, NOW, _fake_run(""), db_file=str(tmp_path / "patrick.db")))
 
-    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 12
+    assert items["backup"]["status"] == "unknown" and "ZeroDivisionError" in items["backup"]["detail"] and len(items) == 15
 
 
 # --------------------------------------------------------------------------- rapport hebdomadaire

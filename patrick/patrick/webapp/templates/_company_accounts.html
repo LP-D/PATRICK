@@ -2,7 +2,10 @@
 {% from "_components.html" import metric, data_table, empty_state %}
 {% macro share(v) %}{{ v | pct(1) if v is not none else '—' }}{% endmacro %}
 {% if not now %}
-{{ empty_state(t('acc_none'), t('acc_none_why')) }}
+{% if missing %}{{ empty_state(t('acc_missing'), t('acc_missing_why')) }}
+<p><a href="/fondamentaux">{{ t('fdm_refresh') }}</a></p>
+{% elif unread %}{{ empty_state(t('acc_unread', c=unread | join(', ')), t('acc_unread_why')) }}
+{% else %}{{ empty_state(t('acc_none'), t('acc_none_why')) }}{% endif %}
 {% else %}
 <p class="hint" data-keep>{{ t('acc_hint') }} {{ t('acc_end', d=now.end) | capitalize }}.</p>
 <div class="metric-grid">

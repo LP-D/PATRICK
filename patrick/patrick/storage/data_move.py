@@ -13,12 +13,11 @@ import shutil
 import sqlite3
 import stat
 import sys
-import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from patrick.core import paths, settings
+from patrick.core import atomic, paths, settings
 from patrick.desktop import prefs, runtime
 from patrick.sync import core as sync
 from patrick.sync import tree as sync_tree
@@ -207,15 +206,7 @@ def _tree_bytes(root: Path) -> int:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".state.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    atomic.write_json(path, data, indent=1, sort_keys=True)
 
 
 def check_preconditions(target: str, *, db_path: str | None = None, port: int | None = None) -> list[str]:

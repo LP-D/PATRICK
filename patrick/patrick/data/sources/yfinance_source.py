@@ -26,6 +26,11 @@ def _yahoo(tickers, start: str) -> pd.DataFrame:
     return yf.download(tickers, start=start, auto_adjust=True, progress=False)
 
 
+def raw_bars(ticker: str, start: str) -> pd.DataFrame:
+    """La réponse de Yahoo telle quelle, sans cache ni contrôle (titres témoins, `canary.py`)."""
+    return _yahoo(ticker, start)
+
+
 def _written_since(cache: LocalCache, key: str, asked) -> bool:
     """La copie en cache a-t-elle été écrite après `asked` ? Une demande « fraîche » qui a attendu un autre téléchargement peut la prendre."""
     stamp = cache.read_meta(key).get("updated_at")

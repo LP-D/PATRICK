@@ -1439,6 +1439,42 @@ def champions_restore_models_cmd(
     _echo_restored(result, apply=apply, every_run=every_run)
 
 
+@champions_app.command(name="without-model")
+def champions_without_model_cmd(
+    folder: str = typer.Option(None, "--from", help="Dossier partagé où chercher aussi (défaut : celui de Réglages > Partage)"),
+) -> None:
+    """Liste les champions dont le fichier de modèle n'est nulle part (ni ici, ni sur le partage) et le lancement qui les remplacerait. Lecture seule :
+    ne copie rien et ne lance aucun entraînement."""
+    import sqlite3
+    from pathlib import Path
+
+    from patrick.sync import core as sync_core
+    from patrick.sync import model_restore
+    from patrick.sync import tree as sync_tree
+
+    if problem := paths.data_root_problem():
+        typer.echo(problem)
+        raise typer.Exit(code=1)
+    folder = folder or sync_core.configured_folder()
+    conn = sqlite3.connect(Path(paths.db_path()).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    try:
+        where = "ni ici, ni sur le partage" if folder else "ici (aucun dossier partagé réglé : il n'a pas été regardé)"
+        try:
+            lost = model_restore.lost_for_good(conn, folder)
+        except (sync_core.SyncError, sync_tree.TreeError, OSError) as exc:
+            where = f"ici (partage illisible : {exc})"
+            lost = model_restore.lost_for_good(conn)
+    finally:
+        conn.close()
+    typer.echo(f"{len(lost)} champion(s) sans fichier de modèle {where}.")
+    launches = {"relaunch": "bouton « Relancer » de la page /runs/{run_id}", "new": "sa configuration n'est plus dans la base : nouveau run depuis /ml",
+                "none": "cible retirée, rien à relancer"}
+    for t in lost:
+        typer.echo(f"  {t['symbol']} h={t['horizon']} {t['algo'] or '?'} : {launches[t['launch']].format(run_id=t['run_id'])}")
+    if lost:
+        typer.echo("Rien n'a été lancé.")
+
+
 def _echo_restored(result: dict, *, apply: bool, every_run: bool) -> None:
     lost = sum(len(result[key]) for key in ("found", "absent", "refused"))
     typer.echo(f"{lost} {'run(s)' if every_run else 'champion(s)'} sans fichier de modèle ici, sur {result['examined']} regardé(s).")
@@ -1960,9 +1996,27 @@ def data_options_snapshot_cmd(symbols: str = typer.Option("", "--symbols", help=
     from patrick.data import option_chains
 
     names = [s.strip().upper() for s in symbols.split(",") if s.strip()] or option_chains.DEFAULT_SYMBOLS
-    done = option_chains.snapshot(names)
+    done = {"open": [], "partial": {}, **option_chains.snapshot(names)}
     typer.echo(f"Options : {len(done['saved'])} titre(s) archivé(s), {len(done['kept'])} déjà fait(s), {len(done['missing'])} sans chaîne"
                f"{' : ' + ', '.join(done['missing']) if done['missing'] else ''}. Dossier : {option_chains.folder()}")
+    if done["open"]:
+        typer.echo(f"  séance encore ouverte, rien d'écrit : {', '.join(done['open'])}. Relancer après la clôture de New York.")
+    for name, expiries in done["partial"].items():
+        typer.echo(f"  {name} : échéance(s) manquante(s) {', '.join(expiries)}")
+
+
+@data_app.command(name="canary")
+def data_canary_cmd() -> None:
+    """Demande cinq titres témoins à Yahoo et contrôle le format de la réponse. Code de sortie 1 si l'un d'eux cloche ; aucun cours n'est gardé."""
+    from patrick.data.sources import canary
+
+    words = {"empty": "aucune réponse", "columns": "colonnes manquantes ou renommées", "dates": "dates illisibles ou en désordre",
+             "values": "cours absents ou incohérents", "late_title": "dernier cours trop ancien"}
+    titles = canary.run()["titles"]
+    for t in titles:
+        typer.echo(f"  {t['symbol']} : {words[t['problem']] if t['problem'] else 'normal'}")
+    if any(t["problem"] for t in titles):
+        raise typer.Exit(code=1)
 
 
 @data_app.command(name="init")

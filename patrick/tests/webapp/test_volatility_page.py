@@ -47,6 +47,9 @@ def test_the_archived_chain_gives_its_volatility_by_expiry_and_its_smile(client)
     term = client.get("/api/volatilite/term", params=q).json()
     assert [e["error"] for e in term["expiries"]] == [None, None]
     assert all(e["atm"] == pytest.approx(0.2, abs=0.002) and abs(e["skew"]) < 0.005 for e in term["expiries"])
+    past = client.get("/api/volatilite/history", params={"symbol": "SPY"}).json()
+    assert [s["session"] for s in past["sessions"]] == ["2026-12-24"] and past["days"] == 30
+    assert client.get("/api/volatilite/history", params={"symbol": "QQQ"}).status_code == 404
     smile = client.get("/api/volatilite/smile", params={**q, "expiry": "2027-03-19"}).json()
     assert smile["fit_iv"] == pytest.approx([0.2] * routes.SMILE_POINTS, abs=0.005) and [x["q"] for x in smile["quantiles"]][3] == 0.5
     assert client.get("/api/volatilite/smile", params={**q, "expiry": "2030-01-01"}).status_code == 404

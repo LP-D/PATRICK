@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 from pathlib import Path
+
+from patrick.core import atomic
 
 KEY_PARAMETRIC_JOBS = "parametric_jobs"
 KEY_SCAN_JOBS = "scan_jobs"
@@ -38,17 +39,8 @@ def fund_pilot() -> bool:
 
 def save(updates: dict) -> dict:
     """Fusionne `updates` dans le fichier (écriture atomique). Une valeur `None` SUPPRIME la clé."""
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     data = {k: v for k, v in {**load(), **updates}.items() if v is not None}
-    fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    atomic.write_json(settings_path(), data, indent=1, sort_keys=True)
     return data
 
 

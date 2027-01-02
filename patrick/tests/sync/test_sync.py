@@ -12,11 +12,14 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from patrick.sync import core as sync
 from patrick.tracking import db
+
+REAL_TASK = (sync.register_task, sync.unregister_task, sync.task_status)          # `conftest` les remplace par une fausse tâche
 
 
 def _make_db(path: Path, *, runs=("run_1", "run_2"), personal=True) -> None:
@@ -345,6 +348,26 @@ def test_github_transport_uses_a_rolling_release(tmp_path, monkeypatch):
     assert "--clobber" in upload
     assert any(Path(a).name == "patrick.db.gz" for a in upload)
     assert not any("wealth" in " ".join(c) for c in calls)
+
+
+def test_a_stuck_external_command_ends_with_an_explained_error(monkeypatch):
+    """DN9 : `gh`, `schtasks` ou PowerShell sans réponse bloquaient le partage sans fin."""
+    seen = []
+
+    def stuck(cmd, **kwargs):
+        seen.append((cmd[0], kwargs.get("timeout")))
+        raise sync.subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+    monkeypatch.setattr(sync.subprocess, "run", stuck)
+    # Seul le module testé se croit sous Windows : changer `os.name` pour tous empêche Linux de créer un chemin.
+    monkeypatch.setattr(sync, "os", SimpleNamespace(**{**vars(sync.os), "name": "nt"}))
+    hub = sync.GithubTransport()
+    register, unregister, status = REAL_TASK
+    monkeypatch.setattr(sync, "task_status", status)
+    for call in (lambda: hub.upload({}), lambda: hub.download(Path("x")), register, unregister):
+        with pytest.raises(sync.SyncError, match="ne répond pas"):
+            call()
+    assert status() == {"supported": True, "registered": None, "next_run": None}      # inconnu, pas « absente »
+    assert {name for name, _ in seen} == {"gh", "schtasks"} and all(limit for _, limit in seen)
 
 
 def test_export_neutralises_queued_jobs_and_worker_heartbeat(tmp_path):

@@ -10,8 +10,9 @@ qui l'a redige (meme consigne explicite que pour
 L'EXECUTE PAS toi-meme").
 
 Prerequis avant de lancer la commande ci-dessous :
-- Adapter $RepoDir si le checkout de deploiement n'est pas
-  C:\Users\leonp\PATRICK\patrick.
+- Lancer ce script depuis le checkout de deploiement : les chemins de la
+  commande sont deduits de son emplacement. Une tache deja installee n'est
+  pas modifiee (rien n'est cree ici).
 - La base source est lue via $PATRICK_DB_PATH ou, a defaut,
   ~/.patrick/patrick.db (voir `tracking/db.py::default_db_path`) -- pas
   besoin de --source explicite si la tache tourne sous le meme utilisateur
@@ -25,17 +26,17 @@ Prerequis avant de lancer la commande ci-dessous :
   pour sauvegarder une base qui inclut deja les predictions live du jour.
 #>
 
-$RepoDir    = "C:\Users\leonp\PATRICK\patrick"
+$RepoDir    = Split-Path -Parent $PSScriptRoot
 $PythonExe  = "$RepoDir\.venv\Scripts\python.exe"
 $ScriptPath = "$RepoDir\scripts\backup_db.py"
-$LogFile    = "$env:USERPROFILE\.patrick\logs\backup.log"
+if (-not (Test-Path $PythonExe)) { $PythonExe = (Get-Command python -ErrorAction Stop).Source }
 
 Write-Output "Commande schtasks (a executer manuellement, PAS par ce script) -- copier-coller"
 Write-Output "telle quelle dans une invite cmd.exe ou PowerShell (les guillemets internes sont"
 Write-Output "deja echappes pour /tr, qui attend UNE seule chaine cmd.exe) :"
 Write-Output @"
 
-schtasks /create /tn "Patrick-DailyDBBackup" /tr "\`"C:\Users\leonp\PATRICK\patrick\.venv\Scripts\python.exe\`" \`"C:\Users\leonp\PATRICK\patrick\scripts\backup_db.py\`" --log-file \`"%USERPROFILE%\.patrick\logs\backup.log\`"" /sc daily /st 23:30 /ru "%USERNAME%" /rl LIMITED /f
+schtasks /create /tn "Patrick-DailyDBBackup" /tr "\`"$PythonExe\`" \`"$ScriptPath\`" --log-file \`"%USERPROFILE%\.patrick\logs\backup.log\`"" /sc daily /st 23:30 /ru "%USERNAME%" /rl LIMITED /f
 
 "@
 

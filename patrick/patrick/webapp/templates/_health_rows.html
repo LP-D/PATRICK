@@ -53,6 +53,9 @@
 {% elif c.key == 'data_disk' %}{{ t('hl_data_disk_fact', free=c.value) if c.value is not none else t('hl_disk_absent') }}
 {% elif c.key == 'providers' %}{{ t('hl_providers_fact', h=c.value) if c.value is not none else t('hl_providers_none') }}
 {% elif c.key == 'growth' %}{{ t('hl_growth_wait') if c.status == 'unknown' else t('hl_growth_sentence', n=c.value or 0) }}
+{% elif c.key == 'canary' %}{{ t('hl_canary_none') if c.value is none else t('hl_canary_bad', n=c.value) if c.value else t('hl_canary_late') if c.detail.late else t('hl_canary_ok') }}
+{% elif c.key == 'options' %}{{ t('hl_options_none') if c.value is none else t('hl_options_fact', n=c.detail.n, m=c.value, p=c.detail.partial | length) if c.value or c.detail.partial else t('hl_options_ok', n=c.detail.n) }}
+{% elif c.key == 'holidays' %}{{ t('hl_holidays_fact', n=c.value) if c.value else t('hl_holidays_ok', place=c.detail.next.place, day=c.detail.next.end) }}
 {% endif %}
 {% endmacro %}
 
@@ -73,6 +76,11 @@
 {% elif c.key == 'data_disk' %}<div class="pk-mono">{{ c.detail }}</div>
 {% elif c.key == 'providers' %}{% for p in c.detail or [] %}<div>{{ p.name }} · {{ t('hl_provider_ago', h=p.hours) if p.hours is not none else t('hl_provider_never') }}</div>{% endfor %}
 {% elif c.key == 'growth' %}{% for g in c.detail or [] %}<div>{{ t('hl_size_' ~ g.name) }} · {{ t('hl_growth_size', gb=(g.bytes / 1e9) | num(1)) }}{% if g.usual is not none %} · {{ t('hl_growth_fact', change=(g.change / 1e9) | num(2), usual=(g.usual / 1e9) | num(2)) }}{% endif %}</div>{% endfor %}
+{% elif c.key == 'canary' and c.detail %}<div>{{ t('hl_canary_at', day=c.detail.at[:16] | replace('T', ' ')) }}</div>{% for s in c.detail.titles %}<div><span class="pk-mono">{{ s.symbol }}</span> · {{ t('hl_canary_' ~ (s.problem or 'fine')) }}</div>{% endfor %}
+{% elif c.key == 'options' and c.detail %}
+  {% if c.detail.nights %}<div>{{ t('hl_options_nights') }} <span class="pk-mono">{{ c.detail.nights | join(' · ') }}</span></div>{% endif %}
+  {% for d in c.detail.partial %}<div><span class="pk-mono">{{ d.session }}</span> · {{ d.missing | join(', ') }}</div>{% endfor %}
+{% elif c.key == 'holidays' %}{% for r in c.detail.ending %}<div>{{ t('hl_holidays_past' if r.days < 0 else 'hl_holidays_until', place=r.place, day=r.end) }}</div>{% endfor %}
 {% endif %}
 {{ gauge(c) }}{{ ages(c) }}{{ strip(strips.get(c.key)) }}
 {% endmacro %}

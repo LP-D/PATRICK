@@ -123,6 +123,21 @@ def build(client: PatrickClient | None = None):
         """Volatilité implicite contre volatilité réalisée ensuite, et bilan d'un vendeur de variance."""
         return read("/api/volatilite/premium", symbol=symbol)
 
+    @tool("Options archivées")
+    def patrick_list_option_archive() -> dict:
+        """Titres dont les chaînes d'options sont archivées sur ce PC, et leurs séances. L'historique commence au jour de la première archive."""
+        return read("/api/volatilite/archive")
+
+    @tool("Volatilité des options par échéance")
+    def patrick_get_option_term(symbol: Target, session: Annotated[str, Field(description="Séance AAAA-MM-JJ rendue par patrick_list_option_archive", pattern=r"^\d{4}-\d{2}-\d{2}$")]) -> dict:
+        """Volatilité implicite à la monnaie, mouvement d'un écart-type et écart baisse − hausse, par échéance, pour une séance archivée."""
+        return read("/api/volatilite/term", symbol=symbol, session=session)
+
+    @tool("Volatilité des options dans le temps")
+    def patrick_get_option_history(symbol: Target) -> dict:
+        """Volatilité implicite à 30 jours et écart baisse − hausse d'un titre, une ligne par séance archivée."""
+        return read("/api/volatilite/history", symbol=symbol)
+
     @tool("Prix d'une option")
     def patrick_price_option(kind: Annotated[str, Field(description="C (achat) ou P (vente)", pattern="^[CP]$")], spot: Annotated[float, Field(gt=0)],
                              strike: Annotated[float, Field(gt=0)], days: Annotated[float, Field(description="Jours avant l'échéance", gt=0, le=3650)],

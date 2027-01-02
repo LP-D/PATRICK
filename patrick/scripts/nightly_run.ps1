@@ -135,6 +135,8 @@ $StopAtIso = $StopAt.ToString("yyyy-MM-dd'T'HH':'mm':'sszzz", [System.Globalizat
 Log "===== passage de nuit (fin : $End, inactivite requise : $IdleMinutes min)$(if ($DryRun) { ' [SIMULATION]' })"
 Wait-Network
 Step "mise a jour"  @("-m", "patrick.desktop", "update")
+# Cinq titres temoins : si Yahoo a change de format, le journal et /sante le disent avant la longue passe. Quelques secondes ; n'arrete rien.
+Step "cours temoins" @("-m", "patrick.cli", "data", "canary")
 # Les nouvelles d'abord : courtes, alors que les predictions durent des heures.
 Step "actualites"   @("-m", "patrick.cli", "news", "refresh")
 # Instantane du jour du consensus, des vendeurs a decouvert et des options des titres dont l'annonce approche : le seul moyen d'avoir un historique
