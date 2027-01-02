@@ -15,6 +15,7 @@
         variance: { panel: "variance", run: "eco-var-run", controls: { model: "eco-var-model", dist: "eco-var-dist", mean: "eco-var-mean", proxy: "eco-var-proxy" } },
         variance_grid: { panel: "variance", run: "eco-grid-run", controls: { models: ".eco-grid-model", dists: ".eco-grid-dist", mean: "eco-var-mean" } },
         har: { panel: "variance", run: "eco-har-run", controls: { proxy: "eco-har-proxy", log: "eco-har-log" } },
+        vol_mix: { panel: "variance", run: "eco-mix-run", controls: {} },
         garch_m: { panel: "variance", run: "eco-gm-run", controls: { risk: "eco-gm-risk", dist: "eco-gm-dist", asym: "eco-gm-asym" } },
         regimes: { panel: "regimes", run: "eco-reg-run", controls: { method: "eco-reg-method", k: "eco-reg-k", max_states: "eco-reg-states", switching_mean: "eco-reg-sw-mean", switching_variance: "eco-reg-sw-var" } },
         forecast: { panel: "forecast", run: "eco-fc-run", controls: { specs: "#eco-fc-specs input", proxy: "eco-fc-proxy", min_train: "eco-fc-min", refit_every: "eco-fc-refit", window: "eco-fc-window" } }

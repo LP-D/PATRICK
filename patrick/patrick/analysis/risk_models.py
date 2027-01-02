@@ -1,6 +1,8 @@
 """Modèles de VaR et de covariance jugés hors échantillon sur le portefeuille (page `/risque`, blocs chargés après le rapport).
 
 * `var_models` (IM9, QT3) : VaR historique simple, filtrée par une volatilité EWMA, filtrée par un GARCH(1,1), sur EXACTEMENT les mêmes jours ;
+* chaque VaR reçoit aussi le score commun VaR et ES contre l'historique simple, le test dynamique des dépassements (RP3), et chaque niveau la
+  fourchette des VaR que les tests ne rejettent pas (RP4) : `risk_backtests.py` ;
 * `es_test` (QT4)         : la perte moyenne au-delà de la VaR est-elle sous-estimée ? Deuxième test d'Acerbi et Szekely (2014) ;
 * `covariance_models` (QT6) : covariance de Ledoit-Wolf contre covariances à pondération exponentielle, prévues la veille.
 
@@ -67,6 +69,7 @@ def var_models(port: pd.Series, levels=LEVELS, n_sim: int = 500, seed: int = 0) 
     La VaR filtrée par le GARCH lit `LONG_WINDOW` jours dès que l'historique laisse `LONG_TESTED` jours à juger (1 750 en tout), sinon `WINDOW`
     comme les deux autres ; `window` de chaque ligne le dit. Sans assez d'historique pour le GARCH, la comparaison se fait sans lui
     (`garch` : False) plutôt que sur moins de jours."""
+    from patrick.analysis.risk_backtests import compare_fz, model_range
     from patrick.econometrics.forecast_eval import christoffersen
     from patrick.validation.diebold_mariano import diebold_mariano
 
@@ -87,20 +90,27 @@ def var_models(port: pd.Series, levels=LEVELS, n_sim: int = 500, seed: int = 0) 
     for lvl in levels:
         p, rows = 1.0 - lvl, []
         base = pinball(r[days], fc[lvl]["hist"]["var"][days], lvl)
+        pair = {k: (f["var"][days], f["es"][days]) for k, f in fc[lvl].items()}
+        span_of_models = model_range(r[days], {k: {"var": np.append(f["var"][days], f["var"][n])} for k, f in fc[lvl].items()}, lvl)
+        dq = {m["model"]: m["p_dq"] for m in span_of_models["models"]}
         for name, sig in sigma.items():
             var, es = fc[lvl][name]["var"], fc[lvl][name]["es"]
             hits = r[days] < -var[days]
             test = christoffersen(hits, p)
             row = {"model": name, "window": span[name], "var_next": float(var[n]), "es_next": float(es[n]), "breaches": int(hits.sum()), "p_kupiec": test["unconditional"]["pvalue"],
-                   "p_joint": test["conditional"]["pvalue"] if hits.sum() >= 2 else None, "loss": float(pinball(r[days], var[days], lvl).mean()), "dm_p": None, "gain": None, "es_test": None}
+                   "p_joint": test["conditional"]["pvalue"] if hits.sum() >= 2 else None, "loss": float(pinball(r[days], var[days], lvl).mean()), "dm_p": None, "gain": None, "es_test": None,
+                   "p_dq": dq.get(name), "fz": None}
             if name != "hist":
                 loss = pinball(r[days], var[days], lvl)
                 dm = diebold_mariano(loss, base, h=1)["p_value"]
                 row["dm_p"], row["gain"] = (None if math.isnan(dm) else dm), float(1.0 - loss.mean() / base.mean())
+                fz = compare_fz(r[days], pair[name], pair["hist"], lvl)
+                row["fz"] = {"gap": fz["gap"], "p": fz["p"]} if fz["available"] else None
             if (es[days] > 0).all() and len(days) * p >= 2.5:
                 row["es_test"] = es_test(r[days], var[days], es[days], (r / sig[:n])[pick[name]] * sig[days], lvl)
             rows.append(row)
-        out["levels"].append({"level": lvl, "expected": len(days) * p, "measurable": len(days) * p >= 2.5, "rows": rows})
+        out["levels"].append({"level": lvl, "expected": len(days) * p, "measurable": len(days) * p >= 2.5, "rows": rows,
+                              "range": {k: v for k, v in span_of_models.items() if k != "models"}})
     return out
 
 

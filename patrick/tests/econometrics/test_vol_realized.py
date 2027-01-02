@@ -163,3 +163,13 @@ def test_class_mcs_keeps_the_good_model_and_drops_the_bad_one():
         assert "good" in res["included"] and "bad" not in res["included"]
     with pytest.raises(ValueError, match="50 dates"):
         C.mcs_by_class({k: v.iloc[:20] for k, v in losses.items()}, classes)
+
+
+def test_the_combination_beside_the_har_forecasts_tomorrow_from_the_past_only():
+    """RP24 : la séance fictive ajoutée au bout ne change rien ; la dernière date jugée est une vraie séance."""
+    ohlc = _ohlc(1600)[0]
+    full, cut = C.beside_har(ohlc, night=True), C.beside_har(ohlc.iloc[:-1], night=False)
+    assert full["as_of"] == ohlc.index[-1].strftime("%Y-%m-%d") and set(full["weights"]) >= {"har", "lhar", "garch"} and "night" not in cut["weights"]
+    assert sum(full["weights"].values()) == pytest.approx(1) and full["gain"] == pytest.approx(1 - full["qlike"]["combined"] / full["qlike"]["har"])
+    m = RM.daily_measures(ohlc)
+    assert cut["sigma"]["har"] == pytest.approx(float(np.sqrt(X.har_variant_forecasts(m, "har", 1000, 250).iloc[-1])), rel=1e-9)      # prévision de la dernière vraie séance

@@ -3,6 +3,7 @@
 * `var_es_intervals`     : intervalle bootstrap de la VaR et de l'ES (AM9) ;
 * `es_contributions`     : part de chaque ligne dans la perte moyenne au-delà de la VaR (QT5) ;
 * `effective_bets`       : nombre effectif de paris (QT7) ;
+* `correlation_intervals`: intervalle bootstrap de chaque corrélation (RP12) ;
 * `correlation_regimes`  : corrélations en période calme et agitée (AF8) ;
 * `filtered_var`         : VaR historique remise à l'échelle de la volatilité du jour (IM9), avec EWMA ou GARCH comme volatilité (QT3).
 """
@@ -123,6 +124,21 @@ def filtered_var(returns, sigma, level: float = 0.95, window: int = 250) -> dict
             at = slice(window + lo, window + lo + len(block))
             var[at], es[at] = np.maximum(0.0, -q) * s[at], np.maximum(0.0, -mean) * s[at]
     return {"var": var, "es": es}
+
+
+# ------------------------------------------------------------------------------------------- incertitude des corrélations (RP12)
+def correlation_intervals(returns: pd.DataFrame, n: int = 400, block: int = BOOT_BLOCK, seed: int = 0) -> dict:
+    """Intervalle à 95 % de chaque corrélation (`lo`, `hi`, matrices), par blocs de jours consécutifs tirés ensemble pour toutes les lignes.
+
+    La formule de Fisher suppose des rendements gaussiens et indépendants : sur des rendements réels, dont les grands mouvements se groupent, elle
+    donne un intervalle trop étroit."""
+    from patrick.strategylab.robustness import stationary_bootstrap
+
+    X = returns.to_numpy(dtype=float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        draws = np.array([np.corrcoef(X[i].T) for i in stationary_bootstrap(X[:, 0], n, block, seed)]).reshape(n, X.shape[1], X.shape[1])
+    lo, hi = np.nanpercentile(draws, [2.5, 97.5], axis=0)
+    return {"lo": lo.tolist(), "hi": hi.tolist(), "n": len(X)}
 
 
 # ---------------------------------------------------------------------------------------------- corrélations par régime (AF8)

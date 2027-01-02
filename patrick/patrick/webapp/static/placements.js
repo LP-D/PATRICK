@@ -206,11 +206,13 @@
             h("tbody", {}, rules.map(function (r) {
                 var mine = overrides[r.field], changed = mine !== undefined && mine !== null && mine !== r.value;
                 return h("tr", {}, [
-                    h("td", {}, [r.field === "deposit_cap" ? t("pl_rule_deposit_cap") : t("pl_envf_" + r.field), r.note ? h("div", { class: "hint", "data-keep": "", text: t(r.note) }) : null]),
+                    h("td", {}, [r.field === "deposit_cap" ? t("pl_rule_deposit_cap") : t("pl_envf_" + r.field), r.note ? h("div", { class: "hint", "data-keep": "", text: t(r.note) }) : null,
+                        r.before !== null && r.before !== undefined ? h("div", { class: "hint", "data-keep": "", text: t("pl_rules_before", { v: show(r.field, r.before) }) }) : null]),
                     h("td", {}, [show(r.field, changed ? mine : r.value), changed ? h("div", { class: "hint", "data-keep": "", text: t("pl_rules_changed", { v: show(r.field, r.value) }) }) : null]),
                     h("td", { text: r.since || "—" }),
                     h("td", {}, [h("a", { href: r.url, target: "_blank", rel: "noopener noreferrer", text: r.url.split("/")[2].replace("www.", "") }),
-                        h("div", { class: "hint" + (r.checked ? "" : " pl-weak"), "data-keep": "", text: r.checked ? t("pl_rules_checked", { d: r.checked }) : t("pl_rules_unchecked") })])]);
+                        h("div", { class: "hint" + (r.checked ? "" : " pl-weak"), "data-keep": "", text: r.checked ? t("pl_rules_checked", { d: r.checked }) : t("pl_rules_unchecked") }),
+                        r.confirmed ? null : h("div", { class: "hint pl-weak", "data-keep": "", text: r.page ? t("pl_rules_old_page", { d: r.page }) : t("pl_rules_not_2027") })])]);
             }))])]), hint(t("pl_rules_note"))]);
     }
 

@@ -1,0 +1,51 @@
+{# RP19 à RP22 (`/fragments/wealth-bonds`, `wealth/bond_sheet.py`) : les obligations détenues face à la courbe AAA de la BCE. Un constat. #}
+{% from "_components.html" import data_table %}
+<section class="card">
+  <h2>{{ t('bd_h') }}</h2>
+  {% if not curve_day %}<p class="hint" data-keep>{{ t('bd_no_curve') }}</p>{% else %}
+  <p class="hint" data-keep>{{ t('bd_curve', d=curve_day) }} <a href="{{ curve_page }}" rel="noopener">{{ t('bd_source') }}</a></p>
+  {% if s.stale %}<p class="hint" data-keep>{{ t('bd_stale', s=s.stale | map('iname') | join(', ')) }}</p>{% endif %}
+  {% set rows = [] %}
+  {% for b in s.rows %}
+  {% set name %}<span title="{{ b.symbol }}">{{ b.symbol | iname }}</span>{% if b.source == 'typed' %} <span class="tag">{{ t('bd_typed') }}</span>{% endif %}{% endset %}
+  {% set _ = rows.append([name, b.maturity, b.price | pct(2), b.ytm | pct(2), b.curve_ytm | pct(2), t('bd_gap_v', v=(b.gap | pct(2, true) | replace('%', '') | trim))]) %}
+  {% endfor %}
+  {{ data_table([t('mv_col_asset'), t('bd_maturity'), t('pat_c_price'), t('bd_ytm'), t('bd_on_curve'), t('bd_gap')], rows, t('bd_none'), num_cols=[2, 3, 4, 5], footer=t('bd_gap_foot'), title=t('bd_h')) }}
+  {% if s.skipped %}<p class="hint" data-keep>{{ t('bd_skipped', s=s.skipped | map('iname') | join(', ')) }}</p>{% endif %}
+  {% if s.rows %}
+  <form method="get" action="{{ page }}#obligations" class="row">
+    <label>{{ t('mv_col_asset') }} <select name="bond">{% for b in s.rows %}<option value="{{ b.symbol }}"{% if b.symbol == chosen %} selected{% endif %}>{{ b.symbol | iname }}</option>{% endfor %}</select></label>
+    <label>{{ t('bd_price') }} <input type="number" name="bond_price" min="1" max="250" step="0.001" required value="{{ typed_price or '' }}"></label>
+    <button type="submit" class="btn-secondary">{{ t('bd_recompute') }}</button>
+  </form>
+  <h3>{{ t('bd_year_h') }}</h3>
+  {% set rows = [] %}
+  {% for b in s.rows if b.year %}
+  {% set _ = rows.append([b.symbol | iname, b.year.carry | pct(2, true), b.year.roll | pct(2, true), b.year.total | pct(2, true), b.year.excess | pct(2, true)]) %}
+  {% endfor %}
+  {{ data_table([t('mv_col_asset'), t('bd_carry'), t('bd_roll'), t('bd_total'), t('bd_excess')], rows, t('bd_year_none'), num_cols=[1, 2, 3, 4], title=t('bd_year_h')) }}
+  <p class="hint" data-keep>{{ t('bd_year_warn') }}</p>
+  <p class="hint">{{ t('bd_year_note') }}</p>
+  <h3>{{ t('bd_key_h') }}</h3>
+  {% set heads = [t('mv_col_asset')] %}{% for k in s['keys'] %}{% set _ = heads.append(t('bd_key_year', n=(k | int))) %}{% endfor %}{% set _ = heads.append(t('bd_key_all')) %}
+  {% set rows = [] %}
+  {% for b in s.rows %}
+  {% set row = [b.symbol | iname] %}{% for k, d in b['keys'].items() %}{% set _ = row.append(((-d * b.value / 100) | round + 0) | eur(0)) %}{% endfor %}{% set _ = row.append(((-(b['keys'].values() | sum) * b.value / 100) | round + 0) | eur(0)) %}
+  {% set _ = rows.append(row) %}
+  {% endfor %}
+  {% if s.rows | length > 1 %}
+  {% set row = [t('bd_total_row')] %}{% for k, d in s['keys'].items() %}{% set _ = row.append(((-d * s.value / 100) | round + 0) | eur(0)) %}{% endfor %}{% set _ = row.append(((-(s['keys'].values() | sum) * s.value / 100) | round + 0) | eur(0)) %}
+  {% set _ = rows.append(row) %}
+  {% endif %}
+  {{ data_table(heads, rows, num_cols=[1, 2, 3, 4, 5, 6, 7], footer=t('bd_key_foot'), title=t('bd_key_h')) }}
+  <h3>{{ t('bd_def_h') }}</h3>
+  {% set rows = [] %}{% set ns = namespace(heads=[t('mv_col_asset')]) %}
+  {% for b in s.rows if b.default %}
+  {% if loop.first %}{% for d in b.default %}{% set _ = ns.heads.append(t('bd_def_rec', r=(d.recovery | pct(0)))) %}{% endfor %}{% endif %}
+  {% set row = [b.symbol | iname] %}{% for d in b.default %}{% set _ = row.append((d.to_maturity | pct(1)) ~ ' (' ~ (d.one_year | pct(2)) ~ ')') %}{% endfor %}
+  {% set _ = rows.append(row) %}
+  {% endfor %}
+  {{ data_table(ns.heads, rows, t('bd_def_none'), num_cols=[1, 2, 3, 4, 5], footer=(t('bd_def_foot') if rows else none), title=t('bd_def_h')) }}
+  {% if rows %}<p class="hint" data-keep>{{ t('bd_def_warn') }}</p>{% endif %}
+  {% endif %}{% endif %}
+</section>

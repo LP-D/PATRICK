@@ -25,6 +25,16 @@ def test_every_default_tax_value_has_a_dated_rule_with_the_same_value():
             assert r["checked"] is None or r["checked"] >= "2026-12-23"
 
 
+def test_a_rule_is_only_confirmed_for_2027_when_its_official_page_says_so():
+    """RP18 : plafonds d'abondement 2027 (8 % et 16 % du plafond de la sécurité sociale, 48 900 €), ancienne valeur gardée ; page de 2026 : « non vérifiée »."""
+    assert (tax_rules.rule("pee", "abond_cap")["value"], tax_rules.rule("pee", "abond_cap")["before"]) == (3912.0, 3844.8)
+    assert (tax_rules.rule("perco", "abond_cap")["value"], tax_rules.rule("perco", "abond_cap")["before"]) == (7824.0, 7689.6)
+    for kind, rules in tax_rules.RULES.items():
+        for r in rules:
+            assert r["confirmed"] == (r["page"] is not None and r["page"] >= "2027-01-01" and r["checked"] is not None), (kind, r["field"])
+    assert not tax_rules.rule("pea", "deposit_cap")["confirmed"] and not tax_rules.rule("pea", "ir_before")["confirmed"] and tax_rules.rule("av", "ps_exit")["confirmed"]
+
+
 def test_the_pea_rules_of_the_ledger_are_the_sourced_ones():
     rules = {r["field"]: r["value"] for r in tax_rules.RULES["pea"]}
     assert rules["deposit_cap"] == ledger.PEA_DEPOSIT_CAP_EUR and rules["years_threshold"] == 5

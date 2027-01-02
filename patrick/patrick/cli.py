@@ -2647,7 +2647,7 @@ def wealth_import_folder_cmd(
     finally:
         conn.close()
     for f in out["files"]:
-        typer.echo(f"{f['name']} : {f['written']} écrit(s), {f['skipped']} doublon(s) sauté(s)" + (f" — refusé : {f['reason']}" if f["reason"] else ""))
+        typer.echo(f"{f['name']} : {f['written']} écrit(s), {f['skipped']} doublon(s) sauté(s)" + (f" — {'refusé : ' if f['status'] == 'refused' else ''}{f['reason']}" if f["reason"] else ""))
     if not out["files"]:
         typer.echo("Aucun relevé à importer.")
 

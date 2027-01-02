@@ -294,7 +294,8 @@ def stress_windows(series: dict[str, pd.Series], weights: dict[str, float], wind
 
     Seules les lignes cotées sur toute la fenêtre comptent ; les poids sont renormalisés sur elles et la couverture est affichée.
     Sous `MIN_COVERAGE` de couverture le résultat est marqué insuffisant plutôt que présenté comme une mesure.
-    `missing` (AM7) : les lignes qui manquent, leur poids et pourquoi (`no_data`, `late` : cotée après le début, `stopped` : arrêtée avant la fin)."""
+    `missing` (AM7) : les lignes qui manquent, leur poids et pourquoi (`no_data`, `late` : cotée après le début, `stopped` : arrêtée avant la fin,
+    `no_fx` : cotée, mais aucun taux de change connu si tôt)."""
     risky_total = sum(weights.values())
     out = []
     for key, start, end in windows:
@@ -307,7 +308,7 @@ def stress_windows(series: dict[str, pd.Series], weights: dict[str, float], wind
                 continue
             if ser.index.min() > t0 or ser.index.max() < t1:
                 late = ser.index.min() > t0
-                missing.append({"symbol": s, "weight": w, "reason": "late" if late else "stopped", "date": str((ser.index.min() if late else ser.index.max()).date())})
+                missing.append({"symbol": s, "weight": w, "reason": ("no_fx" if (ser.attrs.get("fx") or {}).get("dropped") else "late") if late else "stopped", "date": str((ser.index.min() if late else ser.index.max()).date())})
                 continue
             a = ser[ser.index <= t0]
             b = ser[ser.index <= t1]
@@ -385,7 +386,8 @@ def risk_report(holdings: dict, prices: PriceFn, lookback: int = 504, min_obs: i
         "var_backtest": backtests, "returns_curve": _returns_curve(port_full, len(df), backtests),
         "dates": [str(df.index[i].date()) for i in idx], "equity": [float(eq[i]) for i in idx], "drawdown": [float(dd[i]) for i in idx],
         "worst_days": [{"date": str(d.date()), "return": float(v)} for d, v in port.nsmallest(8).items()],
-        "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order]},
+        "correlation": {"symbols": order, "values": [[float(corr.loc[a, b]) for b in order] for a in order],
+                        "ci": rm.correlation_intervals(df[order]) if len(order) > 1 else None},
         "regimes": rm.correlation_regimes(full[order], w), "stress": stress_windows(quoted, weights), "shocks": shock_scenarios(w, 1.0 - float(sum(weights.values()))),
     })
     return sc.jsonable(out)

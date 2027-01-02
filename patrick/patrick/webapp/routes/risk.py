@@ -15,7 +15,12 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from patrick.analysis import portfolio_risk as pr
-from patrick.analysis import risk_compare, risk_factors, risk_models
+from patrick.analysis import (
+    risk_compare,
+    risk_factors,
+    risk_models,
+    risk_structure,
+)
 from patrick.analysis.stats_core import jsonable
 from patrick.tracking import db as trackdb
 from patrick.wealth import prices as wealth_prices
@@ -64,28 +69,33 @@ def _last(key: tuple) -> dict:
 
 
 PROVIDER_TTL_S = 300.0
-_provider: tuple[float, object] | None = None
+_provider: dict[bool, tuple[float, object]] = {}         # par nature de rendement : cours seuls (False), dividendes compris (True)
 
 
-def _shared_provider():
-    """Un seul fournisseur de cours (donc une seule mémoire de séries) pour les trois appels que la page lance en parallèle, renouvelé toutes les 5 minutes :
+def _shared_provider(dividends: bool = False):
+    """Un seul fournisseur de cours (donc une seule mémoire de séries) pour les appels que la page lance en parallèle, renouvelé toutes les 5 minutes :
     sans cela chaque appel téléchargerait les mêmes séries."""
-    global _provider
     now = time.monotonic()
     with _lock:
-        if _provider is None or now - _provider[0] > PROVIDER_TTL_S:
-            _provider = (now, wealth_prices.make_provider())
-        return _provider[1]
+        if dividends not in _provider or now - _provider[dividends][0] > PROVIDER_TTL_S:
+            _provider[dividends] = (now, wealth_prices.make_provider(**({"total_return": True} if dividends else {})))
+        return _provider[dividends][1]
 
 
-def _with_holdings(source: str, fn) -> dict:
+def _with_holdings(source: str, fn, dividends: bool = False) -> dict:
+    """RP9 : avec `dividends`, les rendements lisent des cours ajustés ; la valeur des lignes, donc les poids, reste celle des cours de marché."""
     conn = trackdb.connect()
     try:
-        provider = _shared_provider()
-        holdings = pr.resolve_holdings(conn, provider, source)
-        return fn(holdings, provider)
+        holdings = pr.resolve_holdings(conn, _shared_provider(), source)
+        return fn(holdings, _shared_provider(dividends))
     finally:
         conn.close()
+
+
+def _report(holdings: dict, prices, lookback: int, dividends: bool) -> dict:
+    out = pr.risk_report(holdings, prices, lookback or 100_000)
+    plain = set(getattr(prices, "state", {}).get("unadjusted", ())) if dividends else set()
+    return {**out, "dividends": dividends, "unadjusted": [s for s in out["weights_risky"] if s in plain]}
 
 
 def _models(holdings: dict, prices) -> dict:
@@ -149,17 +159,22 @@ def register(app: FastAPI, templates, context) -> None:
         return JSONResponse(await run_in_threadpool(work))
 
     @app.get("/api/risque/report")
-    async def risk_report(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504):
-        key = ("report", source, lookback)
-        return JSONResponse(await run_in_threadpool(_cached, key, lambda: _with_holdings(source, lambda h, p: pr.risk_report(h, p, lookback or 100_000))))
+    async def risk_report(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504, dividends: bool = False):
+        key = ("report", source, lookback, dividends)
+        return JSONResponse(await run_in_threadpool(_cached, key, lambda: _with_holdings(source, lambda h, p: _report(h, p, lookback, dividends), dividends)))
 
     @app.get("/api/risque/report/last")
-    async def risk_report_last(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504):
-        return JSONResponse(_last(("report", source, lookback)))
+    async def risk_report_last(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504, dividends: bool = False):
+        return JSONResponse(_last(("report", source, lookback, dividends)))
 
     @app.get("/api/risque/models")
-    async def risk_models_api(source: str = "real"):
-        return JSONResponse(await run_in_threadpool(_cached, ("models", source), lambda: _with_holdings(source, _models)))
+    async def risk_models_api(source: str = "real", dividends: bool = False):
+        return JSONResponse(await run_in_threadpool(_cached, ("models", source, dividends), lambda: _with_holdings(source, _models, dividends)))
+
+    @app.get("/api/risque/structure")
+    async def risk_structure_api(source: str = "real", lookback: Annotated[int, Query(ge=0, le=5000)] = 504, dividends: bool = False):
+        key = ("structure", source, lookback, dividends)
+        return JSONResponse(await run_in_threadpool(_cached, key, lambda: _with_holdings(source, lambda h, p: risk_structure.structure(h, p, lookback or 100_000), dividends)))
 
     @app.get("/api/risque/factors")
     async def risk_factors_api(source: str = "real"):

@@ -12,8 +12,8 @@
     <div id="rk-summary"></div>
     <div class="metric-grid ra-kpis" id="rk-kpis"></div>
     <section class="card ra-section"><h2>{{ t('rk_s_var') }}</h2><p class="hint">{{ t('rk_h_var') }}</p><div id="rk-var"></div><div id="rk-models"></div></section>
-    <section class="card ra-section"><h2>{{ t('rk_s_equity') }}</h2><p class="hint">{{ t('rk_h_equity') }}</p><div id="rk-equity"></div></section>
-    <section class="card ra-section"><h2>{{ t('rk_s_contrib') }}</h2><p class="hint">{{ t('rk_h_contrib') }}</p><div id="rk-contrib"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_equity') }}</h2><p class="hint">{{ t('rk_h_equity') }}</p><div id="rk-equity"></div><div id="rk-recovery"></div></section>
+    <section class="card ra-section"><h2>{{ t('rk_s_contrib') }}</h2><p class="hint">{{ t('rk_h_contrib') }}</p><div id="rk-contrib"></div><div id="rk-groups"></div><div id="rk-currency"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_corr') }}</h2><p class="hint">{{ t('rk_h_corr') }}</p><div id="rk-corr"></div><div id="rk-cov"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_stress') }}</h2><p class="hint">{{ t('rk_h_stress') }}</p><div id="rk-stress"></div></section>
     <section class="card ra-section"><h2>{{ t('rk_s_shocks') }}</h2><p class="hint">{{ t('rk_h_shocks') }}</p><div id="rk-shocks"></div><div id="rk-factors"></div></section>
@@ -26,6 +26,7 @@
         <dl class="rp-grid">
             <div><dd data-keep="1">{{ t('rk_lex_var') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_es') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_cf') }}</dd></div>
             <div><dd data-keep="1">{{ t('rk_lex_oos') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_overlap') }}</dd></div>
+            <div><dd data-keep="1">{{ t('rk_lex_fz') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_dq') }}</dd></div>
             <div><dd data-keep="1">{{ t('rk_lex_dd') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_hrp') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_turn') }}</dd></div><div><dd data-keep="1">{{ t('rk_lex_sharpe') }}</dd></div>
         </dl>
         <p class="hint" data-keep="1">{{ t('rk_source_note') }}</p>

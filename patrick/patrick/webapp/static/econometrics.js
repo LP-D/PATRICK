@@ -412,6 +412,19 @@
         return box;
     }
 
+    // RP24 : la combinaison à côté du HAR. Affichage seulement : aucun fonds ne la lit.
+    function renderMix(res) {
+        var box = h("div", {}), won = res.gain > 0;
+        box.appendChild(verdict("neutral", fmtStr(tr(res.p < 0.05 ? (won ? "eco_mix_won" : "eco_mix_lost") : "eco_mix_tie"), { g: num(Math.abs(res.gain) * 100, 1), p: num(res.p, 3) })));
+        box.appendChild(table(["", tr("eco_mix_next"), tr("eco_mix_year"), "QLIKE"], ["har", "combined"].map(function (k) {
+            return [tr("eco_mix_" + k), ncell(res.sigma[k] * 100, 2), ncell(res.sigma[k] * 100 * Math.sqrt(252), 1), ncell(res.qlike[k], 4)];
+        })));
+        box.appendChild(line([fmtStr(tr("eco_mix_weights"), { w: Object.keys(res.weights).map(function (k) { return tr("eco_mix_w_" + k) + " " + num(res.weights[k] * 100, 0) + " %"; }).join(", ") }),
+            fmtStr(tr("eco_obs"), { n: res.n_obs }), fmtStr(tr("eco_mix_asof"), { d: res.as_of })]));
+        box.appendChild(note(tr("eco_mix_note")));
+        return box;
+    }
+
     // ------------------------------------------------------------------ 6. régimes
     function renderRegimes(res) {
         var box = h("div", {});
@@ -536,6 +549,7 @@
         return job("eco-grid-out", "variance_grid", { models: models.join(","), dists: dists.join(","), mean: $("eco-var-mean").value }, renderGrid);
     }
     function runHar() { return job("eco-har-out", "har", { proxy: $("eco-har-proxy").value, log: $("eco-har-log").checked ? "1" : "0" }, renderHar); }
+    function runMix() { return job("eco-mix-out", "vol_mix", {}, renderMix); }
     function runArfima() { return job("eco-arf-out", "arfima", { p: $("eco-arf-p").value, q: $("eco-arf-q").value }, renderArfima); }
     function runGarchM() {
         return job("eco-gm-out", "garch_m", { risk: $("eco-gm-risk").value, dist: $("eco-gm-dist").value, asym: $("eco-gm-asym").checked ? "1" : "0" }, renderGarchM);
@@ -619,6 +633,7 @@
     $("eco-var-run").addEventListener("click", runVariance);
     $("eco-grid-run").addEventListener("click", runGrid);
     $("eco-har-run").addEventListener("click", runHar);
+    $("eco-mix-run").addEventListener("click", runMix);
     $("eco-arf-run").addEventListener("click", runArfima);
     $("eco-gm-run").addEventListener("click", runGarchM);
     $("eco-reg-run").addEventListener("click", runRegimes);

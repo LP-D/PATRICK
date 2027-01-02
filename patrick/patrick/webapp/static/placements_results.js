@@ -330,7 +330,13 @@
     function toolOwner(id, result) { return id + "|" + ((result && result.generated_at) || ""); }
     // Curseur de la rente : jusqu'à 1 % du capital par mois, arrondi à la centaine.
     function rentMax(values) { return Math.max(100, Math.ceil(values.capital / 10000) * 100); }
-    var api = { toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
+    // RP16 : les rendements viennent de la personne, jamais de l'historique. Une hausse non saisie n'est pas envoyée : le serveur la réclame.
+    function locationBody(v) {
+        var assets = {};
+        Object.keys(v.assets).forEach(function (k) { var a = v.assets[k]; if (a.growth !== "") assets[k] = { growth: a.growth, income: a.income === "" ? 0 : a.income, pea: a.pea }; });
+        return { total: v.total, years: v.years, rooms: v.rooms, assets: assets };
+    }
+    var api = { locationBody: locationBody, toolOwner: toolOwner, rentMax: rentMax, liveRunner: liveRunner, deflator: deflator, deflateSeries: deflateSeries, realInvested: realInvested, realRate: realRate, CRITERIA: CRITERIA, criterionValue: criterionValue, pickBest: pickBest, rankBy: rankBy, toCsv: toCsv, corrIntensity: corrIntensity,
                 maxVolOf: maxVolOf, scatterSvg: scatterSvg, esc: esc, returnsFromGrowth: returnsFromGrowth,
                 quantile: quantile, moments: moments, normPdf: normPdf, normInv: normInv, histogram: histogram, monthlyTable: monthlyTable,
                 rolling: rolling, distSvg: distSvg, qqSvg: qqSvg, barsSvg: barsSvg };
@@ -852,6 +858,7 @@
             var run = liveRunner(function (exact) {
                 var body = Object.assign({ portfolio: chosen.id, centering: state.sel.centering, approx: !exact }, s.values);
                 if (!spec.live) { delete body.approx; }
+                if (spec.body) body = Object.assign(body, spec.body(s.values));
                 return call("POST", "/api/placements/datasets/" + encodeURIComponent(state.id) + "/tools/" + name, body)
                     .then(function (o) { s.out = o; s.error = null; s.sig = sig; }, function (e) { s.error = e.message; s.sig = null; }).then(paint);
             });
@@ -872,8 +879,8 @@
                 });
                 return h("label", { class: "pl-label", style: "min-width:0;max-width:100%" }, [t(f[1]), o.range ? h("span", { class: "pl-range-row" }, [input, label]) : input]);
             });
-            var box = h("details", { class: "adv", ontoggle: function () { s.open = box.open; if (box.open && s.sig !== sig) ask(true); } }, [
-                h("summary", { class: "adv-summary", text: t(spec.title) }), h("div", { class: "pl-row" }, inputs), status, out, hint(t(spec.note))]);
+            var box = h("details", { class: "adv", ontoggle: function () { s.open = box.open; if (box.open && s.sig !== sig && !spec.manual) ask(true); } }, [
+                h("summary", { class: "adv-summary", text: t(spec.title) }), inputs.length ? h("div", { class: "pl-row" }, inputs) : null, spec.extra ? spec.extra(s, ask, status) : null, status, out, hint(t(spec.note))]);
             if (s.sig === sig) paint();
             box.open = s.open;                                        // déclenche `toggle` : recalcul si l'allocation affichée a changé
             return box;
@@ -919,7 +926,16 @@
                 h("h4", { text: t("pl_wd_seq_h") }),
                 simpleTable([t("pl_wd_seq_group", { n: o.sequence_years }), t("pl_wd_seq_ret"), t("pl_wd_seq_ruin"), t("pl_wd_seq_rent"), t("pl_wd_final")], o.sequence.map(function (g) {
                     return [t("pl_wd_seq_" + g.group), pct(g.first_years_return), pct(g.ruin, 0), eur(g.rent), eur(g.final)];
-                })), hint(t("pl_wd_seq_note"))]);
+                })), hint(t("pl_wd_seq_note")), drawRules(o)]);
+        }
+        // RP17 : la même rente, fixe ou à garde-fous. Les baisses d'abord : elles sont le prix de l'épuisement évité.
+        function drawRules(o) {
+            if (!o.rules) return null;
+            var g = o.rules;
+            return h("div", {}, [h("h4", { text: t("pl_gr_h") }),
+                simpleTable([t("pl_gr_rule"), t("pl_gr_cut"), t("pl_gr_low", { p: pct(g.low, 0) }), t("pl_gr_lowest50"), t("pl_gr_lowest5"), t("pl_gr_mean"), t("pl_gr_ruin", { n: g.years }), t("pl_gr_final")], g.rows.map(function (r) {
+                    return [t("pl_gr_" + r.rule), pct(r.cut_paths, 0), pct(r.low_years, 0), eur(r.lowest.p50), eur(r.lowest.p05), eur(r.mean_spending), pct(r.ruin, 0), eur(r.final)];
+                })), keep(t("pl_gr_warn")), hint(t("pl_gr_note"))]);
         }
 
         function drawLump(o) {
@@ -977,6 +993,62 @@
             return h("div", {}, [h("label", { class: "pl-label" }, [t("pl_rf_rank"), h("span", { class: "pl-range-row" }, [range, label])]), body, hint(t("pl_rf_legend", { n: o.draws }))]);
         }
 
+        function keep(text) { return h("p", { class: "hint", "data-keep": "", text: text }); }
+        // RP13 : bande de chaque poids. La réserve mesurée reste toujours visible.
+        function drawBands(o) {
+            var r = state.result;
+            return h("div", {}, [keep(t("pl_bd_warn")),
+                simpleTable([t("pl_col_fund"), t("pl_col_weight"), t("pl_bd_band"), t("pl_bd_stable"), t("pl_bd_present")], o.rows.map(function (x) {
+                    return [labelOf(r, x.key), pct(x.weight, 0), pct(x.low, 0) + " – " + pct(x.high, 0), pct(x.stable, 0), pct(x.present, 0)];
+                })), hint(t("pl_bd_legend", { n: o.draws, m: o.months }))]);
+        }
+        // RP14 : sans pénalité, la volatilité minimale ordinaire ; avec, les lignes ne bougent que si cela vaut le coût.
+        function drawTurnover(o) {
+            var r = state.result;
+            if (!o.available) return keep(t("pl_need_holdings"));
+            var on = o.penalty > 0, plans = on ? ["held", "free", "penalised"] : ["held", "free"];
+            return h("div", {}, [simpleTable([t("pl_col_fund")].concat(plans.map(function (k) { return t("pl_to_" + k); })),
+                o.rows.map(function (x) { return [labelOf(r, x.key)].concat(plans.map(function (k) { return pct(x[k], 1); })); })
+                    .concat([[t("pl_m_vol")].concat(plans.map(function (k) { return pct(o.plans[k].vol, 2); })), [t("pl_to_moved")].concat(plans.map(function (k) { return eur(o.plans[k].moved * o.total); }))])), keep(t("pl_to_warn"))]);
+        }
+        function drawContribution(o) {
+            var r = state.result;
+            if (!o.available) return keep(t("pl_need_holdings"));
+            return h("div", {}, [simpleTable([t("pl_col_fund"), t("pl_cs_value"), t("pl_cs_before"), t("pl_cs_target"), t("pl_cs_part"), t("pl_cs_after")], o.rows.map(function (x) {
+                return [labelOf(r, x.key), eur(x.value), pct(x.before, 1), pct(x.target, 1), eur(x.part), pct(x.after, 1)];
+            })), keep(t("pl_cs_gap", { a: pct(o.gap_before, 1), b: pct(o.gap_after, 1) }))]);
+        }
+        function locationInputs(chosen) {
+            return function (s, ask, status) {
+                var v = s.values;
+                function field(obj, key, label) {
+                    return h("input", { type: "number", class: "pl-input", step: "0.1", style: "width:84px", "aria-label": label, value: String(obj[key]),
+                        onchange: function (e) { var n = parseFloat(e.target.value); obj[key] = isFinite(n) ? n : ""; } });
+                }
+                chosen.weights.forEach(function (w) { v.assets[w.key] = v.assets[w.key] || { growth: "", income: "", pea: false }; });
+                return h("div", {}, [
+                    h("div", { class: "pl-row" }, ["pea", "av", "cto"].map(function (k) { return h("label", { class: "pl-label" }, [t("pl_lo_room", { e: t("pl_env_" + k) }), field(v.rooms, k, t("pl_lo_room", { e: t("pl_env_" + k) }))]); })),
+                    h("div", { class: "table-scroll" }, [h("table", { class: "data-table" }, [
+                        h("thead", {}, [h("tr", {}, [t("pl_col_fund"), t("pl_lo_growth"), t("pl_lo_income"), t("pl_lo_pea")].map(function (c) { return h("th", { scope: "col", text: c }); }))]),
+                        h("tbody", {}, chosen.weights.map(function (w) {
+                            var a = v.assets[w.key];
+                            return h("tr", {}, [h("td", { text: w.label }), h("td", {}, [field(a, "growth", w.label + ", " + t("pl_lo_growth"))]), h("td", {}, [field(a, "income", w.label + ", " + t("pl_lo_income"))]),
+                                h("td", {}, [h("input", { type: "checkbox", checked: a.pea, "aria-label": w.label + ", " + t("pl_lo_pea"), onchange: function (e) { a.pea = e.target.checked; } })])]);
+                        }))])]),
+                    h("button", { type: "button", class: "btn-secondary", text: t("pl_lo_run"), onclick: function () {
+                        if (chosen.weights.some(function (w) { return v.assets[w.key].growth === ""; })) { status.textContent = t("pl_lo_missing"); return; }
+                        ask(true);
+                    } })]);
+            };
+        }
+        function drawLocation(o) {
+            var r = state.result;
+            if (!o.available) return keep(t("pl_lo_missing"));
+            return h("div", {}, [simpleTable([t("pl_col_fund"), t("pl_col_amount")].concat(o.kinds.map(function (k) { return t("pl_env_" + k); })), o.rows.map(function (x) {
+                return [labelOf(r, x.key), eur(x.amount)].concat(x.placed.map(function (v) { return v > 0.5 ? eur(v) : "—"; }));
+            })), keep(t("pl_lo_line", { n: o.years, a: eur(o.net), b: eur(o.net_worst), g: o.annual_gain === null ? "—" : pct(o.annual_gain, 2) }))]);
+        }
+
         function toolsSection(r, chosen) {
             if (!chosen || !chosen.projection) return null;
             var c = r.contributions || {}, pr = chosen.projection[state.sel.centering] || chosen.projection.prudent;
@@ -998,7 +1070,15 @@
                     defaults: { amount: c.initial || 10000, spread_months: 12, hold_months: 60 },
                     fields: [["amount", "pl_ls_amount", { min: 1, max: 1e9, step: 100 }], ["spread_months", "pl_ls_months", { range: true, min: 2, max: 36, step: 1, show: months }],
                              ["hold_months", "pl_ls_hold", { range: true, min: 36, max: 120, step: 12, show: function (v) { return years(v / 12); } }]] }),
-                toolCard("frontier", chosen, { title: "pl_tool_rf", note: "pl_tool_rf_note", live: false, centred: false, draw: drawFrontier, defaults: {}, fields: [] })]);
+                toolCard("frontier", chosen, { title: "pl_tool_rf", note: "pl_tool_rf_note", live: false, centred: false, draw: drawFrontier, defaults: {}, fields: [] }),
+                toolCard("bands", chosen, { title: "pl_tool_bd", note: "pl_tool_bd_note", live: false, centred: false, draw: drawBands, defaults: {}, fields: [] }),
+                toolCard("turnover", chosen, { title: "pl_tool_to", note: "pl_tool_to_note", live: false, centred: false, draw: drawTurnover, defaults: { penalty: 0 },
+                    fields: [["penalty", "pl_to_penalty", { range: true, min: 0, max: 0.05, step: 0.002, show: function (v) { return v > 0 ? fmt(v, 3) : t("pl_to_off"); } }]] }),
+                toolCard("contribution", chosen, { title: "pl_tool_cs", note: "pl_tool_cs_note", live: false, centred: false, draw: drawContribution, defaults: { amount: c.monthly || 1000 },
+                    fields: [["amount", "pl_ls_amount", { min: 1, max: 1e9, step: 50 }]] }),
+                toolCard("location", chosen, { title: "pl_tool_lo", note: "pl_tool_lo_note", live: false, centred: false, manual: true, draw: drawLocation, body: locationBody, extra: locationInputs(chosen),
+                    defaults: { total: c.initial || 10000, years: r.params.horizon_years, rooms: { pea: 150000, av: 0, cto: 1000000 }, assets: {} },
+                    fields: [["total", "pl_ls_amount", { min: 1, max: 1e9, step: 100 }], ["years", "pl_tool_years", { range: true, min: 1, max: 40, step: 1, show: years }]] })]);
         }
 
         function renderResult() {

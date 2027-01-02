@@ -17,6 +17,7 @@
     <p class="page-subtitle">{{ t('pat_subtitle') }}</p>
   </div>
   <div class="page-actions">
+    {% if data.accounts %}<a class="btn-secondary" href="/patrimoine/bilan">{{ t('yr_title') }}</a>{% endif %}
     <a class="btn-secondary" href="/mouvements">{{ icon('movements') }} {{ t('nav_mouvements') }}</a>
     <button type="button" class="btn" data-open-dialog="new-account-dialog">{{ icon('plus') }} {{ t('wealth_new_account') }}</button>
   </div>

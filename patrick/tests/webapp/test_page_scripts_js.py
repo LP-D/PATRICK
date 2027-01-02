@@ -34,3 +34,19 @@ def test_econometrics_page_script(tmp_path):
     html = tmp_path / "econometrie.html"
     html.write_text(response.text, encoding="utf-8")
     _run("econometrics.test.js", str(html))
+
+
+def test_risk_page_pure_functions():
+    _run("risque.test.js")
+
+
+def test_trade_dialog_script(tmp_path):
+    from patrick.webapp.app import templates
+
+    source = """{% from "_wealth_trade.html" import trade_buttons, trade_dialog %}<html><body>
+      {{ trade_buttons({'symbol': 'MC.PA'}, [{'id': 'a1', 'name': 'PEA', 'quantity': 3.123456789, 'price': 700}], t) }}
+      {{ trade_buttons({'symbol': 'FR0000000001', 'is_bond': True}, [{'id': 'a1', 'name': 'CTO', 'quantity': 2000, 'price': 0.9}], t) }}
+      {{ trade_dialog(t) }}</body></html>"""
+    html = tmp_path / "ordre.html"
+    html.write_text(templates.env.from_string(source).render(t=lambda key, **_: key), encoding="utf-8")
+    _run("wealth_trade.test.js", str(html))

@@ -17,6 +17,8 @@ Closes are NOT dividend-adjusted (`auto_adjust=False`, split-adjusted
 only): the ledger records dividends as income movements, so an adjusted
 series would count every dividend twice (once in the price appreciation,
 once as cash) and overstate the performance by the dividend yield.
+`total_return=True` asks for the adjusted closes instead: only to measure
+RETURNS, dividends included (/risque, RP9), never to value a position.
 
 Currency: a quote in another currency than the account's is converted at
 Yahoo's daily rate (`EURUSD=X`: USD per EUR, so close / rate), else a USD
@@ -27,8 +29,12 @@ bought in EUR). The quote currency comes from the venue suffix
 series is dropped (the position falls back on its EUR trade price) rather
 than shown in the wrong currency. A missing rate of the day is replaced by
 the last known one, and the series says so (`attrs["fx"]`: pair, date of the
-rate, of the quote, days between them; negative = a later rate). A bare ISIN (a bond Yahoo does not
-quote) is never asked to Yahoo.
+rate, of the quote, days between them; negative = a later rate). Quotes older
+than the FIRST known rate (EURUSD=X starts in December 2003) are left out:
+converted at a later rate they would show a value nobody ever had
+(`attrs["fx"]`: `dropped`, `first_rate`). When no quote at all has a rate, the
+last one alone is kept, converted at the first later rate and flagged. A bare
+ISIN (a bond Yahoo does not quote) is never asked to Yahoo.
 """
 from __future__ import annotations
 
@@ -67,9 +73,9 @@ def quote_currency(symbol: str) -> str | None:
     return "USD"
 
 
-def _download(symbol: str) -> pd.Series | None:
+def _download(symbol: str, adjusted: bool = False) -> pd.Series | None:
     try:
-        close = yf.download(symbol, start=HISTORY_START, auto_adjust=False, progress=False)["Close"]
+        close = yf.download(symbol, start=HISTORY_START, auto_adjust=adjusted, progress=False)["Close"]
     except Exception as exc:  # noqa: BLE001 -- provider boundary: a failing symbol never breaks a page
         print(f"  [WARN] yfinance {symbol}: {str(exc)[:100]}")
         return None
@@ -79,13 +85,13 @@ def _download(symbol: str) -> pd.Series | None:
     return close if len(close) else None
 
 
-def fetch_latest(symbol: str, max_age_days: float = PRICE_MAX_AGE_DAYS) -> pd.Series | None:
-    key = f"wealth_close_{clean_symbol(symbol)}_{HISTORY_START}"
+def fetch_latest(symbol: str, max_age_days: float = PRICE_MAX_AGE_DAYS, adjusted: bool = False) -> pd.Series | None:
+    key = f"wealth_close_{'adj_' if adjusted else ''}{clean_symbol(symbol)}_{HISTORY_START}"
     cache = LocalCache()
     cached = cache.load_dataframe(key, max_age_days=max_age_days)
     if cached is not None and len(cached):
         return cached.iloc[:, 0]
-    series = _download(symbol)
+    series = _download(symbol, adjusted=True) if adjusted else _download(symbol)
     if series is not None:
         cache.save_dataframe(key, series.rename(clean_symbol(symbol)).to_frame())
     return series
@@ -113,16 +119,20 @@ def _cached_any_age(symbol: str) -> tuple[pd.Series | None, bool]:
     return None, False
 
 
-def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR", last_known: bool = False):
+def make_provider(store: DataStore | None = None, allow_network: bool = True, currency: str = "EUR", last_known: bool = False,
+                  total_return: bool = False):
     """`last_known`: the closes already on disk, whatever their age, never
     the network (RA30: the page shows its totals at once). The provider's
     `state` then says whether something is worth refreshing (`stale`) and
     the date of the oldest last close. Every provider carries
-    `last_known()`, its own variant of that kind."""
+    `last_known()`, its own variant of that kind.
+
+    `total_return`: dividend-adjusted closes. `state["unadjusted"]` lists the
+    symbols for which Yahoo gave none and the plain closes were used."""
     store = store or DataStore()
     currency = (currency or "EUR").upper()
     memo: dict[str, pd.Series | None] = {}
-    state: dict = {"stale": False, "failed": False, "oldest": None}
+    state: dict = {"stale": False, "failed": False, "oldest": None, **({"unadjusted": []} if total_return else {})}
 
     def raw(symbol: str) -> pd.Series | None:
         network = allow_network and not symbols.ISIN_RE.fullmatch(symbol.upper())
@@ -130,7 +140,12 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
             series, recent = _cached_any_age(symbol)
             state["stale"] = state["stale"] or not recent
         else:
-            series = fetch_latest(symbol) if network else None
+            pays = total_return and "=" not in symbol and not symbol.startswith("^")      # a rate, an index, a future pays no dividend
+            series = fetch_latest(symbol, adjusted=True) if network and pays else None
+            if pays and series is None:
+                state["unadjusted"].append(symbol)
+            if series is None and network:
+                series = fetch_latest(symbol)
         if series is None:
             series = _from_lake(store, symbol)
             if network and not last_known:                    # offline: the last download beats an older lake snapshot
@@ -163,14 +178,18 @@ def make_provider(store: DataStore | None = None, allow_network: bool = True, cu
                 print(f"  [WARN] {symbol} : cours {currency}{ccy} indisponible, cotation en {ccy} écartée")
                 series = None
             else:
-                aligned = rate.reindex(rate.index.union(series.index)).ffill().bfill().reindex(series.index)
-                quote_date = series.index[-1]
+                quote_date, n_quotes = series.index[-1], len(series)
                 known = rate.index[rate.index <= quote_date]
                 rate_date = known[-1] if len(known) else rate.index[0]      # no rate yet that day: the first later one is used
-                series = (series / aligned).dropna()
+                if len(known):
+                    aligned = rate.reindex(rate.index.union(series.index)).ffill().reindex(series.index)
+                    series = (series / aligned).dropna()
+                else:
+                    series = series.iloc[-1:] / float(rate.iloc[0])
                 if len(series):
                     series.attrs["fx"] = {"pair": f"{currency}{ccy}=X", "rate_date": rate_date.date().isoformat(),
-                                          "quote_date": quote_date.date().isoformat(), "age_days": (quote_date - rate_date).days}
+                                          "quote_date": quote_date.date().isoformat(), "age_days": (quote_date - rate_date).days,
+                                          "dropped": n_quotes - len(series), "first_rate": rate.index[0].date().isoformat()}
                 else:
                     series = None
         memo[symbol] = series

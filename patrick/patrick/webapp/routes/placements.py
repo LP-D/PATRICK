@@ -107,6 +107,28 @@ class SavingBody(ToolBody):
     years: int = Field(10, ge=1, le=service.MAX_HORIZON)
 
 
+class TurnoverBody(ToolBody):
+    penalty: float = Field(0.0, ge=0, le=0.05)
+
+
+class ContributionBody(ToolBody):
+    amount: float = Field(1_000, gt=0, le=1e9)
+
+
+class AssetBody(BaseModel):
+    """Rendements supposés par la personne, en % par an."""
+    growth: float = Field(ge=-20, le=30)
+    income: float = Field(0, ge=0, le=30)
+    pea: bool = False
+
+
+class LocationBody(ToolBody):
+    total: float = Field(10_000, gt=0, le=1e9)
+    years: int = Field(10, ge=1, le=40)
+    rooms: dict[Literal["pea", "cto", "av"], Annotated[float, Field(ge=0, le=1e9)]]
+    assets: Annotated[dict[str, AssetBody], Field(max_length=200)]
+
+
 def _problem(exc: Exception, status: int = 400) -> HTTPException:
     return HTTPException(status_code=status, detail=str(exc))
 
@@ -287,6 +309,27 @@ def register(app: FastAPI, templates: Jinja2Templates, i18n_ctx: Callable[[Reque
     @_guard
     def tool_frontier(dataset_id: str, body: ToolBody):
         return JSONResponse(tools.run_frontier(tools.context(dataset_id, body.portfolio)))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/bands")
+    @_guard
+    def tool_bands(dataset_id: str, body: ToolBody):
+        return JSONResponse(tools.run_bands(tools.context(dataset_id, body.portfolio)))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/turnover")
+    @_guard
+    def tool_turnover(dataset_id: str, body: TurnoverBody):
+        return JSONResponse(tools.run_turnover(tools.context(dataset_id, body.portfolio), body.penalty))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/contribution")
+    @_guard
+    def tool_contribution(dataset_id: str, body: ContributionBody):
+        return JSONResponse(tools.run_contribution(tools.context(dataset_id, body.portfolio), body.amount))
+
+    @app.post("/api/placements/datasets/{dataset_id}/tools/location")
+    @_guard
+    def tool_location(dataset_id: str, body: LocationBody):
+        return JSONResponse(tools.run_location(tools.context(dataset_id, body.portfolio), body.total, body.years, dict(body.rooms),
+                                               {k: a.model_dump() for k, a in body.assets.items()}))
 
     @app.post("/api/placements/datasets/{dataset_id}/tools/saving")
     @_guard

@@ -13,14 +13,28 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from patrick.placements import jobs, optimize, projection, service, stats, store
+from patrick.placements import (
+    jobs,
+    optimize,
+    projection,
+    service,
+    stats,
+    store,
+    turnover_penalty,
+)
+from patrick.placements.asset_location import Asset, annual_gain, locate
+from patrick.placements.composition_bands import composition_bands
+from patrick.placements.rebalance_rules import contribution_split
 from patrick.placements.stats import FREQ
+from patrick.placements.withdrawal_rules import withdraw
 
 EXACT_PATHS = 3000
 APPROX_PATHS = 300
 SEQUENCE_YEARS = 5          # premières années qui servent à classer les trajectoires (risque de séquence)
 FRONTIER_DRAWS, FRONTIER_RANKS = 60, 8
 RUIN_LEVELS = (0.05, 0.25, 0.50)
+BAND_DRAWS, BAND_STARTS = 100, 4
+LOW_SPENDING = 0.8          # seuil affiché : années où le retrait tombe sous 80 % du premier, en pouvoir d'achat
 
 
 @dataclass(frozen=True)
@@ -30,6 +44,8 @@ class Context:
     cash: str
     expected: float
     params: service.Params
+    objective: str = "min_vol"
+    cap: float = 1.0
 
     @property
     def returns(self) -> pd.Series:
@@ -58,12 +74,12 @@ def context(dataset_id: str, portfolio_id: str) -> Context:
         panel = service._panel(r_all, pd.Timestamp(pf["window"]), cash, params.min_months)
         if panel is None or any(w["key"] not in panel.columns for w in pf["weights"]):
             raise service.AnalysisError("Les supports ont changé depuis la dernière analyse : relancez-la.")
-        hit = Context(panel, service._weights_series(pf, panel), cash, float(pf["expected"]), params)
+        hit = Context(panel, service._weights_series(pf, panel), cash, float(pf["expected"]), params, pf["objective"], float(pf["cap"] or 1.0))
         with _lock:
             _cache[key] = hit
             while len(_cache) > 8:
                 _cache.popitem(last=False)
-    return Context(hit.panel, hit.weights, hit.cash, hit.expected, params)
+    return Context(hit.panel, hit.weights, hit.cash, hit.expected, params, hit.objective, hit.cap)
 
 
 def _q(values: np.ndarray, levels=(5, 25, 50, 75, 95)) -> dict:
@@ -134,7 +150,94 @@ def withdrawal(paths: projection.Paths, capital: float, monthly: float, inflatio
             "fan": {f"p{q:02d}": [capital, *(round(float(v), 2) for v in qs[i])] for i, q in enumerate((5, 25, 50, 75, 95))}}
 
 
+# ---- RP17 : la même rente, fixe ou à garde-fous
+def guarded(paths: projection.Paths, capital: float, monthly: float, inflation: float, annual_fee: float = 0.0) -> dict | None:
+    """Retrait fixe et retrait à garde-fous (Guyton et Klinger) sur les mêmes trajectoires, en années pleines et en pouvoir d'achat.
+
+    Une rente annuelle versée en début d'année : les chiffres diffèrent donc un peu de ceux de `withdrawal`, qui retire chaque mois. Les
+    garde-fous ne créent pas de rendement : moins d'épuisement, mais des retraits qui baissent. Les deux se lisent ensemble."""
+    n, months = paths.port_paths.shape
+    years, rate = months // FREQ, monthly * FREQ / capital
+    if years < 2 or not 0 < rate < 1:
+        return None
+    net = (1 + paths.port_paths) * (1 - annual_fee / 100 / FREQ * (1 - paths.euro_share))
+    pi = inflation / 100
+    real = net[:, :years * FREQ].reshape(n, years, FREQ).prod(axis=2) / (1 + pi) - 1
+    rows = []
+    for name, guard in (("fixed", False), ("guard", True)):
+        got = withdraw(real, real, rate, share=1.0, guard=guard, inflation=np.full_like(real, pi))
+        paid = got["spending"] / rate                                                  # 1 = premier retrait, en pouvoir d'achat
+        rows.append({"rule": name, "ruin": float(got["ruined"].mean()), "mean_spending": float(np.median(paid.mean(axis=1)) * monthly),
+                     "lowest": _q(paid.min(axis=1) * monthly, (5, 50)), "cut_paths": float((paid < 1 - 1e-9).any(axis=1).mean()),
+                     "low_years": float((paid < LOW_SPENDING).mean()), "final": float(np.median(got["final"]) * capital)})
+    return {"years": years, "low": LOW_SPENDING, "rows": rows}
+
+
 # ---- appels de la page
+def _held(ctx: Context) -> pd.Series:
+    """Avoirs saisis dans le profil, en euros, sur les supports de la fenêtre ; vide si rien n'est saisi."""
+    held = pd.Series({k: float(v) for k, v in ctx.params.holdings.items() if k in ctx.panel.columns and v and v > 0}, dtype=float)
+    return held.reindex(ctx.panel.columns).fillna(0.0) if len(held) else held
+
+
+def run_bands(ctx: Context) -> dict:
+    """RP13 : l'allocation recalculée sur des historiques retirés par blocs de 6 mois, sous les bornes et le plafond du résultat."""
+    bounds, groups = service._constraints_for(ctx.panel, ctx.params)
+    fn = optimize.OPTIMIZERS[ctx.objective]
+    try:
+        rows = composition_bands(ctx.panel, ctx.cash, lambda R, cash, _held: fn(R, cash, ctx.cap, k=BAND_STARTS, bounds=bounds, groups=groups), draws=BAND_DRAWS)
+    except ValueError as exc:
+        raise service.AnalysisError(str(exc)) from exc
+    rows["weight"] = ctx.weights                                                       # celle affichée, pas une seconde optimisation
+    rows = rows[(rows["weight"] > 0.005) | (rows["high"] > 0.005)].sort_values("weight", ascending=False)
+    return {"draws": BAND_DRAWS, "months": len(ctx.panel), "rows": [{"key": str(k), **{c: float(v) for c, v in r.items()}} for k, r in rows.iterrows()]}
+
+
+def run_turnover(ctx: Context, penalty: float) -> dict:
+    """RP14 : volatilité minimale qui compte le coût de bouger. Sans avoirs saisis, rien à calculer. `penalty` nul : la volatilité minimale ordinaire."""
+    risky = ctx.panel.drop(columns=ctx.cash)
+    held = _held(ctx).reindex(risky.columns).fillna(0.0) if len(ctx.params.holdings) else pd.Series(0.0, index=risky.columns)
+    if held.sum() <= 0 or risky.shape[1] < 2:
+        return {"available": False}
+    cov, now = optimize.shrunk_cov(risky), (held / held.sum()).to_numpy()
+    vol = lambda w: float(math.sqrt(max(w @ cov @ w, 0.0) * FREQ))
+    plans = {"held": now, "free": turnover_penalty.penalised_weights(cov, now, 0.0), "penalised": turnover_penalty.penalised_weights(cov, now, penalty)}
+    return {"available": True, "penalty": penalty, "total": float(held.sum()),
+            "plans": {k: {"vol": vol(w), "moved": float(np.abs(w - now).sum() / 2)} for k, w in plans.items()},
+            "rows": [{"key": str(c), **{k: float(w[i]) for k, w in plans.items()}} for i, c in enumerate(risky.columns) if max(w[i] for w in plans.values()) > 0.0005]}
+
+
+def run_contribution(ctx: Context, amount: float) -> dict:
+    """RP15 : un versement réparti sans rien vendre. Un simple calcul : il ramène les avoirs saisis vers l'allocation affichée, qu'elle convienne ou non."""
+    held = _held(ctx)
+    if not len(held):
+        return {"available": False}
+    target = ctx.weights.reindex(ctx.panel.columns).fillna(0.0)
+    part = contribution_split(held.to_numpy(), target.to_numpy(), amount)
+    after, total = held.to_numpy() + part, held.sum()
+    gap = lambda v: float(np.abs(v / v.sum() - target.to_numpy()).sum() / 2)
+    return {"available": True, "amount": amount, "total": float(total), "gap_before": gap(held.to_numpy()), "gap_after": gap(after),
+            "rows": [{"key": str(c), "value": float(held[c]), "target": float(target[c]), "before": float(held[c] / total), "part": float(part[i]),
+                      "after": float(after[i] / after.sum())} for i, c in enumerate(ctx.panel.columns) if held[c] > 0 or target[c] > 0.0005]}
+
+
+def run_location(ctx: Context, total: float, years: int, rooms: dict[str, float], assets: dict[str, dict]) -> dict:
+    """RP16 : dans quelle enveloppe chaque support rapporterait le plus APRÈS impôts, si les rendements saisis se réalisaient. Rien n'est estimé ici."""
+    target = {k: float(w) * total for k, w in ctx.weights.items() if w > 0.0005}
+    missing = [k for k in target if k not in assets]
+    if missing:
+        return {"available": False, "missing": missing}
+    euro = set(ctx.params.euro_keys)
+    known = {k: Asset(assets[k]["growth"] / 100, assets[k]["income"] / 100, assets[k]["pea"], k in euro) for k in target}
+    try:
+        got = locate(known, target, years, {k: v for k, v in rooms.items() if v > 0})
+    except ValueError as exc:
+        raise service.AnalysisError(str(exc)) from exc
+    return {"available": True, "years": years, "total": total, "kinds": list(got["placement"].columns), "net": got["net"], "net_worst": got["net_worst"],
+            "annual_gain": annual_gain(got["net"], got["net_worst"], years) if got["net_worst"] > 0 else None,
+            "rows": [{"key": str(k), "amount": target[k], "placed": [float(v) for v in row]} for k, row in got["placement"].iterrows()]}
+
+
 def _target(ctx: Context, centering: str) -> float | None:
     return None if centering == "historique" else ctx.expected
 
@@ -160,7 +263,8 @@ def run_lump(ctx: Context, amount: float, spread_months: int, hold_months: int) 
 def run_withdrawal(ctx: Context, capital: float, monthly: float, inflation: float, years: int, centering: str, approx: bool) -> dict:
     n = APPROX_PATHS if approx else EXACT_PATHS
     paths = projection.draw_paths(ctx.panel, ctx.weights, list(ctx.params.euro_keys), years, _target(ctx, centering), n=n)
-    return {**withdrawal(paths, capital, monthly, inflation, ctx.params.envelope["mgmt_fee"]), "approx": approx}
+    fee = ctx.params.envelope["mgmt_fee"]
+    return {**withdrawal(paths, capital, monthly, inflation, fee), "rules": guarded(paths, capital, monthly, inflation, fee), "approx": approx}
 
 
 def run_saving(ctx: Context, initial: float, monthly: float, years: int, centering: str, approx: bool) -> dict:

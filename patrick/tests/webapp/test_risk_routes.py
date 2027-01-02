@@ -5,6 +5,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from test_portfolio_risk import _prices
@@ -21,7 +22,7 @@ def client(tmp_path, monkeypatch):
     series = _prices()
     monkeypatch.setattr(risk_routes.wealth_prices, "make_provider", lambda *a, **k: (lambda s: series.get(s)))
     risk_routes._cache.clear()
-    risk_routes._provider = None
+    risk_routes._provider.clear()
     conn = trackdb.connect()
     acc = ledger.create_account(conn, "PEA test", "PEA", "real")
     ledger.add_movement(conn, acc, {"ts": "2019-01-02", "kind": "deposit", "amount": 50_000})
@@ -30,7 +31,7 @@ def client(tmp_path, monkeypatch):
     conn.close()
     yield TestClient(app), acc
     risk_routes._cache.clear()
-    risk_routes._provider = None
+    risk_routes._provider.clear()
 
 
 def _movement_count(acc: str) -> int:
@@ -99,11 +100,11 @@ def test_the_three_calls_of_a_page_share_one_price_provider(client, monkeypatch)
     made = []
     series = _prices()
     monkeypatch.setattr(risk_routes.wealth_prices, "make_provider", lambda *a, **k: made.append(1) or (lambda s: series.get(s)))
-    risk_routes._provider = None
+    risk_routes._provider.clear()
     for url in ("/api/risque/report?source=real", "/api/risque/backtest?source=real", "/api/risque/rebalance?source=real&method=equal"):
         assert c.get(url).status_code == 200
     assert made == [1]
-    risk_routes._provider = (risk_routes._provider[0] - risk_routes.PROVIDER_TTL_S - 1, risk_routes._provider[1])
+    risk_routes._provider[False] = (risk_routes._provider[False][0] - risk_routes.PROVIDER_TTL_S - 1, risk_routes._provider[False][1])
     c.get("/api/risque/report?source=real&lookback=333")
     assert made == [1, 1]
 
@@ -218,3 +219,27 @@ def test_compare_api_on_accounts_and_unknown_fund(client):
     assert d["available"] and d["n"] == 300 and d["correlation"] == pytest.approx(1)
     assert c.get("/api/risque/compare?a=real&b=fictive").json()["reason"] == "empty"
     assert c.get("/api/risque/compare?a=real&b=fund:rien").status_code == 404 and c.get("/api/risque/funds").json() == []
+
+
+def test_dividends_change_the_returns_not_the_weights(client, monkeypatch):
+    """RP9 : option éteinte par défaut ; le fournisseur ajusté ne sert qu'aux rendements."""
+    c, _ = client
+    plain = _prices()
+    adjusted = {s: v * (1 + 0.0004 * pd.Series(range(len(v)), index=v.index)) for s, v in plain.items()}
+
+    def make(*a, total_return=False, **k):
+        get = lambda s: (adjusted if total_return else plain).get(s)
+        get.state = {"unadjusted": ["A1"] if total_return else []}
+        return get
+    monkeypatch.setattr(risk_routes.wealth_prices, "make_provider", make)
+    risk_routes._provider.clear()
+    off, on = (c.get(f"/api/risque/report?source=real&lookback=500{q}").json() for q in ("", "&dividends=1"))
+    assert off["dividends"] is False and off["unadjusted"] == [] and on["dividends"] is True and on["unadjusted"] == ["A1"]
+    assert off["weights_risky"] == on["weights_risky"] and on["perf"]["total"] > off["perf"]["total"]
+
+
+def test_structure_api(client):
+    c, _ = client
+    body = c.get("/api/risque/structure?source=real").json()
+    assert body["available"] and {"currency", "groups", "recovery"} <= set(body) and body["groups"]["n_lines"] == 4
+    assert c.get("/api/risque/structure?source=inconnu").json() == {"available": False}
