@@ -4,6 +4,7 @@
 - `random_shares` : les mêmes ordres au comptant (PEA, CTO) sur des titres tirés au hasard, pour savoir ce que le choix des titres a apporté ;
 - `witnesses` : les mêmes ordres rejoués « toujours acheteur » et « à pile ou face » (mêmes dates, mêmes tailles), pour savoir ce que le
   choix du sens par les modèles a apporté ;
+- `fees_by_symbol` : ce que les frais et le financement ont pris au gain de chaque titre ;
 - `log_replacement` / `replacements` : le journal des modèles remplacés (leurs ordres sont supprimés, `systematic.purge_rule`).
 
 Lecture seule, sauf `log_replacement` (une ligne de journal).
@@ -15,6 +16,7 @@ import logging
 import random
 import sqlite3
 
+import numpy as np
 import pandas as pd
 
 from patrick.data.session_calendar import classify_asset_class
@@ -152,7 +154,7 @@ def _on_other_share(orders: list[dict], symbol_of: dict[str, str], market: engin
 
 def random_shares(conn: sqlite3.Connection, strategy: dict, snapshot: dict, today: dt.date | None = None) -> dict | None:
     """Ce qu'auraient donné les mêmes ordres au comptant sur des titres tirés au hasard du même marché et de la même devise : `{"nav", "mean",
-    "lo", "hi", "beaten", "n_positions", "n_kept", "n_pool", "n_seeds"}`. `beaten` : part des tirages que la stratégie dépasse. `n_kept` :
+    "lo", "hi", "beaten", "n_positions", "n_kept", "n_pool", "n_seeds", "strip"}`. `beaten` : part des tirages que la stratégie dépasse. `n_kept` :
     positions sans assez de titres comparables en base, gardées telles quelles. `None` si aucune position ne peut changer de titre."""
     today = service._today(today)
     orders = snapshot["orders"]
@@ -179,7 +181,48 @@ def random_shares(conn: sqlite3.Connection, strategy: dict, snapshot: dict, toda
     nav = float(snapshot["kpis"]["nav"])
     return {"nav": nav, "mean": sum(navs) / len(navs), "lo": min(navs), "hi": max(navs), "beaten": sum(v < nav for v in navs) / len(navs),
             "n_positions": len(choices), "n_kept": len(opened) - len(choices), "n_pool": len({s for names in choices.values() for s in names}),
-            "n_seeds": SHARE_SEEDS}
+            "n_seeds": SHARE_SEEDS, "strip": draws_strip(navs, nav, float(strategy["initial_capital"]))}
+
+
+def draws_strip(navs: list[float], nav: float, capital: float) -> dict:
+    """VF19 : position (0 à 100) de chaque tirage, du fonds et du capital de départ sur un même axe, et les bornes où tombent 8 tirages sur 10."""
+    points = [*navs, nav, capital]
+    low, span = min(points), (max(points) - min(points)) or 1.0
+
+    def at(v: float) -> float:
+        return round(100 * (v - low) / span, 2)
+    p10, p90 = (float(x) for x in np.quantile(navs, [0.1, 0.9]))
+    return {"draws": [at(v) for v in sorted(navs)], "nav": at(nav), "capital": at(capital), "p10": p10, "p90": p90, "x10": at(p10), "x90": at(p90)}
+
+
+def order_notional(order: dict) -> float | None:
+    """Montant négocié par un ordre, en devise de base ; `None` pour une simple modification ou un prix inconnu."""
+    if order["action"] == "modify" or not order.get("price") or not order.get("quantity"):
+        return None
+    multiplier = float((order.get("spec") or {}).get("multiplier", 1.0)) if order["instrument_kind"] == "future" else 1.0
+    return abs(float(order["quantity"]) * float(order["price"]) * float(order["fx_rate"]) * multiplier)
+
+
+def fees_by_symbol(snapshot: dict) -> list[dict]:
+    """VF20 : frais de chaque titre, du plus coûteux au moins coûteux : `{symbol, kind, n_orders, traded, fees, financing, gross, pnl, rate, eaten}`.
+    `gross` : gain avant frais et financement ; `rate` : frais / montant négocié ; `eaten` : part du gain brut que les coûts ont prise (`None` sans
+    gain brut : il n'y avait rien à manger). Les frais sont ceux du fonds (positions), pas une nouvelle estimation."""
+    rows: dict[str, dict] = {}
+    for p in snapshot["positions"]:
+        row = rows.setdefault(p["symbol"], {"symbol": p["symbol"], "kind": p["kind"], "n_orders": 0, "traded": 0.0, "fees": 0.0, "financing": 0.0, "pnl": 0.0})
+        for key in ("fees", "financing", "pnl"):
+            row[key] += float(p[key] or 0.0)
+    for o in snapshot["orders"]:
+        amount = order_notional(o)
+        if amount is not None and o["symbol"] in rows:
+            rows[o["symbol"]]["n_orders"] += 1
+            rows[o["symbol"]]["traded"] += amount
+    for row in rows.values():
+        costs = row["fees"] + row["financing"]
+        row["gross"] = row["pnl"] + costs
+        row["rate"] = row["fees"] / row["traded"] if row["traded"] > 0 else None
+        row["eaten"] = costs / row["gross"] if row["gross"] > 0 else None
+    return sorted(rows.values(), key=lambda r: -(r["fees"] + r["financing"]))
 
 
 def capacity(conn: sqlite3.Connection, strategy: dict, snapshot: dict) -> dict | None:

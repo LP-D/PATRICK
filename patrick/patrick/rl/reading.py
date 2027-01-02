@@ -130,6 +130,12 @@ def delay_from_csv(oos_csv) -> dict | None:
     return None
 
 
+def files_missing(oos_csv) -> bool:
+    """Le run a écrit ses fichiers, mais pas sur ce PC (lancé sur l'autre poste, ou dossier effacé) : ses chiffres, gardés en base, restent
+    lisibles ; la série jour par jour, le journal et les agents ne le sont pas (VF23)."""
+    return isinstance(oos_csv, str) and bool(oos_csv) and not any(c.is_file() for c in (Path(oos_csv), APP_ROOT / oos_csv))
+
+
 def alignment_config(fields: dict) -> dict:
     """Configuration minimale que lit `validation.suspicion` (objectif et champs FRED), rebâtie depuis `fields` (lecture SQL : la liste
     des séries FRED arrive en texte JSON)."""

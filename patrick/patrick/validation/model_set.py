@@ -56,13 +56,13 @@ def _benchmark_loss(conn: sqlite3.Connection, target: str, horizon: int, index: 
 
 def evaluate(conn: sqlite3.Connection, target: str, horizon: int, *, split: str = "holdout", size: float = 0.10, reps: int = 1000,
              seed: int = 0) -> dict:
-    """`{n_models, n_obs, champion_run, mcs: {included, pvalues}, spa: {p_consistent, p_lower, p_upper, best}, reason}`."""
+    """`{n_models, n_obs, champion_run, mcs: {included, pvalues}, spa: {p_consistent, p_lower, p_upper, best}, up_rate, reason}`."""
     from arch.bootstrap import MCS, SPA
 
     losses = candidate_losses(conn, target, horizon, split)
     champion = conn.execute("SELECT run_id FROM champion WHERE target = ? AND horizon = ?", (target, horizon)).fetchone()
     out: dict = {"target": target, "horizon": int(horizon), "split": split, "n_models": int(losses.shape[1]), "n_obs": len(losses),
-                 "champion_run": champion[0] if champion else None, "mcs": None, "spa": None, "reason": None}
+                 "champion_run": champion[0] if champion else None, "mcs": None, "spa": None, "up_rate": None, "reason": None}
     if losses.shape[1] < 2 or len(losses) < MIN_OBS:
         out["reason"] = (f"{losses.shape[1]} modèle(s) avec au moins {MIN_OBS} prédictions communes au {split} : "
                          "il en faut deux pour comparer")
@@ -82,7 +82,34 @@ def evaluate(conn: sqlite3.Connection, target: str, horizon: int, *, split: str 
     best = cols[int(np.argmin(losses.mean().to_numpy()))]
     out["spa"] = {"benchmark": "pile ou face (P = 0,5)", "p_consistent": float(pv["consistent"]), "p_lower": float(pv["lower"]),
                   "p_upper": float(pv["upper"]), "best": best, "best_loss": float(losses[best].mean()), "benchmark_loss": 0.25}
+    out["up_rate"] = against_up_rate(conn, target, horizon, losses, split)
     return out
+
+
+def against_up_rate(conn: sqlite3.Connection, target: str, horizon: int, losses: pd.DataFrame, split: str = "holdout") -> dict | None:
+    """VF12 (2027-01-01) : quels modèles battent le taux de hausse, connu avant le contrôle final, et pas seulement le pile ou face ?
+
+    Romano-Wolf (`multiplicity.romano_wolf`), à côté du SPA et sans rien y changer : sur une série qui monte souvent, annoncer toujours le
+    taux de hausse suffit à battre 0,5. Référence de chaque modèle : la part de hausses de ses propres plis de test. None si elle manque ou
+    si les blocs indépendants sont trop peu nombreux."""
+    from patrick.validation.multiplicity import romano_wolf
+
+    rates = {}
+    for run_id in losses.columns:
+        row = conn.execute("SELECT AVG(p.y_true >= 2) FROM prediction p JOIN trial t ON t.trial_id = p.trial_id AND t.is_best = 1 "
+                           "WHERE t.run_id = ? AND p.split IN ('test', 'test_path') AND p.y_true IS NOT NULL", (run_id,)).fetchone()
+        if row[0] is not None:
+            rates[run_id] = float(row[0])
+    if not rates:
+        return None
+    runs = list(rates)
+    up = candidate_p_up(conn, target, horizon, runs[:1], split)["_up"].reindex(losses.index)
+    gains = pd.DataFrame({r: (rates[r] - up) ** 2 - losses[r] for r in runs})
+    res = romano_wolf(gains.to_numpy(), horizon)
+    if not np.isfinite(res["p_adjusted"]).all():
+        return None
+    return {"rates": rates, "p_adjusted": dict(zip(runs, map(float, res["p_adjusted"]), strict=True)),
+            "winners": [r for r, won in zip(runs, res["rejected"], strict=True) if won]}
 
 
 def candidate_p_up(conn: sqlite3.Connection, target: str, horizon: int, run_ids: list[str], split: str = "holdout") -> pd.DataFrame:

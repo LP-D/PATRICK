@@ -576,7 +576,7 @@ centaines à quelques milliers de lignes par fold).
 ### 11.4 P6.1 — CPCV (validation croisée purgée combinatoire)
 
 `patrick/validation/cpcv.py` (López de Prado, "Advances in Financial Machine
-Learning", ch. 12), câblé dans `pipeline/engine.py::_run_cpcv_scan`, en
+Learning", ch. 12), câblé dans `pipeline/cpcv_scan.py::run_cpcv_scan`, en
 ALTERNATIVE au walk-forward existant — jamais un remplacement.
 `validation.scheme: walkforward | cpcv` (défaut `walkforward`, comportement
 inchangé pour tout run existant), exposé dans le YAML et le formulaire web.
@@ -613,7 +613,7 @@ mêmes chemins (`tracking/stats.py::pbo_for_target_cpcv`, source
 par-combinaison `split='test'`) — `compute_pbo`/`pbo_reliability` (C5)
 réutilisés SANS MODIFICATION, seule la source de la matrice change.
 
-**Limites assumées, documentées** (`_run_cpcv_scan`, docstring) :
+**Limites assumées, documentées** (`run_cpcv_scan`, docstring) :
 
 - Features paramétriques (EGARCH/Kalman/HMM/.../filtre particulaire) fit UNE
   SEULE FOIS sur tout l'historique (`fit_end_idx=None`, comme le modèle de

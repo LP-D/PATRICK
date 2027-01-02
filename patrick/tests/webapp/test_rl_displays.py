@@ -112,6 +112,16 @@ def test_the_rl_page_lists_recent_runs_with_their_reading(conn, client):
     assert runs[0]["verdict"] == "worse" and runs[0]["engine"] == 2 and runs[0]["excess"] == pytest.approx(-0.02)
 
 
+def test_runs_whose_files_are_on_another_computer_are_marked(conn, client, tmp_path):
+    """VF23 : chiffres en base mais dossier absent, la liste et le résultat le disent ; un run complet ou sans fichier déclaré, non."""
+    jobs = {"absent": {"oos_csv": str(tmp_path / "ailleurs" / "rl_oos.csv")}, "present": {"oos_csv": _csv(tmp_path)}, "sans": {}}
+    ids = {name: _add(conn, name, {**_v2_result(), "artifacts": files}) for name, files in jobs.items()}
+    runs = {r["name"]: r for r in client.get("/api/rl/runs").json()["runs"]}
+    assert {name: r["files_missing"] for name, r in runs.items()} == {"absent": True, "present": False, "sans": False}
+    assert runs["absent"]["verdict"] == "worse" and "oos_csv" not in runs["absent"]
+    assert {name: client.get(f"/runs/{ids[name]}/results").json()["files_missing"] for name in ids} == {"absent": True, "present": False, "sans": False}
+
+
 def test_the_results_of_an_rl_run_carry_its_reading(conn, client):
     job = _add(conn, "agent_v1", _v1_result())
     reading = client.get(f"/runs/{job}/results").json()["reading"]

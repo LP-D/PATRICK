@@ -276,3 +276,49 @@ def test_the_model_list_never_offers_a_fred_series(client, world):
     models = client.get("/api/fund/models").json()["models"]
 
     assert [m["target"] for m in models] == ["AAPL"]
+
+
+# --------------------------------------------------------------------------- options à l'essai (VF17, ADR 0054)
+
+def test_the_form_script_only_sends_what_was_changed():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if shutil.which("node") is None:
+        pytest.skip("Node.js absent")
+    script = Path(__file__).resolve().parents[1] / "js" / "fund_autopilot.test.js"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+def test_the_panel_shows_the_trial_options_off_by_default_and_saving_untouched_changes_nothing(client):
+    sid = fs.make_strategy(client)
+    client.put(url(sid), json={"gross": 0.333, "max_class_share": 0.255})
+    conn = trackdb.connect()
+    before = conn.execute("SELECT autopilot_json FROM fund_strategy WHERE strategy_id = ?", (sid,)).fetchone()[0]
+
+    html = client.get(f"/api/fund/strategies/{sid}/panel").text
+    assert client.put(url(sid), json={}).status_code == 200                       # ce qu'envoie un formulaire non touché
+
+    assert conn.execute("SELECT autopilot_json FROM fund_strategy WHERE strategy_id = ?", (sid,)).fetchone()[0] == before
+    assert conn.execute("SELECT COUNT(*) FROM fund_settings_log WHERE strategy_id = ? AND action = 'update'", (sid,)).fetchone()[0] == 0
+    conn.close()
+    assert re.search(r'name="stress_exposure"[^>]* value=""', html) and re.search(r'name="no_trade_multiple"[^>]* value=""', html)
+    assert 'class="fund-auto-options">' in html                                    # replié
+
+
+def test_the_panel_shows_the_saved_options_and_the_preview_reads_them(client):
+    sid = fs.make_strategy(client)
+    client.put(url(sid), json={"stress_exposure": 0.5, "no_trade_multiple": 1, "weighting": "risk_parity_signed"})
+
+    html = client.get(f"/api/fund/strategies/{sid}/panel").text
+
+    assert re.search(r'name="stress_exposure"[^>]* value="50.0"', html) and re.search(r'name="no_trade_multiple"[^>]* value="1.0"', html)
+    assert '<option value="risk_parity_signed" selected' in html and 'class="fund-auto-options" open' in html
+    for query in ("stress_exposure=2", "no_trade_multiple=99", "weighting=x", "vol_model=x", "max_class_share=7", "max_drawdown=3"):
+        bad = client.get(url(sid, f"/preview.html?{query}"))
+        assert bad.status_code == 400 and query.split("=")[0] in bad.json()["detail"], query
+    assert client.get(url(sid, "/preview.html?stress_exposure=1&no_trade_multiple=0&max_drawdown=")).status_code == 200
+    client.put(url(sid), json={"stress_exposure": 1, "no_trade_multiple": 0})
+    settings = client.get(url(sid)).json()["settings"]
+    assert not {"stress_exposure", "no_trade_multiple"} & set(settings)

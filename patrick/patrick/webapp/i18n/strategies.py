@@ -312,6 +312,8 @@ _SIMPLE: dict[str, tuple[str, str]] = {
     "st_dsr_earlier": ("Dont {n} essayés dans d'autres études sur les mêmes instruments (au moins la moitié en commun). Supprimer une étude n'efface pas ses essais.",
                        "Of which {n} tried in other studies on the same instruments (at least half in common). Deleting a study does not erase its trials."),
     "st_dsr_line": ("Sharpe déflaté : {p} ({n} réglages essayés, seuil {s})", "Deflated Sharpe: {p} ({n} settings tried, threshold {s})"),
+    "st_haircut_line": ("Sharpe raboté : {a} devient {b} après {n} réglages essayés. À 0, le résultat ne se distingue pas du hasard. Le taux sans risque n'est pas retiré.",
+                        "Haircut Sharpe: {a} becomes {b} after {n} settings tried. At 0, the result cannot be told from chance. The risk-free rate is not subtracted."),
     "st_grid_h": ("Grille de sensibilité (Sharpe)", "Sensitivity grid (Sharpe)"),
     "st_pbo_line": ("Probabilité de sur-apprentissage (PBO) : {p} sur {n} réglages et {b} tranches de temps. Vers 50 % ou plus, le meilleur réglage doit sa place au hasard.", "Probability of backtest overfitting (PBO): {p} over {n} settings and {b} time slices. Around 50% or more, the best setting owes its rank to chance."),
     "st_grid_line": ("Plateau : {p} des réglages atteignent au moins la moitié du meilleur Sharpe. Un pic isolé au milieu de valeurs médiocres est un signe de sur-ajustement ; la case marquée ◆ est votre réglage.",

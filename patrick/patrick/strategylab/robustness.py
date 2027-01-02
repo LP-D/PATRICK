@@ -267,8 +267,9 @@ def psr(r: np.ndarray, sr0_daily: float = 0.0) -> float | None:
 
 def deflated(r: np.ndarray, trial_sharpes_daily: np.ndarray) -> dict | None:
     """Sharpe déflaté : le seuil SR0 est le Sharpe maximal attendu parmi N essais sans aucun talent, d'après la dispersion des Sharpe essayés
-    (`validation.dsr`, `trial_sharpes`)."""
+    (`validation.dsr`, `trial_sharpes`). `haircut` (VF14) : le même Sharpe raboté selon le même nombre d'essais (Harvey et Liu), affichage seul."""
     from patrick.validation.dsr import deflated_sharpe_ratio
+    from patrick.validation.multiplicity import sharpe_haircut
 
     trials = np.asarray(trial_sharpes_daily, dtype=float)
     trials = trials[np.isfinite(trials)]
@@ -277,7 +278,9 @@ def deflated(r: np.ndarray, trial_sharpes_daily: np.ndarray) -> dict | None:
         return None
     out = deflated_sharpe_ratio(r, len(trials), trial_sharpes=trials)
     value = None if not np.isfinite(out["dsr"]) else float(out["dsr"])
-    return {"dsr": value, "trials": len(trials), "sr0_annual": float(out["benchmark_sr"] * math.sqrt(TD))}
+    cut = sharpe_haircut(float(r.mean() / r.std(ddof=1)), len(r), len(trials))
+    return {"dsr": value, "trials": len(trials), "sr0_annual": float(out["benchmark_sr"] * math.sqrt(TD)),
+            "haircut": {"sharpe_annual": cut["sharpe"] * math.sqrt(TD), "adjusted_annual": cut["adjusted"] * math.sqrt(TD), "p_adjusted": cut["p_adjusted"]}}
 
 
 PBO_BLOCKS = 8

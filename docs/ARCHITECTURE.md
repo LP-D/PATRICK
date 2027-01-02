@@ -104,7 +104,7 @@ Sous `patrick/patrick/`. Les docstrings de module donnent le détail ; ce tablea
 | `models/` | `registry.py` (algorithmes), `deep.py` (réseaux), `stacking.py`, `value.py` (valeur exacte), `calibration.py`, `samplers.py` |
 | `tuning/` | Optuna, budget par horizon |
 | `validation/` | walk-forward, CPCV, embargo, purge, Diebold-Mariano, PBO, DSR, FDR, références, placebo, dérive |
-| `pipeline/` | `engine.py::run_pipeline()` (§4), `champion_duel.py`, `parallel.py`, `pause.py` |
+| `pipeline/` | `engine.py::run_pipeline()` (§4), `cpcv_scan.py`, `champion_duel.py`, `parallel.py`, `pause.py` |
 | `rl/` | moteur d'apprentissage par renforcement, à part du pipeline |
 | `research/` | études d'événements, campagne alpha, modèle global ; `phase9.py` ne contient plus que la classification de régime lue par les fonds |
 | `audit/`, `benchmark/` | mesures de la méthode (`patrick audit`) et non-régression des performances (`python -m patrick.benchmark`) |

@@ -512,6 +512,7 @@
             parts = parts.concat(ruinParts(r));
             parts.push(h("h3", { text: t("st_psr_h") }));
             parts.push(hint(t("st_psr_line", { p: rb.psr === null ? "—" : pct(rb.psr, 0) }) + (rb.dsr ? " · " + t("st_dsr_line", { p: rb.dsr.dsr === null ? "—" : pct(rb.dsr.dsr, 0), n: rb.dsr.trials, s: num(rb.dsr.sr0_annual) }) : "")));
+            if (rb.dsr && rb.dsr.haircut) parts.push(hint(t("st_haircut_line", { a: num(rb.dsr.haircut.sharpe_annual), b: num(rb.dsr.haircut.adjusted_annual), n: rb.dsr.trials })));
             if (rb.dsr && rb.dsr.earlier) parts.push(hint(t("st_dsr_earlier", { n: rb.dsr.earlier })));
             parts = parts.concat(neighbourhoodParts(r));
             var g = rb.grid;

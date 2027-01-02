@@ -98,7 +98,7 @@ def _with_reading(row: dict, fields: dict) -> dict:
     l'agent, frais par an..., et les mesures de tête du résultat."""
     done = row["status"] == "done"
     shown = {k: (fields.get(k) if done else None) for k in ("sharpe", "sharpe_buy_hold", "total_return", "max_drawdown", "dsr")}
-    return {**row, **shown, **rl_reading.derive(fields if done else dict.fromkeys(rl_reading.FIELD_KEYS), row.get("target"), done=done)}
+    return {**row, **shown, "oos_csv": fields.get("oos_csv") if done else None, **rl_reading.derive(fields if done else dict.fromkeys(rl_reading.FIELD_KEYS), row.get("target"), done=done)}
 
 
 def _summary(job: dict) -> dict:
@@ -176,6 +176,13 @@ def list_rl_history(limit: int | None = None) -> list[dict]:
         values = fields.get(row[0], (None,) * len(rl_reading.FIELD_KEYS))
         out.append(_with_reading(dict(zip(keys, row, strict=True)), dict(zip(rl_reading.FIELD_KEYS, values, strict=True))))
     return out
+
+
+def recent_rl_runs() -> list[dict]:
+    """Les derniers runs de la page /rl, avec ceux dont les fichiers ne sont pas sur ce PC (`files_missing`) : un accès disque par run, donc
+    pas pour tout l'Historique."""
+    return [{**{k: v for k, v in row.items() if k != "oos_csv"}, "files_missing": rl_reading.files_missing(row["oos_csv"])}
+            for row in list_rl_history(LIST_LIMIT)]
 
 
 EQUITY_TRAIL_POINTS = 48
@@ -308,7 +315,7 @@ def register(app: FastAPI, templates, context) -> None:
             "target_groups": forms.picker_groups(forms_rl.rl_target_groups()), "untradable": forms_rl.untradable_targets(), "rl_ready": agents.rl_available(), "deps_error": _deps_error(),
             "field_groups": field_groups(), "algo_fields": ALGO_FIELDS, "rl_terms": FIELD_TERMS, "rl_algos": D.RL_ALGOS, "rl_rewards": D.RL_REWARDS, "rl_families": D.RL_FEATURE_FAMILIES,
             "rl_profiles": rl_profiles.gallery(forms_rl.to_view_rl(forms_rl.default_rl_config_dict())),
-            "recent_runs": list_rl_history(LIST_LIMIT), "bounds": D.RL_BOUNDS,
+            "recent_runs": recent_rl_runs(), "bounds": D.RL_BOUNDS,
         })
 
     @app.get("/rl")
@@ -374,7 +381,7 @@ def register(app: FastAPI, templates, context) -> None:
 
     @app.get("/api/rl/runs")
     def rl_runs():
-        return {"runs": list_rl_history(LIST_LIMIT)}
+        return {"runs": recent_rl_runs()}
 
     @app.get("/api/rl/profile-patch/{key}")
     def rl_profile_patch(key: str):

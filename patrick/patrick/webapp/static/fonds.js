@@ -546,15 +546,26 @@
         }
     });
     /* ---- pilote automatique : réglages lus dans le bloc, aperçu = fragment HTML rendu serveur (échappé par Jinja) ---- */
+    /* Seuls les champs modifiés partent : le serveur garde les autres tels qu'enregistrés. Sinon, changer un réglage arrondirait les voisins
+       (une exposition de 33,3 % affichée « 33 » reviendrait à 33 %). */
+    function untouched(el) {
+        if (el.type === "checkbox") return el.checked === el.defaultChecked;
+        if (el.tagName !== "SELECT") return el.value === el.defaultValue;
+        var saved = Array.prototype.findIndex.call(el.options, function (o) { return o.defaultSelected; });
+        return el.selectedIndex === Math.max(saved, 0);
+    }
     function autoSettings(box) {
         var out = {};
         box.querySelectorAll("[data-auto-field]").forEach(function (el) {
+            if (untouched(el)) return;
             if (el.type === "checkbox") out[el.name] = el.checked;
             else if (el.name === "gross") out.gross = Number(el.value) / 100;
             else if (el.name === "max_models") out.max_models = el.value.trim() === "" ? null : Number(el.value);   // vide : aucun plafond
             else if (el.name === "max_class_share") out.max_class_share = Number(el.value) / 100;
             else if (el.name === "max_drawdown") out.max_drawdown = el.value.trim() === "" ? null : Number(el.value) / 100;   // vide : pas d'arrêt
             else if (el.name === "min_position") out.min_position = el.value.trim() === "" ? null : Number(el.value);   // vide : aucune taille minimale
+            else if (el.name === "stress_exposure") out.stress_exposure = el.value.trim() === "" ? 1 : Number(el.value) / 100;   // vide : éteinte
+            else if (el.name === "no_trade_multiple") out.no_trade_multiple = el.value.trim() === "" ? 0 : Number(el.value);   // vide : éteinte
             else out[el.name] = el.value;
         });
         return out;

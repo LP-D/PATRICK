@@ -780,6 +780,35 @@ def audit_alerts_cmd() -> None:
                    f"[{row['lo'] * 100:.0f}-{row['hi'] * 100:.0f}] depuis {str(row['since'])[:10]}")
 
 
+@audit_app.command(name="promotion-cost")
+def audit_promotion_cost_cmd() -> None:
+    """Minutes de calcul par champion remplacé, selon les modèles essayés par le lancement (VF21)."""
+    from patrick.tracking import promotion_cost
+
+    out = promotion_cost.measure(trackdb.connect())
+    for row in ({"key": "tous", **out["total"]}, *out["by_kind"], *out["by_algos"]):
+        cost = f"{row['per_win']:.0f} min" if row["per_win"] is not None else "aucune victoire"
+        band = f" [{row['lo']:.0f} à {row['hi']:.0f}]" if row["hi"] is not None else ""
+        typer.echo(f"{row['key']} : {cost}{band} par champion remplacé ({row['wins']} sur {row['duels']} duels, {row['n_jobs']} lancements)")
+
+
+@audit_app.command(name="live-age")
+def audit_live_age_cmd() -> None:
+    """Réussite réelle des champions selon leur âge, et écart entre modèles âgés et récents à semaine égale (VF22)."""
+    from patrick.tracking import live_age
+
+    out = live_age.measure(trackdb.connect())
+    for row in out["buckets"]:
+        typer.echo(f"{row['key']} séances : {row['rate'] * 100:.1f} % de réussite [{row['ci_low'] * 100:.0f} à {row['ci_high'] * 100:.0f}], "
+                   f"{row['up_rate'] * 100:.0f} % de hausses, {row['n']} signaux jugés")
+    gap = out["gap"]
+    if gap["lo"] is None:
+        typer.echo(f"Écart à semaine égale : {gap['weeks']} semaine(s) comparable(s), trop peu pour conclure")
+    else:
+        typer.echo(f"Écart à semaine égale (plus de {live_age.OLD_FROM} séances, moins les autres) : {gap['gap'] * 100:+.1f} points "
+                   f"[{gap['lo'] * 100:+.1f} à {gap['hi'] * 100:+.1f}], {gap['weeks']} semaines")
+
+
 @audit_app.command(name="forward")
 def audit_forward_cmd(
     target: str = typer.Argument(..., help="Cible du champion"),
