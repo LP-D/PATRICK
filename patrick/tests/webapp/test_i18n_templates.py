@@ -13,7 +13,7 @@ from pathlib import Path
 from patrick.webapp.i18n.core import STRINGS
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "patrick" / "webapp" / "templates"
-_FILLED_BY_MACRO = {"rows_more", "vocab_count"}   # `{n}` remplacé par data_table, resp. par vocabulary.js
+_FILLED_BY_MACRO = {"rows_more"}   # `{n}` remplacé par data_table
 _CALL = re.compile(r"(?<![\w.])_?t\(\s*(['\"])([A-Za-z0-9_]+)\1")
 
 

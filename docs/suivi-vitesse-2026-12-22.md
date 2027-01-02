@@ -125,5 +125,19 @@ Vraie base en lecture seule, deuxième lecture, temps du serveur. « Cadre » : 
 | `/hypotheses` | 531 ms | cadre 13 ms |
 | `/universe` | 310 ms | cadre 18 ms |
 
-Une partie de l'écart sur `/`, `/runs` et `/targets/AAPL` vient d'une machine moins chargée à la seconde mesure. **À faire** : `/runs`, encore au-dessus de 200 ms ;
-`/fragments/launch-batches` (2 s dans SQLite, après la page).
+Une partie de l'écart sur `/`, `/runs` et `/targets/AAPL` vient d'une machine moins chargée à la seconde mesure. Suite pour `/runs` et
+`/fragments/launch-batches` : section suivante.
+
+## Historique et lots de lancement (01/01/2027, lot 3 des 100 idées)
+
+Vraie base en lecture seule, temps du serveur, médiane, mêmes conditions avant et après, résultats identiques.
+
+| Lecture | Avant | Après |
+|---|---|---|
+| `/runs` | 527 ms | 308 ms |
+| `/runs?family=ml` | 555 à 728 ms | 304 à 341 ms |
+| Lots prêts à lancer, ML | 950 à 1 505 ms | 213 à 284 ms |
+| Lots prêts à lancer, RL | 3 221 à 4 131 ms | 264 à 293 ms |
+| Runs conseillés, lectures suivantes | non gardés | 4,9 s (première lecture : 22,3 s) |
+
+**À faire** : `/runs` reste au-dessus de 200 ms, et sa première ouverture après un redémarrage prend 1,5 à 1,8 s.

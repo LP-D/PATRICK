@@ -82,7 +82,7 @@ def test_feed_fragment_shows_scores_events_and_filters_by_symbol(seeded):
 
 def test_central_bank_fragment_shows_the_hawkish_tone(seeded):
     text = TestClient(app).get("/fragments/news-central").text
-    assert "FOMC statement" in text and "+1.00" in text
+    assert "FOMC statement" in text and "+1,00" in text
 
 
 def test_agenda_fragment_without_and_with_fred_dates(seeded):

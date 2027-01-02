@@ -735,3 +735,70 @@ def test_a_crypto_run_is_configured_with_its_class_threshold_in_every_family():
     for symbol, years in (("SOL-USD", 5), ("^GSPC", 10)):
         cfg, _ = forms_rl.build_rl_config_dict(FormData(), target_symbol=symbol, name="t")
         assert cfg["data_quality"]["min_history_years"] == years
+
+
+# --------------------------------------------------------------------------- ne relire que ce qui a changé (IV3, IV4 du 01/01/2027)
+
+def _queries(conn) -> list[str]:
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)
+    return seen
+
+
+def test_the_configuration_of_a_known_run_is_not_read_again(conn):
+    _add_run(conn, "a1", "^GSPC", 1, "done")
+    assert launch_batches.executed_pairs(conn, "ml") == {"^GSPC": {1}}
+    _add_run(conn, "a2", "^VIX", 5, "done", algos=("MLP",))
+    seen = _queries(conn)
+    assert launch_batches.executed_pairs(conn, "ml") == {"^GSPC": {1}} and launch_batches.executed_pairs(conn, "dl") == {"^VIX": {5}}
+    read = [q for q in seen if "config_json FROM run" in q]
+    assert len(read) == 1 and "'a2'" in read[0] and "'a1'" not in read[0]
+
+
+def test_the_rl_lots_go_through_the_partial_index(conn):
+    _rl_job(conn, "AAPL", "2026-10-01 10:00:00", engine=None)
+    seen = _queries(conn)
+    assert launch_batches.rl_executed_targets(conn) == launch_batches.rl_redo_targets(conn) == {"AAPL"}
+    conn.set_trace_callback(None)
+    lists = [q for q in seen if "target_symbol" in q]
+    assert len(lists) == 2
+    for query in lists:
+        assert any("idx_job_rl" in row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + query)), query
+
+
+def test_only_a_target_that_changed_is_diagnosed_again(conn, monkeypatch):
+    from patrick.tracking import retrain_advisor
+
+    _suspect_run(conn, "r1", "^VIX")
+    _suspect_run(conn, "r2", "^GSPC")
+    diagnosed: list[str] = []
+    real = retrain_advisor.diagnose_run
+    monkeypatch.setattr(retrain_advisor, "diagnose_run", lambda c, run_id, **kw: diagnosed.append(run_id) or real(c, run_id, **kw))
+
+    def lot() -> list[dict]:
+        launch_batches._advice_cache.clear()                  # durée de validité passée
+        return launch_batches.recommended(conn, {}, stale={})
+
+    first = lot()
+    assert sorted(diagnosed) == ["r1", "r2"]
+    diagnosed.clear()
+    assert lot() == first and diagnosed == []
+    _add_run(conn, "r3", "^GSPC", 10, "failed")               # un run de plus sur une seule des deux cibles
+    assert lot() == first and diagnosed == ["r2"]
+
+
+def test_a_kept_diagnosis_still_follows_the_live_record(conn):
+    from patrick.tracking import retrain_advisor
+
+    _suspect_run(conn, "r1", "^VIX")
+    launch_batches._advice_cache.clear()
+    assert launch_batches._advice(conn, "r1", {})["diagnosis"].live_n == 0
+    trial = conn.execute("SELECT trial_id FROM trial WHERE run_id = 'r1'").fetchone()[0]
+    with conn:
+        conn.execute("INSERT INTO prediction(trial_id, ts, split, y_true, y_pred) VALUES (?, '2026-12-30', 'live', 3, 3)", (trial,))
+        conn.execute("INSERT INTO live_failure(run_id, reason, detail, n, first_at, last_at) VALUES ('r1', 'missing_columns', "
+                     "'Training pool columns missing from the fresh data: [''a'']', 5, '2026-12-20', '2026-12-30')")
+    launch_batches._advice_cache.clear()
+    again = launch_batches._advice(conn, "r1", {})["diagnosis"]
+    assert (again.live_n, again.live_hits) == (1, 1) and again.live_failure["missing"] == ["a"]
+    assert again == retrain_advisor.diagnose_run(conn, "r1", history={})

@@ -48,7 +48,10 @@
 .settings-mode strong { font-size: var(--fs-base); }
 .settings-mode .hint { margin-top: 2px; }
 .settings-mode button { flex: none; }
-.run-form[data-mode="simple"] details.adv { display: none; }
+/* Trois niveaux (IV7, launch_levels.js) : un réglage masqué reste envoyé ; changé, il reste affiché (`is-changed`). /rl garde ses deux vues. */
+.run-form[data-mode="simple"] details.adv,
+.run-form[data-mode="quick"] :is(details.adv, [data-from="tuned"]:not(.is-changed)),
+.run-form[data-mode="tuned"] details.adv:not([data-from="tuned"]) { display: none; }
 
 .launch-bar {
   position: sticky;
@@ -668,7 +671,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .macro-toc .tag:hover { border-color: var(--line-strong); color: var(--text); }
 .group-block[id^="macro-"] { scroll-margin-top: 16px; }
 .asset-panel h2 { flex-wrap: wrap; align-items: baseline; }
-.asset-panel-symbol { margin: 0; font-family: var(--sans); font-size: var(--fs-sm); font-weight: 500; }
 .asset-panel-body .chart-wrap { margin-bottom: 8px; }
 .asset-panel-body > .facts { margin-top: 16px; }
 
@@ -899,9 +901,11 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
 }
 
 @media print {
-  .sidebar, .topbar, .ticker, .cmdk, .launch-bar { display: none !important; }
-  .app-shell { display: block; }
-  .card, .metric { box-shadow: none; animation: none; break-inside: avoid; }
+  .sidebar, .topbar, .ticker, .cmdk, .launch-bar, .stats-bar, .refresh-bar, .page-tabs, .run-tabs, .section-index, .run-actions, .run-files, .pp-tools, .pp-ranges,
+  .table-tools, .page-actions, .btn-secondary, .btn-ghost, .to-top, dialog { display: none !important; }
+  .app-shell, .mosaic { display: block; }                 /* la grille à 12 colonnes coupait les tuiles entre deux pages */
+  .card, .metric { box-shadow: none; animation: none; }
+  .metric { break-inside: avoid; }                          /* une tuile entière peut se couper : gardée d'un bloc, elle laissait une demi-page blanche */
   /* D30 (24/11) : papier blanc, texte noir, rien d'interactif, tableaux qui se coupent entre deux lignes, titres jamais seuls en bas de page */
   :root { color-scheme: light; }
   html, body, .main, .card, .metric { background: #fff !important; color: #000 !important; }
@@ -913,8 +917,11 @@ dialog.modal h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
   tr, figure, svg, .chart { break-inside: avoid; page-break-inside: avoid; }
   thead { display: table-header-group; }                  /* en-tête répété sur chaque page */
   .table-scroll, .table-wrap { overflow: visible !important; max-height: none !important; }
-  .table-scroll th { position: static; }
+  .table-scroll :is(th, td) { position: static !important; }
+  .data-table { font-size: 8pt; }
+  .data-table :is(th, td) { height: auto; padding: 3px 6px; white-space: normal !important; }      /* toutes les colonnes tiennent sur la page */
   svg, img, canvas { max-width: 100% !important; height: auto; }
+  :root[data-print-from="dark"] canvas { filter: invert(1) hue-rotate(180deg); }      /* courbes tracées pour un fond sombre (`shell.js`) */
   @page { margin: 14mm; }
 }
 
@@ -1148,6 +1155,16 @@ a.visually-hidden[href="#main"]:focus {
 .universe-class[open] > summary::before { transform: rotate(45deg); }
 .main-content .universe-class > summary > .group-title { margin: 0; line-height: var(--control-h); }
 .universe-class > summary > .hint { margin: 0 0 0 auto; }
+
+/* IV17 : sur téléphone, un tableau qui défile de côté garde sa première colonne, celle qui dit de quelle ligne on parle. La largeur est bornée
+   pour laisser voir au moins une autre colonne ; une colonne de cases à cocher est trop étroite pour servir de repère, la suivante est figée. */
+@media (max-width: 640px) {
+  .table-scroll > .data-table :is(th, td):first-child:not(.hc-check, [colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; overflow-wrap: break-word; border-radius: 0; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
+  .table-scroll > .data-table thead :is(th, td):first-child:not(.hc-check, [colspan]), .table-scroll > .data-table thead .hc-check + th:not([colspan]) { z-index: 2; }      /* au-dessus des autres en-têtes, figés eux aussi */
+  .table-scroll > .history-table-cls { min-width: 490px; }          /* 160 px pour le nom, au lieu de toute la largeur de l'écran */
+  .table-scroll > .history-table-rl { min-width: 618px; }           /* de même : 458 px de colonnes, 160 px pour le nom */
+  .table-scroll > .data-table .hc-check + :is(th, td):not([colspan]) { position: sticky; left: 0; z-index: 1; max-width: 45vw; background: var(--row-bg, var(--surface)); box-shadow: 1px 0 0 var(--line); }
+}
 
 /* ============ /predictions : une ligne par actif, une case par horizon ============ */
 
@@ -1449,21 +1466,11 @@ select option.target-short { color: var(--text-3); opacity: .55; font-style: ita
 .pop-journal .jr-direction .jr-mark { color: var(--warn); }
 .pop-journal .jr-wrong .jr-mark { color: var(--neg); }
 
-/* ---- Vocabulaire (/vocabulary) ----------------------------------------------------------------------------------- */
-.vocab-tools { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
+/* ---- Recherche et pastilles de filtre (classes d'actifs, fiche d'un actif, macro) ---------------------------------- */
 .vocab-search { min-width: min(100%, 380px); flex: 1 1 320px; max-width: 520px; }
-.vocab-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
 .vocab-chip { display: inline-flex; gap: 8px; align-items: center; padding: 4px 12px; border-radius: var(--radius-pill); text-decoration: none; font-size: var(--fs-base);
     background: var(--surface); color: inherit; }
 .vocab-chip:hover { background: var(--surface-2); }
-.vocab-list { margin: 0; display: grid; gap: 0; }
-.vocab-term { padding: 12px 0; border-top: 1px solid var(--line); scroll-margin-top: 80px; }
-.vocab-term:first-child { border-top: 0; }
-.vocab-term:target { background: var(--brand-soft); border-radius: var(--radius-lg); padding-left: 12px; }
-.vocab-term dt { font-weight: 600; margin-bottom: 4px; }
-.vocab-term dd { margin: 0; max-width: 92ch; color: var(--text-2); line-height: 1.55; }
-.vocab-link { opacity: 0; margin-left: 8px; text-decoration: none; color: var(--brand); }
-.vocab-term:hover .vocab-link, .vocab-link:focus { opacity: 1; }
 .glossary-more { display: inline-block; margin-top: 8px; font-size: var(--fs-base); color: var(--brand); text-decoration: none; }
 .glossary-more:hover { text-decoration: underline; }
 
@@ -1615,6 +1622,10 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .stack.span-4 .card .metric-grid { gap: 16px; }
 .as-signals td:nth-child(3) { min-width: 200px; }
 .lazy-skeleton { padding: 8px 0; }
+/* Cadre d'une page (`_instant_page.html`) dont le script n'a pas démarré : message montré au bout de 8 s, sans JavaScript. */
+.instant-stuck { visibility: hidden; max-height: 0; margin: 0; padding-block: 0; overflow: hidden; animation: instant-stuck 1ms linear 8s forwards; }
+[data-lazy-on] .instant-stuck { display: none; }
+@keyframes instant-stuck { to { visibility: visible; max-height: 12rem; margin: 12px 0; padding-block: 12px; } }
 .lazy-ready { animation: lazy-in 140ms linear; }                 /* fondu de remplacement, sans glissement */
 @keyframes lazy-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lazy-ready { animation: none; } }
@@ -1696,9 +1707,7 @@ body:has(.stats-bar) .to-top { bottom: 80px; }
 .exp-heat { display: block; }
 .exp-axis { fill: var(--text-3); font: var(--fs-xs) var(--sans); }
 .exp-cell { fill: var(--text); font: 500 calc(11px * var(--fs-scale)) var(--sans); pointer-events: none; }
-.exp-tip { fill: var(--text-2); }
 .exp-chart-wrap { max-width: 760px; }
-.exp-chart { display: block; width: 100%; height: auto; background: var(--chart-bg); border-radius: var(--radius-lg); }
 .exp-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 /* Verdicts des pages d'analyse : la même forme que `.status-badge` (un point et du texte), pas une étiquette encadrée. */
 .exp-chip { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
@@ -1904,6 +1913,9 @@ body[data-exp-size="large"] :is(.exp-chart-wrap, .exp-chart-wrap.pp, .exp-scatte
 .home-journal, .home-advice { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-base); }
 .home-journal li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
 .home-journal li > .pk-mono { color: var(--text-3); font-size: var(--fs-xs); }
+.usage-pages { columns: 220px; margin: 8px 0 0; padding: 0; list-style: none; line-height: calc(28px * var(--fs-scale)); }
+.since-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 0 32px; }
+#since-visit[hidden] { display: none; }
 .home-journal .status-error { color: var(--neg); } .home-journal .up { color: var(--pos); }
 .home-advice { margin-top: 12px; }
 .home-advice li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
@@ -2913,7 +2925,6 @@ html[data-sidebar="collapsed"] .sidebar-pins { display: none; }
 .cn-form .cn-textarea { width: 100%; min-height: 96px; font-family: var(--sans); font-size: var(--fs-base); }
 .main-content textarea { max-width: 100%; }
 
-.vocab-body > section, #vocab-body > section { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 
 .fund-verdicts { margin: 12px 0 16px; }
 

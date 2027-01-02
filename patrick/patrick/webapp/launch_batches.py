@@ -27,6 +27,7 @@ Rien n'est lancé ici : les lots 1 et 2 pré-remplissent le formulaire, le lot 3
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -40,7 +41,10 @@ from datetime import date, timedelta
 from patrick.config import defaults as D
 from patrick.config.target_label import run_label, split_task
 from patrick.config.targets import is_launchable, min_history_years_for
-from patrick.rl.history import DELETED_PHASE, RL_JOB_FILTER
+from patrick.core.clock import utc_today
+from patrick.core.sequences import chunked
+from patrick.rl.history import RL_JOB_SQL
+from patrick.system import interprocess_lock
 
 logger = logging.getLogger(__name__)
 
@@ -70,15 +74,32 @@ def _loads(raw: str | None) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+_run_families: dict[tuple[str, str], str] = {}       # {(base, run): famille} ; les algorithmes d'un run ne changent plus après son lancement
+
+
+def _families(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, str]:
+    """Famille (`ml` ou `dl`) de chaque run. Seuls les runs jamais vus sont lus : relire les 9 000 configurations à chaque ouverture de la
+    page prenait l'essentiel de la seconde d'attente."""
+    db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
+    known = {r: _run_families[(db, r)] for r in run_ids if (db, r) in _run_families} if db else {}
+    for chunk in chunked([r for r in run_ids if r not in known]):
+        for run_id, raw in conn.execute(f"SELECT run_id, config_json FROM run WHERE run_id IN ({','.join('?' for _ in chunk)})", chunk):
+            known[run_id] = config_family(_loads(raw))
+            if db:
+                _run_families[(db, run_id)] = known[run_id]
+    return known
+
+
 def executed_pairs(conn: sqlite3.Connection, family: str, task: str = "direction") -> dict[str, set[int]]:
     """`{cible: {horizons}}` des runs déjà faits, en cours ou en attente, pour la famille `ml` ou `dl` et l'objectif `task`
     (`direction` : classes ; `value` : valeur exacte, run `symbole__val`). La clé est toujours le symbole."""
     out: dict[str, set[int]] = {}
     marks = ",".join("?" for _ in EXECUTED_RUN_STATUSES)
-    for target, horizon, raw in conn.execute(
-            f"SELECT target, horizon, config_json FROM run WHERE status IN ({marks})", EXECUTED_RUN_STATUSES):
+    rows = conn.execute(f"SELECT run_id, target, horizon FROM run WHERE status IN ({marks})", EXECUTED_RUN_STATUSES).fetchall()
+    families = _families(conn, [r[0] for r in rows])
+    for run_id, target, horizon in rows:
         base, run_task = split_task(target)
-        if "__alpha_" not in base and run_task == task and config_family(_loads(raw)) == family:
+        if "__alpha_" not in base and run_task == task and families.get(run_id) == family:
             out.setdefault(base, set()).add(int(horizon))
     marks = ",".join("?" for _ in PENDING_STATUSES)
     for (raw,) in conn.execute(f"SELECT config_json FROM job WHERE status IN ({marks})", PENDING_STATUSES):
@@ -94,13 +115,9 @@ def executed_pairs(conn: sqlite3.Connection, family: str, task: str = "direction
 
 def rl_executed_targets(conn: sqlite3.Connection) -> set[str]:
     """Cibles ayant au moins un run RL (terminé, en cours ou en attente), hors échecs et hors runs supprimés."""
-    out: set[str] = set()
-    for (raw,) in conn.execute("SELECT config_json FROM job WHERE config_json LIKE ? AND phase != ? AND status != 'error'",
-                               (RL_JOB_FILTER, DELETED_PHASE)):
-        symbol = (_loads(raw).get("objective") or {}).get("target_symbol")
-        if symbol:
-            out.add(symbol)
-    return out
+    return {symbol for (symbol,) in conn.execute(
+        "SELECT DISTINCT CASE WHEN json_valid(config_json) THEN json_extract(config_json, '$.objective.target_symbol') END "
+        f"FROM job WHERE {RL_JOB_SQL} AND status != 'error'") if symbol}
 
 
 def rl_redo_targets(conn: sqlite3.Connection) -> set[str]:
@@ -108,17 +125,23 @@ def rl_redo_targets(conn: sqlite3.Connection) -> set[str]:
     sur l'achat-conservation) ou alerte de fuite (`rl/reading.leak_reason`). Le test du décalage n'est pas rejoué ici : un run qui ne l'a
     pas enregistré est du moteur 1, déjà compté."""
     from patrick.rl import reading
+    from patrick.tracking import db as trackdb
+    from patrick.webapp.routes import rl as rl_routes
 
     try:
-        rows = conn.execute(
-            # SQLite rend les autres colonnes de la ligne qui porte MAX(created_at) : le dernier run de chaque cible.
-            f"SELECT json_extract(config_json, '$.objective.target_symbol'), MAX(created_at), {reading.sql_columns()} FROM job "
-            "WHERE config_json LIKE ? AND phase != ? AND status = 'done' GROUP BY 1", (RL_JOB_FILTER, DELETED_PHASE)).fetchall()
+        latest = conn.execute(
+            # SQLite rend les autres colonnes de la ligne qui porte MAX(created_at) : le dernier run de chaque cible. `+status` : sans index, pour prendre `idx_job_rl`.
+            "SELECT json_extract(config_json, '$.objective.target_symbol'), MAX(created_at), job_id, finished_at FROM job "
+            f"WHERE {RL_JOB_SQL} AND +status = 'done' GROUP BY 1").fetchall()
+        # résultats (~130 Ko chacun) : seuls les runs que l'Historique n'a pas déjà lus le sont ici
+        values = rl_routes._done_fields(conn, str(trackdb.default_db_path()), [(r[2], r[3]) for r in latest], prune=False)
     except sqlite3.Error:
         return set()
     out = set()
-    for row in rows:
-        symbol, fields = row[0], dict(zip(reading.FIELD_KEYS, row[2:], strict=True))
+    for symbol, _, job_id, _ in latest:
+        if job_id not in values:                      # supprimé entre les deux lectures
+            continue
+        fields = dict(zip(reading.FIELD_KEYS, values[job_id], strict=True))
         engine = fields.get("engine_version")
         if symbol and (not engine or int(engine) < 2 or reading.leak_reason(symbol, fields, fields.get("delay_suspect"))):
             out.add(symbol)
@@ -130,7 +153,7 @@ def rl_batches(conn: sqlite3.Connection, never: Iterable[str], candidates: Itera
     (indices de volatilité ou de taux) sont écartées : leur résultat ne peut pas être joué."""
     skip = set(untradable)
     queued = set()
-    for (raw,) in conn.execute("SELECT config_json FROM job WHERE config_json LIKE ? AND status IN ('queued', 'running')", (RL_JOB_FILTER,)):
+    for (raw,) in conn.execute(f"SELECT config_json FROM job WHERE {RL_JOB_SQL} AND status IN ('queued', 'running')"):
         queued.add((_loads(raw).get("objective") or {}).get("target_symbol"))
     old = rl_redo_targets(conn) - queued
     return {"never": [s for s in never if s not in skip], "redo": [s for s in candidates if s in old and s not in skip]}
@@ -271,8 +294,35 @@ _analysis_lock = threading.Lock()   # une seule analyse du lot à la fois : un s
 _progress: dict = {"running": False, "done": 0, "total": 0}
 
 
+_diagnoses: dict[tuple[str, str], tuple[tuple, object]] = {}      # {(base, run): (état de sa cible, diagnostic)}
+
+
+def _diagnosis_state(conn: sqlite3.Connection, run_id: str, history: dict) -> tuple | None:
+    """Tout ce dont dépend le diagnostic d'un run hors signaux réels : sa configuration, les runs de sa cible, leurs essais enregistrés, ses champions, l'historique de
+    la cible et le jour (au plus une journée de réemploi). `None` : rien à garder (run inconnu, ou un run de la cible encore en cours d'écriture)."""
+    row = conn.execute("SELECT target, horizon, config_json FROM run WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    target, horizon, config = row
+    runs = tuple(conn.execute("SELECT run_id, horizon, status, finished_at, is_archived FROM run WHERE target = ? ORDER BY run_id", (target,)))
+    if any(r[2] == "running" for r in runs):
+        return None
+    trials = conn.execute("SELECT COUNT(*), COALESCE(SUM(n_trials), 0) FROM trial_registry WHERE target = ? AND horizon = ?", (target, horizon)).fetchone()
+    champions = tuple(conn.execute("SELECT horizon, run_id FROM champion WHERE target = ? ORDER BY horizon", (target,)))
+    return (hash(config), runs, tuple(trials), champions, (history.get(split_task(target)[0]) or {}).get("first"), utc_today())
+
+
+def _kept_diagnosis(conn: sqlite3.Connection, run_id: str, kept):
+    """Un diagnostic gardé, avec ses seuls chiffres qui bougent chaque soir (signaux réels jugés, échecs de prédiction) relus."""
+    from patrick.tracking import live_record, relaunch_stats
+
+    best = conn.execute("SELECT trial_id FROM trial WHERE run_id = ? AND is_best = 1", (run_id,)).fetchone()
+    judged, hits = live_record.records(conn, [best[0]]).get(best[0], (0, 0)) if best else (0, 0)
+    return dataclasses.replace(kept, live_n=judged, live_hits=hits, live_failure=relaunch_stats.live_failure(conn, run_id))
+
+
 def _advice(conn: sqlite3.Connection, run_id: str, history: dict) -> dict | None:
-    """`advise_run` d'un run, gardé 10 minutes : la page calcule le lot (analyse de chaque cible), puis la confirmation le refait pour construire chaque
+    """`advise_run` d'un run. Passé `_ADVICE_TTL_S`, seules les cibles qui ont changé (`_diagnosis_state`) sont diagnostiquées à nouveau. Gardé d'ici là : la page calcule le lot (analyse de chaque cible), puis la confirmation le refait pour construire chaque
     configuration. Sans cette mémoire le second passage coûtait autant que le premier (~3 min pour 519 cibles le 07/11/2026). Clé : base + run."""
     from patrick.tracking import retrain_advisor
 
@@ -284,8 +334,14 @@ def _advice(conn: sqlite3.Connection, run_id: str, history: dict) -> dict | None
         return hit[1]
     if len(_advice_cache) > 4000:
         _advice_cache.clear()
-    result = retrain_advisor.advise_run(conn, run_id, history=history, limit=20)
+        _diagnoses.clear()
+    state = _diagnosis_state(conn, run_id, history) if db_file else None
+    kept = _diagnoses.get(key)
+    reused = _kept_diagnosis(conn, run_id, kept[1]) if kept is not None and state is not None and kept[0] == state else None
+    result = retrain_advisor.advise_run(conn, run_id, history=history, limit=20, diagnosis=reused)
     _advice_cache[key] = (now, result)
+    if state is not None and result is not None and result.get("diagnosis") is not None:
+        _diagnoses[key] = (state, result["diagnosis"])
     return result
 
 

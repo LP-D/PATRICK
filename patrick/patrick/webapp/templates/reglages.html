@@ -149,6 +149,15 @@
   </div>
 </section>
 
+{# ------------------------------------------------------------------ pages jamais ouvertes (IV9, compteur de ce navigateur) #}
+<section class="card" id="card-usage" data-since="{{ t('app_usage_since', d='{d}', n='{n}') }}" data-all="{{ t('app_usage_all') }}">
+  <div class="card-head"><h2>{{ icon('file') }} {{ t('app_usage_title') }}</h2></div>
+  <p class="hint" id="usage-note">{{ t('app_usage_none') }}</p>
+  <ul class="usage-pages" id="usage-pages">
+    {% for p in all_pages %}<li data-page="{{ p.url }}" hidden><a href="{{ p.url }}">{{ p.label }}</a> <span class="hint">{{ p.group }}</span></li>{% endfor %}
+  </ul>
+</section>
+
 <div id="relaunch-overlay" class="set-overlay hidden" role="alertdialog" aria-modal="true" aria-live="assertive">
   <div class="set-overlay-box">
     <h2>{{ t('app_relaunch_title') }}</h2>

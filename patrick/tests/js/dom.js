@@ -7,9 +7,10 @@ const vm = require("node:vm");
 const STATIC = path.join(__dirname, "..", "..", "patrick", "webapp", "static");
 const VOID = new Set(["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"]);
 const RAW = new Set(["script", "style", "textarea", "title"]);
-const REFLECTED = ["id", "href", "type", "name", "title", "action", "min", "max", "placeholder", "download"];
+const REFLECTED = ["id", "lang", "href", "type", "name", "title", "action", "min", "max", "placeholder", "download"];
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: "\u00a0" };
 const decode = (t) => t.replace(/&(#x?[\da-f]+|\w+);/gi, (m, k) => (k[0] === "#" ? String.fromCodePoint(k[1].toLowerCase() === "x" ? parseInt(k.slice(2), 16) : +k.slice(1)) : ENTITIES[k] || m));
+const encode = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const camel = (k) => k.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const kebab = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
@@ -27,7 +28,8 @@ class Event {
 class El {
     constructor(tag, doc) {
         this.tagName = tag.toUpperCase(); this.ownerDocument = doc; this.attrs = {}; this.childNodes = []; this.parentNode = null;
-        this.listeners = {}; this.style = {};
+        this.listeners = {};
+        this.style = Object.defineProperty({}, "setProperty", { value(k, v) { this[k] = String(v); } });
         this.dataset = new Proxy(this.attrs, {
             get: (a, k) => a["data-" + kebab(String(k))], has: (a, k) => "data-" + kebab(String(k)) in a,
             set: (a, k, v) => { a["data-" + kebab(k)] = String(v); return true; },
@@ -51,9 +53,15 @@ class El {
     // --- arbre
     get children() { return this.childNodes.filter((c) => c instanceof El); }
     get parentElement() { return this.parentNode; }
+    get nodeType() { return 1; }
+    get firstChild() { return this.childNodes[0] || null; }
+    get lastChild() { return this.childNodes.at(-1) || null; }
+    get content() { return this; }                                                                     // <template>
+    cloneNode() { const copy = new El(this.tagName, this.ownerDocument); Object.assign(copy.attrs, this.attrs); this.childNodes.forEach((c) => copy.append(c instanceof El ? c.cloneNode() : c.data)); return copy; }
     get nextElementSibling() { const s = this.parentNode.children; return s[s.indexOf(this) + 1] || null; }
     get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument.documentElement; }
     insertBefore(node, ref) {
+        if (!(node instanceof El || node instanceof Text)) throw new TypeError("insertBefore : pas un nœud");      // comme un navigateur
         if (node.parentNode) node.remove ? node.remove() : 0;
         const i = ref ? this.childNodes.indexOf(ref) : this.childNodes.length;
         if (i < 0) throw new Error("insertBefore : repère absent");
@@ -68,10 +76,15 @@ class El {
     remove() { if (this.parentNode) this.parentNode.removeChild(this); }
     get textContent() { return this.childNodes.map((c) => c.textContent).join(""); }
     set textContent(t) { this.replaceChildren(...(t === "" ? [] : [t])); }
+    get innerHTML() { return this.childNodes.map((c) => (c instanceof El ? c.outerHTML : encode(c.data))).join(""); }
+    get outerHTML() { const t = this.tagName.toLowerCase(); return `<${t}${Object.entries(this.attrs).map(([k, v]) => ` ${k}="${encode(v)}"`).join("")}>${VOID.has(t) ? "" : this.innerHTML + `</${t}>`}`; }
     set innerHTML(html) { this.replaceChildren(); parse(html, this, this.ownerDocument); }
     // --- recherche
     *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
-    querySelectorAll(sel) { return [...this.walk()].filter((e) => e.matches(sel)); }
+    querySelectorAll(sel) {
+        if (sel.startsWith(":scope > ")) return this.children.filter((e) => e.matches(sel.slice(9)));
+        return [...this.walk()].filter((e) => e.matches(sel));
+    }
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
     matches(sel) { return sel.split(",").some((one) => matchChain(this, one.trim().split(/\s+/))); }
     closest(sel) { let e = this; while (e && !e.matches(sel)) e = e.parentNode; return e; }
@@ -97,7 +110,10 @@ class El {
     get checked() { return this._checked !== undefined ? this._checked : "checked" in this.attrs; }
     set checked(v) { this._checked = !!v; }
     // --- comportement
-    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    addEventListener(type, fn, opts) {                                     // phase de capture : avant les autres, sur ce nœud seulement
+        const list = this.listeners[type] = this.listeners[type] || [];
+        if (opts === true || (opts && opts.capture)) list.unshift(fn); else list.push(fn);
+    }
     dispatchEvent(ev) {
         ev.target = ev.target || this;
         for (let n = this; n; n = n.parentNode || (n === this.ownerDocument.documentElement ? this.ownerDocument : null)) {
@@ -127,8 +143,9 @@ REFLECTED.forEach((k) => Object.defineProperty(El.prototype, k, { get() { return
 function matchOne(el, part) {
     let rest = part, ok = true;
     const take = (re, test) => { rest = rest.replace(re, (...m) => { ok = ok && test(...m); return ""; }); };
-    take(/\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/g, (_, k, v) => el.hasAttribute(k) && (v === undefined || el.getAttribute(k) === v));
+    take(/\[([\w-]+)(?:(\^?)=["']?([^"'\]]*)["']?)?\]/g, (_, k, start, v) => el.hasAttribute(k) && (v === undefined || (start ? el.getAttribute(k).startsWith(v) : el.getAttribute(k) === v)));
     take(/:checked/g, () => el.checked);
+    take(/:last-of-type/g, () => el.parentNode.children.filter((c) => c.tagName === el.tagName).at(-1) === el);
     take(/#([\w-]+)/g, (_, id) => el.id === id);
     take(/\.([\w-]+)/g, (_, c) => el.classList.contains(c));
     take(/^(\*|[a-z][\w]*)/i, (_, t) => t === "*" || el.tagName === t.toUpperCase());
@@ -165,8 +182,8 @@ function parse(html, root, doc) {
 }
 
 /** Une page prête à recevoir des scripts : `html` = le corps (ou une page entière), `globals` = ce que `window` doit offrir en plus. */
-function page(html, { lang = "fr", search = "", hash = "", globals = {} } = {}) {
-    const doc = { listeners: {}, readyState: "complete", clicked: [], activeElement: null, title: "Page d'essai" };
+function page(html, { lang = "fr", search = "", hash = "", pathname = "/page", globals = {} } = {}) {
+    const doc = { listeners: {}, cookie: "", hidden: false, readyState: "complete", clicked: [], activeElement: null, title: "Page d'essai" };
     const root = doc.documentElement = new El("html", doc);
     root.lang = lang;
     parse(html, root, doc);
@@ -176,16 +193,19 @@ function page(html, { lang = "fr", search = "", hash = "", globals = {} } = {}) 
         getElementById: (id) => [...root.walk()].find((e) => e.id === id) || null,
         querySelector: (s) => root.querySelector(s), querySelectorAll: (s) => root.querySelectorAll(s),
         addEventListener: El.prototype.addEventListener,
+        removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn); },
         dispatchEvent(ev) { ev.target = ev.target || doc; (doc.listeners[ev.type] || []).forEach((f) => f(ev)); },
     });
-    const store = new Map(), listeners = {};
+    const listeners = {}, storage = (store) => ({ getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) });
     const window = {
-        document: doc, console, URLSearchParams, Blob, Event, CustomEvent: Event, location: { search, hash, href: "http://localhost/page" + search + hash },
-        localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) },
+        document: doc, console, URLSearchParams, Blob, Event, CustomEvent: Event, location: { pathname, search, hash, href: "http://localhost" + pathname + search + hash, reload() { window.reloaded = (window.reloaded || 0) + 1; } },
+        localStorage: storage(new Map()), sessionStorage: storage(new Map()), navigator: {}, innerWidth: 1000, innerHeight: 800,
+        requestAnimationFrame: (fn) => { fn(); return 0; },
         history: { replaceState: (_s, _t, url) => { window.location.hash = url; } },
         URL: { createObjectURL: (blob) => { window.blobs.push(blob); return "blob:1"; }, revokeObjectURL() {} }, blobs: [],
-        setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {},
+        setTimeout: (fn, ms) => { if (!(ms >= 10000)) fn(); return 0; }, clearTimeout() {}, AbortController,      // au-delà de 10 s (garde, suivi) : jamais
         addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); }, fire: (t) => (listeners[t] || []).forEach((f) => f({})),
+        dispatchEvent: (ev) => (listeners[ev.type] || []).forEach((f) => f(ev)),
         ...globals,
     };
     window.window = window;
@@ -198,5 +218,43 @@ function page(html, { lang = "fr", search = "", hash = "", globals = {} } = {}) 
     };
 }
 
-const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-module.exports = { page, settle, Event };
+/** Horloge à la main : à passer dans `globals` d'une page. `await clock.advance(ms)` lance ce qui échoit, dans l'ordre. */
+function clock(start = 0) {
+    let now = start, seq = 0, jobs = [];
+    const add = (fn, ms, every) => { jobs.push({ id: ++seq, at: now + (ms || 0), fn, every }); return seq; }, drop = (id) => { jobs = jobs.filter((j) => j.id !== id); };
+    class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } }
+    return {
+        globals: { setTimeout: (f, ms) => add(f, ms), setInterval: (f, ms) => add(f, ms, ms), clearTimeout: drop, clearInterval: drop, Date: FakeDate },
+        get waiting() { return jobs.length; },
+        async advance(ms) {
+            const end = now + ms;
+            for (let next; (next = jobs.filter((j) => j.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]);) {
+                now = next.at;
+                if (next.every) next.at += next.every; else drop(next.id);
+                next.fn();
+                await settle();
+            }
+            now = end;
+            await settle();
+        },
+    };
+}
+
+/** Serveur simulé : `routes` = { début d'adresse: réponse, ou fonction(url, options) -> réponse }. `Error` = panne ; nombre = code HTTP en erreur ; texte = HTML. */
+function server(routes) {
+    const calls = [];
+    const fetch = async (url, opts = {}) => {
+        calls.push({ url, method: opts.method || "GET", body: opts.body && JSON.parse(opts.body) });
+        const key = Object.keys(routes).filter((k) => url.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+        if (key === undefined) throw new Error("adresse non simulée : " + url);
+        let data = routes[key];
+        if (typeof data === "function") data = await data(url, opts);
+        if (data instanceof Error) throw data;
+        const status = typeof data === "number" ? data : (data && data.httpStatus) || 200;
+        return { ok: status < 400, status, json: async () => data, text: async () => String(data) };
+    };
+    return { calls, routes, fetch, to: (start) => calls.filter((c) => c.url.startsWith(start)) };
+}
+
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+module.exports = { page, settle, Event, clock, server };

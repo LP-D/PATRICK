@@ -11,6 +11,8 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
+from patrick.system import interprocess_lock
+
 UP_FROM = 2              # classes 2 et 3 = hausse
 ONE_SIDED_ABOVE = 0.70   # au-delà, le modèle prédit « presque toujours » du même côté
 N_CLASSES = 4
@@ -45,11 +47,37 @@ def counts_sql(n_trials: int) -> str:
             "GROUP BY trial_id, split, 3, 4")
 
 
+_MEMO: dict[tuple[str, int], tuple[str | None, dict[str, dict] | None]] = {}      # {(base, essai): (date de sa dernière ligne, résumé)}
+
+
+def _last_rows(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, str | None]:
+    """Date de la dernière ligne évaluable des essais de runs TERMINÉS (ou interrompus : plus rien n'y est écrit). Le holdout suit le test : elle suffit à voir un holdout écrit après
+    coup par un duel, ou un run archivé (même règle que `trial_history._unchanged`)."""
+    return dict(conn.execute(
+        "SELECT trial.trial_id, (SELECT p.ts FROM prediction p INDEXED BY sqlite_autoindex_prediction_1 WHERE p.trial_id = trial.trial_id "
+        "AND p.split IN ('test', 'test_path', 'holdout') ORDER BY p.ts DESC LIMIT 1) FROM trial JOIN run ON run.run_id = trial.run_id "
+        f"WHERE run.status IN ('done', 'failed') AND trial.trial_id IN ({','.join('?' for _ in trial_ids)})", trial_ids))
+
+
 def for_trials(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, dict]]:
-    """`{trial_id: {"test": résumé, "holdout": résumé}}` ; un essai sans prédiction évaluée est absent. Une seule requête
-    (≤ 16 lignes par essai et par échantillon) : les prédictions `live` et celles sans classe réelle sont ignorées."""
+    """`{trial_id: {"test": résumé, "holdout": résumé}}` ; un essai sans prédiction évaluée est absent. Les prédictions `live` et celles sans
+    classe réelle sont ignorées. Le résumé d'un run terminé est gardé par le processus : la liste des runs recomptait à chaque ouverture les
+    dizaines de milliers de lignes de ses 24 à 50 runs."""
     if not trial_ids:
         return {}
+    db = interprocess_lock.sqlite_file(conn)          # None : base en mémoire (tests), jamais gardée
+    last = _last_rows(conn, trial_ids) if db else {}
+    seen = {t: _MEMO.get((db or "", t)) for t in last}
+    out = {t: kept[1] for t, kept in seen.items() if kept and kept[0] == last[t]}
+    missing = [t for t in trial_ids if t not in out]
+    found = _count(conn, missing) if missing else {}
+    _MEMO.update({(db or "", t): (last[t], found.get(t)) for t in missing if t in last})
+    out.update(found)
+    return {t: counted for t in trial_ids if (counted := out.get(t))}
+
+
+def _count(conn: sqlite3.Connection, trial_ids: list[int]) -> dict[int, dict[str, dict]]:
+    """Le décompte lui-même, en une requête (16 lignes au plus par essai et par échantillon)."""
     grouped: dict[int, dict[str, list[tuple[int, int, int]]]] = {}
     for trial_id, split, y_true, y_pred, n in conn.execute(counts_sql(len(trial_ids)), trial_ids):
         grouped.setdefault(trial_id, {}).setdefault(_SPLITS[split], []).append((y_true, y_pred, n))

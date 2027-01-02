@@ -8,6 +8,7 @@ both languages.
 from __future__ import annotations
 
 from contextvars import ContextVar
+from urllib.parse import parse_qs, urlsplit
 
 from starlette.requests import Request
 
@@ -223,6 +224,19 @@ STRINGS: dict[str, dict[str, str]] = {
     "log_raw_title": {"fr": "Journal technique", "en": "Technical log"},
 
     "section_run": {"fr": "Run", "en": "Run"},
+    # erreur imprévue (IV18) : l'identifiant est écrit tel quel dans le journal
+    "err_unexpected": {"fr": "Erreur imprévue, identifiant {id} (à chercher dans le journal).", "en": "Unexpected error, identifier {id} (search for it in the log)."},
+    "err_title": {"fr": "Erreur imprévue", "en": "Unexpected error"},
+    "err_hint": {"fr": "Copie cet identifiant : il figure tel quel dans le journal.", "en": "Copy this identifier: it appears as is in the log."},
+    "err_id": {"fr": "Identifiant de l'erreur", "en": "Error identifier"},
+    "err_log": {"fr": "Ouvrir le journal", "en": "Open the log"},
+    "lvl_title": {"fr": "Niveau de réglage", "en": "Settings level"},
+    "lvl_quick": {"fr": "Rapide", "en": "Quick"},
+    "lvl_tuned": {"fr": "Réglé", "en": "Tuned"},
+    "lvl_expert": {"fr": "Expert", "en": "Expert"},
+    "lvl_quick_hint": {"fr": "Cible et horizons. Le reste garde sa valeur.", "en": "Target and horizons. Everything else keeps its value."},
+    "lvl_tuned_hint": {"fr": "En plus : objectif, validation, modèles et recherche.", "en": "Plus: objective, validation, models and search."},
+    "lvl_expert_hint": {"fr": "Tous les réglages.", "en": "Every setting."},
     "settings_mode_simple_title": {"fr": "Réglages essentiels", "en": "Essential settings"},
     "settings_mode_simple_hint": {
         "fr": "Les réglages avancés sont masqués ; leurs valeurs actuelles restent conservées.",
@@ -913,8 +927,19 @@ def ui_t(key: str, **kwargs) -> str:
     return translator(_REQUEST_LANG.get())(key, **kwargs)
 
 
+def _page_lang(request: Request) -> str | None:
+    """`?lang=` de la page dont un script fait cette demande (`Sec-Fetch-Dest: empty`, posé par le navigateur) : la réponse suit la langue de la
+    page sans que chaque script ait à recopier le réglage (IV1). Un lien suivi n'est pas concerné."""
+    if request.headers.get("sec-fetch-dest") != "empty":
+        return None
+    try:
+        return parse_qs(urlsplit(request.headers.get("referer", "")).query).get("lang", [None])[0]
+    except ValueError:
+        return None
+
+
 def get_lang(request: Request) -> str:
-    lang = request.query_params.get("lang") or request.cookies.get(LANG_COOKIE)
+    lang = request.query_params.get("lang") or _page_lang(request) or request.cookies.get(LANG_COOKIE)
     return lang if lang in SUPPORTED_LANGS else DEFAULT_LANG
 
 

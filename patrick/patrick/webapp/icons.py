@@ -136,7 +136,6 @@ NAV_ICONS: dict[str, str] = {
     "risque": "gauge",
     "diagnostics": "activity",
     "health": "shield",
-    "vocabulary": "book",
     "knowledge_hub": "compass",
     "knowledge_courses": "book",
     "knowledge_dictionary": "research",

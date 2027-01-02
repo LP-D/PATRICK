@@ -38,11 +38,12 @@ dependencies = [
     "scipy",
     "statsmodels",
     "psutil",
+    "jinja2",                  # rapport d'un run (`tracking/report.py`), aussi en ligne de commande sans l'interface web
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-timeout", "pytest-xdist", "hypothesis", "httpx", "ruff", "cryptography>=42", "mcp>=2.4,<3"]
-web = ["fastapi", "httpx", "uvicorn[standard]", "jinja2", "python-multipart"]
+web = ["fastapi", "httpx", "uvicorn[standard]", "python-multipart"]
 # Pages Deep learning (/dl) et Reinforcement learning (/rl) : PyTorch, Gymnasium et Stable-Baselines3 ne sont importés qu'à l'usage.
 deep = ["torch"]
 rl = ["torch", "gymnasium", "stable-baselines3"]

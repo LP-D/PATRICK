@@ -37,7 +37,6 @@
     var queueSignature = null;   // ne reconstruire la liste que si elle a changé : un poll toutes les 4 s qui la vide perdait défilement et focus
     var queueDragging = null;    // <li> en cours de glisser-déposer
     var queuePendingFocus = null;
-    var pollTimer = null;
 
     var subscribers = [];
     var actionListeners = [];
@@ -285,7 +284,7 @@
         publish();
     }
 
-    // --- lecture périodique ---
+    // --- lecture périodique (`watch`) et lecture immédiate après une action (`poll`) ---
 
     async function poll() {
         var data;
@@ -298,11 +297,9 @@
         render(data);
     }
 
-    function schedule() {
-        clearInterval(pollTimer);
-        pollTimer = setInterval(function () { if (!document.hidden) poll(); }, POLL_MS);
+    function watch() {
+        window.PatrickWatch.start({ url: "/api/run-state", every: POLL_MS, now: true, retries: Infinity, read: render });
     }
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
 
     // --- actions ---
 
@@ -453,6 +450,5 @@
         subscribe: function (fn) { subscribers.push(fn); if (received) fn(state); },
         onAction: function (fn) { actionListeners.push(fn); },
     };
-    poll();
-    schedule();
+    watch();
 })();

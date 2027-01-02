@@ -16,8 +16,8 @@
       {# D41 : critère, écart et DeLong du duel perdu ; la règle complète en info-bulle. #}
       {% if r.live_override %}<span class="hint" title="{{ r.lost_by }}"> · {{ t('ch_lost_by') }} {{ t('ch_live_override') }}</span>
       {% elif r.shadow_live_p is not none %}<span class="hint" title="{{ r.lost_by }}"> · {{ t('ch_lost_by') }} {{ t('ch_shadow_live', p=r.shadow_live_p | num(3)) }}</span>
-      {% elif r.criterion and r.gap is not none %}<span class="hint" title="{{ r.lost_by or '' }}"> · {{ t('ch_lost_by') }} {{ t('ch_gap', c=r.criterion, g='%+.3f' | format(r.gap)) }}
-        {%- if r.delong_p is not none %} · {{ t('ch_delong', p='%.2f' | format(r.delong_p)) }}{% if r.noise %} {{ status_badge(t('ch_noise'), 'warning') }}{% endif %}
+      {% elif r.criterion and r.gap is not none %}<span class="hint" title="{{ r.lost_by or '' }}"> · {{ t('ch_lost_by') }} {{ t('ch_gap', c=r.criterion, g=r.gap | num(3, true)) }}
+        {%- if r.delong_p is not none %} · {{ t('ch_delong', p=r.delong_p | num(2)) }}{% if r.noise %} {{ status_badge(t('ch_noise'), 'warning') }}{% endif %}
         {%- else %} · {{ t('ch_untested') }}{% endif %}{% if r.n_blocks %} · {{ t('ch_blocks', n=r.n_blocks) }}{% endif %}</span>
       {% elif r.lost_by %}<span class="hint"> · {{ t('ch_lost_by') }} {{ r.lost_by }}</span>{% endif %}
       {# A35 : le modèle battait-il la régression logistique rejouée avec sa configuration quand il a pris le titre ? #}
@@ -30,7 +30,7 @@
 {% set sh = (shadows or {}).get(horizon) %}
 {% if sh %}
 <p class="hint">{{ t('ch_shadow', algo=(sh.algo | algo_tag) if sh.algo else sh.run_id, since=(sh.since or '')[:10], n=sh.n_common, k=sh.n_independent) }}
-  {%- if sh.hit_shadow is not none %} {{ t('ch_shadow_hits', s='%.0f' | format(sh.hit_shadow * 100), c='%.0f' | format(sh.hit_champion * 100)) }}{% endif %}
+  {%- if sh.hit_shadow is not none %} {{ t('ch_shadow_hits', s=(sh.hit_shadow * 100) | num(0), c=(sh.hit_champion * 100) | num(0)) }}{% endif %}
   {%- if sh.brier_shadow is not none %} {{ t('ch_shadow_brier', s='%.3f' | format(sh.brier_shadow), c='%.3f' | format(sh.brier_champion)) }}{% endif %}
   {{ status_badge(t('ch_shadow_' ~ sh.verdict), 'warning' if sh.verdict == 'shadow_ahead' else 'neutral') }}</p>
 {% endif %}

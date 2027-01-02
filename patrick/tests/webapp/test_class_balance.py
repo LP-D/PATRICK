@@ -95,7 +95,7 @@ def test_run_detail_shows_the_four_classes_for_test_and_holdout(tmp_path, monkey
     conn.close()
     page = TestClient(app).get("/runs/run1/detail").text
     assert 'id="repartition"' in page
-    assert "30.0 %" in page                                  # 3 hausses faibles sur 10 en réel
+    assert "30,0\u00a0%" in page                                  # 3 hausses faibles sur 10 en réel
     assert "class-balance-warn" in page
     assert "&lt;span" not in page and "&lt;strong" not in page   # le balisage du tableau ne doit jamais s'afficher en texte
 
@@ -125,3 +125,27 @@ def test_the_query_reaches_predictions_through_the_trial_index_never_the_split_i
     plan = " ".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + CB.counts_sql(20), trials[-20:]))
     conn.close()
     assert "idx_pred_split" not in plan and "trial_id=?" in plan
+
+
+def test_a_finished_run_is_counted_once_and_again_when_its_holdout_arrives(tmp_path):
+    conn = db.connect(str(tmp_path / "b.db"))
+    db.upsert_snapshot(conn, "snap1", "hash1", None, None, None)
+    db.create_run(conn, "run1", "^GSPC", 1, "snap1", "{}", "cfghash", "sha", 42)
+    trial = db.create_trial(conn, "run1", "GLOBAL", "XGBoost", "SMOTE", 8, "shap")
+
+    def add(day: str, split: str, up: int) -> None:
+        with conn:
+            conn.execute("INSERT INTO prediction(trial_id, ts, split, y_true, y_pred) VALUES (?, ?, ?, ?, ?)", (trial, day, split, up, up))
+
+    add("2026-01-02", "test", 3)
+    assert CB.for_trials(conn, [trial])[trial]["test"]["n"] == 1
+    add("2026-01-01", "test", 0)                                     # run en cours : toujours relu, même pour une ligne plus ancienne
+    assert CB.for_trials(conn, [trial])[trial]["test"]["n"] == 2
+    db.finish_run(conn, "run1", status="done", n_trials=1)
+    first = CB.for_trials(conn, [trial])
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)
+    assert CB.for_trials(conn, [trial]) == first and not any("COUNT(*)" in q for q in seen)
+    add("2026-02-01", "holdout", 3)                                  # écrit après coup par un duel de champions
+    assert CB.for_trials(conn, [trial])[trial]["holdout"]["n"] == 1
+    conn.close()

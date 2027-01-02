@@ -10,7 +10,7 @@
 {% else %}
 <p>{{ t('ms_mcs', k=r.mcs.included | length, m=r.n_models, s=(r.mcs.size * 100) | round | int) }}
 {% if r.mcs.champion_in is true %}<span class="tag">{{ t('ms_champion_in') }}</span>{% elif r.mcs.champion_in is false %}<span class="tag tag-suspect">{{ t('ms_champion_out') }}</span>{% endif %}</p>
-<p>{{ t('ms_spa', p='%.3f' | format(r.spa.p_consistent)) }}
+<p>{{ t('ms_spa', p=r.spa.p_consistent | num(3)) }}
 {% if r.spa.p_consistent < 0.05 %}<span class="tag">{{ t('ms_spa_yes') }}</span>{% else %}<span class="tag tag-suspect">{{ t('ms_spa_no') }}</span>{% endif %}</p>
 {# D6 (2026-12-08) : tous les modèles, triés par perte moyenne ; la barre est la p-value MCS (au-delà du seuil, le modèle reste
    indiscernable du meilleur). #}
@@ -21,8 +21,8 @@
 {% set p = r.mcs.pvalues.get(run_id) %}{% set kept = run_id in r.mcs.included %}
 <tr class="{{ 'ms-kept' if kept else 'ms-out' }}">
 <td class="pk-mono"><a href="/runs/{{ run_id | urlencode }}/analyse">{{ run_id }}</a>{% if run_id == r.champion_run %} ★{% endif %}</td>
-<td class="num">{{ '%.4f' | format(loss) }}</td>
-<td class="num">{{ '%.3f' | format(p) if p is not none else '—' }}</td>
+<td class="num">{{ loss | num(4) }}</td>
+<td class="num">{{ p | num(3) if p is not none else '—' }}</td>
 <td><span class="ms-bar" style="--w: {{ ((p or 0) * 100) | round(1) }}%" aria-hidden="true"></span> {{ t('ms_kept') if kept else t('ms_out') }}</td>
 </tr>
 {% endfor %}

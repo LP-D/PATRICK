@@ -125,7 +125,8 @@
 
             var g = d.guardrails;
             if (g) {
-                cardRoot.appendChild(section(T("ag_s_pairs"), h("div", { class: "ra-chips" }, [PK.chip(T("am_g_trials", { n: int(g.trials) })), PK.chip(T("am_g_pdef", { p: PK.pval(g.p_deflated) }), g.verdict === "beyond_noise" ? "ok" : "warn"), PK.chip(T("am_g_reads", { r: g.reads_recorded, i: g.reads_inferred, d: g.duels })), PK.chip(T("ag_v_" + (g.verdict || "within_noise")))]), T("ag_h_pairs")));
+                cardRoot.appendChild(section(T("ag_s_pairs"), PK.evidenceBand(T("ev_title"), [PK.evidenceChip(g.verdict, T("ag_v_" + (g.verdict || "within_noise"))), PK.chip(T("am_g_pdef", { p: PK.pval(g.p_deflated) })), PK.chip(T("am_g_trials", { n: int(g.trials) })),
+                    PK.chip(T("am_g_reads", { r: g.reads_recorded, i: g.reads_inferred, d: g.duels }))], { href: "/garde-fous#paires", text: T("ev_details") }), T("ag_h_pairs")));
             }
 
             var vrows = d.versions.map(function (v) {

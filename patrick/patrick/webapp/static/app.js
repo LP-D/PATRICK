@@ -13,9 +13,6 @@
     };
 
     const form = document.getElementById("run-form");
-    const settingsModeToggle = document.getElementById("settings-mode-toggle");
-    const settingsModeHint = document.getElementById("settings-mode-hint");
-    const settingsModeStorageKey = "patrick-launch-settings-mode";
     const profileStorageKey = "patrick-launch-profiles";
     const profileNameInput = document.getElementById("launch-profile-name");
     const profileList = document.getElementById("launch-profile-list");
@@ -23,45 +20,6 @@
     const saveProfileButton = document.getElementById("save-launch-profile");
     const loadProfileButton = document.getElementById("load-launch-profile");
     const deleteProfileButton = document.getElementById("delete-launch-profile");
-
-    function setSettingsMode(mode, persist) {
-        if (!form || !settingsModeToggle) return;
-        const expert = mode === "expert";
-        form.dataset.mode = expert ? "expert" : "simple";
-        settingsModeToggle.setAttribute("aria-pressed", String(expert));
-        settingsModeToggle.textContent = tr(
-            expert ? "settings_mode_hide_expert" : "settings_mode_show_expert",
-            expert ? "Hide advanced settings" : "Show advanced settings",
-        );
-        if (settingsModeHint) {
-            settingsModeHint.textContent = tr(
-                expert ? "settings_mode_expert_hint" : "settings_mode_simple_hint",
-                expert
-                    ? "All exploratory options are available below."
-                    : "Advanced controls are hidden; their current values are preserved.",
-            );
-        }
-        if (persist) {
-            try {
-                localStorage.setItem(settingsModeStorageKey, expert ? "expert" : "simple");
-            } catch (e) {
-                // The toggle still works for this page when storage is unavailable.
-            }
-        }
-    }
-
-    if (form && settingsModeToggle) {
-        let savedMode = "simple";
-        try {
-            savedMode = localStorage.getItem(settingsModeStorageKey) === "expert" ? "expert" : "simple";
-        } catch (e) {
-            // The default mode remains usable when storage is unavailable.
-        }
-        setSettingsMode(savedMode, false);
-        settingsModeToggle.addEventListener("click", function () {
-            setSettingsMode(form.dataset.mode === "expert" ? "simple" : "expert", true);
-        });
-    }
 
     function showProfileStatus(message, isError) {
         if (!profileStatus) return;

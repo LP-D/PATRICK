@@ -64,6 +64,24 @@ def test_the_signals_fragment_gives_one_signal_per_horizon_with_the_champion(con
     assert "1j" not in html.split("<tbody>")[1].split("</tbody>")[0].split("5j")[0]      # seuls les horizons qui ont un signal ou un champion
 
 
+def test_the_asset_page_shows_the_common_evidence_band(conn):
+    """IV8 : le même bandeau que les autres pages. La p-value y est brute : jamais « démontré », réservé au verdict corrigé des garde-fous."""
+    def html_of() -> str:
+        return FullPageClient(app).get("/fragments/asset-signals/%5EVIX").text
+
+    assert "data-evidence" not in html_of()                               # aucun champion : rien à juger
+    _train_vix(conn)
+
+    def band() -> str:
+        return html_of().split("data-evidence")[1].split("as-signals")[0]
+    assert "0 sous le seuil DM" in band() and "1 sans écart établi" in band() and "démontré" not in band()
+    for sample, expected in (("holdout", "1 sous le seuil DM"), ("last_wf_fold", "1 à surveiller")):       # ce dernier a servi à choisir le modèle
+        with conn:
+            conn.execute("DELETE FROM dm_result WHERE run_id = 'run1'")
+        db.save_dm_result(conn, "run1", {"dm_stat": -3.0, "p_value": 0.01, "n": 100, "baseline": "persistence"}, sample=sample)
+        assert expected in band() and "démontré" not in band()
+
+
 def test_an_asset_without_a_model_still_has_a_page_with_a_way_to_launch_one(conn):
     client = FullPageClient(app)
     resp = client.get("/targets/GC=F")

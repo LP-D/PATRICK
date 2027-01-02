@@ -625,9 +625,11 @@ def diagnose_run(conn, run_id: str, *, detail: dict | None = None, history: dict
         live_failure=relaunch_stats.live_failure(conn, run_id), view=view)
 
 
-def advise_run(conn, run_id: str, *, detail: dict | None = None, history: dict | None = None, limit: int = 6) -> dict | None:
-    """`{"diagnosis": Diagnosis, "suggestions": [Suggestion, ...]}` d'un run terminé, ou `None` s'il n'existe pas ou n'a pas de résultat."""
-    diag = diagnose_run(conn, run_id, detail=detail, history=history)
+def advise_run(conn, run_id: str, *, detail: dict | None = None, history: dict | None = None, limit: int = 6,
+               diagnosis: Diagnosis | None = None) -> dict | None:
+    """`{"diagnosis": Diagnosis, "suggestions": [Suggestion, ...]}` d'un run terminé, ou `None` s'il n'existe pas ou n'a pas de résultat.
+    `diagnosis` : diagnostic déjà établi, encore valable (`webapp/launch_batches._kept_diagnosis`) ; les propositions, elles, sont refaites."""
+    diag = diagnosis or diagnose_run(conn, run_id, detail=detail, history=history)
     if diag is None or diag.auc_test is None and diag.f1_test is None:
         return None
     return {"diagnosis": diag, "suggestions": advise(diag, limit=limit, stats=relaunch_stats.suggestion_stats(conn))}

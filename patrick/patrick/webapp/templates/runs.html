@@ -255,18 +255,18 @@
             <td class="pk-mono hc-engine">{{ t('rlh_engine_n', n=r.engine) if r.engine else '—' }}</td>
             {# Un run terminé montre son verdict (`rl.reading`) ; les autres, leur état (en file, en cours, échoué...). #}
             <td class="hc-verdict">{% if r.status == 'done' and r.verdict %}<span title="{{ t('rlp_rd_' ~ r.verdict ~ '_tip') }}">{{ status_badge(t('rlp_rd_' ~ r.verdict), r.verdict_state) }}</span>{% else %}{{ status_badge(shown_status | run_status, state) }}{% endif %}</td>
-            <td class="num pk-mono hc-sharpe">{{ '%.2f' | format(r.sharpe) if r.sharpe is not none else '—' }}</td>
-            <td class="num pk-mono hc-bh">{{ '%.2f' | format(r.sharpe_buy_hold) if r.sharpe_buy_hold is not none else '—' }}</td>
-            <td class="num pk-mono hc-gap">{% if has_gap %}<span class="{{ 'pos' if r.sharpe >= r.sharpe_buy_hold else 'neg' }}">{{ '%+.2f' | format(r.sharpe - r.sharpe_buy_hold) }}</span>{% else %}—{% endif %}</td>
-            <td class="num pk-mono headline hc-excess">{% if r.excess is not none %}<span class="{{ 'pos' if r.excess > 0 else 'neg' }}">{{ '%+.1f %%' | format(r.excess * 100) }}</span>{% else %}—{% endif %}</td>
+            <td class="num pk-mono hc-sharpe">{{ r.sharpe | num(2) if r.sharpe is not none else '—' }}</td>
+            <td class="num pk-mono hc-bh">{{ r.sharpe_buy_hold | num(2) if r.sharpe_buy_hold is not none else '—' }}</td>
+            <td class="num pk-mono hc-gap">{% if has_gap %}<span class="{{ 'pos' if r.sharpe >= r.sharpe_buy_hold else 'neg' }}">{{ (r.sharpe - r.sharpe_buy_hold) | num(2, true) }}</span>{% else %}—{% endif %}</td>
+            <td class="num pk-mono headline hc-excess">{% if r.excess is not none %}<span class="{{ 'pos' if r.excess > 0 else 'neg' }}">{{ (r.excess * 100) | num(1, true, unit='%') }}</span>{% else %}—{% endif %}</td>
             {# VI15 : capital hors échantillon (courbe amincie), acheter et garder en pointillé. #}
             {% set eq = r.equity %}
             {% if eq %}{% set eq_s = (eq.strategy[-1] - 1) | num(0, unit='%', scale=100, signed=True) %}
             {% set eq_label = t('rlh_spark', s=eq_s, b=(eq.buy_hold[-1] - 1) | num(0, unit='%', scale=100, signed=True)) if eq.buy_hold else t('rlh_spark_solo', s=eq_s) %}{% endif %}
             <td class="hc-spark">{{ spark(eq.strategy if eq else none, eq_label if eq else '', ref_values=eq.buy_hold if eq else none) }}</td>
-            <td class="num pk-mono hc-share">{{ '%.0f %%' | format(r.agent_share * 100) if r.agent_share is not none else '—' }}</td>
-            <td class="num pk-mono hc-cost">{{ '%.1f %%' | format(r.cost_ann * 100) if r.cost_ann is not none else '—' }}</td>
-            <td class="num pk-mono hc-dsr">{{ '%.1f %%' | format(r.dsr * 100) if r.dsr is not none else '—' }}</td>
+            <td class="num pk-mono hc-share">{{ (r.agent_share * 100) | num(0, unit='%') if r.agent_share is not none else '—' }}</td>
+            <td class="num pk-mono hc-cost">{{ (r.cost_ann * 100) | num(1, unit='%') if r.cost_ann is not none else '—' }}</td>
+            <td class="num pk-mono hc-dsr">{{ (r.dsr * 100) | num(1, unit='%') if r.dsr is not none else '—' }}</td>
             <td class="hc-actions">{{ row_menu(r, (['open'] if r.status == 'done' else []) + ([] if locked else ['delete'])) }}</td>
         </tr>
         {% endfor %}
@@ -314,7 +314,7 @@
             {% set chance = 0.0 if fm == 'IC' else 0.5 %}
             <td class="hc-spark">{{ spark(fv, t('hist_spark_ic' if fm == 'IC' else 'hist_spark_auc', k=fv | select('ge', chance) | list | length, n=fv | length), ref=chance, tone='neutral', dots=True) }}</td>
             <td class="num pk-mono hc-gap">{{ mcc_gap(r.panel, r.benchmark_mcc) }}</td>
-            <td class="num pk-mono hc-dm">{{ '%.3f' | format(r.dm_p_value) if r.dm_p_value is not none else '—' }}</td>
+            <td class="num pk-mono hc-dm">{{ r.dm_p_value | num(3) if r.dm_p_value is not none else '—' }}</td>
             <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'true') }}</td>
             <td class="num hc-balance">{{ up_down(r.class_balance.test if r.class_balance else none, 'pred') }}</td>
             <td class="hc-actions">{{ row_menu(r, (['open'] if r.status == 'done' else []) + ([] if locked else ['rename', 'tags', 'delete'])) }}</td>

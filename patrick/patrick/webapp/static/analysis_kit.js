@@ -527,6 +527,13 @@
     function info(text, cls) { return h("p", { class: "hint " + (cls || ""), "data-keep": "1", text: text }); }
     function empty(text) { return h("p", { class: "ra-empty hint", "data-keep": "1", text: text }); }
     function chip(text, kind) { return h("span", { class: "exp-chip exp-chip-" + (kind || "neutral"), text: text }); }
+    // IV8 : bandeau « niveau de preuve » commun (même dessin que `_evidence_verdict.html`) ; `link` : { href, text }, le détail à un clic.
+    var EVIDENCE = { beyond_noise: "ok", suspect: "warn" };
+    function evidenceChip(verdict, text) { return chip(text, EVIDENCE[verdict] || "neutral"); }
+    function evidenceBand(title, chips, link) {
+        return h("div", { class: "evidence-banner", "data-evidence": "", role: "group", "aria-label": title }, [h("span", { class: "evidence-label", text: title })]
+            .concat(chips, link ? [h("a", { class: "hint", href: link.href, text: link.text })] : []));
+    }
     function select(options, value, onChange, label) {
         var sel = h("select", { class: "ra-select" }, options.map(function (o) { return h("option", { value: o.value, text: o.label, selected: String(o.value) === String(value) }); }));
         sel.addEventListener("change", function () { onChange(sel.value); });
@@ -545,8 +552,8 @@
         });
         return box;
     }
-    function fetchJSON(url) {
-        return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
+    function fetchJSON(url, options) {
+        return fetch(url, { headers: { Accept: "application/json" }, signal: options && options.signal }).then(function (r) {
             if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.detail || b.error || ("HTTP " + r.status)); });
             return r.json();
         });
@@ -582,7 +589,7 @@
         T: T, num: num, signed: signed, pct: pct, spct: spct, int: int, pval: pval, isNum: isNum, dateMs: dateMs, dateStr: dateStr, shortDate: shortDate,
         h: h, s: s, showTip: showTip, hideTip: hideTip, hoverTip: hoverTip, linear: linear, niceTicks: niceTicks, timeTicks: timeTicks, extent: extent,
         plot: plot, chartRows: chartRows, setTable: setTable, line: line, band: band, points: points, bars: bars, hline: hline, vline: vline, xband: xband, yband: yband, hover: hover, brush: brush,
-        kpi: kpi, legend: legend, table: table, heat: heat, note: note, info: info, empty: empty, chip: chip, select: select, segmented: segmented,
+        kpi: kpi, legend: legend, table: table, heat: heat, note: note, info: info, empty: empty, chip: chip, evidenceChip: evidenceChip, evidenceBand: evidenceBand, select: select, segmented: segmented,
         fetchJSON: fetchJSON, qs: qs, clear: clear, noteText: noteText, exportPng: exportPng, CLASS_COLORS: CLASS_COLORS, CAT_COLORS: CAT_COLORS,
     };
 })();

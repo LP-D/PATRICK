@@ -57,9 +57,9 @@ def test_the_fragment_shows_modes_revisions_and_the_summary(client, monkeypatch)
     _store_report()
     html = client.get("/fragments/macro-alfred").text
     assert "ALFRED + FRED avant" in html and "FRED seul" in html
-    assert "100 %" in html and "4.88" in html                         # GDP entièrement révisé ; NFCI : 4,9 fois un mouvement
+    assert "100\u00a0%" in html and "4,88" in html                         # GDP entièrement révisé ; NFCI : 4,9 fois un mouvement
     assert "Calculé le 2026-10-10 08:00" in html
-    assert "11.4" in html                                              # années d'historique perdues si ALFRED seul (NFCI)
+    assert "11,4" in html                                              # années d'historique perdues si ALFRED seul (NFCI)
 
 
 def test_the_english_fragment_is_translated(client, monkeypatch):

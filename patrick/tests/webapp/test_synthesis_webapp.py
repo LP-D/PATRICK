@@ -174,8 +174,8 @@ def test_launch_page_defaults_to_simple_mode_and_keeps_expert_controls(tmp_path,
     db.connect(str(tmp_path / "patrick.db")).close()
     response = TestClient(app).get("/ml")
     assert response.status_code == 200
-    assert 'id="run-form" data-mode="simple"' in response.text
-    assert 'id="settings-mode-toggle"' in response.text
+    assert 'id="run-form" data-mode="quick"' in response.text
+    assert 'id="settings-level"' in response.text
     assert 'data-adv="section_validation"' in response.text
     assert 'data-adv="section_optuna_bounds"' in response.text
 

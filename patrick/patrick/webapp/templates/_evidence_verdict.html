@@ -1,3 +1,12 @@
 {# AF33 (lot J) : un verdict en clair ; le chiffre qui le fonde est dans la bulle (survol, clavier ou toucher : `predictions_pop.js`). La bulle est
    invisible pour un lecteur d'écran : le chiffre suit donc le verdict dans un texte caché. #}
 {% macro verdict(text, state, figure) %}<span class="pop-trigger" tabindex="0"><span class="exp-meta"><span class="exp-chip{{ {'ok': ' exp-chip-ok', 'warning': ' exp-chip-warn'}.get(state, '') }}">{{ text }}</span></span><span class="visually-hidden"> ({{ figure }})</span><span class="pop-content">{{ figure }}</span></span>{% endmacro %}
+
+{# IV8 : le même bandeau partout où l'application dit si un modèle est fiable (page d'un run, santé statistique ; en JavaScript `PK.evidenceBand`
+   pour les garde-fous et la fiche d'un modèle). Trois états, toujours les mêmes : point vert démontré, gris non démontré, orange à surveiller.
+   Il ne décide rien : chaque page garde son test. `href` : le détail, à un clic. #}
+{% macro evidence_band(id, title, href, link) %}<div class="evidence-banner" data-evidence role="group" aria-labelledby="{{ id }}">
+<span class="evidence-label" id="{{ id }}">{{ title }}</span>
+{{ caller() }}
+<a class="hint" href="{{ href }}">{{ link }}</a>
+</div>{% endmacro %}

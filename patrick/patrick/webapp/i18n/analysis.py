@@ -688,5 +688,5 @@ def _browser_keys() -> tuple[str, ...]:
     return tuple(k for k in ANALYSIS_STRINGS if k.startswith(("ra_", "ah_", "ac_", "ag_", "av_", "ad_", "am_", "aj_", "cn_", "dg_", "rk_", "dx_")))
 
 
-ANALYSIS_JS_KEYS: tuple[str, ...] = (*_browser_keys(), "nav_drift")      # `model_registry.js` lit aussi le libellé du menu « Dérive »
+ANALYSIS_JS_KEYS: tuple[str, ...] = (*_browser_keys(), "nav_drift", "ev_title", "ev_details", "ev_n_proven", "ev_n_unproven", "ev_n_watch")      # `model_registry.js` lit aussi le libellé du menu « Dérive »
 NOTIFY_JS_KEYS: tuple[str, ...] = tuple(NOTIFY_STRINGS)

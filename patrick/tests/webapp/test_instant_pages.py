@@ -1,6 +1,7 @@
 """Ouverture immédiate des pages lourdes (ADR 0052, `webapp/instant.py`) : cadre d'abord, corps ensuite, page complète sans navigateur."""
 from __future__ import annotations
 
+import html
 import re
 from pathlib import Path
 
@@ -44,6 +45,18 @@ def test_the_body_comes_alone_and_the_full_page_still_exists(path):
     assert body.text.strip().splitlines()[-1].strip() in full.text
 
 
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_without_javascript_the_frame_leads_to_the_full_page(lang):
+    client = TestClient(app)
+    frame = client.get(f"/hypotheses?lang={lang}", headers=NAVIGATION).text
+    block = re.search(r'<p class="banner banner-warning instant-stuck">.*?</p>', frame, re.DOTALL).group(0)
+    assert {"fr": "JavaScript est coupé.", "en": "JavaScript is off."}[lang] in block.split("</noscript>")[0]
+    link = html.unescape(re.search(r'href="([^"]+)"', block).group(1))
+    full = client.get(link, headers=NAVIGATION).text
+    assert link == f"/hypotheses?lang={lang}&corps=0"
+    assert "<html" in full and "lazy-skeleton" not in full.split('class="page-title"', 1)[1].split("</main>", 1)[0]
+
+
 @pytest.mark.parametrize("template", PAGES.values())
 def test_a_split_page_holds_no_script(template):
     """Un script posé par `innerHTML` ne s'exécute pas : la page marcherait dans les tests et pas dans le navigateur."""
@@ -51,7 +64,7 @@ def test_a_split_page_holds_no_script(template):
 
 
 def test_only_the_navigation_registry_is_prefetched():
-    html = TestClient(app).get("/reglages").text
-    rules = re.search(r'<script type="speculationrules">(.*?)</script>', html).group(1)
+    page = TestClient(app).get("/reglages").text
+    rules = re.search(r'<script type="speculationrules">(.*?)</script>', page).group(1)
     assert "set-lang" not in rules and "download" not in rules
-    assert "sidebar-lang" in html and "sidebar-lang" not in rules
+    assert "sidebar-lang" in page and "sidebar-lang" not in rules

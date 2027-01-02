@@ -131,6 +131,12 @@ ASSET_STRINGS: dict[str, dict[str, str]] = {
     "as_no_signal_hint": _s("Un run rapide suffit à obtenir un premier signal par horizon.", "A quick run is enough to get a first signal per horizon."),
     "as_consensus": _s("Avis moyen : {p} de probabilité de hausse", "Mean view: {p} probability of a rise"),
     "as_consensus_hint": _s("moyenne de tous les horizons · {up} sur {n} à la hausse", "mean of all horizons · {up} of {n} up"),
+    "as_ev_below": _s("{n} sous le seuil DM", "{n} below the DM threshold"),
+    "as_ev_above": _s("{n} sans écart établi", "{n} with no established gap"),
+    "as_ev_below_tip": _s("Le champion bat sa référence au test de Diebold-Mariano (p < {a}), avant correction des tests multiples : ce n'est pas une preuve.",
+                          "The champion beats its baseline in the Diebold-Mariano test (p < {a}), before multiple-testing correction: this is not proof."),
+    "as_ev_above_tip": _s("Test de Diebold-Mariano non concluant ou non calculé.", "Diebold-Mariano test inconclusive or not computed."),
+    "as_ev_watch_tip": _s("Score trop beau, ou p-value mesurée sur les données qui ont servi à choisir.", "Score too good to be true, or p-value measured on the data used to choose."),
     "as_signals_foot": _s("Un signal par horizon, issu du champion si l'horizon en a un. Survole une case pour le détail (confiance, test DM, fiabilité en direct, dérive).",
                           "One signal per horizon, from the champion when the horizon has one. Hover a cell for the detail (confidence, DM test, live reliability, drift)."),
     # --- contexte de marché d'une action

@@ -10,12 +10,18 @@
 
     function verdictChip(r) {
         if (!r.verdict) return "—";
-        var kind = r.verdict === "beyond_noise" ? "ok" : (r.verdict === "suspect" ? "warn" : "neutral");
-        return PK.chip(T("ag_v_" + r.verdict), kind);
+        return PK.evidenceChip(r.verdict, T("ag_v_" + r.verdict));
+    }
+    function band(d) {
+        var n = { beyond_noise: 0, within_noise: 0, suspect: 0 };
+        d.rows.forEach(function (r) { if (r.verdict in n) n[r.verdict]++; });
+        return PK.evidenceBand(T("ev_title"), [PK.evidenceChip("beyond_noise", T("ev_n_proven", { n: int(n.beyond_noise) })), PK.evidenceChip("within_noise", T("ev_n_unproven", { n: int(n.within_noise) }))]
+            .concat(n.suspect ? [PK.evidenceChip("suspect", T("ev_n_watch", { n: int(n.suspect) }))] : []), { href: "#paires", text: T("ag_s_pairs") });
     }
     function kpis(d) {
         var box = document.getElementById("ag-kpis");
         PK.clear(box);
+        box.parentNode.insertBefore(band(d), box);
         var src = d.registry.by_source, top = Object.keys(src).sort(function (a, b) { return src[b].trials - src[a].trials; }).slice(0, 3).map(function (k) { return k + " " + int(src[k].trials); }).join(" · ");
         box.appendChild(PK.kpi(T("ag_k_trials"), int(d.registry.total), top, "neutral"));
         box.appendChild(PK.kpi(T("ag_k_runs"), int(d.runs.done), T("ag_k_runs_sub", { c: int(d.runs.configs), p: int(d.registry.pairs), t: int(d.registry.targets) }), "neutral"));

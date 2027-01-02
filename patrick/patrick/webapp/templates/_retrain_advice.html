@@ -14,7 +14,7 @@
     {% if d.gap_auc is not none %}<span>{{ t('adv_diag_gap') }} <b class="pk-mono">{{ '%+.3f' | format(d.gap_auc) }}</b></span>{% endif %}
     {% if d.fold_std is not none %}<span>{{ t('adv_diag_std') }} <b class="pk-mono">{{ f3(d.fold_std) }}</b></span>{% endif %}
     {% if d.jaccard is not none and d.jaccard == d.jaccard %}<span>Jaccard <b class="pk-mono">{{ f3(d.jaccard) }}</b></span>{% endif %}
-    {% if d.history_years is not none %}<span>{{ t('adv_diag_history') }} <b class="pk-mono">{{ '%.1f' | format(d.history_years) }} {{ t('adv_years') }}</b></span>{% endif %}
+    {% if d.history_years is not none %}<span>{{ t('adv_diag_history') }} <b class="pk-mono">{{ d.history_years | num(1) }} {{ t('adv_years') }}</b></span>{% endif %}
 </p>
 {% for s in advice.suggestions %}
 <article class="adv-item{% if loop.first %} adv-top{% endif %}{% if not s.available %} adv-unavailable{% endif %}">
@@ -22,8 +22,8 @@
         {% if loop.first and s.available %}<span class="status-badge status-ok">{{ t('adv_best') }}</span>{% endif %}
         {% if not s.available %}<span class="status-badge status-neutral">{{ t('adv_unavailable') }}</span>{% endif %}
         <h3>{{ t('adv_' ~ s.key ~ '_title') }}</h3>
-        <span class="adv-score" title="{{ t('adv_score_help') }}">{{ t('adv_score') }} <b class="pk-mono">{{ '%.0f' | format(s.score) }}</b></span>
-        {% if s.patch %}<span class="adv-cost adv-cost-{{ s.cost }}">{{ t('adv_cost_' ~ s.cost) }}{% if s.cost_factor %} · {{ '%.1f' | format(s.cost_factor) }}×{% endif %}{% if s.est_minutes %} · ≈ {{ '%.0f' | format(s.est_minutes) }} min{% endif %}</span>{% endif %}
+        <span class="adv-score" title="{{ t('adv_score_help') }}">{{ t('adv_score') }} <b class="pk-mono">{{ s.score | num(0) }}</b></span>
+        {% if s.patch %}<span class="adv-cost adv-cost-{{ s.cost }}">{{ t('adv_cost_' ~ s.cost) }}{% if s.cost_factor %} · {{ s.cost_factor | num(1) }}×{% endif %}{% if s.est_minutes %} · ≈ {{ s.est_minutes | num(0) }} min{% endif %}</span>{% endif %}
     </header>
     <p class="adv-why">{{ t('adv_' ~ s.key ~ '_why', **s.facts) }}</p>
     <p class="hint adv-try">{{ t('adv_' ~ s.key ~ '_try', **s.facts) }}</p>

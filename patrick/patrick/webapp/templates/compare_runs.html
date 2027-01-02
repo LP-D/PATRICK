@@ -26,7 +26,7 @@
         <tr><th scope="row">{{ t('col_target') }}</th>{% for run in runs %}<td title="{{ run.target }}">{{ run.target | iname }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('cmp_horizons') }}</th>{% for run in runs %}<td>{{ run.horizons | join(', ') }} {{ t('cmp_days') }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('mt_title') }}</th>{% for run in runs %}<td>{% if run.method_tags %}{% for k in run.method_tags %}<span class="kind-badge">{{ t('mt_' ~ k) }}</span> {% endfor %}{% else %}{{ t('mt_current') }}{% endif %}</td>{% endfor %}</tr>
-        <tr><th scope="row">{{ t('cmp_base_rate') }}</th>{% for run in runs %}{% set cb = run.class_balance or {} %}<td class="pk-mono">{{ ('%.0f %%' | format(cb.test.true_up * 100)) if cb.test else '—' }} · {{ ('%.0f %%' | format(cb.holdout.true_up * 100)) if cb.holdout else '—' }}</td>{% endfor %}</tr>
+        <tr><th scope="row">{{ t('cmp_base_rate') }}</th>{% for run in runs %}{% set cb = run.class_balance or {} %}<td class="pk-mono">{{ ((cb.test.true_up * 100) | num(0, unit='%')) if cb.test else '—' }} · {{ ((cb.holdout.true_up * 100) | num(0, unit='%')) if cb.holdout else '—' }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('cmp_validation') }}</th>{% for run in runs %}<td>{{ 'CPCV' if run.scheme == 'cpcv' else 'Walk-forward' }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('col_status') }}</th>{% for run in runs %}<td>{{ (run.status_label or run.status) | run_status }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('rp_duration') }}</th>{% for run in runs %}<td>{{ '%.0f s' | format(run.duration_s) if run.duration_s is not none else t('cmp_running') }}</td>{% endfor %}</tr>
@@ -45,7 +45,7 @@
         <tr><th scope="row" title="{{ m_labels.get('metric_' ~ key, key) }}">{{ m_labels.get('pm_' ~ key, key) }} · {{ m_labels['split_' ~ split] }}</th>{% for v in vals %}<td class="pk-mono{% if v is not none and v == best and vals | select('ne', none) | list | length > 1 %} pos{% endif %}">{{ v | pmfmt(key) }}</td>{% endfor %}</tr>
         {% endfor %}{% endfor %}
         {% endif %}
-        <tr><th scope="row">{{ t('col_dm_p') }}</th>{% for run in runs %}<td>{{ '%.4f' | format(run.dm_p_value) if run.dm_p_value is not none else '—' }}</td>{% endfor %}</tr>
+        <tr><th scope="row">{{ t('col_dm_p') }}</th>{% for run in runs %}<td>{{ run.dm_p_value | num(4) if run.dm_p_value is not none else '—' }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('cmp_algos') }}</th>{% for run in runs %}<td>{{ run.algorithms | join(', ') if run.algorithms else '—' }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('cmp_samplers') }}</th>{% for run in runs %}<td>{{ run.samplers | join(', ') if run.samplers else '—' }}</td>{% endfor %}</tr>
         <tr><th scope="row">{{ t('rd_profile') }}</th>{% for run in runs %}<td>{{ t('prof_' ~ run.profile ~ '_name') if run.profile else t('rd_profile_custom') }}</td>{% endfor %}</tr>

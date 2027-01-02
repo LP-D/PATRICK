@@ -34,7 +34,7 @@
     {% include "_batch_gallery.html" %}
     {% include "_profile_gallery.html" %}
 
-    <form method="post" action="/runs" class="run-form" id="run-form" data-mode="simple">
+    <form method="post" action="/runs" class="run-form" id="run-form" data-mode="quick">
         <input type="hidden" name="family" value="{{ family | default('ml') }}">
         {% if applied and applied.kind == 'suggest' %}
         <input type="hidden" name="suggest_key" value="{{ applied.key }}">
@@ -45,12 +45,12 @@
         {% endif %}
         <div class="settings-mode" id="settings-mode">
             <div>
-                <strong>{{ t('settings_mode_simple_title') }}</strong>
-                <p class="hint" id="settings-mode-hint" data-help="fold">{{ t('settings_mode_simple_hint') }}</p>
+                <strong id="settings-level-title">{{ t('lvl_title') }}</strong>
+                <p class="hint" id="settings-mode-hint" aria-live="polite">{{ t('lvl_quick_hint') }}</p>
             </div>
-            <button type="button" class="queue-action" id="settings-mode-toggle" aria-pressed="false">
-                {{ t('settings_mode_show_expert') }}
-            </button>
+            <div class="segmented" role="group" aria-labelledby="settings-level-title" id="settings-level">
+                {% for key in ('quick', 'tuned', 'expert') %}<button type="button" class="range-btn{{ ' active' if key == 'quick' else '' }}" data-level="{{ key }}" aria-pressed="{{ 'true' if key == 'quick' else 'false' }}" data-hint="{{ t('lvl_' ~ key ~ '_hint') }}">{{ t('lvl_' ~ key) }}</button>{% endfor %}
+            </div>
         </div>
         <div class="launch-profiles">
             <label for="launch-profile-name">{{ t('profile_name') }}
@@ -92,7 +92,7 @@
                 <p class="hint target-greyed-note" id="target-greyed-note" aria-live="polite"></p>
             </label>
 
-            <label>{{ t('field_target_kind') }}
+            <label data-from="tuned" data-default="raw">{{ t('field_target_kind') }}
                 <select name="target_kind" id="target_kind">
                     <option value="raw" {% if view.target_kind != 'alpha' %}selected{% endif %}>{{ t('target_kind_raw') }}</option>
                     <option value="alpha" {% if view.target_kind == 'alpha' %}selected{% endif %}>{{ t('target_kind_alpha') }}</option>
@@ -107,7 +107,7 @@
 
             {# Objectif du modèle : direction (classes) ou valeur exacte du rendement (régression, propres champions). Comme pour
                l'alpha, les réglages propres à la valeur exacte n'apparaissent que quand elle est choisie (app.js). #}
-            <label>{{ t('field_task') }}
+            <label data-from="tuned" data-default="direction">{{ t('field_task') }}
                 <select name="task" id="task">
                     <option value="direction" {% if view.task != 'value' %}selected{% endif %}>{{ t('task_direction') }}</option>
                     <option value="value" {% if view.task == 'value' %}selected{% endif %}>{{ t('task_value') }}</option>
@@ -152,10 +152,10 @@
                 <ul class="trial-budget-lines"></ul>
                 <p class="hint trial-budget-hint"></p>
             </div>
-            <label>{{ t('field_flat_thr') }}
+            <label data-from="tuned" data-default="{{ usual.flat_thr }}">{{ t('field_flat_thr') }}
                 <input type="number" step="any" name="flat_thr" value="{{ view.flat_thr }}">
             </label>
-            <label>{{ t('field_regimes') }}{{ info('regime', t('gl_label_regime')) }}
+            <label data-from="tuned" data-default="{{ usual.regimes }}">{{ t('field_regimes') }}{{ info('regime', t('gl_label_regime')) }}
                 <input type="text" name="regimes" value="{{ view.regimes }}" required>
             </label>
         </fieldset>
@@ -295,7 +295,7 @@
             </div>
         </details>
 
-        <details class="adv" data-adv="section_validation">
+        <details class="adv" data-from="tuned" data-adv="section_validation">
             <summary class="adv-summary">
                 <span class="adv-title">{{ t('section_validation') }}</span>
                 <span class="adv-state" data-adv-state="section_validation"></span>
@@ -442,7 +442,7 @@
         {% endblock %}
 
         {% block sec_models %}
-        <details class="adv" data-adv="section_models">
+        <details class="adv" data-from="tuned" data-adv="section_models">
             <summary class="adv-summary">
                 <span class="adv-title">{{ t('section_models') }}</span>
                 <span class="adv-state" data-adv-state="section_models"></span>
@@ -478,7 +478,7 @@
         {% endblock %}
 
         {% block sec_tuning %}
-        <details class="adv" data-adv="section_tuning">
+        <details class="adv" data-from="tuned" data-adv="section_tuning">
             <summary class="adv-summary">
                 <span class="adv-title">{{ t('section_tuning') }}</span>
                 <span class="adv-state" data-adv-state="section_tuning"></span>
@@ -685,6 +685,7 @@
 <script>
     window.INITIAL_RUN_ID = {{ initial_run_id | tojson }};
 </script>
+<script src="{{ asset('launch_levels.js') }}" defer></script>
 <script src="{{ asset('app.js') }}" defer></script>
 <script src="{{ asset('trial_budget.js') }}" defer></script>
 <script>

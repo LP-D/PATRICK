@@ -109,6 +109,12 @@ assert.equal(K.candleExtent([0, 1], [5, 6], [4, 3], 10, 20), null);
 
 assert.equal(K.yearStart(Date.UTC(2026, 9, 22)), Date.UTC(2026, 0, 1));
 assert.equal(K.yearStart(Date.UTC(2024, 0, 1)), Date.UTC(2024, 0, 1));
+{   // IV5 : une période se compte depuis le dernier cours, pas depuis la fin du cône de prévision dessiné après lui
+    const last = Date.UTC(2026, 11, 31), cone = Date.UTC(2027, 0, 28);
+    assert.deepEqual(K.rangeView(30, [0, cone], last), [last - 30 * DAY, cone]);
+    assert.deepEqual(K.rangeView(0, [0, cone], last), [Date.UTC(2026, 0, 1), cone], "« YTD » garde l'année du dernier cours");
+    assert.deepEqual(K.rangeView(30, [0, last]), [last - 30 * DAY, last], "sans prolongement, rien ne change");
+}
 
 // ---- repères verticaux d'événements et réticule synchronisé
 assert.deepEqual(K.visibleMarkers([{ x: 1 }, { x: 5 }, { x: 9 }, null], 2, 9).map((l) => l.x), [5, 9], "seuls les repères de la fenêtre, bornes comprises");

@@ -141,8 +141,8 @@ def test_the_rl_table_has_strategy_columns_instead_of_classification_ones(client
     rl = client.get("/runs?family=rl&vides=1").text
     assert "agent_ppo" in rl and "agent_dqn" in rl and "arbre_vix" not in rl
     assert "history-table-rl" in rl and "history-table-cls" not in rl
-    assert ">0.80<" in rl and ">0.50<" in rl and "+0.30" in rl     # Sharpe, Sharpe B&H, écart
-    assert "+4.7 %" in rl and ">100 %<" in rl and ">1.0 %<" in rl and "64.0 %" in rl   # vs B&H / an, part de l'agent, frais / an, DSR
+    assert ">0,80<" in rl and ">0,50<" in rl and "+0,30" in rl     # Sharpe, Sharpe B&H, écart
+    assert "+4,7\u00a0%" in rl and ">100\u00a0%<" in rl and ">1,0\u00a0%<" in rl and "64,0\u00a0%" in rl   # vs B&H / an, part de l'agent, frais / an, DSR
     assert ">v1<" in rl and "Au-dessus, sans preuve" in rl     # moteur 1 (aucun `engine_version`), écart non significatif (p = 0,2)
     assert ">AUC<" not in rl and "DM p" not in rl
     assert "compare-runs-form" not in rl and "compare-rl-form" in rl         # la comparaison RL a son propre formulaire

@@ -97,7 +97,7 @@ def test_the_home_page_keeps_only_cards_that_say_something_new():
 
     html = (Path(webapp_pkg.__file__).parent / "templates" / "synthesis.html").read_text(encoding="utf-8")
     blocks = [part.split('"', 1)[0] for part in html.split('data-home-block="')[1:]]
-    assert blocks == ["live", "journal", "funds", "board", "advice", "figures", "models", "signal", "classes", "regime", "detail"]
+    assert blocks == ["since", "live", "journal", "funds", "board", "advice", "figures", "models", "signal", "classes", "regime", "detail"]
     assert "home-trio" not in html and "home_q_data" not in html and "home_q_signals" not in html
 
 

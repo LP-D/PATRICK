@@ -2,11 +2,24 @@
    horizon -- même cellule, même bulle de détail que `/predictions` -- et le champion de l'horizon. `cells` = {horizon: cellule},
    `champions` = {horizon: champion}. #}
 {% from "_components.html" import empty_state %}
+{% from "_evidence_verdict.html" import verdict, evidence_band %}
 {% from "_pred_cell.html" import pred_cell with context %}
 {% if not horizons %}
 {{ empty_state(t('as_no_signal'), t('as_no_signal_hint'), '/ml?profile=quick&target=' ~ (symbol | urlencode), t('es_launch_quick')) }}
 {% else %}
 {% if consensus %}<p class="as-consensus"><strong>{{ t('as_consensus', p=consensus.score | pct(0)) }}</strong> <span class="hint">{{ t('as_consensus_hint', up=consensus.n_up, n=consensus.n_horizons) }}</span></p>{% endif %}
+{# IV8 : le bandeau commun. Même lecture que la bulle de chaque case, p-value BRUTE de Diebold-Mariano sous le seuil : jamais « démontré »,
+   réservé au verdict corrigé des tests multiples (garde-fous, à un clic) ; un score suspect, ou une p-value mesurée sur
+   le fold qui a servi à choisir, reste « à surveiller ». #}
+{% set ev = namespace(ok=0, no=0, watch=0) %}
+{% for h in horizons if champions.get(h) %}{% set c = cells.get(h) %}
+{% if c and (c.suspect or (c.dm_p_value is not none and c.dm_sample == 'last_wf_fold')) %}{% set ev.watch = ev.watch + 1 %}
+{% elif c and c.dm_p_value is not none and c.dm_p_value < dm_significance_alpha %}{% set ev.ok = ev.ok + 1 %}{% else %}{% set ev.no = ev.no + 1 %}{% endif %}{% endfor %}
+{% if ev.ok + ev.no + ev.watch %}{% call evidence_band('as-evidence', t('ev_title'), '/garde-fous#paires', t('ag_s_pairs')) %}
+{{ verdict(t('as_ev_below', n=ev.ok), 'neutral', t('as_ev_below_tip', a=dm_significance_alpha | num(2))) }}
+{{ verdict(t('as_ev_above', n=ev.no), 'neutral', t('as_ev_above_tip')) }}
+{% if ev.watch %}{{ verdict(t('ev_n_watch', n=ev.watch), 'warning', t('as_ev_watch_tip')) }}{% endif %}
+{% endcall %}{% endif %}
 <div class="table-scroll">
 <table class="data-table as-signals as-signals-two" aria-label="{{ t('as_signals_h') }}">
     <thead><tr>

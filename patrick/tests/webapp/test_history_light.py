@@ -10,9 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from patrick.tracking import class_balance, db, jobs
-from patrick.webapp import app as app_module
 from patrick.webapp.app import app
 from patrick.webapp.forms import default_config_dict
+from patrick.webapp.routes import history as history_routes
 
 
 @pytest.fixture(autouse=True)
@@ -272,7 +272,7 @@ def test_only_the_shown_rows_are_enriched(client, monkeypatch):
     monkeypatch.setattr(class_balance, "for_runs", spy)
     client.get("/runs?family=ml")
     client.get("/runs")
-    assert seen and max(seen) <= app_module.HISTORY_PAGE_SIZE                                # jamais les 80 runs d'un coup
+    assert seen and max(seen) <= history_routes.HISTORY_PAGE_SIZE                                # jamais les 80 runs d'un coup
 
 
 def test_the_panel_and_the_comparison_do_not_read_every_run(client, monkeypatch):

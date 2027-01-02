@@ -23,6 +23,8 @@ from starlette.concurrency import run_in_threadpool
 from patrick.core import paths as data_paths
 from patrick.desktop import launcher, prefs, runtime, share, shortcuts, training, update
 from patrick.sync import core as sync
+from patrick.webapp import nav_registry
+from patrick.webapp.i18n import core as i18n
 
 BOOT_ID = uuid.uuid4().hex                      # change à chaque démarrage du serveur : la page sait qu'il a redémarré
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -110,7 +112,8 @@ def register(app: FastAPI, templates, context) -> None:
 
     @app.get("/reglages")
     def settings_page(request: Request):
-        return templates.TemplateResponse(request, "reglages.html", {**context(request), "windows": os.name == "nt"})
+        return templates.TemplateResponse(request, "reglages.html", {
+            **context(request), "windows": os.name == "nt", "all_pages": nav_registry.labelled_pages(i18n.translator(i18n.get_lang(request)))})
 
     @app.get("/api/app/boot")
     def boot(request: Request):

@@ -1,7 +1,7 @@
 /* Vitesse ressentie, mesurée dans ce navigateur (PE10, docs/design/suivi-et-vitesse-ressentie.md) : à chaque ouverture de page, temps jusqu'au plus gros élément affiché (LCP),
    pire réaction à un clic ou à une touche, et temps passé côté serveur. Gardé dans le stockage local, par version de PATRICK : RIEN n'est
    envoyé, ni au serveur ni ailleurs. L'adresse est réduite à sa rubrique (`/targets/…`) : ni symbole, ni numéro, ni paramètre.
-   Lu par `diagnostics.js` (`window.PatrickVitals.summary()`). */
+   Lu par `diagnostics.js` (`window.PatrickVitals.summary()`) et par `reglages.js` (pages jamais ouvertes, `never()`). */
 (function (root) {
     "use strict";
     var KEY = "patrick-vitals", KEEP = 40, VERSIONS = 4;
@@ -34,13 +34,28 @@
         });
         return out;
     }
+    // IV9 : pages ouvertes au moins une fois dans ce navigateur, toutes versions confondues (les temps ci-dessus n'en gardent que quatre).
+    // `page` : l'adresse donnée par le serveur pour une page sans paramètre, rien sinon. Ni symbole, ni numéro de run.
+    var OPENED = "patrick-pages-opened";
+    function opened(store, page, now) {
+        var s = store && store.pages ? store : { since: now, pages: {} };
+        if (page) s.pages[page] = (s.pages[page] || 0) + 1;
+        return s;
+    }
+    function neverOpened(store, known) { return known.filter(function (path) { return !(store && store.pages && store.pages[path]); }); }
+    function readOpened() { try { return JSON.parse(root.localStorage.getItem(OPENED) || "null"); } catch (e) { return null; } }
     function read() { try { return JSON.parse(root.localStorage.getItem(KEY) || "null"); } catch (e) { return null; } }
 
-    var api = { pageName: pageName, add: add, summary: summary };
+    var api = { pageName: pageName, add: add, summary: summary, opened: opened, neverOpened: neverOpened };
     if (typeof module === "object" && module.exports) { module.exports = api; return; }
-    root.PatrickVitals = { summary: function () { return summary(read()); }, clear: function () { try { root.localStorage.removeItem(KEY); } catch (e) { /* stockage bloqué */ } } };
+    root.PatrickVitals = { summary: function () { return summary(read()); },
+        never: function (known) { var s = readOpened(); return { since: s && s.since, pages: neverOpened(s, known) }; },
+        clear: function () { try { root.localStorage.removeItem(KEY); } catch (e) { /* stockage bloqué */ } } };
 
     var doc = root.document, version = doc.currentScript && doc.currentScript.dataset.version;
+    if (version && !doc.documentElement.hasAttribute("data-embed")) {
+        try { root.localStorage.setItem(OPENED, JSON.stringify(opened(readOpened(), doc.currentScript.dataset.page, Date.now()))); } catch (e) { /* stockage plein ou bloqué */ }
+    }
     // Page ouverte dans un onglet caché ou dans un volet : son temps d'affichage ne veut rien dire.
     if (!version || doc.hidden || doc.documentElement.hasAttribute("data-embed") || !root.PerformanceObserver) return;
     var visit = {}, saved = false;

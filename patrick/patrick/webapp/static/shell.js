@@ -58,6 +58,23 @@
         if (mq.addEventListener) mq.addEventListener("change", onSystem);
     }
 
+    /* ---- Impression (IV15) : toujours la palette claire. En thème sombre, les textes et les courbes sortaient en gris clair sur papier blanc.
+       Les courbes ne sont PAS redessinées : Edge laisse blanc un graphique retracé pendant `beforeprint`. Leurs couleurs sont inversées par la
+       feuille de style (`data-print-from`). */
+    var screenTheme;
+    window.addEventListener("beforeprint", function () {
+        if (screenTheme !== undefined) return;
+        root.setAttribute("data-print-from", effectiveTheme());
+        screenTheme = root.getAttribute("data-theme");
+        root.setAttribute("data-theme", "light");
+    });
+    window.addEventListener("afterprint", function () {
+        if (screenTheme === undefined) return;
+        if (screenTheme) root.setAttribute("data-theme", screenTheme); else root.removeAttribute("data-theme");
+        root.removeAttribute("data-print-from");
+        screenTheme = undefined;
+    });
+
     /* ---- Sidebar: desktop collapse, mobile drawer ---- */
     var sideBtn = document.getElementById("sidebar-toggle");
     if (sideBtn) {
@@ -198,7 +215,7 @@
     function loadExtra() {
         if (extra !== null || extraLoading) return;
         extraLoading = true;
-        fetch("/api/search-index", { credentials: "same-origin" })
+        fetch("/api/search-index?lang=" + root.lang, { credentials: "same-origin" })
             .then(function (r) { return r.ok ? r.json() : []; })
             .then(function (rows) {
                 extra = rows.map(function (x) {
@@ -219,7 +236,7 @@
             if (saved && Date.now() - saved.at < ASSET_TTL_MS && saved.rows && saved.rows.length) { assets = toAssetItems(saved.rows); return; }
         } catch (e) { /* stockage indisponible : on recharge */ }
         assetsLoading = true;
-        fetch("/api/asset-index", { credentials: "same-origin" })
+        fetch("/api/asset-index?lang=" + root.lang, { credentials: "same-origin" })
             .then(function (r) { return r.ok ? r.json() : []; })
             .then(function (rows) {
                 assets = toAssetItems(rows);
@@ -656,14 +673,10 @@
             });
         }
         var lastChipState = null;
-        var readChip = function () {
-            if (document.hidden) return;
-            fetch("/api/run-state", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (s) { if (s) { lastChipState = s; renderChip(s); } }).catch(function () { /* hors ligne : la puce garde son état */ });
-        };
-        readChip();
-        window.setInterval(readChip, window.PatrickMachine ? 60000 : 20000);
-        document.addEventListener("visibilitychange", function () { if (!document.hidden) readChip(); });
+        window.PatrickWatch.start({                           // hors ligne : la puce garde son état, le suivi réessaie sans fin
+            url: "/api/run-state", every: window.PatrickMachine ? 60000 : 20000, now: true, retries: Infinity,
+            read: function (s) { if (s) { lastChipState = s; renderChip(s); } }
+        });
     }
 
     /* ---- Redémarrage du serveur (mise à jour automatique, Réglages) : la page le voit, prévient, et se recharge quand il est revenu.
@@ -716,9 +729,9 @@
     /* ---- Puce « nuit » (D21) : visible seulement quand la dernière tâche de nuit a échoué, été partielle ou manquée. Lue au chargement
        puis toutes les 10 minutes (la nuit ne change pas plus vite). ---- */
     var nightChip = document.getElementById("night-chip");
-    function readNight() {
-        if (!nightChip || document.hidden) return;
-        fetch("/api/night-status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (n) {
+    if (nightChip) window.PatrickWatch.start({
+        url: "/api/night-status", every: 600000, now: true, retries: Infinity,
+        read: function (n) {
             var label = n && { failed: T("night_chip_failed", "Night: funds not done"), partial: T("night_chip_partial", "Night: partial"),
                                missed: T("night_chip_missed", "Night: missed") }[n.status];
             if (!label) { nightChip.hidden = true; return; }
@@ -728,10 +741,8 @@
                 .replace("{steps}", (n.failed_steps && n.failed_steps.length) ? n.failed_steps.join(", ") : T("night_chip_none", "none"));
             nightChip.classList.toggle("is-alert", n.status === "failed" || n.status === "missed");
             nightChip.hidden = false;
-        }).catch(function () { /* hors ligne : la puce garde son état */ });
-    }
-    readNight();
-    window.setInterval(readNight, 600000);
+        }
+    });
 
     renderPins();
     syncPinButton();

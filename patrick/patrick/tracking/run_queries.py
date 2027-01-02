@@ -10,6 +10,7 @@ import html
 import json
 import math
 import sqlite3
+from functools import lru_cache
 
 from patrick.config.defaults import ALL_DL_ALGOS
 from patrick.config.target_label import ALPHA_SEP, VALUE_SUFFIX
@@ -223,6 +224,16 @@ def run_family(cfg: dict) -> str:
     return "dl" if isinstance(algos, list) and algos and all(a in ALL_DL_ALGOS for a in algos) else "ml"
 
 
+@lru_cache(maxsize=512)
+def _algorithms(algos_json: str | None) -> tuple[tuple[str, ...], str]:
+    """Algorithmes et famille d'un run, d'après le texte JSON de la liste : quelques dizaines de listes différentes pour des milliers de runs."""
+    try:
+        algos = [a for a in json.loads(algos_json) if isinstance(a, str)] if algos_json else []
+    except (TypeError, ValueError):
+        algos = []
+    return tuple(algos), run_family({"models": {"algos": algos}})
+
+
 def list_run_index(conn: sqlite3.Connection, include_archived: bool = False, run_ids: list[str] | None = None) -> list[dict]:
     """Index LÉGER des runs, le plus récent d'abord : ce qu'il faut pour compter, filtrer et paginer sans rien calculer (0,1 s pour
     4 000 runs). Les chiffres (AUC, F1, DM, répartition haut / bas) viennent de `enrich_runs`, sur les seules lignes affichées : la page
@@ -249,16 +260,13 @@ def list_run_index(conn: sqlite3.Connection, include_archived: bool = False, run
         + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY r.started_at DESC")
     out = []
     for run_id, target, horizon, status, started_at, finished_at, n_trials, error, name, scheme, algos_json, has_trials in conn.execute(query, params):
-        try:
-            algos = [a for a in json.loads(algos_json) if isinstance(a, str)] if algos_json else []
-        except (TypeError, ValueError):
-            algos = []
+        algos, family = _algorithms(algos_json)
         label = status_label(status, error)
         out.append({
             "run_id": run_id, "target": target, "horizon": horizon, "status": status, "status_label": label,
             "started_at": started_at, "finished_at": finished_at, "n_trials": n_trials, "error": error,
             "name": name if isinstance(name, str) else None, "scheme": scheme if isinstance(scheme, str) else "walkforward",
-            "algorithms": algos, "family": run_family({"models": {"algos": algos}}),
+            "algorithms": list(algos), "family": family,
             # valeur exacte d'abord (une cible alpha peut l'être aussi : elle est rangée avec les valeurs exactes, sa propre catégorie)
             "kind": "value" if (target or "").endswith(VALUE_SUFFIX) else "alpha" if ALPHA_SEP in (target or "") else "directional",
             "has_trials": bool(has_trials), "empty": status == "failed" and not has_trials,

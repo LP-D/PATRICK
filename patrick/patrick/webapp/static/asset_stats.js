@@ -67,7 +67,7 @@
         P.create(host, {
             type: "line", xKind: timed ? "time" : "index", xs: cone ? cone.xs : xs, xLabel: function (i) { return dates[i] || String(i); },
             series: cone ? mainSeries.concat(cone.series) : mainSeries,
-            title: (window.PatrickNames ? window.PatrickNames.label(symbol) : symbol), quoteTitle: false, initialDays: 365,
+            title: (window.PatrickNames ? window.PatrickNames.label(symbol) : symbol), quoteTitle: false, initialDays: 365, lastReal: timed ? xs[xs.length - 1] : undefined,
             quote: timed, trend: true, ranges: timed, height: height || 220, empty: tr("preview_no_data", "No data for this period."),
             ohlc: cone ? null : ohlc, volume: !cone && ohlc && data.volumes && data.volumes.some(function (v) { return v > 0; }) ? data.volumes : null,
             // D3 : changements de champion (« C1 » = horizon 1 jour) et publications de résultats (« R »), repères verticaux datés ;

@@ -124,7 +124,7 @@ def for_page(content: str, lang: str, strings: dict[str, str] | None = None, *, 
     now, later = set(), set()
     for name, deferred in placed:
         (later if deferred else now).update(script_needs(name))
-    for name in (*foot, *(["ticker.js"] if ticker else [])):
+    for name in ("shell.js", *foot, *(["ticker.js"] if ticker else [])):        # `shell.js` : en bas de toutes les pages
         later.update(script_needs(name))
     for group in (now, later):               # une dépendance peut en avoir une à son tour
         for name in list(group):

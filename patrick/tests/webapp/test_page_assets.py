@@ -63,7 +63,7 @@ def test_no_page_script_blocks_the_display():
 
 def test_a_blocking_script_gets_its_dependencies_first_and_blocking_too(client):
     plan = page_assets.for_page('<script src="/static/simulate.js?v=1"></script>', "fr", i18n.js_strings("fr", "/simulate"))
-    assert [h.get("static") for h in plan["head"]][-1] == "names.js" and all(not h["defer"] for h in plan["head"])
+    assert [h.get("static") for h in plan["head"]][-1] == "names.js" and all(not h["defer"] for h in plan["head"] if h.get("static") != "watch.js")      # celui-là sert `shell.js`, en bas de page
 
 
 def test_page_specific_footer_scripts_follow_their_marker():

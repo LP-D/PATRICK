@@ -21,7 +21,7 @@
 <dt>{{ t('eh_pop_hit') }}</dt><dd>{{ s.hit_rate | num(1, unit='%', scale=100) }}{% if s.ci %} <span class="hint">({{ t('eh_pop_ci') }} {{ (s.ci[0] * 100) | round | int }}–{{ (s.ci[1] * 100) | round | int }} %)</span>{% endif %}</dd>
 <dt>{{ t('eh_pop_naive') }}</dt><dd>{{ s.naive | num(1, unit='%', scale=100) }}</dd>
 <dt>{{ t('eh_pop_sample') }}</dt><dd>{{ t('eh_pop_sample_v', n=s.n, d=s.days, e=s.n_eff) }}</dd>
-<dt>{{ t('eh_pop_p') }}</dt><dd>{% if s.p_value is not none %}{{ '%.3f' | format(s.p_value) }}{% else %}—{% endif %}</dd>
+<dt>{{ t('eh_pop_p') }}</dt><dd>{% if s.p_value is not none %}{{ s.p_value | num(3) }}{% else %}—{% endif %}</dd>
 </dl>
 {% if s.verdict == 'early' %}<span class="hint">{{ t('eh_pop_need', m=min_effective | int) }}</span>{% endif %}
 </span>
